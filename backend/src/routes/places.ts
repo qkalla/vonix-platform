@@ -245,6 +245,12 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
     url.searchParams.set("q", input);
     url.searchParams.set("lang", languageCode);
     url.searchParams.set("limit", "6");
+    // Vonix operates in Armenia: confine Photon results to the country bbox
+    // and bias ranking toward Yerevan so e.g. "Erebuni" cannot surface
+    // same-named places in Latvia or the UK.
+    url.searchParams.set("bbox", "43.3,38.7,46.7,41.4");
+    url.searchParams.set("lat", "40.1872");
+    url.searchParams.set("lon", "44.5152");
 
     let result: unknown;
     try {
