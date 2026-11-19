@@ -534,8 +534,10 @@ describe("Vonix food ordering API", () => {
       restaurantId: "store-1",
       specialInstructions: "No cutlery. Allergies: peanuts",
     });
-    expect(new Headers(fetchSpy.mock.calls[1]?.[1]?.headers).get("X-Idempotency-Key"))
-      .toBe("quote-1");
+    const idempotencyKey = new Headers(
+      fetchSpy.mock.calls[1]?.[1]?.headers,
+    ).get("X-Idempotency-Key");
+    expect(idempotencyKey).toMatch(/^food-order-quote-1-[A-Za-z0-9-]+$/);
   });
 
   it("accepts the no-surge multiplier returned for standard OTC delivery quotes", async () => {

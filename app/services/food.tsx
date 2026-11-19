@@ -78,6 +78,7 @@ import {
   type FoodOrderLine,
   type FoodRestaurant,
 } from "@/services/foodOrders";
+import { ApiError } from "@/services/api";
 import {
   parseAssistantCatalogResult,
   type AssistantCatalogResult,
@@ -326,6 +327,7 @@ export default function FoodScreen() {
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteRevision, setQuoteRevision] = useState(0);
   const quoteRetryKeyRef = useRef<string | null>(null);
+  const placingRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
   const [assistantVisible, setAssistantVisible] = useState(false);
@@ -896,9 +898,10 @@ export default function FoodScreen() {
       confirmedDeliveryPinKey !== deliveryPinKey ||
       !cashPaymentConfirmed ||
       !orderLines.length ||
-      placing
+      placingRef.current
     ) return;
     selectionHaptic();
+    placingRef.current = true;
     setPlacing(true);
     setError(null);
     try {
@@ -931,12 +934,25 @@ export default function FoodScreen() {
       });
       setOrder(created);
       setCart([]);
+      setCheckoutQuote(null);
       void deleteDraftBasket(restaurant.id).catch(() => undefined);
       setStage("tracking");
     } catch (cause) {
-      console.error("Food order placement failed.", cause);
-      setError(t("food.orderFailed"));
+      if (
+        cause instanceof ApiError &&
+        (cause.code === "DUPLICATE_REQUEST" ||
+          cause.code === "IDEMPOTENCY_KEY_REUSED")
+      ) {
+        // The quote was already consumed by a prior attempt — drop it so the
+        // next submit fetches a fresh quote and idempotency key.
+        setCheckoutQuote(null);
+        setError(t("food.orderFailed"));
+      } else {
+        console.error("Food order placement failed.", cause);
+        setError(t("food.orderFailed"));
+      }
     } finally {
+      placingRef.current = false;
       setPlacing(false);
     }
   };

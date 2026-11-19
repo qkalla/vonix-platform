@@ -1079,9 +1079,24 @@ export async function placeFoodOrder(input: {
         ? { specialInstructions: input.specialInstructions }
         : {}),
     }, {
-      headers: { "X-Idempotency-Key": input.quoteId },
+      headers: {
+        // Fresh key per placement attempt: the backend rejects key reuse with
+        // 409 DUPLICATE_REQUEST / IDEMPOTENCY_KEY_REUSED instead of replaying,
+        // so each distinct submit must carry a unique key.
+        "X-Idempotency-Key": `food-order-${input.quoteId}-${createOrderAttemptId()}`,
+      },
     }),
   );
+}
+
+function createOrderAttemptId(): string {
+  const cryptoApi = (
+    globalThis as { crypto?: { randomUUID?: () => string } }
+  ).crypto;
+  if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
+    return cryptoApi.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
 export async function getFoodCheckoutQuote(input: {
