@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { Theme } from "@/constants/Theme";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 import type { FoodAddon, FoodMenuItem, FoodOrderLine } from "@/services/foodOrders";
 
 export type CartScreenLine = FoodOrderLine & {
@@ -35,6 +36,7 @@ export function CartScreen({
   onContinue: () => void;
 }) {
   const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
   const [addingItemId, setAddingItemId] = useState<string | null>(null);
   const recommendations = useMemo(() => {
     const cartIds = new Set(lines.map((line) => line.menuItemId));
@@ -70,7 +72,7 @@ export function CartScreen({
         </View>
 
         {lines.map((line) => (
-          <View key={line.key} style={styles.cartCard}>
+          <View key={line.key} style={[styles.cartCard, darkMode && styles.darkCartCard]}>
             <View style={styles.thumbnail}>
               {line.item.photoAsset || line.item.photoUrl ? (
                 <Image
@@ -203,6 +205,11 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.colors.surface,
     borderWidth: 1,
     borderColor: Theme.colors.border,
+  },
+  darkCartCard: {
+    backgroundColor: "#111111",
+    borderWidth: 0,
+    borderColor: "transparent",
   },
   thumbnail: {
     width: 66,

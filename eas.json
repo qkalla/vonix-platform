@@ -8,7 +8,9 @@
       "channel": "vonix-production",
       "distribution": "store",
       "env": {
-        "VONIX_APP_VARIANT": "vonix"
+        "VONIX_APP_VARIANT": "vonix",
+        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
       }
     },
     "vonix-android": {
@@ -18,7 +20,9 @@
         "buildType": "apk"
       },
       "env": {
-        "VONIX_APP_VARIANT": "vonix"
+        "VONIX_APP_VARIANT": "vonix",
+        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
       }
     },
     "vonix-business": {
@@ -27,7 +31,9 @@
       "developmentClient": false,
       "env": {
         "VONIX_APP_VARIANT": "business",
-        "VONIX_STANDALONE_BUILD": "1"
+        "VONIX_STANDALONE_BUILD": "1",
+        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
       }
     },
     "business-sandbox": {
@@ -37,7 +43,8 @@
       "env": {
         "VONIX_APP_VARIANT": "business",
         "VONIX_STANDALONE_BUILD": "1",
-        "EXPO_PUBLIC_API_BASE_URL": "https://wieldable-grating-culture.ngrok-free.dev"
+        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
       }
     },
     "vonix-business-android": {
@@ -47,7 +54,9 @@
         "buildType": "apk"
       },
       "env": {
-        "VONIX_APP_VARIANT": "business"
+        "VONIX_APP_VARIANT": "business",
+        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
       }
     },
     "vonix-development": {

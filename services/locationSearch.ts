@@ -111,6 +111,31 @@ function serviceBaseUrl(): string {
   return API_BASE_URL.replace(/\/+$/, "");
 }
 
+// The hosted API can sleep between requests (free-tier cold starts); without a
+// deadline a hung socket leaves the search UI spinning forever.
+const LOCATION_REQUEST_TIMEOUT_MS = 25_000;
+
+function fetchLocation(
+  url: string,
+  init: RequestInit | undefined,
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error("Location request timed out.")),
+    LOCATION_REQUEST_TIMEOUT_MS,
+  );
+  const forwardAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) controller.abort(signal.reason);
+    else signal.addEventListener("abort", forwardAbort, { once: true });
+  }
+  return fetch(url, { ...init, signal: controller.signal }).finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", forwardAbort);
+  });
+}
+
 function languageForInput(input: string, selectedLanguage: AppLanguage): AppLanguage {
   if (/[\u0530-\u058f]/u.test(input)) return "hy";
   if (/[\u0400-\u052f]/u.test(input)) return "ru";
@@ -214,12 +239,15 @@ export async function searchPlaces(
   }
 
   try {
-    const response = await fetch(`${serviceBaseUrl()}/v1/places/autocomplete`, {
-      method: "POST",
+    const response = await fetchLocation(
+      `${serviceBaseUrl()}/v1/places/autocomplete`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input: query, languageCode: language }),
+      },
       signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ input: query, languageCode: language }),
-    });
+    );
     if (!response.ok) {
       throw new Error(`Vonix location service returned ${response.status}.`);
     }
@@ -248,9 +276,10 @@ export async function reverseGeocode(
   ) {
     throw new Error("Cannot reverse-geocode invalid coordinates.");
   }
-  const response = await fetch(
+  const response = await fetchLocation(
     `${serviceBaseUrl()}/v1/places/reverse?lat=${point.lat}&lng=${point.lng}&languageCode=${language}`,
-    { signal },
+    undefined,
+    signal,
   );
   if (!response.ok) {
     throw new Error(`Vonix reverse geocoder returned ${response.status}.`);
@@ -272,16 +301,19 @@ export async function searchRestaurants(
 ): Promise<RestaurantSearchResult[]> {
   const query = input.trim();
   if (query.length < 2) return [];
-  const response = await fetch(`${serviceBaseUrl()}/v1/places/restaurants/search`, {
-    method: "POST",
+  const response = await fetchLocation(
+    `${serviceBaseUrl()}/v1/places/restaurants/search`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        input: query,
+        languageCode: languageForInput(query, language),
+        ...(center ? { locationBias: center } : {}),
+      }),
+    },
     signal,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      input: query,
-      languageCode: languageForInput(query, language),
-      ...(center ? { locationBias: center } : {}),
-    }),
-  });
+  );
   if (!response.ok) {
     throw new Error(`Vonix restaurant search returned ${response.status}.`);
   }

@@ -941,12 +941,22 @@ export default function FoodScreen() {
       if (
         cause instanceof ApiError &&
         (cause.code === "DUPLICATE_REQUEST" ||
-          cause.code === "IDEMPOTENCY_KEY_REUSED")
+          cause.code === "IDEMPOTENCY_KEY_REUSED" ||
+          cause.code === "QUOTE_EXPIRED" ||
+          cause.code === "QUOTE_MISMATCH" ||
+          cause.code === "QUOTE_CHANGED" ||
+          cause.code === "QUOTE_INVALID" ||
+          cause.code === "ITEM_UNAVAILABLE" ||
+          cause.code === "STORE_UNAVAILABLE" ||
+          cause.code === "BRANCH_UNAVAILABLE")
       ) {
-        // The quote was already consumed by a prior attempt — drop it so the
-        // next submit fetches a fresh quote and idempotency key.
+        // The cached quote is consumed or stale — drop it so the next submit
+        // fetches a fresh quote and idempotency key.
         setCheckoutQuote(null);
-        setError(t("food.orderFailed"));
+        setError(cause.message || t("food.orderFailed"));
+      } else if (cause instanceof ApiError && cause.status < 500) {
+        console.warn("Food order placement rejected.", cause.code);
+        setError(cause.message || t("food.orderFailed"));
       } else {
         console.error("Food order placement failed.", cause);
         setError(t("food.orderFailed"));
