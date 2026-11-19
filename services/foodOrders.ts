@@ -1071,12 +1071,12 @@ export async function placeFoodOrder(input: {
       restaurantId: input.restaurantId,
       quoteId: input.quoteId,
       deliveryLocation: coordinate(input.deliveryLocation),
-      deliveryAddress: input.deliveryAddress,
+      deliveryAddress: input.deliveryAddress.trim().slice(0, 200),
       languageCode: input.language,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
       items: input.items,
       ...(input.specialInstructions
-        ? { specialInstructions: input.specialInstructions }
+        ? { specialInstructions: input.specialInstructions.slice(0, 500) }
         : {}),
     }, {
       headers: {
@@ -1111,17 +1111,29 @@ export async function getFoodCheckoutQuote(input: {
   if (!input.items.length || !text(input.deliveryAddress)) {
     throw new Error("Choose menu items and a delivery address first.");
   }
-  const result = record(
-    await api.post<unknown>("/food/orders/quote", {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error("Checkout quote request timed out.")),
+    25_000,
+  );
+  const forwardAbort = () => controller.abort(input.signal?.reason);
+  if (input.signal?.aborted) controller.abort(input.signal.reason);
+  else input.signal?.addEventListener("abort", forwardAbort, { once: true });
+  let payload: unknown;
+  try {
+    payload = await api.post<unknown>("/food/orders/quote", {
       restaurantId: input.restaurantId,
       deliveryLocation: coordinate(input.deliveryLocation),
-      deliveryAddress: input.deliveryAddress,
+      deliveryAddress: input.deliveryAddress.trim().slice(0, 200),
       languageCode: input.language,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
       items: input.items,
-    }, { signal: input.signal }),
-    "checkout quote",
-  );
+    }, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    input.signal?.removeEventListener("abort", forwardAbort);
+  }
+  const result = record(payload, "checkout quote");
   const receivedAtMs = Date.now();
   const surge = record(result.surge, "delivery surge breakdown");
   const unroundedTotalAmd =

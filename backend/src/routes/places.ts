@@ -279,6 +279,9 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
+    // Photon can return the same OSM feature twice; downstream clients key
+    // list rows by placeId, so duplicates must be dropped here.
+    const seenPhotonIds = new Set<string>();
     const suggestions = features.flatMap((feature: PhotonFeature): PlaceSearchSuggestion[] => {
       const properties = feature?.properties;
       const coordinates = feature?.geometry?.coordinates;
@@ -325,6 +328,9 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           typeof properties.osm_id === "number")
           ? `${properties.osm_type}:${properties.osm_id}`
           : `${coordinates[0]},${coordinates[1]}`;
+      const dedupeKey = placeId.toLowerCase();
+      if (seenPhotonIds.has(dedupeKey)) return [];
+      seenPhotonIds.add(dedupeKey);
       return [{
         placeId,
         label,

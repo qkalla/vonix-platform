@@ -147,6 +147,14 @@ export default function SearchBar({
   );
   const visibleSuggestions =
     normalizedQuery.length >= 2 ? suggestions : localSuggestions;
+  const dedupedSuggestions = visibleSuggestions.filter(
+    (entry, index, entries) =>
+      entries.findIndex((candidate) => candidate.id === entry.id) === index,
+  );
+  const listData = dedupedSuggestions.map((entry, index) => ({
+    ...entry,
+    rowKey: `${entry.id}#${index}`,
+  }));
   const searching =
     focused && searchingQuery === normalizedQuery && normalizedQuery.length >= 2;
   const searchError =
@@ -410,8 +418,8 @@ export default function SearchBar({
             </TouchableOpacity>
           ) : null}
           <FlatList
-            data={visibleSuggestions}
-            keyExtractor={(item) => item.id}
+            data={listData}
+            keyExtractor={(item) => item.rowKey}
             renderItem={({ item }) => {
               const cleanItem = cleanPlaceSearchResult(item);
               const suggestionDistanceKm =
