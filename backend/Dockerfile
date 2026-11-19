@@ -1,3 +1,5 @@
+# Build context is the repository root so the admin-web portal can be served
+# by the API at the same origin (backend resolves ../../admin-web).
 FROM node:22-bookworm-slim
 
 ENV HOST=0.0.0.0
@@ -7,19 +9,22 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates openssl python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
+WORKDIR /app/backend
 
 # Install all deps (including devDependencies — the prisma CLI is required for
 # `prisma generate` at build time and `prisma migrate deploy` on boot).
-COPY package.json package-lock.json ./
+COPY backend/package.json backend/package-lock.json ./
 RUN npm ci
 
-COPY prisma ./prisma
+COPY backend/prisma ./prisma
 RUN npm run db:generate
 
-COPY src ./src
-COPY tsconfig.json ./
+COPY backend/src ./src
+COPY backend/tsconfig.json ./
 RUN npm run build
+
+# Served same-origin by adminPortal/partnerWeb routes.
+COPY admin-web /app/admin-web
 
 ENV NODE_ENV=production
 

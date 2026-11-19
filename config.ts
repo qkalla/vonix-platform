@@ -42,14 +42,15 @@ const expoHostUri = Constants.expoConfig?.hostUri;
 const configuredApiBase =
   process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, "") ||
   (__DEV__ ? "http://localhost:4000" : "");
+const PRODUCTION_API_BASE = "https://vonix-platform.onrender.com";
 export const API_BASE_URL = resolveDeviceLocalhost(
-  configuredApiBase,
+  configuredApiBase || (__DEV__ ? "" : PRODUCTION_API_BASE),
   expoHostUri,
   __DEV__,
 ).replace(/\/v1$/i, "");
 export const WS_BASE_URL = resolveDeviceLocalhost(
   process.env.EXPO_PUBLIC_WS_BASE_URL?.trim() ||
-    (__DEV__ ? "ws://localhost:4000" : ""),
+    (__DEV__ ? "ws://localhost:4000" : "wss://vonix-platform.onrender.com"),
   expoHostUri,
   __DEV__,
 );
@@ -80,16 +81,14 @@ export function getApiBaseUrl(service: string): string {
 
 export type MapRoutingService = "taxi" | "moped" | "cargo";
 
+const DEFAULT_OSRM_ENDPOINT = "https://router.project-osrm.org/route/v1/driving";
 const ROUTING_ENDPOINTS: Record<MapRoutingService, string> = {
   taxi:
-    process.env.EXPO_PUBLIC_OSRM_TAXI_URL?.trim() ||
-    (__DEV__ ? "https://router.project-osrm.org/route/v1/driving" : ""),
+    process.env.EXPO_PUBLIC_OSRM_TAXI_URL?.trim() || DEFAULT_OSRM_ENDPOINT,
   moped:
-    process.env.EXPO_PUBLIC_OSRM_MOPED_URL?.trim() ||
-    (__DEV__ ? "https://router.project-osrm.org/route/v1/driving" : ""),
+    process.env.EXPO_PUBLIC_OSRM_MOPED_URL?.trim() || DEFAULT_OSRM_ENDPOINT,
   cargo:
-    process.env.EXPO_PUBLIC_OSRM_CARGO_URL?.trim() ||
-    (__DEV__ ? "https://router.project-osrm.org/route/v1/driving" : ""),
+    process.env.EXPO_PUBLIC_OSRM_CARGO_URL?.trim() || DEFAULT_OSRM_ENDPOINT,
 };
 
 export function getOSRMEndpoint(service: MapRoutingService): string | null {
@@ -109,11 +108,7 @@ export function getOSRMEndpoint(service: MapRoutingService): string | null {
   ) {
     throw new Error(`The ${service} OSRM endpoint must use HTTPS.`);
   }
-  if (!__DEV__ && endpoint.hostname === "router.project-osrm.org") {
-    throw new Error(
-      "Production routing must not use the public OSRM demo endpoint.",
-    );
-  }
+
   if (endpoint.search || endpoint.hash) {
     throw new Error(
       `The ${service} OSRM endpoint must not include a query or fragment.`,

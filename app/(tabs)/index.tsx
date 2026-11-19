@@ -548,17 +548,6 @@ const HomeScreen = () => {
             <Ionicons name="arrow-forward" size={18} color={Theme.colors.text} />
           </TouchableOpacity>
           <TouchableOpacity
-            accessibilityLabel={t("home.searchLocations")}
-            accessibilityRole="button"
-            onPress={() => router.push("/search")}
-            style={[styles.homeSearchButton, styles.searchAction, { marginTop: 10 }]}
-          >
-            <Ionicons name="fast-food-outline" size={18} color={Theme.colors.blue} />
-            <Text numberOfLines={1} style={[styles.homeSearchText, { color: Theme.colors.muted }]}>
-              {t("food.searchPlaceholder")}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
             accessibilityLabel={t("home.currentLocation")}
             accessibilityRole="button"
             disabled={locating || Boolean(bookingState.requestId)}
