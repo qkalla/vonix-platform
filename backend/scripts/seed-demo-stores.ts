@@ -20,15 +20,18 @@ import { randomYerevanCoordinate } from "../src/yerevanCoordinates.js";
 
 const databaseUrl = new URL(process.env.DATABASE_URL ?? "http://invalid");
 const redisUrl = new URL(process.env.REDIS_URL ?? "http://invalid");
+const remoteSeedAllowed = process.env.VONIX_SEED_REMOTE === "1";
+const loopbackHosts = ["127.0.0.1", "localhost", "::1"];
 if (
   process.env.NODE_ENV !== "development" ||
   process.env.VONIX_DEMO_SEED !== "1" ||
-  !databaseUrl.pathname.includes("vonix_test") ||
-  !["127.0.0.1", "localhost", "::1"].includes(databaseUrl.hostname) ||
-  !["127.0.0.1", "localhost", "::1"].includes(redisUrl.hostname)
+  (!remoteSeedAllowed &&
+    (!databaseUrl.pathname.includes("vonix_test") ||
+      !loopbackHosts.includes(databaseUrl.hostname) ||
+      !loopbackHosts.includes(redisUrl.hostname)))
 ) {
   throw new Error(
-    "Demo seeding requires NODE_ENV=development, VONIX_DEMO_SEED=1, and loopback Vonix test database/Redis services.",
+    "Demo seeding requires NODE_ENV=development, VONIX_DEMO_SEED=1, and loopback Vonix test database/Redis services (or VONIX_SEED_REMOTE=1 for an explicitly approved remote seed).",
   );
 }
 

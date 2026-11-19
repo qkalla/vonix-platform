@@ -3,14 +3,18 @@ import argon2 from "argon2";
 import { PrismaClient, Role } from "@prisma/client";
 import { createAccountId } from "../src/accountId.js";
 
+const remoteSeedAllowed = process.env.VONIX_SEED_REMOTE === "1";
+const databasePath = new URL(
+  process.env.DATABASE_URL ?? "http://invalid",
+).pathname;
 if (
   process.env.NODE_ENV !== "development" ||
-  !new URL(process.env.DATABASE_URL ?? "http://invalid").pathname.includes(
-    "vonix_test",
-  )
+  (!remoteSeedAllowed && !databasePath.includes("vonix_test"))
 ) {
   throw new Error(
-    "Admin/zone seeding is limited to the isolated development vonix_test database.",
+    remoteSeedAllowed
+      ? "Remote seeding requires NODE_ENV=development and VONIX_SEED_REMOTE=1."
+      : "Admin/zone seeding is limited to the isolated development vonix_test database.",
   );
 }
 

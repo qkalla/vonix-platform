@@ -41,3 +41,11 @@ android/build/
 android/.gradle/
 android/app/build/
 reverse_dna/
+
+reverse_dna/
+*.apk
+
+
+reverse_dna/
+*.apk
+
