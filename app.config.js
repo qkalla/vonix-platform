@@ -53,9 +53,20 @@ const darkSplashImage = isBusiness
   ? "./assets/images/logobuss.jpg"
   : "./assets/images/vonix-splash-dark.png";
 
+// EAS projects are per-app: the customer and business apps have different
+// bundle identifiers and must not share an update channel.
+const VONIX_EAS_PROJECT_ID = "822e5f1f-7088-4e3d-b4c3-ec46bfdcbdec";
+const BUSINESS_EAS_PROJECT_ID = "77bda8d4-e749-4ea1-aab9-946d903b0dbe";
+
 module.exports = {
   ...baseConfig,
+  owner: "vonixllc",
   name: isBusiness ? "Vonix Business" : "Vonix",
+  runtimeVersion: { policy: "appVersion" },
+  updates: {
+    url: `https://u.expo.dev/${isBusiness ? BUSINESS_EAS_PROJECT_ID : VONIX_EAS_PROJECT_ID}`,
+    fallbackToCacheTimeout: 0,
+  },
   slug: isBusiness ? "vonix-business" : baseConfig.slug,
   icon: isBusiness
     ? "./assets/images/logobuss.jpg"
@@ -71,14 +82,6 @@ module.exports = {
     },
   },
   scheme: isBusiness ? "vonix-business" : "vonix",
-  ...(isBusiness
-    ? {
-        updates: {
-          ...(baseConfig.updates ?? {}),
-          fallbackToCacheTimeout: 0,
-        },
-      }
-    : {}),
   ios: {
     ...baseConfig.ios,
     ...(isBusiness
@@ -113,5 +116,10 @@ module.exports = {
   extra: {
     ...baseConfig.extra,
     appVariant: variant,
+    eas: isBusiness
+      ? BUSINESS_EAS_PROJECT_ID
+        ? { projectId: BUSINESS_EAS_PROJECT_ID }
+        : {}
+      : baseConfig.extra?.eas,
   },
 };

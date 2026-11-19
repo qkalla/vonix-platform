@@ -68,11 +68,15 @@
         }
       ],
       "expo-secure-store",
-      "./plugins/withVonixLiveActivities",
-      "expo-speech"
+      "./plugins/withVonixLiveActivities"
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "822e5f1f-7088-4e3d-b4c3-ec46bfdcbdec"
+      }
     }
   }
 }
