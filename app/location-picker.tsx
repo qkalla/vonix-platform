@@ -3,8 +3,10 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   useWindowDimensions,
   View,
@@ -20,6 +22,12 @@ import { Theme } from "@/constants/Theme";
 import { useAppTheme } from "@/services/theme";
 import { useLanguage } from "@/services/language";
 import { reverseGeocode } from "@/services/locationSearch";
+import { getSavedPlaces, type SavedPlace } from "@/services/savedPlaces";
+import {
+  getRecentPlaces,
+  type RecentPlace,
+} from "@/services/recentPlaces";
+import { useCurrentLocation } from "@/hooks/useCurrentLocation";
 import { selectionHaptic } from "@/services/haptics";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "@/store/store";
@@ -55,6 +63,10 @@ export default function LocationPickerScreen() {
   );
   const [resolving, setResolving] = useState(false);
   const [dragPin, setDragPin] = useState(false);
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
+  const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>([]);
+  const { getCurrentLocation, loading: locating } = useCurrentLocation();
+  const searchInputRef = useRef<TextInput>(null);
   const { height: windowHeight } = useWindowDimensions();
   const sequence = useRef(0);
   const dragSequence = useRef(0);
@@ -130,6 +142,48 @@ export default function LocationPickerScreen() {
     });
   };
 
+  React.useEffect(() => {
+    let active = true;
+    void Promise.all([getSavedPlaces(), getRecentPlaces()])
+      .then(([saved, recent]) => {
+        if (!active) return;
+        setSavedPlaces(saved);
+        setRecentPlaces(recent);
+      })
+      .catch((cause: unknown) => {
+        console.warn("Saved and recent places could not be loaded.", cause);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const applyPlace = (place: VonixPlace) => {
+    selectionHaptic();
+    dispatch(target === "origin" ? setOrigin(place) : setDestination(place));
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)");
+  };
+
+  const useMyLocation = async () => {
+    const coordinate = await getCurrentLocation();
+    if (!coordinate) return;
+    let description = t("home.currentLocationLabel");
+    try {
+      description = (await reverseGeocode(coordinate, language)).description;
+    } catch {
+      // Keep the coordinate even if reverse geocoding is unavailable.
+    }
+    const place = { location: coordinate, description };
+    setPin({ coordinate, place });
+    cameraRef.current?.easeTo({
+      center: [coordinate.lng, coordinate.lat],
+      zoom: 17,
+      duration: 600,
+      easing: "ease",
+    });
+  };
+
   const confirmPin = () => {
     if (!pin) return;
     selectionHaptic();
@@ -200,21 +254,117 @@ export default function LocationPickerScreen() {
             <Text style={styles.title}>{t("food.deliveryAddress")}</Text>
           </View>
         </View>
-        <View style={styles.searchCard}>
-          <SearchBar
-            target={target}
-            autoFocus={false}
-            onLocationSelected={() => {
+        <View style={styles.searchRow}>
+          <View style={styles.searchCard}>
+            <SearchBar
+              target={target}
+              autoFocus={false}
+              inputRef={searchInputRef}
+              onLocationSelected={() => {
+                selectionHaptic();
+                if (router.canGoBack()) router.back();
+                else router.replace("/(tabs)");
+              }}
+              onChooseOnMap={enterDragPin}
+              onUseCurrentLocation={() => void useMyLocation()}
+            />
+          </View>
+          <TouchableOpacity
+            accessibilityLabel={t("booking.useCurrentLocation")}
+            accessibilityRole="button"
+            disabled={locating}
+            onPress={() => {
               selectionHaptic();
-              if (router.canGoBack()) router.back();
-              else router.replace("/(tabs)");
+              void useMyLocation();
             }}
-            onChooseOnMap={enterDragPin}
-          />
+            style={styles.locateButton}
+          >
+            {locating ? (
+              <ActivityIndicator size="small" color={Theme.colors.blue} />
+            ) : (
+              <Ionicons
+                name="locate"
+                size={20}
+                color={Theme.colors.blue}
+              />
+            )}
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
 
       <View style={[styles.bottomPanel, { paddingBottom: insets.bottom + 14 }]}>
+        {(savedPlaces.length > 0 || recentPlaces.length > 0) && !pin ? (
+          <View style={styles.savedSection}>
+            <Text style={styles.savedTitle}>{t("home.savedPlaces")}</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.savedRow}
+            >
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => searchInputRef.current?.focus()}
+                style={styles.savedChip}
+              >
+                <Ionicons
+                  name="add-circle-outline"
+                  size={16}
+                  color={Theme.colors.blue}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.savedChipText, { color: Theme.colors.blue }]}
+                >
+                  {t("account.addAddress")}
+                </Text>
+              </TouchableOpacity>
+              {savedPlaces.map((entry) => (
+                <TouchableOpacity
+                  key={`saved-${entry.id}`}
+                  accessibilityRole="button"
+                  onPress={() => applyPlace(entry.place)}
+                  style={styles.savedChip}
+                >
+                  <Ionicons
+                    name="bookmark"
+                    size={14}
+                    color={Theme.colors.muted}
+                  />
+                  <View style={styles.savedChipCopy}>
+                    <Text numberOfLines={1} style={styles.savedChipLabel}>
+                      {entry.label}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.savedChipAddress}>
+                      {entry.place.description}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+              {recentPlaces.slice(0, 4).map((entry) => (
+                <TouchableOpacity
+                  key={`recent-${entry.id}`}
+                  accessibilityRole="button"
+                  onPress={() => applyPlace(entry.place)}
+                  style={styles.savedChip}
+                >
+                  <Ionicons
+                    name="time-outline"
+                    size={14}
+                    color={Theme.colors.muted}
+                  />
+                  <View style={styles.savedChipCopy}>
+                    <Text numberOfLines={1} style={styles.savedChipLabel}>
+                      {entry.label}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.savedChipAddress}>
+                      {entry.place.description}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
         <View style={styles.pinHint}>
           {resolving ? (
             <ActivityIndicator size="small" color={Theme.colors.blue} />
@@ -290,9 +440,15 @@ const styles = StyleSheet.create({
   },
   headerCopy: { flex: 1, gap: 3 },
   title: { color: Theme.colors.text, fontSize: 17, fontWeight: "900" },
-  searchCard: {
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     marginHorizontal: 14,
     marginTop: 12,
+  },
+  searchCard: {
+    flex: 1,
     padding: 8,
     borderRadius: 20,
     backgroundColor: Theme.colors.surface,
@@ -300,6 +456,49 @@ const styles = StyleSheet.create({
     borderColor: Theme.colors.border,
     ...Theme.card,
   },
+  locateButton: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.surface,
+  },
+  savedSection: { gap: 7 },
+  savedTitle: {
+    color: Theme.colors.muted,
+    fontSize: 10,
+    fontWeight: "800",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  savedRow: { gap: 8, paddingRight: 4 },
+  savedChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    maxWidth: 210,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.background,
+  },
+  savedChipCopy: { flexShrink: 1, gap: 1 },
+  savedChipLabel: {
+    color: Theme.colors.text,
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  savedChipAddress: {
+    color: Theme.colors.muted,
+    fontSize: 9,
+    lineHeight: 12,
+  },
+  savedChipText: { fontSize: 11, fontWeight: "800" },
   bottomPanel: {
     position: "absolute",
     zIndex: 2,

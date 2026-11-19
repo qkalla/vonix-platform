@@ -367,7 +367,19 @@ export async function requestRouteQuote(
   deliveryCapacity?: MopedCapacityDetails,
 ): Promise<RouteQuote> {
   validateScheduledPickup(scheduledPickupAt);
-  const quote = await api.post<unknown>("/routes/quote", {
+  // The hosted API can sleep between requests; without a deadline a hung
+  // socket leaves the fare card on "Calculating…" forever.
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error("Route quote request timed out.")),
+    25_000,
+  );
+  const forwardAbort = () => controller.abort(signal.reason);
+  if (signal.aborted) controller.abort(signal.reason);
+  else signal.addEventListener("abort", forwardAbort, { once: true });
+  let quote: unknown;
+  try {
+    quote = await api.post<unknown>("/routes/quote", {
       service,
       origin: origin.location,
       ...(stops.length
@@ -380,8 +392,12 @@ export async function requestRouteQuote(
         : {}),
       ...(scheduledPickupAt ? { scheduledPickupAt } : {}),
     }, {
-      signal,
+      signal: controller.signal,
     });
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", forwardAbort);
+  }
   return parseQuote(quote);
 }
 

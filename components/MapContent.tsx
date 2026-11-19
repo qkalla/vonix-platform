@@ -957,6 +957,42 @@ const MapContent = ({
         accessibilityRole="button"
         onPress={() => {
           selectionHaptic();
+          // Prefer framing the whole route; fall back to live trip focus or
+          // the device location when no route is drawn.
+          const fitPoints =
+            routeCoordinates.length > 1
+              ? routeCoordinates
+              : [origin?.location, destination?.location].filter(
+                  (point): point is Coordinate => Boolean(point),
+                );
+          if (fitPoints.length > 1 && cameraRef.current) {
+            const lngs = fitPoints.map((point) => point.lng);
+            const lats = fitPoints.map((point) => point.lat);
+            const west = Math.min(...lngs);
+            const east = Math.max(...lngs);
+            const south = Math.min(...lats);
+            const north = Math.max(...lats);
+            const minSpan = 0.0001;
+            cameraRef.current.fitBounds(
+              [
+                east - west < minSpan ? west - minSpan / 2 : west,
+                north - south < minSpan ? south - minSpan / 2 : south,
+                east - west < minSpan ? east + minSpan / 2 : east,
+                north - south < minSpan ? north + minSpan / 2 : north,
+              ],
+              {
+                padding: {
+                  top: 90,
+                  right: 60,
+                  bottom: Math.max(140, sheetVisibleHeight + 40),
+                  left: 60,
+                },
+                duration: 700,
+                easing: "ease",
+              },
+            );
+            return;
+          }
           const tripFocus =
             backendTracking.location ??
             booking.driverLocation ??
@@ -984,7 +1020,10 @@ const MapContent = ({
               Alert.alert(t("map.locationUnavailable"), t("map.locationPermission"));
             });
         }}
-        style={styles.centerButton}
+        style={[
+          styles.centerButton,
+          { bottom: Math.max(84, sheetVisibleHeight + 12) },
+        ]}
       >
         <Ionicons name="locate-outline" size={20} color={Theme.colors.text} />
       </TouchableOpacity>
@@ -1107,7 +1146,6 @@ const styles = StyleSheet.create({
   centerButton: {
     position: "absolute",
     right: 14,
-    bottom: 16,
     width: 44,
     height: 44,
     alignItems: "center",
