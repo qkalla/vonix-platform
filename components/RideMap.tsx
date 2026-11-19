@@ -1,0 +1,777 @@
+import { Ionicons } from "@expo/vector-icons";
+import React, { useEffect, useMemo, useRef } from "react";
+import {
+  Alert,
+  type NativeSyntheticEvent,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import {
+  type CameraRef,
+  UserLocation,
+  type ViewStateChangeEvent,
+} from "@maplibre/maplibre-react-native";
+import { useSelector } from "react-redux";
+import { Theme } from "@/constants/Theme";
+import { useLanguage } from "@/services/language";
+import { selectionHaptic } from "@/services/haptics";
+import { useMapLocation } from "@/hooks/useMapLocation";
+import { useAppTheme } from "@/services/theme";
+import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
+import { VonixMap } from "@/components/map/VonixMap";
+import { VonixRoute } from "@/components/map/VonixRoute";
+import { DriverStaleBadge } from "@/components/DriverStaleBadge";
+import { useOSRMRoute } from "@/hooks/useOSRMRoute";
+import { useDriverLocation } from "@/hooks/useDriverLocation";
+import {
+  getNavigationProgress,
+  snapToOSRMRoad,
+} from "@/services/mapRouting";
+import { bearingBetween } from "@/services/vehicleMotion";
+import {
+  selectBooking,
+  selectCargoVehicleClass,
+  selectDestination,
+  selectOrigin,
+  selectRouteStops,
+  selectQuote,
+  selectService,
+} from "@/store/vonixSlices";
+import type { Coordinate } from "@/type";
+
+type Props = {
+  onMapPress?: (coordinate: Coordinate) => void;
+  showsUserLocation?: boolean;
+  showMetrics?: boolean;
+  pickupEtaMinutes?: number;
+  deliveryPins?: boolean;
+  bottomPadding?: number;
+  onMapInteractionChange?: (interacting: boolean) => void;
+  mapInteracting?: boolean;
+  forceDarkMap?: boolean;
+  pinpoint?: { focus?: Coordinate } | null;
+  onMapCenterChange?: (coordinate: Coordinate) => void;
+  cameraFocus?: { location: Coordinate; key: string } | null;
+};
+
+const amd = (amount: number) =>
+  new Intl.NumberFormat("hy-AM", {
+    style: "currency",
+    currency: "AMD",
+    maximumFractionDigits: 0,
+  }).format(amount);
+
+function formatMetricDistance(meters: number): string {
+  return meters >= 1_000
+    ? `${(meters / 1_000).toFixed(1)} km`
+    : `${Math.round(meters)} m`;
+}
+
+function routeBearingAt(
+  location: Coordinate | null,
+  coordinates: Coordinate[],
+): number | undefined {
+  if (!location || coordinates.length < 2) return undefined;
+  let closestIndex = 0;
+  let closestDistance = Number.POSITIVE_INFINITY;
+  coordinates.forEach((point, index) => {
+    const distance =
+      (point.lat - location.lat) ** 2 + (point.lng - location.lng) ** 2;
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestIndex = index;
+    }
+  });
+  const startIndex = Math.min(closestIndex, coordinates.length - 2);
+  const from = coordinates[startIndex];
+  const to = coordinates[startIndex + 1];
+  return from && to ? bearingBetween(from, to) : undefined;
+}
+
+export function RideMap({
+  onMapPress,
+  showsUserLocation = false,
+  showMetrics = true,
+  pickupEtaMinutes,
+  deliveryPins = false,
+  bottomPadding = 90,
+  onMapInteractionChange,
+  mapInteracting = false,
+  forceDarkMap = false,
+  pinpoint = null,
+  onMapCenterChange,
+  cameraFocus = null,
+}: Props) {
+  const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const topMapPadding = showMetrics ? 168 : 110;
+  const bottomMapPadding = Math.max(90, bottomPadding + 20);
+  const { location, locate } = useMapLocation();
+  const cameraRef = useRef<CameraRef>(null);
+  const [mapLoaded, setMapLoaded] = React.useState(false);
+  const lastViewportKey = useRef("");
+  const centeredOnDevice = useRef(false);
+  const origin = useSelector(selectOrigin);
+  const destination = useSelector(selectDestination);
+  const stops = useSelector(selectRouteStops);
+  const quote = useSelector(selectQuote);
+  const service = useSelector(selectService);
+  const booking = useSelector(selectBooking);
+  const cargoVehicleClass = useSelector(selectCargoVehicleClass);
+  const liveTracking = useDriverLocation(booking.requestId);
+  const assignedServiceTier = booking.driver?.serviceTier;
+  const liveTrackingService = assignedServiceTier
+    ? assignedServiceTier === "CARGO"
+      ? "cargo"
+      : ["MOPED_EXPRESS", "FOOD_DELIVERY", "GROCERY", "PHARMACY"].includes(
+            assignedServiceTier,
+          )
+        ? "moped"
+        : "taxi"
+    : service;
+  const [routeOriginState, setRouteOriginState] = React.useState<{
+    requestId: string | null;
+    location: Coordinate | null;
+    rematchGeneration: number;
+  }>({ requestId: null, location: null, rematchGeneration: 0 });
+  const routeOrigin =
+    routeOriginState.requestId === booking.requestId &&
+    routeOriginState.rematchGeneration === booking.rematchGeneration
+      ? routeOriginState.location
+      : null;
+  const liveTrip = Boolean(
+    booking.requestId &&
+      booking.driver &&
+      booking.requestStatus &&
+      booking.requestStatus !== "matching",
+  );
+  const routeDestination =
+    booking.requestStatus === "in_progress" ? destination?.location : origin?.location;
+  const driverRoute = useOSRMRoute(
+    liveTrackingService,
+    routeOrigin,
+    liveTrip ? routeDestination ?? null : null,
+  );
+  const driverRouteProgress = useMemo(
+    () =>
+      driverRoute && liveTracking.routeLocation
+        ? getNavigationProgress(driverRoute, liveTracking.routeLocation)
+        : null,
+    [driverRoute, liveTracking.routeLocation],
+  );
+  const pinpointActive = pinpoint !== null;
+  const interactionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mapGestureActive = useRef(false);
+  const snapSequence = useRef(0);
+  const pinpointCameraApplied = useRef(false);
+  const appliedCameraFocus = useRef("");
+  const mapStops = useMemo(
+    () => stops.flatMap((stop) => stop ? [stop.location] : []),
+    [stops],
+  );
+  const hasIncompleteStop = stops.some((stop) => stop === null);
+  useEffect(() => {
+    if (!liveTracking.routeLocation || !booking.requestId) return;
+    const requestId = booking.requestId;
+    if (
+      routeOriginState.requestId === requestId &&
+      routeOriginState.rematchGeneration === booking.rematchGeneration &&
+      routeOriginState.location
+    ) {
+      return;
+    }
+    const location = liveTracking.routeLocation;
+    const timer = setTimeout(() => {
+      setRouteOriginState((current) =>
+        current.requestId === requestId &&
+        current.rematchGeneration === booking.rematchGeneration &&
+        current.location
+          ? current
+          : {
+              requestId,
+              location,
+              rematchGeneration: booking.rematchGeneration,
+            },
+      );
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [
+    booking.requestId,
+    booking.rematchGeneration,
+    liveTracking.routeLocation,
+    routeOriginState.location,
+    routeOriginState.requestId,
+    routeOriginState.rematchGeneration,
+  ]);
+  const osrmRoute = useOSRMRoute(
+    service,
+    hasIncompleteStop ? null : origin?.location ?? null,
+    hasIncompleteStop ? null : destination?.location ?? null,
+    mapStops,
+  );
+
+  const selectSnappedPoint = async (coordinate: Coordinate) => {
+    if (!onMapPress) return;
+    const sequence = ++snapSequence.current;
+    let point = coordinate;
+    try {
+      point = await snapToOSRMRoad(service, coordinate);
+    } catch (cause) {
+      console.error("Could not snap the selected map point to a road.", cause);
+    }
+    if (sequence === snapSequence.current) onMapPress(point);
+  };
+
+  useEffect(
+    () => () => {
+      if (interactionTimer.current) clearTimeout(interactionTimer.current);
+    },
+    [],
+  );
+
+  const beginMapInteraction = () => {
+    snapSequence.current += 1;
+    mapGestureActive.current = true;
+    onMapInteractionChange?.(true);
+    if (interactionTimer.current) clearTimeout(interactionTimer.current);
+    interactionTimer.current = setTimeout(() => {
+      interactionTimer.current = null;
+      mapGestureActive.current = false;
+      onMapInteractionChange?.(false);
+    }, 900);
+  };
+
+  useEffect(() => {
+    if (mapInteracting) return;
+    const camera = cameraRef.current;
+    if (!camera || !mapLoaded) return;
+    if (pinpointActive) {
+      lastViewportKey.current = "";
+      return;
+    }
+    const points: Coordinate[] = [
+      ...(origin
+        ? [origin.location]
+        : []),
+        ...stops.flatMap((stop) => stop ? [stop.location] : []),
+        ...(destination
+          ? [destination.location]
+          : []),
+        ...(booking.requestId
+          ? []
+          : quote?.route ?? osrmRoute?.coordinates ?? []),
+    ];
+    const viewportKey = points
+      .map(({ lat, lng }) => `${lat},${lng}`)
+      .join("|") +
+      `|top:${topMapPadding}|bottom:${Math.round(bottomMapPadding)}`;
+    if (viewportKey && viewportKey === lastViewportKey.current) return;
+    if (points.length > 1) {
+      camera.fitBounds(
+        [
+          Math.min(...points.map((point) => point.lng)),
+          Math.min(...points.map((point) => point.lat)),
+          Math.max(...points.map((point) => point.lng)),
+          Math.max(...points.map((point) => point.lat)),
+        ],
+        {
+          padding: {
+            top: topMapPadding,
+            right: 55,
+            bottom: bottomMapPadding,
+            left: 55,
+          },
+          duration: 800,
+          easing: "ease",
+        },
+      );
+      lastViewportKey.current = viewportKey;
+    } else if (points.length === 1) {
+      const coveredHeight = Math.max(0, bottomMapPadding - 90);
+      camera.easeTo({
+        center: [
+          points[0].lng,
+          points[0].lat -
+            (0.014 * coveredHeight) / Math.max(1, windowHeight * 2),
+        ],
+        zoom: 16.5,
+        duration: 550,
+        easing: "ease",
+      });
+      lastViewportKey.current = viewportKey;
+    } else if (location && !centeredOnDevice.current) {
+      camera.easeTo({
+        center: [location.lng, location.lat],
+        zoom: 14,
+        duration: 600,
+        easing: "ease",
+      });
+      centeredOnDevice.current = true;
+    }
+  }, [
+    booking.requestId,
+    bottomMapPadding,
+    destination,
+    location,
+    mapInteracting,
+    mapLoaded,
+    origin,
+    osrmRoute,
+    quote,
+    stops,
+    topMapPadding,
+    windowHeight,
+    pinpointActive,
+  ]);
+
+  useEffect(() => {
+    if (!pinpoint) {
+      pinpointCameraApplied.current = false;
+      return;
+    }
+    if (pinpointCameraApplied.current || !mapLoaded) return;
+    const point = pinpoint.focus ?? location;
+    if (!point) return;
+    pinpointCameraApplied.current = true;
+    cameraRef.current?.easeTo({
+      center: [point.lng, point.lat],
+      zoom: 17,
+      pitch: 0,
+      duration: 650,
+      easing: "ease",
+    });
+  }, [location, mapLoaded, pinpoint]);
+
+  useEffect(() => {
+    if (!cameraFocus || !mapLoaded || mapInteracting) return;
+    if (cameraFocus.key === appliedCameraFocus.current) return;
+    appliedCameraFocus.current = cameraFocus.key;
+    cameraRef.current?.easeTo({
+      center: [cameraFocus.location.lng, cameraFocus.location.lat],
+      zoom: 16.6,
+      duration: 700,
+      easing: "ease",
+    });
+  }, [cameraFocus, mapInteracting, mapLoaded]);
+
+  const isSearchingForDriver = Boolean(
+    booking.requestId && booking.requestStatus === "matching",
+  );
+  const routeCoordinates = booking.requestId
+    ? liveTrip && !isSearchingForDriver
+      ? driverRoute?.coordinates ?? []
+      : []
+    : stops.length > 0
+      ? quote?.route ?? osrmRoute?.coordinates ?? []
+      : osrmRoute?.coordinates ?? quote?.route ?? [];
+  const liveDriverCoordinate =
+    booking.requestId && !booking.driver
+      ? null
+      : liveTracking.location ?? booking.driverLocation;
+  const liveDriverHeading = useMemo(
+    () =>
+      liveTracking.heading ??
+      routeBearingAt(
+        liveTracking.routeLocation ?? booking.driverLocation ?? null,
+        driverRoute?.coordinates ?? [],
+      ) ??
+      0,
+    [
+      booking.driverLocation,
+      driverRoute,
+      liveTracking.heading,
+      liveTracking.routeLocation,
+    ],
+  );
+  const fitPoints = useMemo(
+    () => [
+      ...(origin ? [origin.location] : []),
+      ...stops.flatMap((stop) => (stop ? [stop.location] : [])),
+      ...(destination ? [destination.location] : []),
+    ],
+    [destination, origin, stops],
+  );
+  const fitEntireRoute = () => {
+    const boundsPoints = [...fitPoints, ...routeCoordinates];
+    if (boundsPoints.length < 2) return;
+    let west = Math.min(...boundsPoints.map((point) => point.lng));
+    let south = Math.min(...boundsPoints.map((point) => point.lat));
+    let east = Math.max(...boundsPoints.map((point) => point.lng));
+    let north = Math.max(...boundsPoints.map((point) => point.lat));
+    if (east - west < 0.0001) {
+      west -= 0.0001;
+      east += 0.0001;
+    }
+    if (north - south < 0.0001) {
+      south -= 0.0001;
+      north += 0.0001;
+    }
+    cameraRef.current?.fitBounds([west, south, east, north], {
+      padding: {
+        top: topMapPadding,
+        right: 55,
+        bottom: bottomMapPadding,
+        left: 55,
+      },
+      duration: 800,
+      easing: "ease",
+    });
+  };
+  const durationMinutes = quote
+    ? Math.max(1, Math.ceil(quote.durationSeconds / 60))
+    : null;
+  const trafficDelayMinutes =
+    quote?.trafficDelaySeconds === undefined
+      ? null
+      : Math.max(0, Math.ceil(quote.trafficDelaySeconds / 60));
+
+  return (
+    <View style={styles.container}>
+      <VonixMap
+        cameraRef={cameraRef}
+        darkMode={forceDarkMap || darkMode}
+        onPress={(coordinate) => {
+          if (pinpointActive || !onMapPress || booking.requestId) return;
+          selectionHaptic();
+          void selectSnappedPoint(coordinate);
+        }}
+        onLongPress={(coordinate) => {
+          if (pinpointActive || !onMapPress || booking.requestId) return;
+          selectionHaptic();
+          void selectSnappedPoint(coordinate);
+        }}
+        onRegionIsChanging={(event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
+          if (pinpointActive && event.nativeEvent.userInteraction) {
+            const [lng, lat] = event.nativeEvent.center;
+            onMapCenterChange?.({ lat, lng });
+          }
+          if (event.nativeEvent.userInteraction) beginMapInteraction();
+        }}
+        onRegionDidChange={(event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
+          if (pinpointActive) {
+            const [lng, lat] = event.nativeEvent.center;
+            onMapCenterChange?.({ lat, lng });
+          }
+          if (!event.nativeEvent.userInteraction && !mapGestureActive.current) return;
+          mapGestureActive.current = false;
+          if (interactionTimer.current) clearTimeout(interactionTimer.current);
+          interactionTimer.current = setTimeout(() => {
+            interactionTimer.current = null;
+            onMapInteractionChange?.(false);
+          }, 180);
+        }}
+        onDidFinishRenderingMapFully={() => {
+          setMapLoaded(true);
+          if (origin || destination || !location || centeredOnDevice.current) return;
+          cameraRef.current?.easeTo({
+            center: [location.lng, location.lat],
+            zoom: 14,
+            duration: 600,
+            easing: "ease",
+          });
+          centeredOnDevice.current = true;
+        }}
+        style={StyleSheet.absoluteFill}
+      >
+        {showsUserLocation && location ? <UserLocation /> : null}
+        {origin ? (
+          <Smooth3DVehicleMarker
+            category="package"
+            coordinate={origin.location}
+            service={service}
+            title={t(deliveryPins ? "map.senderPin" : "map.pickup")}
+            description={origin.description}
+            deadReckoning={false}
+          />
+        ) : null}
+        {stops.map((stop, index) => stop ? (
+          <Smooth3DVehicleMarker
+            key={`ride-stop-${index}`}
+            category="stop"
+            coordinate={stop.location}
+            title={`${t("booking.stop")} ${index + 1}`}
+            description={stop.description}
+            deadReckoning={false}
+          />
+        ) : null)}
+        {destination ? (
+          <Smooth3DVehicleMarker
+            category="flag"
+            coordinate={destination.location}
+            title={t(deliveryPins ? "map.recipientPin" : "map.destination")}
+            description={destination.description}
+            deadReckoning={false}
+          />
+        ) : null}
+        {routeCoordinates.length > 1 ? (
+          <VonixRoute coordinates={routeCoordinates} />
+        ) : null}
+        {liveDriverCoordinate ? (
+          <Smooth3DVehicleMarker
+            coordinate={liveDriverCoordinate}
+            service={liveTrackingService}
+            serviceTier={booking.driver?.serviceTier}
+            cargoVehicleClass={cargoVehicleClass}
+            title={booking.driver?.name ?? t("map.driver")}
+            description={booking.driver?.vehicle}
+            heading={liveDriverHeading}
+          />
+        ) : null}
+      </VonixMap>
+      {fitPoints.length > 1 ? (
+        <TouchableOpacity
+          accessibilityLabel={t("map.fitRoute")}
+          accessibilityRole="button"
+          onPress={() => {
+            selectionHaptic();
+            fitEntireRoute();
+          }}
+          style={[
+            styles.fitButton,
+            forceDarkMap && {
+              backgroundColor: Theme.search.surface,
+              borderColor: Theme.search.border,
+            },
+          ]}
+        >
+          <Ionicons
+            name="git-branch-outline"
+            size={19}
+            color={forceDarkMap ? Theme.search.text : Theme.colors.text}
+          />
+        </TouchableOpacity>
+      ) : null}
+      <TouchableOpacity
+        accessibilityLabel={t("map.recenter")}
+        accessibilityRole="button"
+        onPress={() => {
+          selectionHaptic();
+          const tripFocus =
+            liveTracking.location ??
+            booking.driverLocation ??
+            (booking.requestStatus === "in_progress"
+              ? destination?.location
+              : origin?.location);
+          void (tripFocus ? Promise.resolve(tripFocus) : locate())
+            .then((point) => {
+              if (!point) {
+                Alert.alert(
+                  t("map.locationUnavailable"),
+                  t("map.locationPermission"),
+                );
+                return;
+              }
+              cameraRef.current?.easeTo({
+                center: [point.lng, point.lat],
+                zoom: 15.5,
+                duration: 500,
+                easing: "ease",
+              });
+            })
+            .catch((cause: unknown) => {
+              console.error("Could not center the map on device location.", cause);
+              Alert.alert(t("map.locationUnavailable"), t("map.locationPermission"));
+            });
+        }}
+        style={[
+          styles.centerButton,
+          forceDarkMap && {
+            backgroundColor: Theme.search.surface,
+            borderColor: Theme.search.border,
+          },
+        ]}
+      >
+        <Ionicons
+          name="locate-outline"
+          size={20}
+          color={forceDarkMap ? Theme.search.text : Theme.colors.text}
+        />
+      </TouchableOpacity>
+      {liveTrip && liveTracking.driverLocationStale ? (
+        <View style={styles.staleBadgeWrap} pointerEvents="none">
+          <DriverStaleBadge dark={forceDarkMap} />
+        </View>
+      ) : null}
+      {showMetrics && (liveTrip ? Boolean(driverRoute) : Boolean(quote)) ? (
+        <View
+          accessibilityLabel={t("map.metrics")}
+          style={[
+            styles.metrics,
+            forceDarkMap && {
+              backgroundColor: Theme.search.surface,
+              borderColor: Theme.search.border,
+            },
+          ]}
+        >
+          <View style={styles.metric}>
+            <Text
+              style={[
+                styles.metricValue,
+                forceDarkMap && { color: Theme.search.text },
+              ]}
+            >
+              {liveTrip && driverRoute
+                ? `${formatMetricDistance(
+                    driverRouteProgress?.remainingDistanceMeters ??
+                      driverRoute.distanceMeters,
+                  )} remaining`
+                : `${((quote?.distanceMeters ?? 0) / 1_000).toFixed(1)} km`}
+            </Text>
+            <Text
+              style={[
+                styles.metricLabel,
+                forceDarkMap && { color: Theme.search.muted },
+              ]}
+            >
+              {t("map.distance")}
+            </Text>
+          </View>
+          <View style={styles.metricDivider} />
+          <View style={styles.metric}>
+            <Text
+              style={[
+                styles.metricValue,
+                forceDarkMap && { color: Theme.search.text },
+              ]}
+            >
+              {liveTrip && driverRoute
+                ? `~${Math.max(
+                    1,
+                    Math.ceil(
+                      (driverRouteProgress?.remainingDurationSeconds ??
+                        driverRoute.durationSeconds) / 60,
+                    ),
+                  )} min`
+                : `~${durationMinutes} min`}
+            </Text>
+            <Text
+              style={[
+                styles.metricLabel,
+                forceDarkMap && { color: Theme.search.muted },
+              ]}
+            >
+              {liveTrip
+                ? "Driver route"
+                : trafficDelayMinutes === null
+                  ? t("map.routeTime")
+                  : `${t("map.traffic")} +${trafficDelayMinutes} min`}
+            </Text>
+          </View>
+          <View style={styles.metricDivider} />
+          <View style={styles.metric}>
+            <Text
+              style={[
+                styles.metricValue,
+                forceDarkMap && { color: Theme.search.text },
+              ]}
+            >
+              {quote ? `${quote.estimatedFare ? "≈ " : ""}${amd(quote.fareAmd)}` : "—"}
+            </Text>
+            <Text
+              style={[
+                styles.metricLabel,
+                forceDarkMap && { color: Theme.search.muted },
+              ]}
+            >
+              {t("map.liveFare")}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, overflow: "hidden" },
+  centerButton: {
+    position: "absolute",
+    right: 14,
+    bottom: 18,
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: "transparent",
+    backgroundColor: Theme.colors.white,
+    ...Theme.card,
+  },
+  fitButton: {
+    position: "absolute",
+    right: 14,
+    top: 18,
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: "transparent",
+    backgroundColor: Theme.colors.white,
+    ...Theme.card,
+  },
+  pinGroup: { alignItems: "center", gap: 4 },
+  pin: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: Theme.colors.border,
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+    elevation: 4,
+  },
+  pickupPin: { backgroundColor: Theme.colors.blue },
+  destinationPin: { backgroundColor: Theme.colors.amber },
+  callout: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: Theme.colors.white,
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.14,
+    shadowRadius: 5,
+    elevation: 3,
+  },
+  calloutText: { color: Theme.colors.text, fontSize: 9, fontWeight: "800" },
+  calloutDetail: { color: Theme.colors.text, fontSize: 12, lineHeight: 19 },
+  staleBadgeWrap: {
+    position: "absolute",
+    top: 64,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  metrics: {
+    position: "absolute",
+    top: 92,
+    left: 14,
+    right: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+    paddingVertical: 10,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.surface,
+    ...Theme.card,
+  },
+  metric: { alignItems: "center", gap: 2 },
+  metricValue: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
+  metricLabel: { color: Theme.colors.muted, fontSize: 9, fontWeight: "600" },
+  metricDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 28,
+    backgroundColor: Theme.colors.border,
+  },
+});

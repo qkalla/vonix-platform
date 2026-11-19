@@ -1,0 +1,35 @@
+# Render.com Blueprint — Vonix API (free tier, Frankfurt region).
+# Create the services in the Render dashboard from this file, then set the
+# `sync: false` env vars to real secrets — they are never committed.
+services:
+  - type: web
+    name: vonix-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health/live
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "4000"
+      - key: DATABASE_URL
+        sync: false # Neon production branch pooled URL (sslmode=require)
+      - key: REDIS_URL
+        sync: false # Upstash rediss:// URL (Frankfurt eu-central-1)
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: OPENWEATHER_API_KEY
+        sync: false
+      - key: TRAFFIC_API_KEY
+        sync: false
+      - key: TRAFFIC_PROVIDER_URL
+        value: https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json?point={lat},{lon}&key={key}

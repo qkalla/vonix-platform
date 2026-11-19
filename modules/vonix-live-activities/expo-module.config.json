@@ -1,0 +1,16 @@
+{
+  "platforms": [
+    "apple",
+    "android"
+  ],
+  "apple": {
+    "modules": [
+      "VonixLiveActivitiesModule"
+    ]
+  },
+  "android": {
+    "modules": [
+      "am.vonix.liveactivities.VonixLiveActivitiesModule"
+    ]
+  }
+}

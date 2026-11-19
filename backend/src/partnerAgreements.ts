@@ -1,0 +1,1 @@
+export const PARTNER_AGREEMENT_VERSION = "2026-11-06-v1";

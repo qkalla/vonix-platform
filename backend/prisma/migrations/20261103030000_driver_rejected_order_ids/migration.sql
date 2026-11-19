@@ -1,0 +1,2 @@
+ALTER TABLE "Order"
+ADD COLUMN "rejectedDriverIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

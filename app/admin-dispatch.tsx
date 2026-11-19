@@ -1,0 +1,679 @@
+import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import { Marker } from "@maplibre/maplibre-react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { VonixMap } from "@/components/map/VonixMap";
+import { Theme } from "@/constants/Theme";
+import { api } from "@/services/api";
+import { useAppTheme } from "@/services/theme";
+
+type AdminCoordinate = number | string | null;
+type AdminDriver = {
+  id: string;
+  vehicleType: string | null;
+  serviceTier: string | null;
+  latitude: AdminCoordinate;
+  longitude: AdminCoordinate;
+  cashDebtAmd: number;
+  isVerified: boolean;
+  dispatchBlockedUntil: string | null;
+  user: { firstName: string; lastName: string };
+};
+type AdminOrder = {
+  id: string;
+  type: string;
+  serviceTier: string | null;
+  status: string;
+  isOnHold: boolean;
+  paymentMethod: string;
+  fareAmd: number;
+  pickupLabel: string;
+  pickupLatitude: AdminCoordinate;
+  pickupLongitude: AdminCoordinate;
+  dropoffLabel: string;
+  dropoffLatitude: AdminCoordinate;
+  dropoffLongitude: AdminCoordinate;
+  createdAt: string;
+  driver: {
+    id: string;
+    latitude: AdminCoordinate;
+    longitude: AdminCoordinate;
+    vehicleType: string | null;
+    user: { firstName: string; lastName: string };
+  } | null;
+  customer: { id: string; firstName: string; lastName: string };
+  merchant: { id: string; businessName: string; acceptsOrders: boolean } | null;
+};
+type AdminOverview = {
+  orders: AdminOrder[];
+  drivers: AdminDriver[];
+  merchants: {
+    id: string;
+    businessName: string;
+    category: string;
+    branches: {
+      id: string;
+      latitude: AdminCoordinate;
+      longitude: AdminCoordinate;
+      address: string;
+    }[];
+  }[];
+  generatedAt: string;
+};
+type SupportTicket = {
+  id: string;
+  subject: string;
+  message: string;
+  status: "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
+  customer: { firstName: string; lastName: string };
+  order: { id: string; status: string; type: string } | null;
+};
+
+const REFRESH_INTERVAL_MS = 15_000;
+const numberValue = (value: AdminCoordinate) =>
+  value === null ? null : Number(value);
+const formatAmd = (value: number) =>
+  `${new Intl.NumberFormat("hy-AM", { maximumFractionDigits: 0 }).format(value)} ֏`;
+const displayName = (firstName: string, lastName: string) =>
+  `${firstName} ${lastName}`;
+
+export default function AdminDispatchScreen() {
+  const { darkMode } = useAppTheme();
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [selectedOrderId, setSelectedOrderId] = useState("");
+  const [selectedDriverId, setSelectedDriverId] = useState("");
+  const [reason, setReason] = useState("");
+  const [settlementAmount, setSettlementAmount] = useState("");
+  const [settlementReference, setSettlementReference] = useState("");
+  const [verificationNote, setVerificationNote] = useState("");
+  const [unblockReason, setUnblockReason] = useState("");
+  const [resolutionNote, setResolutionNote] = useState("");
+  const [customerId, setCustomerId] = useState("");
+  const [compensationCoins, setCompensationCoins] = useState("");
+  const [compensationReason, setCompensationReason] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+
+  const load = useCallback(async () => {
+    if (inFlight.current) {
+      setRefreshing(false);
+      return;
+    }
+    inFlight.current = true;
+    try {
+      const [nextOverview, ticketResult] = await Promise.all([
+        api.get<AdminOverview>("/dispatch/admin/overview"),
+        api.get<{ tickets: SupportTicket[] }>("/dispatch/admin/tickets"),
+      ]);
+      setOverview(nextOverview);
+      setTickets(ticketResult.tickets);
+      setError("");
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not load the dispatch center.",
+      );
+    } finally {
+      inFlight.current = false;
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(load);
+    const timer = setInterval(() => void load(), REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  const runAction = async (
+    key: string,
+    action: () => Promise<unknown>,
+    successMessage: string,
+  ) => {
+    setBusy(key);
+    setError("");
+    try {
+      await action();
+      Alert.alert("Dispatch center", successMessage);
+      await load();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "The dispatch action could not be completed.",
+      );
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const reassignOrder = () => {
+    if (!selectedOrderId || !selectedDriverId || reason.trim().length < 5) {
+      setError("Select an order and driver, then enter a reason of at least five characters.");
+      return;
+    }
+    void runAction(
+      "reassign",
+      () =>
+        api.post("/dispatch/admin/orders/reassign", {
+          orderId: selectedOrderId,
+          driverProfileId: selectedDriverId,
+          reason: reason.trim(),
+        }),
+      "The order was reassigned and the new courier was notified.",
+    );
+  };
+
+  const recordCashSettlement = (driver: AdminDriver) => {
+    const amountAmd = Number(settlementAmount);
+    if (
+      !Number.isSafeInteger(amountAmd) ||
+      amountAmd <= 0 ||
+      settlementReference.trim().length < 6 ||
+      verificationNote.trim().length < 5
+    ) {
+      setError("Enter a valid amount, verified receipt reference, and verification note.");
+      return;
+    }
+    Alert.alert(
+      "Confirm verified payment",
+      `Record ${formatAmd(amountAmd)} as manually verified for ${displayName(driver.user.firstName, driver.user.lastName)}?`,
+      [
+        { text: "Keep pending", style: "cancel" },
+        {
+          text: "Record settlement",
+          onPress: () => {
+            void runAction(
+              `settlement:${driver.id}`,
+              () =>
+                api.post(
+                  `/dispatch/admin/drivers/${encodeURIComponent(driver.id)}/cash-settlements`,
+                  {
+                    amountAmd,
+                    verifiedReceiptReference: settlementReference.trim(),
+                    verificationNote: verificationNote.trim(),
+                  },
+                ),
+              "The verified settlement was recorded.",
+            );
+          },
+        },
+      ],
+    );
+  };
+
+  const creditCompensation = () => {
+    const amountCoins = Number(compensationCoins);
+    if (
+      !customerId.trim() ||
+      !Number.isSafeInteger(amountCoins) ||
+      amountCoins <= 0 ||
+      compensationReason.trim().length < 5
+    ) {
+      setError("Enter a customer ID, a positive coin amount, and a reason.");
+      return;
+    }
+    void runAction(
+      "compensation",
+      () =>
+        api.post("/dispatch/admin/customers/compensation", {
+          customerId: customerId.trim(),
+          amountCoins,
+          reason: compensationReason.trim(),
+        }),
+      "The Vonix Coin compensation was credited.",
+    );
+  };
+
+  const updateTicket = (ticketId: string, status: SupportTicket["status"]) => {
+    if (status === "RESOLVED" && resolutionNote.trim().length < 5) {
+      setError("Enter a resolution note of at least five characters before resolving.");
+      return;
+    }
+    void runAction(
+      `ticket:${ticketId}`,
+      () =>
+        api.patch(`/dispatch/admin/tickets/${encodeURIComponent(ticketId)}`, {
+          status,
+          ...(status === "RESOLVED" ? { resolution: resolutionNote.trim() } : {}),
+        }),
+      `Support ticket marked ${status.toLowerCase().replace("_", " ")}.`,
+    );
+  };
+
+  const unblockDriver = (driver: AdminDriver) => {
+    if (unblockReason.trim().length < 5) {
+      setError("Enter a reason of at least five characters before unblocking a driver.");
+      return;
+    }
+    void runAction(
+      `unblock:${driver.id}`,
+      () =>
+        api.post(
+          `/dispatch/admin/drivers/${encodeURIComponent(driver.id)}/unblock`,
+          { reason: unblockReason.trim() },
+        ),
+      "The suspension override was recorded. Cash debt restrictions still apply.",
+    );
+  };
+
+  const point = (latitude: AdminCoordinate, longitude: AdminCoordinate) => {
+    const lat = numberValue(latitude);
+    const lng = numberValue(longitude);
+    return lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)
+      ? { lat, lng }
+      : null;
+  };
+  const background = darkMode ? "#0A0A0A" : "#F7F9FC";
+  const card = darkMode ? "#121212" : "#FFFFFF";
+  const foreground = darkMode ? "#FFFFFF" : "#0F172A";
+  const muted = darkMode ? "#A1A1AA" : "#64748B";
+
+  if (loading) {
+    return (
+      <SafeAreaView style={[styles.center, { backgroundColor: background }]}>
+        <ActivityIndicator color={Theme.colors.blue} size="large" />
+        <Text style={[styles.loadingText, { color: muted }]}>Loading dispatch center…</Text>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: background }]}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            tintColor={Theme.colors.blue}
+            onRefresh={() => {
+              setRefreshing(true);
+              void load();
+            }}
+          />
+        }
+      >
+        <View style={styles.header}>
+          <View>
+            <Text style={[styles.title, { color: foreground }]}>Dispatch center</Text>
+          </View>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Open partner verification queue"
+              onPress={() => router.push("/admin-verification")}
+              style={[styles.refreshButton, { backgroundColor: card }]}
+            >
+              <Ionicons name="shield-checkmark" size={20} color={Theme.colors.blue} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Refresh dispatch data"
+              onPress={() => {
+                setRefreshing(true);
+                void load();
+              }}
+              style={[styles.refreshButton, { backgroundColor: card }]}
+            >
+              <Ionicons name="refresh" size={20} color={Theme.colors.blue} />
+            </TouchableOpacity>
+          </View>
+        </View>
+        {error ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : null}
+        {!overview ? (
+          <View style={[styles.card, { backgroundColor: card }]}>
+            <Text style={[styles.body, { color: foreground }]}>
+              Administrator data is unavailable. Sign in with an administrator account and retry.
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View style={styles.metrics}>
+              <MetricCard label="Active orders" value={overview.orders.length} card={card} foreground={foreground} muted={muted} />
+              <MetricCard label="Online drivers" value={overview.drivers.length} card={card} foreground={foreground} muted={muted} />
+              <MetricCard label="Open tickets" value={tickets.filter((ticket) => ticket.status === "OPEN").length} card={card} foreground={foreground} muted={muted} />
+            </View>
+
+            <View style={[styles.mapCard, { backgroundColor: card }]}>
+              <View style={styles.sectionHeading}>
+                <Text style={[styles.sectionTitle, { color: foreground }]}>Yerevan live fleet</Text>
+                <Text style={[styles.muted, { color: muted }]}>Refreshes every 15 seconds</Text>
+              </View>
+              <View style={styles.map}>
+                <VonixMap darkMode={darkMode} initialCenter={{ lat: 40.1792, lng: 44.5151 }} initialZoom={12.5} style={StyleSheet.absoluteFill}>
+                  {overview.drivers.map((driver) => {
+                    const coordinate = point(driver.latitude, driver.longitude);
+                    return coordinate ? (
+                      <Marker key={`driver-${driver.id}`} id={`driver-${driver.id}`} lngLat={[coordinate.lng, coordinate.lat]} anchor="center">
+                        <View style={[styles.driverMarker, darkMode && styles.darkMarkerOutline]}>
+                          <Ionicons name={driver.vehicleType === "CAR" ? "car" : driver.vehicleType === "VAN" || driver.vehicleType === "TRUCK" ? "cube" : "bicycle"} size={14} color="#FFFFFF" />
+                        </View>
+                      </Marker>
+                    ) : null;
+                  })}
+                  {overview.orders.map((order) => {
+                    const coordinate = order.driver
+                      ? point(order.driver.latitude, order.driver.longitude)
+                      : point(order.pickupLatitude, order.pickupLongitude);
+                    return coordinate ? (
+                      <Marker key={`order-${order.id}`} id={`order-${order.id}`} lngLat={[coordinate.lng, coordinate.lat]} anchor="center">
+                        <View style={[styles.orderMarker, darkMode && styles.darkMarkerOutline]}>
+                          <Ionicons name="navigate" size={12} color="#FFFFFF" />
+                        </View>
+                      </Marker>
+                    ) : null;
+                  })}
+                  {overview.merchants.flatMap((merchant) =>
+                    merchant.branches.map((branch) => {
+                      const coordinate = point(branch.latitude, branch.longitude);
+                      return coordinate ? (
+                        <Marker key={`merchant-${branch.id}`} id={`merchant-${branch.id}`} lngLat={[coordinate.lng, coordinate.lat]} anchor="center">
+                          <View style={[styles.merchantMarker, darkMode && styles.darkMarkerOutline]}>
+                            <Ionicons name="storefront" size={12} color="#0F172A" />
+                          </View>
+                        </Marker>
+                      ) : null;
+                    }),
+                  )}
+                </VonixMap>
+              </View>
+              <Text style={[styles.mapLegend, { color: muted }]}>Blue: drivers · Red: active orders · Gold: open merchants</Text>
+            </View>
+
+            <View style={[styles.card, { backgroundColor: card }]}>
+              <Text style={[styles.sectionTitle, { color: foreground }]}>Force reassign</Text>
+              <Text style={[styles.muted, { color: muted }]}>Select an active order and an eligible online driver.</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                {overview.orders.map((order) => (
+                  <SelectChip
+                    key={order.id}
+                    selected={selectedOrderId === order.id}
+                    label={`${order.type.replaceAll("_", " ")} · ${order.id.slice(-6)}`}
+                    onPress={() => setSelectedOrderId(order.id)}
+                  />
+                ))}
+                {overview.orders.length === 0 ? <Text style={[styles.muted, { color: muted }]}>No active orders.</Text> : null}
+              </ScrollView>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                {overview.drivers.map((driver) => (
+                  <SelectChip
+                    key={driver.id}
+                    selected={selectedDriverId === driver.id}
+                    label={`${driver.user.firstName} · ${driver.vehicleType ?? "vehicle"}`}
+                    onPress={() => setSelectedDriverId(driver.id)}
+                  />
+                ))}
+              </ScrollView>
+              <TextInput
+                accessibilityLabel="Reassignment reason"
+                placeholder="Reason for reassignment"
+                placeholderTextColor={muted}
+                value={reason}
+                onChangeText={setReason}
+                style={[styles.input, { color: foreground, borderColor: Theme.colors.border }]}
+              />
+              <ActionButton
+                label={busy === "reassign" ? "Reassigning…" : "Reassign order"}
+                disabled={Boolean(busy)}
+                onPress={reassignOrder}
+              />
+            </View>
+
+            <View style={[styles.card, { backgroundColor: card }]}>
+              <Text style={[styles.sectionTitle, { color: foreground }]}>Online drivers & cash debt</Text>
+              {overview.drivers.map((driver) => (
+                <View key={driver.id} style={[styles.driverRow, { borderColor: Theme.colors.border }]}>
+                  <View style={styles.driverInfo}>
+                    <Text style={[styles.bodyStrong, { color: foreground }]}>{displayName(driver.user.firstName, driver.user.lastName)}</Text>
+                    <Text style={[styles.muted, { color: muted }]}>{driver.vehicleType ?? "Vehicle pending"} · debt {formatAmd(driver.cashDebtAmd)}{driver.dispatchBlockedUntil ? " · suspension override available" : ""}</Text>
+                  </View>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={Boolean(busy)}
+                    onPress={() => recordCashSettlement(driver)}
+                    style={styles.smallAction}
+                  >
+                    <Text style={styles.smallActionText}>Verify payment</Text>
+                  </TouchableOpacity>
+                  {driver.dispatchBlockedUntil ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={Boolean(busy)}
+                      onPress={() => unblockDriver(driver)}
+                      style={styles.smallAction}
+                    >
+                      <Text style={styles.smallActionText}>Unblock</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              ))}
+              {overview.drivers.some((driver) => driver.dispatchBlockedUntil !== null) ? (
+                <TextInput
+                  accessibilityLabel="Driver unblock reason"
+                  placeholder="Reason for removing a dispatch suspension"
+                  placeholderTextColor={muted}
+                  value={unblockReason}
+                  onChangeText={setUnblockReason}
+                  style={[styles.input, { color: foreground, borderColor: Theme.colors.border }]}
+                />
+              ) : null}
+              <View style={styles.formGroup}>
+                <TextInput
+                  accessibilityLabel="Verified cash settlement amount"
+                  keyboardType="number-pad"
+                  placeholder="Verified settlement amount (AMD)"
+                  placeholderTextColor={muted}
+                  value={settlementAmount}
+                  onChangeText={setSettlementAmount}
+                  style={[styles.input, { color: foreground, borderColor: Theme.colors.border }]}
+                />
+                <TextInput
+                  accessibilityLabel="Verified receipt reference"
+                  placeholder="Verified receipt reference"
+                  placeholderTextColor={muted}
+                  value={settlementReference}
+                  onChangeText={setSettlementReference}
+                  style={[styles.input, { color: foreground, borderColor: Theme.colors.border }]}
+                />
+                <TextInput
+                  accessibilityLabel="Settlement verification note"
+                  placeholder="How was the receipt verified?"
+                  placeholderTextColor={muted}
+                  value={verificationNote}
+                  onChangeText={setVerificationNote}
+                  style={[styles.input, { color: foreground, borderColor: Theme.colors.border }]}
+                />
+              </View>
+            </View>
+
+            <View style={[styles.card, { backgroundColor: card }]}>
+              <Text style={[styles.sectionTitle, { color: foreground }]}>Customer compensation</Text>
+              <TextInput accessibilityLabel="Customer ID" placeholder="Customer ID" placeholderTextColor={muted} value={customerId} onChangeText={setCustomerId} style={[styles.input, { color: foreground, borderColor: Theme.colors.border }]} />
+              <TextInput accessibilityLabel="Compensation coins" keyboardType="number-pad" placeholder="Vonix Coins" placeholderTextColor={muted} value={compensationCoins} onChangeText={setCompensationCoins} style={[styles.input, { color: foreground, borderColor: Theme.colors.border }]} />
+              <TextInput accessibilityLabel="Compensation reason" placeholder="Compensation reason" placeholderTextColor={muted} value={compensationReason} onChangeText={setCompensationReason} style={[styles.input, { color: foreground, borderColor: Theme.colors.border }]} />
+              <ActionButton label={busy === "compensation" ? "Crediting…" : "Credit Vonix Coins"} disabled={Boolean(busy)} onPress={creditCompensation} />
+            </View>
+
+            <View style={[styles.card, { backgroundColor: card }]}>
+              <Text style={[styles.sectionTitle, { color: foreground }]}>Support & disputes</Text>
+              {tickets.map((ticket) => (
+                <View key={ticket.id} style={[styles.ticket, { borderColor: Theme.colors.border }]}>
+                  <Text style={[styles.bodyStrong, { color: foreground }]}>{ticket.subject}</Text>
+                  <Text style={[styles.muted, { color: muted }]}>{displayName(ticket.customer.firstName, ticket.customer.lastName)} · {ticket.status.replaceAll("_", " ")}</Text>
+                  <Text style={[styles.body, { color: foreground }]} numberOfLines={3}>{ticket.message}</Text>
+                  {ticket.order ? <Text style={[styles.muted, { color: muted }]}>Order {ticket.order.id} · {ticket.order.status}</Text> : null}
+                  <TextInput
+                    accessibilityLabel={`Resolution note for ${ticket.subject}`}
+                    placeholder="Resolution note (required to resolve)"
+                    placeholderTextColor={muted}
+                    value={resolutionNote}
+                    onChangeText={setResolutionNote}
+                    style={[styles.input, { color: foreground, borderColor: Theme.colors.border }]}
+                  />
+                  <View style={styles.ticketActions}>
+                    <TouchableOpacity accessibilityRole="button" onPress={() => updateTicket(ticket.id, "IN_PROGRESS")}><Text style={styles.linkText}>In progress</Text></TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" onPress={() => updateTicket(ticket.id, "RESOLVED")}><Text style={styles.linkText}>Resolve</Text></TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+              {tickets.length === 0 ? <Text style={[styles.muted, { color: muted }]}>No support tickets.</Text> : null}
+            </View>
+            <Text style={[styles.lastUpdated, { color: muted }]}>
+              Last updated {new Date(overview.generatedAt).toLocaleTimeString()}
+            </Text>
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  card,
+  foreground,
+  muted,
+}: {
+  label: string;
+  value: number;
+  card: string;
+  foreground: string;
+  muted: string;
+}) {
+  return (
+    <View style={[styles.metricCard, { backgroundColor: card }]}>
+      <Text style={[styles.metricValue, { color: foreground }]}>{value}</Text>
+      <Text style={[styles.metricLabel, { color: muted }]}>{label}</Text>
+    </View>
+  );
+}
+
+function SelectChip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.chip, selected && styles.selectedChip]}
+    >
+      <Text style={[styles.chipText, selected && styles.selectedChipText]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function ActionButton({
+  label,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.actionButton, disabled && styles.disabledButton]}
+    >
+      <Text style={styles.actionButtonText}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+  loadingText: { fontSize: 14 },
+  content: { padding: 18, paddingBottom: 44, gap: 16 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  headerActions: { flexDirection: "row", gap: 8 },
+  eyebrow: { fontSize: 11, fontWeight: "800", letterSpacing: 1.4 },
+  title: { fontSize: 28, fontWeight: "800", marginTop: 4 },
+  refreshButton: { width: 44, height: 44, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  metrics: { flexDirection: "row", gap: 10 },
+  metricCard: { flex: 1, padding: 14, borderRadius: 16 },
+  metricValue: { fontSize: 23, fontWeight: "800" },
+  metricLabel: { fontSize: 11, marginTop: 4 },
+  card: { padding: 16, borderRadius: 18, gap: 12 },
+  mapCard: {
+    overflow: "hidden",
+    borderRadius: 24,
+    backgroundColor: Theme.surfaces.glass,
+    borderWidth: 1,
+    borderColor: Theme.surfaces.glassBorder,
+    padding: 14,
+    gap: 10,
+    ...Theme.card,
+  },
+  sectionHeading: { gap: 4 },
+  sectionTitle: { fontSize: 18, fontWeight: "800" },
+  muted: { fontSize: 12, lineHeight: 18 },
+  map: { height: 300, overflow: "hidden", borderRadius: 14 },
+  driverMarker: { width: 26, height: 26, borderRadius: 13, backgroundColor: "#2563EB", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#FFFFFF" },
+  orderMarker: { width: 22, height: 22, borderRadius: 11, backgroundColor: "#B42336", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#FFFFFF" },
+  merchantMarker: { width: 20, height: 20, borderRadius: 10, backgroundColor: "#2563EB", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#FFFFFF" },
+  darkMarkerOutline: { borderColor: "#2A3242" },
+  mapLegend: { fontSize: 11 },
+  chipRow: { gap: 8, paddingVertical: 4 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.surface,
+  },
+  selectedChip: { backgroundColor: "#2563EB", borderColor: "#2563EB" },
+  chipText: { color: Theme.colors.text, fontSize: 12, fontWeight: "600" },
+  selectedChipText: { color: "#FFFFFF" },
+  input: { minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 },
+  actionButton: { minHeight: 46, backgroundColor: "#2563EB", borderRadius: 12, alignItems: "center", justifyContent: "center", paddingHorizontal: 14 },
+  disabledButton: { opacity: 0.6 },
+  actionButtonText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
+  driverRow: { flexDirection: "row", alignItems: "center", gap: 12, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
+  driverInfo: { flex: 1, gap: 3 },
+  body: { fontSize: 13, lineHeight: 19 },
+  bodyStrong: { fontSize: 14, fontWeight: "700" },
+  smallAction: { paddingVertical: 8, paddingHorizontal: 10, backgroundColor: Theme.colors.blueSoft, borderRadius: 10 },
+  smallActionText: { color: Theme.colors.blue, fontSize: 11, fontWeight: "700" },
+  formGroup: { gap: 8 },
+  ticket: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 7 },
+  ticketActions: { flexDirection: "row", gap: 18 },
+  linkText: { color: "#2563EB", fontSize: 12, fontWeight: "700" },
+  errorBanner: { backgroundColor: Theme.colors.dangerSoft, borderRadius: 12, padding: 12 },
+  errorText: { color: Theme.colors.danger, fontSize: 13, lineHeight: 19 },
+  lastUpdated: { textAlign: "center", fontSize: 11 },
+});

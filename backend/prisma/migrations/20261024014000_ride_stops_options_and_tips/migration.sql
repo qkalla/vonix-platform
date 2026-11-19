@@ -1,0 +1,4 @@
+ALTER TABLE "Order"
+ADD COLUMN "routeStops" JSONB,
+ADD COLUMN "rideOptions" JSONB,
+ADD COLUMN "driverTipAmd" INTEGER NOT NULL DEFAULT 0;

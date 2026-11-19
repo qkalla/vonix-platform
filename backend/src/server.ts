@@ -1,0 +1,772 @@
+import Fastify from "fastify";
+import cookie from "@fastify/cookie";
+import jwt from "@fastify/jwt";
+import websocket from "@fastify/websocket";
+import multipart from "@fastify/multipart";
+import { Prisma } from "@prisma/client";
+import { ZodError } from "zod";
+import { env } from "./config.js";
+import { prisma } from "./db.js";
+import { dispatchDueMerchantOrders } from "./courierDispatchScheduler.js";
+import { recoverStalePickupDrivers } from "./driverRecoveryScheduler.js";
+import { expireUnacceptedRideRequests } from "./rideSearchTimeout.js";
+import { ApiError, unauthorized } from "./errors.js";
+import { validateAccessClaims } from "./accessControl.js";
+import { redis, redisSubscriber } from "./redis.js";
+import { throttleCriticalRequest } from "./requestThrottle.js";
+import {
+  assertNotBlocked,
+  HoneypotDecoy,
+  isHoneypotTripped,
+  isPowPath,
+  isSignedPath,
+  randomDecoyPayload,
+  recordRequestVelocity,
+  securityRoutes,
+  verifyPowHeader,
+  verifyRequestSignature,
+} from "./requestSecurity.js";
+import { isTurnstilePath, verifyTurnstile } from "./turnstile.js";
+import { expireStaleSupportTickets } from "./routes/supportChat.js";
+import {
+  decryptPayload,
+  encryptPayload,
+  payloadKeyFor,
+  requestInstallId,
+  sendEncryptedJson,
+  wantsEncryptedResponse,
+} from "./payloadCrypto.js";
+
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+const SCRIPT_VECTORS = /<\/?script|javascript:|vbscript:|data:text\/html|on(?:error|load|click|focus|mouseover|submit)\s*=/gi;
+const SQL_INJECTION = /\b(?:union\s+select|drop\s+table|insert\s+into|delete\s+from|truncate\s+table|exec(?:ute)?\s*\(|xp_cmdshell)\b|;\s*--|\/\*.*\*\//i;
+
+function assertSafeText(value: string): void {
+  if (CONTROL_CHARS.test(value)) {
+    throw new ApiError(400, "INVALID_INPUT", "Request contains disallowed control characters.");
+  }
+  if (SQL_INJECTION.test(value)) {
+    throw new ApiError(400, "INVALID_INPUT", "Request contains a disallowed pattern.");
+  }
+}
+
+function sanitizePayload(value: unknown, depth: number): void {
+  if (depth > 12 || value === null || value === undefined) return;
+  if (typeof value === "string") {
+    assertSafeText(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) sanitizePayload(item, depth + 1);
+    return;
+  }
+  if (typeof value === "object") {
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (key.length > 200) {
+        throw new ApiError(400, "INVALID_INPUT", "Request contains an oversized field name.");
+      }
+      sanitizePayload(child, depth + 1);
+    }
+  }
+}
+
+function sanitizeUntrustedText(value: string): string {
+  return value.replace(SCRIPT_VECTORS, "");
+}
+
+function neutralizeScriptVectors(value: unknown, depth: number): void {
+  if (depth > 12 || value === null || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      if (typeof value[i] === "string") value[i] = sanitizeUntrustedText(value[i]);
+      else neutralizeScriptVectors(value[i], depth + 1);
+    }
+    return;
+  }
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof child === "string") {
+      (value as Record<string, unknown>)[key] = sanitizeUntrustedText(child);
+    } else {
+      neutralizeScriptVectors(child, depth + 1);
+    }
+  }
+}
+
+function scanQueryParams(query: unknown, depth = 0): void {
+  if (depth > 6 || query === null || query === undefined) return;
+  if (typeof query === "string") {
+    assertSafeText(query);
+    return;
+  }
+  if (Array.isArray(query)) {
+    for (const item of query) scanQueryParams(item, depth + 1);
+    return;
+  }
+  if (typeof query === "object") {
+    for (const child of Object.values(query as Record<string, unknown>)) {
+      scanQueryParams(child, depth + 1);
+    }
+  }
+}
+import { authRoutes } from "./routes/auth.js";
+import { partnerAuthRoutes } from "./routes/partnerAuth.js";
+import {
+  driverAppRoutes,
+  mopedLocationCompatibilityRoutes,
+} from "./routes/driverApp.js";
+import { driverRoutes } from "./routes/drivers.js";
+import { identityRoutes } from "./routes/identity.js";
+import { mopedCourierRoutes } from "./routes/mopedCourier.js";
+import { dispatchRoutes } from "./routes/dispatch.js";
+import { foodOrderRoutes } from "./routes/foodOrders.js";
+import { merchantRoutes } from "./routes/merchants.js";
+import { merchantGraphqlRoutes } from "./routes/merchantGraphql.js";
+import { nearbyMerchantRoutes } from "./routes/nearbyMerchants.js";
+import { orderRoutes } from "./routes/orders.js";
+import { loyaltyRoutes } from "./routes/loyalty.js";
+import { placesRoutes } from "./routes/places.js";
+import { requestRoutes } from "./routes/requests.js";
+import { routeRoutes } from "./routes/routes.js";
+import { trackingRoutes } from "./routes/tracking.js";
+import { storefrontRoutes } from "./routes/storefront.js";
+import { campaignRoutes } from "./routes/campaigns.js";
+import { aiConciergeRoutes } from "./routes/aiConciergeController.js";
+import { adminPortalRoutes } from "./routes/adminPortal.js";
+import { partnerPortalRoutes } from "./routes/partnerPortal.js";
+import { partnerWebRoutes } from "./routes/partnerWeb.js";
+import { adminPartnerRoutes, adminStaffRoutes } from "./routes/adminPartners.js";
+import { adminEnterpriseRoutes, adminEventsRoutes } from "./routes/adminEnterprise.js";
+import { geoConditionsRoutes } from "./routes/geoConditions.js";
+import { navigationTtsRoutes } from "./routes/navigationTts.js";
+import { catalogRoutes } from "./routes/catalog.js";
+import { searchRoutes } from "./routes/search.js";
+import { adminFleetStreamRoutes, partnerFleetStreamRoutes } from "./routes/fleetStream.js";
+import { adminInsightsRoutes } from "./routes/adminInsights.js";
+import { supportChatRoutes } from "./routes/supportChat.js";
+import {
+  ballerineDocumentRoutes,
+  ballerineWebhookRoutes,
+} from "./ballerine.js";
+import {
+  adminVerificationRoutes,
+  verificationRoutes,
+} from "./routes/verification.js";
+import {
+  flushTrackingBuffers,
+  registerTrackingWebsocket,
+} from "./websocket/tracking.js";
+import { closeWhatsAppProvider } from "./whatsapp.js";
+import { aggregateDailySettlements } from "./dailySettlementAggregation.js";
+import { generateWeeklyDriverSettlements } from "./driverWeeklySettlement.js";
+import { generateWeeklyMerchantSettlements } from "./merchantWeeklySettlement.js";
+import { expireMaturedVonixCoinsForAllUsers } from "./vonixCoins.js";
+import "./types.js";
+import { pathToFileURL } from "node:url";
+
+export function buildServer() {
+  let dispatchScheduleTimer: NodeJS.Timeout | undefined;
+  let rideSearchTimeoutTimer: NodeJS.Timeout | undefined;
+  let dispatchScheduleRunning = false;
+  let settlementAggregationTimer: NodeJS.Timeout | undefined;
+  let settlementAggregationRunning = false;
+  let driverRecoveryTimer: NodeJS.Timeout | undefined;
+  let driverRecoveryRunning = false;
+  let weeklySettlementTimer: NodeJS.Timeout | undefined;
+  let weeklySettlementRunning = false;
+  let coinExpiryTimer: NodeJS.Timeout | undefined;
+  let coinExpiryRunning = false;
+  let supportExpiryTimer: NodeJS.Timeout | undefined;
+  let supportExpiryRunning = false;
+  const app = Fastify({
+    logger: {
+      level: env.NODE_ENV === "development" ? "info" : "warn",
+      redact: {
+        paths: [
+          "req.headers.authorization",
+          "req.headers.cookie",
+          "req.url",
+          "res.headers.set-cookie",
+          "*.password",
+          "*.passwordHash",
+          "*.token",
+          "*.tokenHash",
+          "*.otp",
+          "*.code",
+          "*.cardNumber",
+          "*.cvv",
+          "req.body.password",
+          "req.body.refreshToken",
+          "req.body.code",
+          "req.body.otp",
+          "req.body.cardNumber",
+          "req.body.cvv",
+        ],
+        censor: "[REDACTED]",
+      },
+      serializers: {
+        req: (request) => ({ method: request.method }),
+      },
+    },
+    bodyLimit: 256 * 1024,
+    trustProxy: env.TRUST_PROXY,
+  });
+  const onRedisError = (error: Error) => {
+    app.log.warn(
+      { errorName: error.name },
+      "Redis connection error; health checks will report the dependency status.",
+    );
+  };
+  redis.on("error", onRedisError);
+  redisSubscriber.on("error", onRedisError);
+
+  app.register(cookie);
+  app.register(jwt, {
+    secret: env.JWT_ACCESS_SECRET,
+    sign: { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    verify: {
+      cache: 1_000,
+      cacheTTL: env.ACCESS_TOKEN_TTL_SECONDS * 1_000,
+    },
+  });
+  app.register(websocket, { options: { maxPayload: 16 * 1024 } });
+  app.register(multipart, {
+    limits: { fileSize: 10 * 1024 * 1024, files: 4, fields: 8, parts: 12 },
+  });
+
+  app.decorate("authenticate", async (request) => {
+    try {
+      await request.jwtVerify();
+    } catch {
+      throw unauthorized();
+    }
+    request.user = await validateAccessClaims(request.user);
+  });
+
+  if (env.PAYLOAD_ENCRYPTION) {
+    app.addContentTypeParser(
+      "application/vonix+json",
+      { parseAs: "string", bodyLimit: 512 * 1024 },
+      (request, body, done) => {
+        try {
+          const key = payloadKeyFor(requestInstallId(request));
+          const plaintext = decryptPayload(body as string, key);
+          done(null, JSON.parse(plaintext));
+        } catch (error) {
+          done(error as Error);
+        }
+      },
+    );
+  }
+
+  const allowedOrigins = new Set(env.CORS_ORIGINS);
+  app.addHook("onRequest", async (request, reply) => {
+    const origin = request.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      reply
+        .header("Access-Control-Allow-Origin", origin)
+        .header("Access-Control-Allow-Credentials", "true")
+        .header("Vary", "Origin");
+    }
+    if (request.method === "OPTIONS") {
+      if (origin && !allowedOrigins.has(origin)) {
+        throw new ApiError(403, "ORIGIN_NOT_ALLOWED", "This request origin is not allowed.");
+      }
+      return reply
+        .header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
+        .header("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Idempotency-Key,X-Vonix-Install-Id")
+        .header("Access-Control-Max-Age", "600")
+        .code(204)
+        .send();
+    }
+    await assertNotBlocked(request);
+    await recordRequestVelocity(request);
+    if (
+      env.REQUEST_SIGNING_REQUIRED &&
+      isSignedPath(request.method, request.url) &&
+      (await isHoneypotTripped(request.ip))
+    ) {
+      throw new HoneypotDecoy();
+    }
+    await throttleCriticalRequest(request, app.authenticate);
+  });
+
+  app.addHook("preValidation", async (request) => {
+    if (isTurnstilePath(request.method, request.url)) {
+      await verifyTurnstile(request);
+    }
+    if (isSignedPath(request.method, request.url) && env.REQUEST_SIGNING_REQUIRED) {
+      await verifyRequestSignature(request);
+    }
+    if (isPowPath(request.method, request.url) && env.POW_REQUIRED) {
+      await verifyPowHeader(request);
+    }
+    scanQueryParams(request.query);
+    scanQueryParams(request.params);
+    if (!request.body || typeof request.body !== "object") return;
+    const json = JSON.stringify(request.body);
+    if (json.length > 200_000) {
+      throw new ApiError(413, "PAYLOAD_TOO_LARGE", "Request payload is too large.");
+    }
+    sanitizePayload(request.body, 0);
+    neutralizeScriptVectors(request.body, 0);
+  });
+
+  app.addHook("onSend", async (request, reply, payload) => {
+    reply
+      .removeHeader("x-powered-by")
+      .removeHeader("server")
+      .header("x-content-type-options", "nosniff")
+      .header("x-frame-options", "DENY")
+      .header("referrer-policy", "no-referrer")
+      .header("cross-origin-resource-policy", "same-site");
+    if (
+      env.PAYLOAD_ENCRYPTION &&
+      wantsEncryptedResponse(request) &&
+      typeof payload === "string" &&
+      payload.startsWith("{")
+    ) {
+      const key = payloadKeyFor(requestInstallId(request));
+      return encryptPayload(payload, key);
+    }
+    return payload;
+  });
+
+  app.get("/health/live", async () => ({ status: "ok" }));
+
+  app.get("/health/ready", async (request, reply) => {
+    const checks = await Promise.all([
+      prisma.$queryRaw`SELECT 1`.then(
+        () => "ok" as const,
+        (error: unknown) => {
+          request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Readiness check: PostgreSQL unavailable.");
+          return "unavailable" as const;
+        },
+      ),
+      redis.ping().then(
+        () => "ok" as const,
+        (error: unknown) => {
+          request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Readiness check: Redis unavailable.");
+          return "unavailable" as const;
+        },
+      ),
+    ]);
+    const healthy = checks.every((check) => check === "ok");
+    if (!healthy) reply.code(503);
+    return {
+      status: healthy ? "ok" : "unhealthy",
+      checks: { postgres: checks[0], redis: checks[1] },
+    };
+  });
+
+  app.get("/health", async (request, reply) => {
+    const checks = await Promise.all([
+      prisma.$queryRaw`SELECT 1`.then(
+        () => "ok" as const,
+        (error: unknown) => {
+          request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Health check: PostgreSQL unavailable.");
+          return "unavailable" as const;
+        },
+      ),
+      redis.ping().then(
+        () => "ok" as const,
+        (error: unknown) => {
+          request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Health check: Redis unavailable.");
+          return "unavailable" as const;
+        },
+      ),
+    ]);
+    const healthy = checks.every((check) => check === "ok");
+    if (!healthy) reply.code(503);
+    return {
+      status: healthy ? "ok" : "unhealthy",
+      checks: { postgres: checks[0], redis: checks[1] },
+    };
+  });
+
+  const routeGroups = [
+    { suffix: "auth", plugin: authRoutes },
+    { suffix: "verification", plugin: verificationRoutes },
+    { suffix: "driver", plugin: driverAppRoutes },
+    { suffix: "courier/moped", plugin: mopedCourierRoutes },
+    { suffix: "identity", plugin: identityRoutes },
+    { suffix: "drivers", plugin: driverRoutes },
+    { suffix: "dispatch", plugin: dispatchRoutes },
+    { suffix: "merchants", plugin: merchantRoutes },
+    { suffix: "merchants", plugin: nearbyMerchantRoutes },
+    { suffix: "food", plugin: storefrontRoutes },
+    { suffix: "food", plugin: foodOrderRoutes },
+    { suffix: "orders", plugin: orderRoutes },
+    { suffix: "loyalty", plugin: loyaltyRoutes },
+    { suffix: "campaigns", plugin: campaignRoutes },
+    { suffix: "places", plugin: placesRoutes },
+    { suffix: "requests", plugin: requestRoutes },
+    { suffix: "routes", plugin: routeRoutes },
+    { suffix: "geo", plugin: geoConditionsRoutes },
+    { suffix: "tracking", plugin: trackingRoutes },
+    { suffix: "concierge", plugin: aiConciergeRoutes },
+    { suffix: "assistant", plugin: aiConciergeRoutes },
+  ] as const;
+  for (const routeGroup of routeGroups) {
+    app.register(routeGroup.plugin, { prefix: `/api/${routeGroup.suffix}` });
+    app.register(routeGroup.plugin, { prefix: `/api/v1/${routeGroup.suffix}` });
+    app.register(routeGroup.plugin, { prefix: `/v1/${routeGroup.suffix}` });
+  }
+  app.register(authRoutes, { prefix: "/api/v1/vonix/auth" });
+  for (const prefix of ["/api/moped", "/api/v1/moped", "/v1/moped"]) {
+    app.register(mopedLocationCompatibilityRoutes, { prefix });
+  }
+  for (const prefix of [
+    "/api/partner/auth",
+    "/api/v1/partner/auth",
+    "/v1/partner/auth",
+  ]) {
+    app.register(partnerAuthRoutes, { prefix });
+  }
+  for (const prefix of ["/api/merchants", "/api/v1/merchants", "/v1/merchants"]) {
+    app.register(merchantGraphqlRoutes, { prefix });
+  }
+  for (const prefix of ["/api/v1/admin", "/v1/admin"]) {
+    app.register(adminVerificationRoutes, { prefix });
+  }
+  app.register(adminPortalRoutes, { prefix: "/admin" });
+  app.register(partnerPortalRoutes, { prefix: "/v1/partner" });
+  app.register(partnerFleetStreamRoutes, { prefix: "/v1/partner" });
+  app.register(supportChatRoutes, { prefix: "/v1/support" });
+  app.register(partnerWebRoutes, { prefix: "/partner" });
+  app.register(securityRoutes, { prefix: "/v1/security" });
+  app.register(navigationTtsRoutes, { prefix: "/v1/navigation" });
+  app.register(catalogRoutes, { prefix: "/v1" });
+  app.register(searchRoutes, { prefix: "/v1/search" });
+  for (const prefix of ["/api/v1/admin", "/v1/admin"]) {
+    app.register(adminPartnerRoutes, { prefix });
+    app.register(adminStaffRoutes, { prefix });
+    app.register(adminEnterpriseRoutes, { prefix });
+    app.register(adminEventsRoutes, { prefix });
+    app.register(adminFleetStreamRoutes, { prefix });
+    app.register(adminInsightsRoutes, { prefix });
+  }
+  for (const prefix of ["/api/v1/verification", "/v1/verification"]) {
+    app.register(ballerineWebhookRoutes, { prefix });
+    app.register(ballerineDocumentRoutes, { prefix });
+  }
+  for (const prefix of ["/api/tracking", "/api/v1/tracking", "/v1/tracking"]) {
+    app.register(registerTrackingWebsocket, { prefix });
+  }
+
+  app.setNotFoundHandler((request, reply) => {
+    request.log.warn(
+      {
+        method: request.method,
+        url: request.url.split("?")[0],
+      },
+      "[404 Mismatch]",
+    );
+    return reply.code(404).send({
+      error: { code: "NOT_FOUND", message: "Route not found." },
+    });
+  });
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof HoneypotDecoy) {
+      request.log.warn({ ip: request.ip }, "Honey-pot decoy served to flagged client.");
+      return reply.code(200).send(randomDecoyPayload());
+    }
+    if (error instanceof ZodError) {
+      const validationIssues = error.issues.map((issue) => ({
+        path: issue.path.map(String).join("."),
+        code: issue.code,
+        message: issue.message,
+      }));
+      request.log.info(
+        { validationIssues },
+        "Request rejected by input validation.",
+      );
+      return reply.code(400).send({
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Request validation failed.",
+          fields: validationIssues.map((issue) => issue.path),
+          issues: validationIssues,
+        },
+      });
+    }
+    if (error instanceof ApiError) {
+      if (error.statusCode === 401 || error.statusCode === 403) {
+        request.log.warn(
+          {
+            requestId: request.id,
+            method: request.method,
+            route: request.routeOptions.url ?? request.url.split("?")[0],
+            statusCode: error.statusCode,
+            code: error.code,
+          },
+          "Request rejected by authentication or authorization.",
+        );
+      }
+      return reply.code(error.statusCode).send({
+        error: { code: error.code, message: error.message },
+      });
+    }
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "statusCode" in error &&
+      typeof error.statusCode === "number" &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500
+    ) {
+      return reply.code(error.statusCode).send({
+        error: {
+          code: "BAD_REQUEST",
+          message: "The request could not be processed.",
+        },
+      });
+    }
+    if (error instanceof Prisma.PrismaClientInitializationError) {
+      request.log.error(
+        { code: error.errorCode ?? "DATABASE_UNAVAILABLE" },
+        "Database connection could not be established.",
+      );
+      return reply.code(503).send({
+        error: {
+          code: "DATABASE_UNAVAILABLE",
+          message: "The service is temporarily unavailable. Please try again.",
+        },
+      });
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      request.log.error({ code: error.code }, "Database operation failed.");
+      return reply.code(500).send({
+        error: { code: "INTERNAL_ERROR", message: "An internal error occurred." },
+      });
+    }
+    request.log.error({ err: error }, "Request failed.");
+    return reply.code(500).send({
+      error: { code: "INTERNAL_ERROR", message: "An internal error occurred." },
+    });
+  });
+
+  app.addHook("onClose", async () => {
+    if (dispatchScheduleTimer) clearInterval(dispatchScheduleTimer);
+    if (rideSearchTimeoutTimer) clearInterval(rideSearchTimeoutTimer);
+    if (settlementAggregationTimer) clearInterval(settlementAggregationTimer);
+    if (driverRecoveryTimer) clearInterval(driverRecoveryTimer);
+    if (weeklySettlementTimer) clearInterval(weeklySettlementTimer);
+    if (coinExpiryTimer) clearInterval(coinExpiryTimer);
+    if (supportExpiryTimer) clearInterval(supportExpiryTimer);
+    try {
+      await flushTrackingBuffers().catch((error: unknown) => {
+        app.log.error(
+          { errorName: error instanceof Error ? error.name : "UnknownError" },
+          "Could not flush all tracking points during shutdown.",
+        );
+      });
+    } finally {
+      try {
+        await closeWhatsAppProvider();
+      } finally {
+        try {
+          await prisma.$disconnect();
+        } finally {
+          redis.removeListener("error", onRedisError);
+          redisSubscriber.removeListener("error", onRedisError);
+          redisSubscriber.disconnect();
+          redis.disconnect();
+        }
+      }
+    }
+  });
+  app.addHook("onReady", async () => {
+    const connections = await Promise.allSettled([
+      redis.connect(),
+      redisSubscriber.connect(),
+    ]);
+    for (const connection of connections) {
+      if (connection.status === "rejected") {
+        app.log.error(
+          { errorName: connection.reason instanceof Error ? connection.reason.name : "UnknownError" },
+          "A Redis connection could not be established; readiness checks will report unhealthy.",
+        );
+      }
+    }
+    const runDispatchScheduler = async () => {
+      if (dispatchScheduleRunning) return;
+      dispatchScheduleRunning = true;
+      try {
+        await dispatchDueMerchantOrders(app.log);
+      } catch (error) {
+        app.log.error(
+          { errorName: error instanceof Error ? error.name : "UnknownError" },
+          "Scheduled merchant dispatch scan failed.",
+        );
+      } finally {
+        dispatchScheduleRunning = false;
+      }
+    };
+    void runDispatchScheduler();
+    dispatchScheduleTimer = setInterval(() => {
+      void runDispatchScheduler();
+    }, 10_000);
+    dispatchScheduleTimer.unref();
+
+    let rideSearchTimeoutRunning = false;
+    const runRideSearchTimeout = async () => {
+      if (rideSearchTimeoutRunning) return;
+      rideSearchTimeoutRunning = true;
+      try {
+        const expired = await expireUnacceptedRideRequests(app.log);
+        if (expired > 0) {
+          app.log.info({ expired }, "Expired unaccepted ride requests.");
+        }
+      } catch (error) {
+        app.log.error(
+          { errorName: error instanceof Error ? error.name : "UnknownError" },
+          "Ride search timeout scan failed.",
+        );
+      } finally {
+        rideSearchTimeoutRunning = false;
+      }
+    };
+    void runRideSearchTimeout();
+    rideSearchTimeoutTimer = setInterval(() => {
+      void runRideSearchTimeout();
+    }, 15_000);
+    rideSearchTimeoutTimer.unref();
+
+    const runDriverRecovery = async () => {
+      if (driverRecoveryRunning) return;
+      driverRecoveryRunning = true;
+      try {
+        await recoverStalePickupDrivers(app.log);
+      } catch (error) {
+        app.log.error(
+          { errorName: error instanceof Error ? error.name : "UnknownError" },
+          "Stale pickup driver recovery scan failed.",
+        );
+      } finally {
+        driverRecoveryRunning = false;
+      }
+    };
+    void runDriverRecovery();
+    driverRecoveryTimer = setInterval(() => {
+      void runDriverRecovery();
+    }, 10_000);
+    driverRecoveryTimer.unref();
+
+    const runSettlementAggregation = async () => {
+      if (settlementAggregationRunning) return;
+      settlementAggregationRunning = true;
+      try {
+        await aggregateDailySettlements(prisma);
+        app.log.info("Daily settlement aggregation completed.");
+      } catch (error) {
+        app.log.error(
+          {
+            errorName: error instanceof Error ? error.name : "UnknownError",
+            errorMessage: error instanceof Error ? error.message : "Unknown aggregation error.",
+          },
+          "Daily settlement aggregation failed.",
+        );
+      } finally {
+        settlementAggregationRunning = false;
+      }
+    };
+    void runSettlementAggregation();
+    settlementAggregationTimer = setInterval(() => {
+      void runSettlementAggregation();
+    }, 24 * 60 * 60 * 1_000);
+    settlementAggregationTimer.unref();
+
+    const runWeeklyDriverSettlements = async () => {
+      if (weeklySettlementRunning) return;
+      weeklySettlementRunning = true;
+      try {
+        const drivers = await generateWeeklyDriverSettlements();
+        const merchants = await generateWeeklyMerchantSettlements();
+        app.log.info(
+          { drivers, merchants },
+          "Weekly driver and merchant settlement statements generated.",
+        );
+      } catch (error) {
+        app.log.error(
+          {
+            errorName: error instanceof Error ? error.name : "UnknownError",
+            errorMessage: error instanceof Error ? error.message : "Unknown settlement error.",
+          },
+          "Weekly driver settlement statement generation failed.",
+        );
+      } finally {
+        weeklySettlementRunning = false;
+      }
+    };
+    void runWeeklyDriverSettlements();
+    weeklySettlementTimer = setInterval(() => {
+      void runWeeklyDriverSettlements();
+    }, 24 * 60 * 60 * 1_000);
+    weeklySettlementTimer.unref();
+
+    const runVonixCoinExpiry = async () => {
+      if (coinExpiryRunning) return;
+      coinExpiryRunning = true;
+      try {
+        const expiredCoins = await expireMaturedVonixCoinsForAllUsers();
+        if (expiredCoins > 0) {
+          app.log.info({ expiredCoins }, "Expired matured Vonix Coins.");
+        }
+      } catch (error) {
+        app.log.error(
+          {
+            errorName: error instanceof Error ? error.name : "UnknownError",
+            errorMessage: error instanceof Error ? error.message : "Unknown coin expiry error.",
+          },
+          "Vonix Coin expiry worker failed.",
+        );
+      } finally {
+        coinExpiryRunning = false;
+      }
+    };
+    void runVonixCoinExpiry();
+    coinExpiryTimer = setInterval(() => {
+      void runVonixCoinExpiry();
+    }, 60 * 60 * 1_000);
+    coinExpiryTimer.unref();
+
+    const runSupportExpiry = async () => {
+      if (supportExpiryRunning) return;
+      supportExpiryRunning = true;
+      try {
+        const expired = await expireStaleSupportTickets();
+        if (expired > 0) app.log.info({ expired }, "Expired stale support sessions.");
+      } catch (error) {
+        app.log.error(
+          { errorName: error instanceof Error ? error.name : "UnknownError" },
+          "Support session expiry sweep failed.",
+        );
+      } finally {
+        supportExpiryRunning = false;
+      }
+    };
+    void runSupportExpiry();
+    supportExpiryTimer = setInterval(() => {
+      void runSupportExpiry();
+    }, 60 * 1_000);
+    supportExpiryTimer.unref();
+  });
+  return app;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const app = buildServer();
+  try {
+    await app.listen({ host: env.HOST, port: env.PORT });
+  } catch (error) {
+    app.log.error(
+      {
+        errorName: error instanceof Error ? error.name : "UnknownError",
+        errorMessage: error instanceof Error ? error.message : "Unknown startup error.",
+      },
+      "Could not start Vonix API.",
+    );
+    await app.close();
+    process.exitCode = 1;
+  }
+}

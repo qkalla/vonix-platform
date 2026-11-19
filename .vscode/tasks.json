@@ -1,0 +1,23 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Vonix Client Metro (iPhone 16 Plus)",
+			"type": "shell",
+			"command": "npm start -- --port 8081",
+			"args": [],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Vonix Business iOS Simulator (iPhone 16 Pro)",
+			"type": "shell",
+			"command": "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer VONIX_APP_VARIANT=business npx expo run:ios --device 68B5750D-60FE-4440-BB39-93D3D1CDBBB1 --port 8082",
+			"args": [],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		}
+	]
+}

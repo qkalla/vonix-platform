@@ -1,0 +1,14 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'am.vonix'
+version = '1.0.0'
+
+android {
+  namespace 'am.vonix.liveactivities'
+  defaultConfig {
+    minSdkVersion 24
+  }
+}

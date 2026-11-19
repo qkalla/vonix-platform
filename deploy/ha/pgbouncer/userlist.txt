@@ -1,0 +1,5 @@
+# PgBouncer auth list — replace with the SCRAM verifier for the vonix role.
+# Generate with:  echo '"vonix" "<plaintext-or-md5>"' > userlist.txt
+# For scram-sha-256, store the PostgreSQL SCRAM verifier:
+#   psql -c "SELECT rolpassword FROM pg_authid WHERE rolname='vonix'"
+"vonix" "REPLACE_WITH_SCRAM_VERIFIER"

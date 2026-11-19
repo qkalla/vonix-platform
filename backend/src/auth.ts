@@ -1,0 +1,550 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { Role } from "@prisma/client";
+import { randomBytes } from "node:crypto";
+import { createAccountId } from "./accountId.js";
+import { env } from "./config.js";
+import { prisma } from "./db.js";
+import { ApiError } from "./errors.js";
+import {
+  assertNotLocked,
+  clearFailedAttempts,
+  consumeOtpRequestLimit,
+  createOtp,
+  createRefreshSecret,
+  deliverOtp,
+  hashSecret,
+  normalizeIdentifier,
+  recordFailedAttempt,
+  verifySecret,
+} from "./security.js";
+import { WhatsAppDeliveryError } from "./whatsapp.js";
+import {
+  normalizeWhatsAppPhone,
+  whatsAppOtpService,
+} from "./whatsappOtp.js";
+import {
+  loginSchema,
+  otpRequestSchema,
+  otpVerifySchema,
+  registerSchema,
+} from "./schemas.js";
+import { redis } from "./redis.js";
+import { z } from "zod";
+import { creditSignupVonixCoins } from "./vonixCoins.js";
+
+const whatsappSendOtpSchema = z.object({
+  phoneNumber: z.string().trim().min(7).max(32),
+  appSource: z.enum(["business", "vonix"]).optional(),
+  cfTurnstileResponse: z.string().max(2048).optional(),
+}).strict();
+const whatsappVerifyOtpSchema = z.object({
+  phoneNumber: z.string().trim().min(7).max(32),
+  code: z.string().regex(/^\d{6}$/),
+  cfTurnstileResponse: z.string().max(2048).optional(),
+}).strict();
+
+const refreshCookieOptions = {
+  httpOnly: true,
+  secure: env.COOKIE_SECURE,
+  sameSite: "strict" as const,
+  path: "/",
+};
+
+async function issueRefresh(
+  userId: string,
+  reply: FastifyReply,
+  options: { rotateSessionId?: string; revokeExisting?: boolean } = {},
+): Promise<{ refreshToken: string; sessionId: string }> {
+  const secret = createRefreshSecret();
+  const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_SECONDS * 1000);
+  const session = await prisma.$transaction(async (tx) => {
+    if (options.rotateSessionId) {
+      const revoked = await tx.refreshSession.updateMany({
+        where: {
+          id: options.rotateSessionId,
+          userId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        data: { revokedAt: new Date() },
+      });
+      if (revoked.count !== 1) {
+        throw new ApiError(401, "INVALID_REFRESH_TOKEN", "Sign in again.");
+      }
+    }
+    if (options.revokeExisting) {
+      await tx.$queryRaw<{ locked: boolean }[]>`
+        WITH session_lock AS MATERIALIZED (
+          SELECT pg_advisory_xact_lock(hashtext(${userId}))
+        )
+        SELECT TRUE AS locked FROM session_lock
+      `;
+      await tx.refreshSession.updateMany({
+        where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+        data: { revokedAt: new Date() },
+      });
+    }
+    return tx.refreshSession.create({
+      data: {
+        userId,
+        tokenHash: await hashSecret(secret),
+        expiresAt,
+      },
+      select: { id: true },
+    });
+  });
+  const refreshToken = `${session.id}.${secret}`;
+  reply.setCookie(env.REFRESH_COOKIE_NAME, refreshToken, {
+    ...refreshCookieOptions,
+    expires: expiresAt,
+  });
+  return { refreshToken, sessionId: session.id };
+}
+
+export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
+  const sendOtp = async (request: FastifyRequest) => {
+    const input = otpRequestSchema.parse(request.body);
+    const identifier = normalizeIdentifier(input.identifier);
+    await consumeOtpRequestLimit(request.ip, identifier);
+    const user = await prisma.user.findFirst({
+      where: input.channel === "email" ? { email: identifier } : { phone: identifier },
+      select: { id: true, email: true, phone: true },
+    });
+    if (!user) {
+      return { message: "If the account is eligible, a verification code will be sent." };
+    }
+
+    const code = createOtp();
+    const key = `auth:otp:${user.id}:${input.channel}`;
+    const hash = await hashSecret(code);
+    await redis.set(key, hash, "EX", 5 * 60);
+    try {
+      const developmentCode = await deliverOtp(
+        input.channel === "email" ? user.email! : user.phone!,
+        input.channel,
+        code,
+      );
+      return {
+        message: "If the account is eligible, a verification code will be sent.",
+        ...(developmentCode ? { developmentCode } : {}),
+      };
+    } catch (error) {
+      await redis.del(key);
+      throw error;
+    }
+  };
+
+  app.post("/guest", async (request, reply) => {
+    if (env.NODE_ENV === "production") {
+      const ipKey = `auth:guest:ip:${request.ip}`;
+      const attempts = await redis.incr(ipKey);
+      if (attempts === 1) await redis.expire(ipKey, 60 * 60);
+      if (attempts > 10) {
+        throw new ApiError(429, "GUEST_SESSION_RATE_LIMITED", "Try again later.");
+      }
+    }
+
+    const user = await prisma.user.create({
+      data: {
+        accountId: createAccountId(),
+        passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
+        firstName: "Guest",
+        lastName: "Customer",
+        roles: [Role.CLIENT],
+        isGuest: true,
+        clientProfile: { create: {} },
+      },
+      select: { id: true, roles: true },
+    });
+    const session = await issueRefresh(user.id, reply);
+    const accessToken = await reply.jwtSign(
+      { sub: user.id, sid: session.sessionId, roles: user.roles },
+      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    );
+    return reply.code(201).send({
+      accessToken,
+      tokenType: "Bearer",
+      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+      guest: true,
+    });
+  });
+
+  app.post("/register", async (request, reply) => {
+    const input = registerSchema.parse(request.body);
+    if (input.role !== Role.CLIENT) {
+      throw new ApiError(
+        403,
+        "PARTNER_ONBOARDING_REQUIRED",
+        "Partner accounts must be created through the agreement-based partner onboarding flow.",
+      );
+    }
+    const email = input.email?.trim().toLowerCase();
+    const phone = input.phone ? normalizeIdentifier(input.phone) : undefined;
+    const passwordHash = await hashSecret(input.password);
+    try {
+      const user = await prisma.user.create({
+        data: {
+          accountId: createAccountId(),
+          ...(email ? { email } : {}),
+          ...(phone ? { phone } : {}),
+          passwordHash,
+          firstName: input.firstName,
+          ...(input.middleName ? { middleName: input.middleName } : {}),
+          lastName: input.lastName,
+          ...(input.birthDate
+            ? { birthDate: new Date(`${input.birthDate}T00:00:00.000Z`) }
+            : {}),
+          roles: [input.role],
+          clientProfile: { create: {} },
+        },
+        select: { id: true, roles: true },
+      });
+      return reply.code(201).send({ user });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "P2002"
+      ) {
+        throw new ApiError(409, "ACCOUNT_EXISTS", "An account already exists for these details.");
+      }
+      throw error;
+    }
+  });
+
+  app.post("/otp/request", sendOtp);
+  app.post("/otp/send", sendOtp);
+
+  app.post("/whatsapp/send-otp", async (request) => {
+    const input = whatsappSendOtpSchema.parse(request.body);
+    const phoneNumber = normalizeWhatsAppPhone(input.phoneNumber);
+    const appSource = input.appSource ?? "vonix";
+    await consumeOtpRequestLimit(request.ip, `whatsapp:${phoneNumber}`);
+    const user = await prisma.user.findUnique({
+      where: { phone: phoneNumber },
+      select: { id: true },
+    });
+    if (!user) {
+      throw new ApiError(
+        404,
+        "PHONE_NOT_REGISTERED",
+        "No Vonix account is registered with this phone number.",
+      );
+    }
+
+    try {
+      const delivery = await whatsAppOtpService.send(phoneNumber, appSource);
+      return {
+        success: true,
+        cooldown: 60,
+        message:
+          delivery.provider === "greenapi"
+            ? "OTP sent successfully via GREEN-API"
+            : "OTP sent via WhatsApp",
+      };
+    } catch (error) {
+      if (error instanceof WhatsAppDeliveryError) {
+        request.log.error(
+          { providerFailures: error.providerFailures },
+          "WhatsApp OTP delivery failed.",
+        );
+      }
+      throw error;
+    }
+  });
+
+  app.post("/whatsapp/verify-otp", async (request, reply) => {
+    const input = whatsappVerifyOtpSchema.parse(request.body);
+    const phoneNumber = normalizeWhatsAppPhone(input.phoneNumber);
+    const user = await prisma.user.findUnique({
+      where: { phone: phoneNumber },
+      select: {
+        id: true,
+        roles: true,
+        phoneVerifiedAt: true,
+      },
+    });
+    if (!user) {
+      throw new ApiError(
+        400,
+        "INVALID_OTP",
+        "The verification code is invalid or expired.",
+      );
+    }
+    await assertNotLocked(user.id);
+
+    let challenge: Awaited<ReturnType<typeof whatsAppOtpService.verify>>;
+    try {
+      challenge = await whatsAppOtpService.verify(phoneNumber, input.code);
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.code === "INVALID_OTP" ||
+          error.code === "WHATSAPP_OTP_ATTEMPTS_EXCEEDED")
+      ) {
+        await recordFailedAttempt(user.id);
+      }
+      throw error;
+    }
+
+    if (!user.phoneVerifiedAt) {
+      await prisma.$transaction(async (transaction) => {
+        const verifiedAt = new Date();
+        await transaction.user.update({
+          where: { id: user.id },
+          data: { phoneVerifiedAt: verifiedAt },
+        });
+        await creditSignupVonixCoins(transaction, user.id, verifiedAt);
+      });
+    }
+    await clearFailedAttempts(user.id);
+    const staffRoles = [
+      "SUPER_ADMIN", "OPERATIONS_AGENT", "OPERATIONS_MANAGER", "SUPERVISOR",
+      "IN_OFFICE_VERIFIER", "FINANCE_MANAGER", "SUPPORT_AGENT",
+    ];
+    if (user.roles.some((role) => staffRoles.includes(role))) {
+      await prisma.dispatchAdminAudit.create({
+        data: {
+          adminUserId: user.id,
+          action: "STAFF_LOGIN",
+          targetType: "USER",
+          targetId: user.id,
+          details: { ip: request.ip, userAgent: request.headers["user-agent"] ?? null },
+        },
+      }).catch(() => undefined);
+    }
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const accessToken = await reply.jwtSign(
+      { sub: user.id, sid: session.sessionId, roles: user.roles },
+      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    );
+    return {
+      success: true,
+      accessToken,
+      tokenType: "Bearer",
+      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+      appSource: challenge.appSource,
+    };
+  });
+
+  app.post("/otp/verify", async (request) => {
+    const input = otpVerifySchema.parse(request.body);
+    const identifier = normalizeIdentifier(input.identifier);
+    const user = await prisma.user.findFirst({
+      where: input.channel === "email" ? { email: identifier } : { phone: identifier },
+      select: { id: true, phoneVerifiedAt: true },
+    });
+    if (!user) throw new ApiError(400, "INVALID_OTP", "The verification code is invalid or expired.");
+
+    await assertNotLocked(user.id);
+    const key = `auth:otp:${user.id}:${input.channel}`;
+    const attemptsKey = `${key}:attempts`;
+    const hash = await redis.get(key);
+    if (!hash || !(await verifySecret(hash, input.code))) {
+      const attempts = await redis.incr(attemptsKey);
+      if (attempts === 1) await redis.expire(attemptsKey, 5 * 60);
+      if (attempts >= 5) {
+        await redis.del(key, attemptsKey);
+        throw new ApiError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many incorrect codes. Request a new verification code.");
+      }
+      await recordFailedAttempt(user.id);
+      throw new ApiError(400, "INVALID_OTP", "The verification code is invalid or expired.");
+    }
+    await redis.del(key, attemptsKey);
+    await clearFailedAttempts(user.id);
+    await prisma.$transaction(async (transaction) => {
+      const verifiedAt = new Date();
+      await transaction.user.update({
+        where: { id: user.id },
+        data: input.channel === "email"
+          ? { emailVerifiedAt: verifiedAt }
+          : { phoneVerifiedAt: verifiedAt },
+      });
+      if (input.channel === "phone" && !user.phoneVerifiedAt) {
+        await creditSignupVonixCoins(transaction, user.id, verifiedAt);
+      }
+    });
+    return { verified: true };
+  });
+
+  app.post("/login", async (request, reply) => {
+    const input = loginSchema.parse(request.body);
+    const ipKey = `auth:login:ip:${request.ip}`;
+    const ipAttempts = await redis.incr(ipKey);
+    if (ipAttempts === 1) await redis.expire(ipKey, 15 * 60);
+    if (ipAttempts > 20) {
+      throw new ApiError(429, "LOGIN_RATE_LIMITED", "Try again later.");
+    }
+    const identifier = normalizeIdentifier(input.identifier);
+    const user = await prisma.user.findFirst({
+      where: { OR: [{ email: identifier }, { phone: identifier }] },
+      select: {
+        id: true,
+        passwordHash: true,
+        roles: true,
+        email: true,
+        phone: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+      },
+    });
+    if (!user) throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
+    await assertNotLocked(user.id);
+    if (!(await verifySecret(user.passwordHash, input.password))) {
+      await recordFailedAttempt(user.id);
+      throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
+    }
+    if (
+      (user.email && !user.emailVerifiedAt) ||
+      (user.phone && !user.phoneVerifiedAt)
+    ) {
+      throw new ApiError(403, "ACCOUNT_NOT_VERIFIED", "Verify your registered email and phone before signing in.");
+    }
+    await clearFailedAttempts(user.id);
+    const staffRoles = [
+      "SUPER_ADMIN", "OPERATIONS_AGENT", "OPERATIONS_MANAGER", "SUPERVISOR",
+      "IN_OFFICE_VERIFIER", "FINANCE_MANAGER", "SUPPORT_AGENT",
+    ];
+    if (user.roles.some((role) => staffRoles.includes(role))) {
+      await prisma.dispatchAdminAudit.create({
+        data: {
+          adminUserId: user.id,
+          action: "STAFF_LOGIN",
+          targetType: "USER",
+          targetId: user.id,
+          details: { ip: request.ip, userAgent: request.headers["user-agent"] ?? null },
+        },
+      }).catch(() => undefined);
+    }
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const accessToken = await reply.jwtSign(
+      { sub: user.id, sid: session.sessionId, roles: user.roles },
+      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    );
+    return { accessToken, tokenType: "Bearer", expiresIn: env.ACCESS_TOKEN_TTL_SECONDS };
+  });
+
+  const PARTNER_LOGIN_ROLES = [
+    Role.RESTAURANT_OWNER,
+    Role.GROCERY_OWNER,
+    Role.PHARMA_BEAUTY_OWNER,
+    Role.FLEET_PARTNER_ADMIN,
+  ];
+
+  app.post("/partner/login", async (request, reply) => {
+    const input = loginSchema.parse(request.body);
+    const ipKey = `auth:partner-login:ip:${request.ip}`;
+    const ipAttempts = await redis.incr(ipKey);
+    if (ipAttempts === 1) await redis.expire(ipKey, 15 * 60);
+    if (ipAttempts > 10) {
+      throw new ApiError(429, "LOGIN_RATE_LIMITED", "Try again later.");
+    }
+    const identifier = normalizeIdentifier(input.identifier);
+    const user = await prisma.user.findFirst({
+      where: { OR: [{ email: identifier }, { phone: identifier }] },
+      select: {
+        id: true,
+        passwordHash: true,
+        roles: true,
+        fleetPartnerId: true,
+        suspendedAt: true,
+      },
+    });
+    if (!user || user.suspendedAt) {
+      throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
+    }
+    await assertNotLocked(user.id);
+    if (!(await verifySecret(user.passwordHash, input.password))) {
+      await recordFailedAttempt(user.id);
+      throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
+    }
+    if (!user.roles.some((role) => (PARTNER_LOGIN_ROLES as readonly Role[]).includes(role))) {
+      throw new ApiError(403, "NOT_A_PARTNER_ACCOUNT", "This account does not have partner portal access.");
+    }
+    await clearFailedAttempts(user.id);
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const accessToken = await reply.jwtSign(
+      { sub: user.id, sid: session.sessionId, roles: user.roles },
+      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    );
+    return {
+      accessToken,
+      tokenType: "Bearer",
+      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+      roles: user.roles,
+      fleetPartnerId: user.fleetPartnerId,
+    };
+  });
+
+  app.post("/refresh", async (request, reply) => {
+    const token = request.cookies[env.REFRESH_COOKIE_NAME];
+    const [sessionId, secret, extra] = token?.split(".") ?? [];
+    if (!sessionId || !secret || extra) {
+      reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
+      throw new ApiError(401, "INVALID_REFRESH_TOKEN", "Sign in again.");
+    }
+    const session = await prisma.refreshSession.findUnique({
+      where: { id: sessionId },
+      select: { id: true, userId: true, tokenHash: true, expiresAt: true, revokedAt: true, user: { select: { roles: true } } },
+    });
+    if (
+      !session ||
+      session.revokedAt ||
+      session.expiresAt <= new Date() ||
+      !(await verifySecret(session.tokenHash, secret))
+    ) {
+      reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
+      throw new ApiError(401, "INVALID_REFRESH_TOKEN", "Sign in again.");
+    }
+    const nextSession = await issueRefresh(session.userId, reply, {
+      rotateSessionId: session.id,
+    });
+    const accessToken = await reply.jwtSign(
+      { sub: session.userId, sid: nextSession.sessionId, roles: session.user.roles },
+      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    );
+    return { accessToken, tokenType: "Bearer", expiresIn: env.ACCESS_TOKEN_TTL_SECONDS };
+  });
+
+  app.post("/logout", async (request, reply) => {
+    const token = request.cookies[env.REFRESH_COOKIE_NAME];
+    const [sessionId, secret, extra] = token?.split(".") ?? [];
+    if (sessionId && secret && !extra) {
+      const session = await prisma.refreshSession.findUnique({
+        where: { id: sessionId },
+        select: { id: true, tokenHash: true },
+      });
+      if (session && await verifySecret(session.tokenHash, secret)) {
+        await prisma.refreshSession.updateMany({
+          where: { id: session.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
+    }
+    reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
+    return reply.code(204).send();
+  });
+
+  app.get("/me", { preHandler: [app.authenticate] }, async (request) => {
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: {
+        id: true,
+        accountId: true,
+        firstName: true,
+        middleName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        roles: true,
+        fleetPartnerId: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+        createdAt: true,
+      },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+    return { user };
+  });
+}

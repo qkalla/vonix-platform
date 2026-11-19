@@ -1,0 +1,2620 @@
+"use strict";
+/* global L */
+
+const API = "/v1";
+const TOKEN_KEY = "vonix_admin_token";
+
+const STAFF_ROLES = {
+  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff"],
+  OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet"],
+  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet"],
+  SUPERVISOR: ["partners", "operations", "maps", "pricing"],
+  IN_OFFICE_VERIFIER: ["verification", "partners"],
+  FINANCE_MANAGER: ["finance", "promos"],
+  SUPPORT_AGENT: ["support"],
+  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet"],
+};
+
+const NAV = [
+  { id: "verification", label: "Verification", icon: "◈" },
+  { id: "partners", label: "Partners & users", icon: "◉" },
+  { id: "operations", label: "Live operations", icon: "◎" },
+  { id: "maps", label: "Live maps", icon: "⌖" },
+  { id: "system", label: "System health", icon: "⚙" },
+  { id: "support", label: "Support & disputes", icon: "✉" },
+  { id: "pricing", label: "Geofence & surge", icon: "▲" },
+  { id: "promos", label: "Promotions", icon: "✦" },
+  { id: "fleet", label: "Sub-fleets", icon: "⛟" },
+  { id: "finance", label: "Finance ledger", icon: "₴" },
+  { id: "staff", label: "Staff", icon: "♟" },
+];
+
+let token = localStorage.getItem(TOKEN_KEY) || null;
+let staffRoles = [];
+let staffName = "";
+let currentView = null;
+
+function decodeJwt(jwt) {
+  try {
+    const payload = jwt.split(".")[1];
+    return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+  } catch {
+    return null;
+  }
+}
+
+function allowedViews() {
+  const views = new Set();
+  for (const role of staffRoles) {
+    for (const v of STAFF_ROLES[role] || []) views.add(v);
+  }
+  return views;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function sessionExpired() {
+  token = null;
+  localStorage.removeItem(TOKEN_KEY);
+  const banner = document.getElementById("session-banner");
+  if (banner) banner.classList.remove("hidden");
+  document.getElementById("login-view").classList.remove("hidden");
+  document.getElementById("app-view").classList.add("hidden");
+}
+
+function apiErrorMessage(body, status) {
+  const err = body && body.error;
+  if (err && typeof err === "object") {
+    return err.message || err.code || `HTTP ${status}`;
+  }
+  return err || (body && body.message) || `HTTP ${status}`;
+}
+
+function apiErrorCode(body) {
+  const err = body && body.error;
+  if (err && typeof err === "object" && err.code) return err.code;
+  return body && body.code;
+}
+
+async function api(path, options = {}, attempt = 0) {
+  let res;
+  try {
+    res = await fetch(`${API}${path}`, {
+      credentials: "same-origin",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (err) {
+    // Transient network failure (server rebooting) — retry with backoff.
+    if (attempt < 3) {
+      await sleep(400 * 2 ** attempt);
+      return api(path, options, attempt + 1);
+    }
+    showOfflineBanner(true);
+    throw err;
+  }
+  showOfflineBanner(false);
+  if (res.status === 401 || res.status === 403) {
+    const body = await res.json().catch(() => ({}));
+    // Login endpoint 401/403 is a credential error, not an expired session.
+    if (path !== "/auth/login" && token) sessionExpired();
+    const error = new Error(apiErrorMessage(body, res.status));
+    error.status = res.status;
+    error.code = apiErrorCode(body);
+    throw error;
+  }
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    if (attempt < 3) {
+      await sleep(400 * 2 ** attempt);
+      return api(path, options, attempt + 1);
+    }
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(apiErrorMessage(body, res.status));
+    err.status = res.status;
+    err.code = apiErrorCode(body);
+    throw err;
+  }
+  return body;
+}
+
+function showOfflineBanner(visible) {
+  let banner = document.getElementById("offline-banner");
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = "offline-banner";
+    banner.className = "banner warn hidden";
+    banner.textContent = "Reconnecting to Vonix API…";
+    document.body.prepend(banner);
+  }
+  banner.classList.toggle("hidden", !visible);
+}
+
+function esc(value) {
+  return String(value ?? "—").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function fmtAmd(value) {
+  return `${Number(value ?? 0).toLocaleString("en-US")} AMD`;
+}
+
+function fmtDate(value) {
+  if (!value) return "—";
+  return new Date(value).toLocaleString("en-GB", {
+    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+/* ---------- Views ---------- */
+
+const SECTOR_TABS = [
+  { id: "all", label: "All" },
+  { id: "Rides", label: "Rides" },
+  { id: "Cargo & Moped", label: "Cargo & Moped" },
+  { id: "Restaurant", label: "Restaurant" },
+  { id: "Grocery", label: "Grocery" },
+  { id: "Pharmacy", label: "Pharmacy" },
+  { id: "Shop", label: "Shop" },
+  { id: "Beauty", label: "Beauty" },
+];
+
+let queueItems = [];
+let queueSearch = "";
+let queueSector = "all";
+
+function queueItemMatches(item) {
+  if (queueSector !== "all" && item.sector !== queueSector) return false;
+  if (!queueSearch) return true;
+  const q = queueSearch.toLowerCase();
+  return [item.name, item.contact, item.accountId, item.kind, item.sector, item.tier, item.detail]
+    .filter(Boolean)
+    .some((v) => String(v).toLowerCase().includes(q));
+}
+
+function verificationRow(item, reviewerId) {
+  const accountId = item.accountId;
+  const docs = (item.documents || []).map((d) =>
+    d.sensitive
+      ? `<span class="doc-chip sensitive" title="Restricted — verifier access only">${esc(d.type)} · ${esc(d.status)} · restricted</span>`
+      : `<span class="doc-chip">${esc(d.type)} · ${esc(d.status)}</span>`).join("");
+  return `
+    <tr data-account="${esc(accountId)}">
+      <td><strong>${esc(item.name)}</strong><br/>
+        <span class="muted">${esc(accountId || "")}</span></td>
+      <td><span class="pill">${esc(item.kind)}</span><br/>
+        <span class="muted">${esc(item.detail || "")}</span></td>
+      <td><span class="pill accent">${esc(item.sector || "—")}</span><br/>
+        <span class="muted">${esc(item.tier || item.vehicleType || "")}</span></td>
+      <td>${esc(item.contact || "—")}</td>
+      <td>${docs || '<span class="muted">none uploaded</span>'}</td>
+      <td>${fmtDate(item.submittedAt)}</td>
+      <td><div class="row-actions">
+        <button class="btn small approve" data-act="approve">Approve</button>
+        <button class="btn small reject" data-act="reject-toggle">Reject</button>
+      </div>
+      <div class="reject-box hidden" data-reject-box>
+        <input type="text" placeholder="Rejection reason" data-reason />
+        <button class="btn small reject" data-act="reject">Confirm</button>
+      </div></td>
+    </tr>`;
+}
+
+function bindVerificationRows(root, reviewerId) {
+  root.querySelectorAll("tr[data-account]").forEach((row) => {
+    const accountId = row.dataset.account;
+    row.querySelector('[data-act="approve"]').addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try {
+        await api("/admin/verification/manual-approve", {
+          method: "POST",
+          body: JSON.stringify({ accountId, verifiedByWorkerId: reviewerId }),
+        });
+        await refreshQueue(root);
+      } catch (err) {
+        alert(`Approve failed: ${err.message}`);
+        e.target.disabled = false;
+      }
+    });
+    row.querySelector('[data-act="reject-toggle"]').addEventListener("click", () => {
+      row.querySelector("[data-reject-box]").classList.toggle("hidden");
+    });
+    row.querySelector('[data-act="reject"]').addEventListener("click", async (e) => {
+      const reason = row.querySelector("[data-reason]").value.trim();
+      if (!reason) return alert("Rejection reason is required.");
+      e.target.disabled = true;
+      try {
+        await api("/admin/verification/reject", {
+          method: "POST",
+          body: JSON.stringify({ accountId, verifiedByWorkerId: reviewerId, reason }),
+        });
+        await refreshQueue(root);
+      } catch (err) {
+        alert(`Reject failed: ${err.message}`);
+        e.target.disabled = false;
+      }
+    });
+  });
+}
+
+function paintVerification(root, reviewerId) {
+  const results = root.querySelector("#queue-results") || root;
+  const visible = queueItems.filter(queueItemMatches);
+  if (!visible.length) {
+    results.innerHTML = `<div class="card empty">${queueItems.length ? "No applicants match the current filters." : "No pending applications."}</div>`;
+    return;
+  }
+  results.innerHTML = `<div class="card"><table>
+    <thead><tr><th>Applicant</th><th>Type</th><th>Sector / Tier</th><th>Contact</th><th>Documents</th><th>Requested</th><th>Actions</th></tr></thead>
+    <tbody>${visible.map((item) => verificationRow(item, reviewerId)).join("")}
+    </tbody></table></div>`;
+  bindVerificationRows(results, reviewerId);
+}
+
+async function refreshQueue(root) {
+  const data = await api("/admin/verification/queue");
+  queueItems = data.queue || [];
+  paintVerification(root, (decodeJwt(token) || {}).sub || "");
+}
+
+async function renderVerification(root) {
+  root.innerHTML = `<div class="empty">Loading queue…</div>`;
+  await refreshQueue(root);
+  const reviewerId = (decodeJwt(token) || {}).sub || "";
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "queue-toolbar";
+  toolbar.innerHTML = `
+    <input type="search" id="queue-search" placeholder="Search name, email, phone, account ID, tier…" />
+    <div class="sector-tabs">${SECTOR_TABS.map((t) =>
+      `<button class="sector-tab ${queueSector === t.id ? "active" : ""}" data-sector="${t.id}">${t.label}</button>`).join("")}
+    </div>
+    <div id="queue-results"></div>`;
+  root.innerHTML = "";
+  root.appendChild(toolbar);
+
+  toolbar.querySelector("#queue-search").addEventListener("input", (e) => {
+    queueSearch = e.target.value.trim();
+    paintVerification(root, reviewerId);
+  });
+  toolbar.querySelectorAll("[data-sector]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      queueSector = btn.dataset.sector;
+      toolbar.querySelectorAll("[data-sector]").forEach((b) => b.classList.toggle("active", b === btn));
+      paintVerification(root, reviewerId);
+    });
+  });
+}
+
+async function renderOperations(root) {
+  root.innerHTML = `<div class="empty">Loading live operations…</div>`;
+  const data = await api("/dispatch/admin/overview");
+  const drivers = data.drivers || [];
+  const orders = data.orders || [];
+  const metrics = [
+    ["Active orders", orders.length, "activeOrders"],
+    ["Online drivers", drivers.length, "onlineDrivers"],
+    ["Open tickets", "—", "openTickets"],
+    ["Pending verification", "—", "pendingVerification"],
+  ];
+  root.innerHTML = `
+    <div class="grid">${metrics.map(([label, value, key]) => `
+      <div class="metric"><div class="value" data-metric="${key}">${value}</div><div class="label">${label}</div></div>`).join("")}
+    </div>
+    <div class="card"><h3 style="margin-bottom:10px">Active orders</h3>
+      <table data-table="orders"><thead><tr><th>Order</th><th>Type</th><th>Status</th><th>Driver</th><th>Fare</th><th>Pickup</th><th>Created</th></tr></thead>
+      <tbody>${orders.slice(0, 50).map((o) => `
+        <tr data-order-id="${esc(o.id)}"><td>${esc(o.id?.slice(0, 8))}</td><td>${esc(o.type)}</td>
+        <td><span class="pill ${o.isOnHold ? "warn" : ""}">${esc(o.status)}${o.isOnHold ? " · HOLD" : ""}</span></td>
+        <td>${esc(o.driver ? `${o.driver.user?.firstName ?? ""} ${o.driver.user?.lastName ?? ""}`.trim() || "assigned" : "unassigned")}</td>
+        <td>${fmtAmd(o.fareAmd)}</td><td>${esc(o.pickupLabel || "—")}</td><td>${fmtDate(o.createdAt)}</td></tr>`).join("")
+        || `<tr><td colspan="7" class="empty">No active orders</td></tr>`}
+      </tbody></table></div>
+    <div class="card"><h3 style="margin-bottom:10px">Online drivers / fleet</h3>
+      <table data-table="drivers"><thead><tr><th>Driver</th><th>Vehicle</th><th>Tier</th><th>Verified</th><th>Location</th><th>Last update</th></tr></thead>
+      <tbody>${drivers.slice(0, 50).map((d) => `
+        <tr data-driver-id="${esc(d.id)}"><td>${esc(`${d.user?.firstName ?? ""} ${d.user?.lastName ?? ""}`.trim() || d.id?.slice(0, 8))}</td>
+        <td>${esc(d.vehicleType || "—")}</td><td><span class="pill">${esc(d.serviceTier || "—")}</span></td>
+        <td><span class="pill ${d.isVerified ? "ok" : "bad"}">${d.isVerified ? "verified" : "unverified"}</span></td>
+        <td>${esc(d.latitude != null ? `${Number(d.latitude).toFixed(4)}, ${Number(d.longitude).toFixed(4)}` : "—")}</td>
+        <td>${fmtDate(d.locationRecordedAt ?? d.updatedAt)}</td></tr>`).join("")
+        || `<tr><td colspan="6" class="empty">No drivers online</td></tr>`}
+      </tbody></table></div>
+    <div class="card"><h3 style="margin-bottom:10px">Fleet map — Yerevan · live</h3>
+      <div class="fleet-filters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+        ${[["ride","Rides","#0066ff"],["cargo","Cargo","#22d3ee"],["moped","Moped","#4ade80"],["pickup","Pickups","#ffffff"],["dropoff","Dropoffs","#4ade80"],["merchant","Merchants","#fbbf24"],["traffic","Traffic","#f97316"]]
+          .map(([cat,label,color]) => `<button class="sector-tab active" data-fleet-cat="${cat}"><span style="color:${color}">●</span> ${label}</button>`).join("")}
+      </div>
+      <div id="fleet-map" style="height:440px;border-radius:8px;overflow:hidden;background:#0d0d0f"></div>
+      <div class="muted" style="margin-top:6px;font-size:11px">
+        Live stream · ring color = area congestion
+        (<span style="color:#22c55e">green</span> normal ·
+        <span style="color:#f97316">orange</span> moderate ·
+        <span style="color:#ef4444">red</span> high)
+      </div></div>`;
+  initFleetMap(data);
+  bindFleetFilters();
+  connectOpsEvents();
+}
+
+let opsEventSource = null;
+function connectOpsEvents() {
+  if (opsEventSource) { opsEventSource.close(); opsEventSource = null; }
+  if (!token) return;
+  try {
+    opsEventSource = new EventSource(`/v1/admin/events?token=${encodeURIComponent(token)}`);
+    opsEventSource.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type !== "metrics") return;
+      Object.entries({
+        activeOrders: msg.activeOrders,
+        onlineDrivers: msg.onlineDrivers,
+        openTickets: msg.openTickets,
+        pendingVerification: msg.pendingVerification,
+      }).forEach(([key, value]) => {
+        const el = document.querySelector(`[data-metric="${key}"]`);
+        if (el) el.textContent = value;
+      });
+    };
+    opsEventSource.onerror = () => {
+      opsEventSource?.close();
+      opsEventSource = null;
+    };
+  } catch { /* SSE unsupported — 15s polling remains */ }
+}
+
+const TOMTOM_KEY = "ZyrEM0WrxrnXc7dX3g8CQ0nVh9HQzUKw";
+
+// Full TomTom basemap — official night style raster + labels, 100% TomTom
+// road geometry. Traffic flow tiles render above via external-traffic-raster.
+const FLEET_MAP_STYLE = (() => {
+  const nightRaster = {
+    "raster-opacity": 1,
+    "raster-brightness-max": 0.9,
+    "raster-saturation": -0.15,
+    "raster-contrast": 0.12,
+  };
+  return {
+    version: 8,
+    sources: {
+      "tomtom-basemap": {
+        type: "raster",
+        tiles: [`https://api.tomtom.com/map/1/tile/basic/night/{z}/{x}/{y}.png?key=${TOMTOM_KEY}&tileSize=256`],
+        tileSize: 256,
+        attribution: "© TomTom",
+        maxzoom: 22,
+      },
+      "tomtom-labels": {
+        type: "raster",
+        tiles: [`https://api.tomtom.com/map/1/tile/labels/main/{z}/{x}/{y}.png?key=${TOMTOM_KEY}&tileSize=256`],
+        tileSize: 256,
+        maxzoom: 22,
+      },
+    },
+    layers: [
+      { id: "background", type: "background", paint: { "background-color": "#0A0A0A" } },
+      { id: "tomtom-basemap", type: "raster", source: "tomtom-basemap", paint: nightRaster },
+      { id: "tomtom-labels", type: "raster", source: "tomtom-labels", paint: { ...nightRaster, "raster-opacity": 0.95 } },
+    ],
+  };
+})();
+
+let mapLibreLoading = null;
+function loadMapLibre() {
+  if (window.maplibregl) return Promise.resolve();
+  if (!mapLibreLoading) {
+    mapLibreLoading = new Promise((resolve, reject) => {
+      const js = document.createElement("script");
+      js.src = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js";
+      js.onload = resolve;
+      js.onerror = () => reject(new Error("Map library failed to load"));
+      document.head.appendChild(js);
+    });
+  }
+  return mapLibreLoading;
+}
+
+const DRIVER_SECTOR_COLORS = { ride: "#0066ff", cargo: "#22d3ee", moped: "#4ade80" };
+
+/* ---------- Live fleet map (SSE-driven, in-place patching) ---------- */
+
+const FLEET_CATEGORIES = ["ride", "cargo", "moped", "pickup", "dropoff", "merchant", "traffic"];
+const CONGESTION_COLORS = { low: "#22c55e", moderate: "#f97316", high: "#ef4444" };
+const TERMINAL_ORDER_STATUSES = new Set(["COMPLETED", "DELIVERED", "CANCELLED"]);
+
+const liveFleetElements = new Set();
+
+function fleetStore(el) {
+  liveFleetElements.add(el);
+  if (!el._fleet) {
+    el._fleet = {
+      el,
+      markers: new Map(),
+      drivers: new Map(),
+      orders: new Map(),
+      es: null,
+      filter: null,
+      fitted: false,
+      filters: Object.fromEntries(FLEET_CATEGORIES.map((c) => [c, true])),
+    };
+  }
+  return el._fleet;
+}
+
+function sectorOfTier(tier) {
+  const t = (tier || "").toUpperCase();
+  if (t === "CARGO") return "cargo";
+  if (["MOPED_EXPRESS", "FOOD_DELIVERY", "GROCERY", "PHARMACY"].includes(t)) return "moped";
+  return "ride";
+}
+
+/* Live traffic geo-layer — MapLibre circle heat driven by per-driver
+   congestion scores from the fleet stream. */
+function ensureTrafficLayer(el) {
+  const store = fleetStore(el);
+  const map = el._map;
+  if (!store || !map || store.trafficReady) return;
+  store.trafficReady = true;
+  store.congestionPoints = new Map();
+  const install = () => {
+    if (map.getSource("fleet-traffic")) return;
+    map.addSource("fleet-traffic", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+    map.addSource("fleet-road-traffic", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+    map.addSource("fleet-road-lines", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+    const colorExpr = ["match", ["get", "level"], "high", "#ef4444", "moderate", "#f97316", "#22c55e"];
+    map.addLayer({
+      id: "fleet-traffic-halo", type: "circle", source: "fleet-traffic",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 160, 13, 380, 16, 800],
+        "circle-color": colorExpr,
+        "circle-opacity": ["match", ["get", "level"], "high", 0.20, "moderate", 0.14, 0.08],
+        "circle-blur": 1,
+      },
+    });
+    map.addLayer({
+      id: "fleet-traffic-core", type: "circle", source: "fleet-traffic",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 60, 13, 140, 16, 300],
+        "circle-color": colorExpr,
+        "circle-opacity": ["match", ["get", "level"], "high", 0.34, "moderate", 0.24, 0.12],
+        "circle-blur": 0.55,
+      },
+    });
+    // Road-grid circulation layer — per-segment congestion cells broadcast by
+    // the fleet stream (Yandex/Mapbox-style traffic overlay).
+    map.addLayer({
+      id: "fleet-road-traffic-fill", type: "fill", source: "fleet-road-traffic",
+      paint: {
+        "fill-color": ["match", ["get", "level"], "high", "#ef4444", "moderate", "#f97316", "#22c55e"],
+        "fill-opacity": ["match", ["get", "level"], "high", 0.34, "moderate", 0.26, 0.16],
+      },
+    });
+    // Street-level flow lines — colored strokes across each congested cell,
+    // resembling Yandex/Mapbox traffic ribbons over the road network.
+    map.addLayer({
+      id: "fleet-road-lines", type: "line", source: "fleet-road-lines",
+      paint: {
+        "line-color": ["match", ["get", "level"], "high", "#ef4444", "moderate", "#f97316", "#22c55e"],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.5, 13, 5, 16, 9],
+        "line-opacity": 0.85,
+      },
+    });
+    applyTrafficVisibility(store);
+    void loadExternalTrafficConfig().then(() => ensureExternalTrafficLayer(store));
+  };
+  // Re-install layers if the vector style ever reloads.
+  map.on("style.load", install);
+  if (map.loaded && map.loaded()) install();
+  else map.once("load", install);
+}
+
+let externalTrafficTileUrl = null;
+let externalTrafficRequested = false;
+
+async function loadExternalTrafficConfig() {
+  if (externalTrafficRequested || !token) return;
+  externalTrafficRequested = true;
+  try {
+    const cfg = await api("/admin/map/config");
+    externalTrafficTileUrl = typeof cfg.trafficTileUrl === "string" && cfg.trafficTileUrl ? cfg.trafficTileUrl : null;
+  } catch { /* keep fleet-derived traffic only */ }
+}
+
+function ensureTrafficFeedBadge(store) {
+  const el = store?.el;
+  if (!el || el.querySelector(".traffic-feed-badge")) return;
+  el.style.position = "relative";
+  const badge = document.createElement("div");
+  badge.className = "traffic-feed-badge";
+  badge.textContent = "Traffic feed: standby";
+  el.appendChild(badge);
+}
+
+function setTrafficFeedStatus(store, text) {
+  const badge = store?.el?.querySelector?.(".traffic-feed-badge");
+  if (badge) badge.textContent = `Traffic Feed: ${text}`;
+}
+
+function ensureExternalTrafficLayer(store) {
+  const map = store?.el?._map;
+  if (!map?.addSource || !externalTrafficTileUrl) return;
+  ensureTrafficFeedBadge(store);
+  setTrafficFeedStatus(store, "TomTom connecting…");
+  if (map.getSource("external-traffic")) return;
+  try {
+    map.addSource("external-traffic", {
+      type: "raster",
+      tiles: [externalTrafficTileUrl],
+      tileSize: 256,
+    });
+    map.addLayer({
+      id: "external-traffic-raster", type: "raster", source: "external-traffic",
+      paint: { "raster-opacity": 0.9 },
+    });
+    const markLive = () => {
+      if (map.isSourceLoaded?.("external-traffic")) {
+        setTrafficFeedStatus(store, "TomTom Live (200 OK)");
+        map.off("sourcedata", onData);
+        map.off("idle", onIdle);
+      }
+    };
+    const onData = (e) => { if (e.sourceId === "external-traffic") markLive(); };
+    const onIdle = () => markLive();
+    map.on("sourcedata", onData);
+    map.on("idle", onIdle);
+    applyTrafficVisibility(store);
+  } catch { /* style not ready — retried on next event */ }
+}
+
+function applyTrafficVisibility(store) {
+  const map = store?.el?._map;
+  if (!map?.getLayer) return;
+  const vis = store.filters.traffic === false ? "none" : "visible";
+  // When the TomTom raster feed is configured it is the authoritative traffic
+  // layer — suppress the blurry fleet-derived heat blobs so the crisp
+  // green/orange/red street flow stays readable.
+  const derivedVis = externalTrafficTileUrl ? "none" : vis;
+  for (const id of ["fleet-traffic-halo", "fleet-traffic-core", "fleet-road-traffic-fill", "fleet-road-lines"]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", derivedVis);
+  }
+  if (map.getLayer("external-traffic-raster")) {
+    map.setLayoutProperty("external-traffic-raster", "visibility", vis);
+  }
+}
+
+function pushTrafficData(el) {
+  const store = fleetStore(el);
+  const map = el._map;
+  const src = map?.getSource?.("fleet-traffic");
+  if (!src || !store.congestionPoints) return;
+  src.setData({
+    type: "FeatureCollection",
+    features: [...store.congestionPoints.entries()].map(([id, p]) => ({
+      type: "Feature",
+      properties: { level: p.level || "low" },
+      geometry: { type: "Point", coordinates: [p.lng, p.lat] },
+    })),
+  });
+}
+
+const TRAFFIC_GRID_CELL_DEG = 0.0025;
+
+function trafficGridFC(cells) {
+  const half = TRAFFIC_GRID_CELL_DEG / 2;
+  return {
+    type: "FeatureCollection",
+    features: (cells || []).map((c) => {
+      const dLng = half / Math.max(0.2, Math.cos((Number(c.lat) * Math.PI) / 180));
+      const ring = [
+        [c.lng - dLng, c.lat - half], [c.lng + dLng, c.lat - half],
+        [c.lng + dLng, c.lat + half], [c.lng - dLng, c.lat + half],
+        [c.lng - dLng, c.lat - half],
+      ];
+      return {
+        type: "Feature",
+        properties: { level: c.level || "low", drivers: c.drivers || 0 },
+        geometry: { type: "Polygon", coordinates: [ring] },
+      };
+    }),
+  };
+}
+
+function trafficGridLinesFC(cells) {
+  const half = TRAFFIC_GRID_CELL_DEG / 2;
+  const features = [];
+  for (const c of cells || []) {
+    const dLng = half / Math.max(0.2, Math.cos((Number(c.lat) * Math.PI) / 180));
+    const level = c.level || "low";
+    const props = { level };
+    // Horizontal + vertical strokes per cell — reads as colored road segments.
+    features.push({
+      type: "Feature", properties: props,
+      geometry: { type: "LineString", coordinates: [[c.lng - dLng, c.lat], [c.lng + dLng, c.lat]] },
+    });
+    features.push({
+      type: "Feature", properties: props,
+      geometry: { type: "LineString", coordinates: [[c.lng, c.lat - half], [c.lng, c.lat + half]] },
+    });
+  }
+  return { type: "FeatureCollection", features };
+}
+
+function applyTrafficGrid(el, cells) {
+  const fillSrc = el._map?.getSource?.("fleet-road-traffic");
+  if (fillSrc) fillSrc.setData(trafficGridFC(cells));
+  const lineSrc = el._map?.getSource?.("fleet-road-lines");
+  if (lineSrc) lineSrc.setData(trafficGridLinesFC(cells));
+}
+
+function fleetMarkerShell(shape, ringed) {
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "position:relative;width:0;height:0;pointer-events:none";
+  if (ringed) {
+    const ring = document.createElement("div");
+    ring.className = "fm-ring";
+    ring.style.cssText =
+      "position:absolute;left:-11px;top:-11px;width:22px;height:22px;border-radius:50%;" +
+      "border:2px solid #22c55e;opacity:0;transition:border-color .4s,opacity .4s;pointer-events:none";
+    wrap.appendChild(ring);
+  }
+  const dot = document.createElement("div");
+  dot.className = "fm-dot";
+  dot.style.cssText = shape === "diamond"
+    ? "position:absolute;left:-5px;top:-5px;width:10px;height:10px;cursor:pointer"
+    : shape === "square"
+      ? "position:absolute;left:-4.5px;top:-4.5px;width:9px;height:9px;cursor:pointer"
+      : "position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;cursor:pointer";
+  wrap.appendChild(dot);
+  return { wrap, dot };
+}
+
+function paintFleetMarker(rec) {
+  const { dot } = rec.shell;
+  dot.style.background = rec.color;
+  dot.style.border = rec.shape === "dot"
+    ? "2px solid #fff"
+    : rec.shape === "diamond"
+      ? "1.5px solid #fff"
+      : "1.5px solid #0a0a0a";
+  if (rec.shape === "dot") dot.style.boxShadow = `0 0 8px ${rec.color}`;
+  else if (rec.shape === "diamond") dot.style.transform = "rotate(45deg)";
+  applyFleetFilter(rec);
+}
+
+function applyFleetFilter(rec) {
+  const store = rec.store;
+  rec.marker.getElement().style.display = store.filters[rec.cat] === false ? "none" : "";
+  const ring = rec.marker.getElement().querySelector(".fm-ring");
+  if (ring) ring.style.opacity = store.filters.traffic === false ? "0" : "0.9";
+}
+
+function animateFleetMarkerTo(rec, lng, lat) {
+  if (rec._anim) cancelAnimationFrame(rec._anim);
+  const from = rec.marker.getLngLat();
+  const start = performance.now();
+  const duration = 700;
+  const step = (t) => {
+    const k = Math.min(1, (t - start) / duration);
+    const e = 1 - Math.pow(1 - k, 3);
+    rec.marker.setLngLat([
+      from.lng + (lng - from.lng) * e,
+      from.lat + (lat - from.lat) * e,
+    ]);
+    rec._anim = k < 1 ? requestAnimationFrame(step) : null;
+  };
+  rec._anim = requestAnimationFrame(step);
+}
+
+function upsertFleetMarker(store, map, key, rec) {
+  rec.store = store;
+  const existing = store.markers.get(key);
+  if (existing) {
+    Object.assign(existing, rec, { marker: existing.marker, shell: existing.shell });
+    paintFleetMarker(existing);
+    if (rec.animate) animateFleetMarkerTo(existing, rec.lng, rec.lat);
+    else existing.marker.setLngLat([rec.lng, rec.lat]);
+    return existing;
+  }
+  const { wrap, dot } = fleetMarkerShell(rec.shape, rec.ringed);
+  dot.style.pointerEvents = "auto";
+  const marker = new maplibregl.Marker({ element: wrap, anchor: "center" })
+    .setLngLat([rec.lng, rec.lat])
+    .addTo(map);
+  const full = { ...rec, marker, shell: { wrap, dot }, store };
+  store.markers.set(key, full);
+  paintFleetMarker(full);
+  if (rec.popupHtml || rec.hoverHtml) {
+    const popup = new maplibregl.Popup({ offset: 14, closeButton: false, closeOnClick: false });
+    const html = () => rec.popupHtml || rec.hoverHtml || "";
+    const show = () => popup.setLngLat([rec.lng, rec.lat]).setHTML(html()).addTo(map);
+    const hide = () => popup.remove();
+    wrap.addEventListener("mouseenter", () => { if (rec.hoverHtml) show(); });
+    wrap.addEventListener("mouseleave", hide);
+    wrap.addEventListener("click", (e) => { e.stopPropagation(); if (rec.popupHtml) show(); });
+    map.on("click", hide);
+  }
+  return full;
+}
+
+function removeFleetMarker(store, key) {
+  const rec = store.markers.get(key);
+  if (!rec) return;
+  rec.marker.remove();
+  store.markers.delete(key);
+}
+
+function fleetDriverPopup(d) {
+  const name = `${d.user?.firstName ?? ""} ${d.user?.lastName ?? ""}`.trim() || d.id?.slice(0, 8);
+  return `<strong>${esc(name)}</strong><br/>Tier: ${esc(d.serviceTier || "—")}<br/>Vehicle: ${esc(d.vehicleType || "—")}<br/>Verified: ${d.isVerified ? "yes" : "no"}<br/>Last update: ${fmtDate(d.locationRecordedAt ?? d.updatedAt)}`;
+}
+
+function fleetDriverHover(d) {
+  const name = `${d.user?.firstName ?? ""} ${d.user?.lastName ?? ""}`.trim() || d.id?.slice(0, 8);
+  return `${esc(name)} · ${esc(d.serviceTier || "—")} · ${esc(d.vehicleType || "")}`;
+}
+
+function applyFleetSnapshot(el, snap, { fit = false } = {}) {
+  const map = el._map;
+  if (!map || !snap) return;
+  if (snap.traffic) applyTrafficGrid(el, snap.traffic);
+  const store = fleetStore(el);
+  const f = store.filter;
+  const pts = [];
+  (snap.drivers || []).forEach((d) => {
+    if (d.latitude == null || d.longitude == null) return;
+    const cat = sectorOfTier(d.serviceTier);
+    if (f?.driverSectors && !f.driverSectors.has(cat)) {
+      removeFleetMarker(store, `driver:${d.id}`);
+      return;
+    }
+    const lat = Number(d.latitude), lng = Number(d.longitude);
+    store.drivers.set(d.id, d);
+    store.congestionPoints?.set(d.id, { lng, lat, level: "low" });
+    upsertFleetMarker(store, map, `driver:${d.id}`, {
+      cat, color: DRIVER_SECTOR_COLORS[cat], shape: "dot", ringed: true,
+      lng, lat,
+      popupHtml: fleetDriverPopup(d), hoverHtml: fleetDriverHover(d),
+    });
+    pts.push([lat, lng]);
+  });
+  (snap.orders || []).forEach((o) => {
+    if (f?.orderTypes && !f.orderTypes.has(o.type)) {
+      removeFleetMarker(store, `pickup:${o.id}`);
+      removeFleetMarker(store, `dropoff:${o.id}`);
+      return;
+    }
+    store.orders.set(o.id, o);
+    if (o.pickupLatitude != null && o.pickupLongitude != null && !TERMINAL_ORDER_STATUSES.has(o.status)) {
+      upsertFleetMarker(store, map, `pickup:${o.id}`, {
+        cat: "pickup", color: "#ffffff", shape: "diamond", ringed: false,
+        lng: Number(o.pickupLongitude), lat: Number(o.pickupLatitude),
+        hoverHtml: `Pickup · ${esc(o.pickupLabel || o.id?.slice(0, 8))}`,
+      });
+    } else {
+      removeFleetMarker(store, `pickup:${o.id}`);
+    }
+    if (o.dropoffLatitude != null && o.dropoffLongitude != null && !TERMINAL_ORDER_STATUSES.has(o.status)) {
+      upsertFleetMarker(store, map, `dropoff:${o.id}`, {
+        cat: "dropoff", color: "#4ade80", shape: "square", ringed: false,
+        lng: Number(o.dropoffLongitude), lat: Number(o.dropoffLatitude),
+        hoverHtml: `Dropoff · ${esc(o.dropoffLabel || "")}`,
+      });
+    } else {
+      removeFleetMarker(store, `dropoff:${o.id}`);
+    }
+  });
+  (snap.merchants || []).forEach((m) => {
+    if (f && f.merchants === false) return;
+    (m.branches || []).slice(0, 3).forEach((b, i) => {
+      if (b.latitude == null || b.longitude == null) return;
+      upsertFleetMarker(store, map, `merchant:${m.id}:${i}`, {
+        cat: "merchant", color: "#fbbf24", shape: "square", ringed: false,
+        lng: Number(b.longitude), lat: Number(b.latitude),
+        hoverHtml: `Merchant · ${esc(m.businessName)}`,
+      });
+    });
+  });
+  pushTrafficData(el);
+  if (fit && pts.length) {
+    const bounds = pts.reduce((b, [lat, lng]) => b.extend([lng, lat]), new maplibregl.LngLatBounds());
+    map.fitBounds(bounds, { padding: 60, maxZoom: 14, duration: 0 });
+  }
+}
+
+function applyFleetDriverEvent(el, msg) {
+  const map = el._map;
+  if (!map) return;
+  const store = fleetStore(el);
+  const key = `driver:${msg.driverId}`;
+  if (msg.online === false) {
+    removeFleetMarker(store, key);
+    store.drivers.delete(msg.driverId);
+    store.congestionPoints?.delete(msg.driverId);
+    pushTrafficData(el);
+    patchDriverRow(msg.driverId, { online: false });
+    return;
+  }
+  if (msg.latitude == null || msg.longitude == null) return;
+  const lat = Number(msg.latitude), lng = Number(msg.longitude);
+  let d = store.drivers.get(msg.driverId);
+  if (!d) {
+    d = {
+      id: msg.driverId,
+      serviceTier: msg.serviceTier,
+      vehicleType: msg.vehicleType,
+      user: { firstName: "", lastName: "" },
+    };
+    store.drivers.set(msg.driverId, d);
+  } else {
+    if (msg.serviceTier) d.serviceTier = msg.serviceTier;
+    if (msg.vehicleType) d.vehicleType = msg.vehicleType;
+  }
+  const cat = sectorOfTier(d.serviceTier);
+  if (store.filter?.driverSectors && !store.filter.driverSectors.has(cat)) {
+    removeFleetMarker(store, key);
+    return;
+  }
+  const rec = upsertFleetMarker(store, map, key, {
+    cat, color: DRIVER_SECTOR_COLORS[cat], shape: "dot", ringed: true,
+    lng, lat, animate: true,
+    popupHtml: fleetDriverPopup(d), hoverHtml: fleetDriverHover(d),
+  });
+  const ring = rec.marker.getElement().querySelector(".fm-ring");
+  if (ring && msg.congestion) {
+    ring.style.borderColor = CONGESTION_COLORS[msg.congestion.level] || CONGESTION_COLORS.low;
+    ring.title = `Traffic: ${msg.congestion.level} · ${msg.congestion.neighbors} nearby`;
+    store.congestionPoints?.set(msg.driverId, {
+      lng, lat, level: msg.congestion.level,
+    });
+    pushTrafficData(el);
+  }
+  patchDriverRow(msg.driverId, {
+    lat: msg.latitude, lng: msg.longitude,
+    recordedAt: msg.recordedAt,
+  });
+}
+
+function applyFleetOrderEvent(el, msg) {
+  const map = el._map;
+  if (!map) return;
+  const store = fleetStore(el);
+  const orderId = msg.orderId;
+  if (!orderId) return;
+  const prev = store.orders.get(orderId);
+  const merged = { ...(prev || {}), ...msg };
+  store.orders.set(orderId, merged);
+  patchOrderRow(orderId, msg);
+  const terminal = TERMINAL_ORDER_STATUSES.has(String(msg.status || ""));
+  if (terminal || prev == null) {
+    // Reconcile markers: terminal removes them; unknown orders get a throttled
+    // overview refetch to obtain pickup/dropoff coordinates.
+    if (terminal) {
+      removeFleetMarker(store, `pickup:${orderId}`);
+      removeFleetMarker(store, `dropoff:${orderId}`);
+    } else if (prev == null) {
+      scheduleOverviewRefresh(el);
+    }
+  } else if (msg.status && prev.status !== msg.status) {
+    scheduleOverviewRefresh(el);
+  }
+}
+
+let overviewRefreshTimer = null;
+function scheduleOverviewRefresh(el) {
+  if (overviewRefreshTimer) return;
+  overviewRefreshTimer = setTimeout(async () => {
+    overviewRefreshTimer = null;
+    try {
+      const data = await api("/dispatch/admin/overview");
+      applyFleetSnapshot(el, data);
+      patchOperationsTables(data);
+    } catch { /* transient — next event retries */ }
+  }, 2500);
+}
+
+function patchOrderRow(orderId, msg) {
+  const row = document.querySelector(`tr[data-order-id="${CSS.escape(orderId)}"]`);
+  if (!row) return;
+  const pill = row.querySelector("td:nth-child(3) .pill");
+  if (pill && msg.status) {
+    pill.textContent = `${msg.status}${msg.isOnHold ? " · HOLD" : ""}`;
+    pill.className = `pill ${msg.isOnHold ? "warn" : ""}`;
+  }
+}
+
+function patchDriverRow(driverId, patch) {
+  const row = document.querySelector(`tr[data-driver-id="${CSS.escape(driverId)}"]`);
+  if (!row) return;
+  if (patch.online === false) {
+    const pill = row.querySelector("td:nth-child(2) .pill");
+    if (pill) { pill.textContent = "offline"; pill.className = "pill"; }
+    return;
+  }
+  if (patch.lat != null && patch.lng != null) {
+    const loc = row.querySelector("td:nth-child(5)");
+    if (loc) loc.textContent = `${Number(patch.lat).toFixed(4)}, ${Number(patch.lng).toFixed(4)}`;
+  }
+  if (patch.recordedAt) {
+    const ts = row.querySelector("td:nth-child(6)");
+    if (ts) ts.textContent = fmtDate(patch.recordedAt);
+  }
+}
+
+function patchOperationsTables(data) {
+  const root = document.getElementById("view-root");
+  if (!root) return;
+  const ordersBody = root.querySelector("[data-table='orders'] tbody");
+  const driversBody = root.querySelector("[data-table='drivers'] tbody");
+  if (ordersBody && data.orders) {
+    ordersBody.innerHTML = data.orders.slice(0, 50).map((o) => `
+      <tr data-order-id="${esc(o.id)}"><td>${esc(o.id?.slice(0, 8))}</td><td>${esc(o.type)}</td>
+      <td><span class="pill ${o.isOnHold ? "warn" : ""}">${esc(o.status)}${o.isOnHold ? " · HOLD" : ""}</span></td>
+      <td>${esc(o.driver ? `${o.driver.user?.firstName ?? ""} ${o.driver.user?.lastName ?? ""}`.trim() || "assigned" : "unassigned")}</td>
+      <td>${fmtAmd(o.fareAmd)}</td><td>${esc(o.pickupLabel || "—")}</td><td>${fmtDate(o.createdAt)}</td></tr>`).join("")
+      || `<tr><td colspan="7" class="empty">No active orders</td></tr>`;
+  }
+  if (driversBody && data.drivers) {
+    driversBody.innerHTML = data.drivers.slice(0, 50).map((d) => `
+      <tr data-driver-id="${esc(d.id)}"><td>${esc(`${d.user?.firstName ?? ""} ${d.user?.lastName ?? ""}`.trim() || d.id?.slice(0, 8))}</td>
+      <td>${esc(d.vehicleType || "—")}</td><td><span class="pill">${esc(d.serviceTier || "—")}</span></td>
+      <td><span class="pill ${d.isVerified ? "ok" : "bad"}">${d.isVerified ? "verified" : "unverified"}</span></td>
+      <td>${esc(d.latitude != null ? `${Number(d.latitude).toFixed(4)}, ${Number(d.longitude).toFixed(4)}` : "—")}</td>
+      <td>${fmtDate(d.updatedAt ?? d.locationRecordedAt)}</td></tr>`).join("")
+      || `<tr><td colspan="6" class="empty">No drivers online</td></tr>`;
+  }
+}
+
+function connectFleetStream(el) {
+  const store = fleetStore(el);
+  if (store.es) { store.es.close(); store.es = null; }
+  if (!token) return;
+  try {
+    store.es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+    store.es.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === "snapshot") applyFleetSnapshot(el, msg);
+      else if (msg.type === "driver.location" || msg.type === "driver.presence") applyFleetDriverEvent(el, msg);
+      else if (msg.type === "order.status") applyFleetOrderEvent(el, msg);
+      else if (msg.type === "traffic.grid") applyTrafficGrid(el, msg.cells);
+    };
+    store.es.onerror = () => {
+      // EventSource auto-reconnects; only drop the reference so a later
+      // initFleetMap can rebind cleanly.
+      store.es = null;
+    };
+  } catch { /* SSE unsupported — polling/manual refresh remains */ }
+}
+
+function bindFleetFilters() {
+  document.querySelectorAll("[data-fleet-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const el = document.getElementById("fleet-map");
+      if (!el || !el._fleet) return;
+      const cat = btn.dataset.fleetCat;
+      el._fleet.filters[cat] = !el._fleet.filters[cat];
+      btn.classList.toggle("active", el._fleet.filters[cat]);
+      if (cat === "traffic") applyTrafficVisibility(el._fleet);
+      el._fleet.markers.forEach((rec) => {
+        if (rec.cat === cat || (cat === "traffic" && rec.ringed)) applyFleetFilter(rec);
+      });
+    });
+  });
+}
+
+async function initFleetMap(data) {
+  const el = document.getElementById("fleet-map");
+  if (!el) return;
+  try {
+    await loadMapLibre();
+  } catch {
+    el.innerHTML = `<div class="empty" style="padding:40px">Map tiles unavailable (offline).</div>`;
+    return;
+  }
+  if (el._map) { el._map.remove(); el._map = null; }
+  const store = fleetStore(el);
+  store.viewId = "operations";
+  store.markers.forEach((rec) => rec.marker.remove());
+  store.markers.clear();
+  store.drivers.clear();
+  store.orders.clear();
+  const map = new maplibregl.Map({
+    container: el,
+    style: FLEET_MAP_STYLE,
+    center: [44.5151, 40.1792],
+    zoom: 12,
+    attributionControl: { compact: true },
+  });
+  el._map = map;
+  ensureTrafficLayer(el);
+  map.addControl(new maplibregl.NavigationControl(), "top-right");
+  applyFleetSnapshot(el, data, { fit: true });
+  connectFleetStream(el);
+}
+
+async function initFleetSectionMap() {
+  const el = document.getElementById("fleet-section-map");
+  if (!el) return;
+  try {
+    await loadMapLibre();
+  } catch {
+    el.innerHTML = `<div class="empty" style="padding:30px">Map unavailable.</div>`;
+    return;
+  }
+  if (el._map) { el._map.remove(); el._map = null; }
+  const store = fleetStore(el);
+  store.viewId = "fleet";
+  if (store.es) { store.es.close(); store.es = null; }
+  store.markers.forEach((rec) => rec.marker.remove());
+  store.markers.clear();
+  store.drivers.clear();
+  store.orders.clear();
+  const map = new maplibregl.Map({
+    container: el,
+    style: FLEET_MAP_STYLE,
+    center: [44.5151, 40.1792],
+    zoom: 11,
+    attributionControl: { compact: true },
+  });
+  el._map = map;
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  if (!token) return;
+  try {
+    store.es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+    store.es.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === "snapshot") {
+        applyFleetSnapshot(el, { drivers: msg.drivers, orders: [], merchants: [], traffic: msg.traffic });
+      } else if (msg.type === "driver.location" || msg.type === "driver.presence") {
+        applyFleetDriverEvent(el, msg);
+      } else if (msg.type === "traffic.grid") {
+        applyTrafficGrid(el, msg.cells);
+      }
+    };
+    store.es.onerror = () => { store.es = null; };
+  } catch { /* SSE unsupported */ }
+}
+
+/* ---------- Live vertical maps ---------- */
+
+const MAP_VERTICALS = [
+  { id: "master", label: "Master", hint: "All categories" },
+  { id: "rides", label: "Rides", hint: "Taxi & passenger tracking" },
+  { id: "moped", label: "Moped & Food", hint: "Couriers & deliveries" },
+  { id: "cargo", label: "Cargo", hint: "Freight & transport" },
+  { id: "merchants", label: "Merchants", hint: "Storefronts & queues" },
+];
+
+const VERTICAL_FILTERS = {
+  master: null,
+  rides: {
+    driverSectors: new Set(["ride"]),
+    orderTypes: new Set(["RIDE"]),
+    merchants: false,
+  },
+  moped: {
+    driverSectors: new Set(["moped"]),
+    orderTypes: new Set(["EXPRESS_MOPED", "FOOD_DELIVERY", "GROCERY_PICKUP", "PHARMA_PRESCRIPTION"]),
+    merchants: false,
+  },
+  cargo: {
+    driverSectors: new Set(["cargo"]),
+    orderTypes: new Set(["CARGO"]),
+    merchants: false,
+  },
+  merchants: {
+    driverSectors: new Set(),
+    orderTypes: null,
+    merchants: true,
+  },
+};
+
+let activeVerticalMap = null;
+
+async function renderMaps(root) {
+  root.innerHTML = `
+    <div class="sector-tabs" id="map-vertical-tabs">
+      ${MAP_VERTICALS.map((v) => `<button class="sector-tab ${v.id === "master" ? "active" : ""}" data-vertical="${v.id}">${v.label}<span class="muted" style="font-size:10px"> ${v.hint}</span></button>`).join("")}
+    </div>
+    ${MAP_VERTICALS.map((v) => `
+      <div class="card" data-vertical-pane="${v.id}" style="display:${v.id === "master" ? "" : "none"};padding:0;overflow:hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid #1c1c1e">
+          <div><strong>${v.label}</strong> <span class="muted" style="font-size:11px">${v.hint}</span></div>
+          <button class="btn small ghost" data-fs="${v.id}" title="Toggle fullscreen">⛶ Fullscreen</button>
+        </div>
+        <div id="vmap-${v.id}" style="height:calc(100vh - 280px);min-height:440px;background:#0d0d0f"></div>
+        <div class="muted" style="padding:6px 14px;font-size:11px">
+          ${v.id === "master" ? "All categories · use toggles to isolate layers · " : ""}
+          Live stream · ring = per-driver congestion · <span style="color:#22c55e">green</span>/<span style="color:#f97316">orange</span>/<span style="color:#ef4444">red</span> heat = traffic density
+        </div>
+      </div>`).join("")}`;
+
+  root.querySelectorAll("[data-fs]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pane = btn.closest("[data-vertical-pane]");
+      if (!pane) return;
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void pane.requestFullscreen?.();
+    });
+  });
+
+  root.querySelectorAll("[data-vertical]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.vertical;
+      activeVerticalMap = id;
+      root.querySelectorAll("[data-vertical]").forEach((b) => b.classList.toggle("active", b === btn));
+      root.querySelectorAll("[data-vertical-pane]").forEach((p) => {
+        p.style.display = p.dataset.verticalPane === id ? "" : "none";
+      });
+      void initVerticalFleetMap(document.getElementById(`vmap-${id}`), VERTICAL_FILTERS[id] || null, id === "master");
+    });
+  });
+  await initVerticalFleetMap(document.getElementById("vmap-master"), null, true);
+}
+
+async function initVerticalFleetMap(el, filter, withChips) {
+  if (!el) return;
+  if (el._mapInit) return;
+  el._mapInit = true;
+  try {
+    await loadMapLibre();
+  } catch {
+    el.innerHTML = `<div class="empty" style="padding:40px">Map tiles unavailable (offline).</div>`;
+    return;
+  }
+  const store = fleetStore(el);
+  store.viewId = "maps";
+  store.filter = filter;
+  store.markers.forEach((rec) => rec.marker.remove());
+  store.markers.clear();
+  store.drivers.clear();
+  store.orders.clear();
+  const map = new maplibregl.Map({
+    container: el,
+    style: FLEET_MAP_STYLE,
+    center: [44.5151, 40.1792],
+    zoom: 11,
+    attributionControl: { compact: true },
+  });
+  el._map = map;
+  ensureTrafficLayer(el);
+  map.addControl(new maplibregl.NavigationControl(), "top-right");
+  document.addEventListener("fullscreenchange", () => map.resize());
+  if (withChips) {
+    const bar = document.createElement("div");
+    bar.className = "fleet-filters";
+    bar.style.cssText = "position:absolute;top:10px;left:10px;z-index:5;display:flex;flex-wrap:wrap;gap:6px";
+    bar.innerHTML = [["ride","Rides","#0066ff"],["cargo","Cargo","#22d3ee"],["moped","Moped","#4ade80"],["pickup","Pickups","#fff"],["dropoff","Dropoffs","#4ade80"],["merchant","Merchants","#fbbf24"],["traffic","Traffic","#f97316"]]
+      .map(([cat,label,color]) => `<button class="sector-tab active" data-fleet-cat="${cat}"><span style="color:${color}">●</span> ${label}</button>`).join("");
+    el.appendChild(bar);
+    bar.querySelectorAll("[data-fleet-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cat = btn.dataset.fleetCat;
+        store.filters[cat] = !store.filters[cat];
+        btn.classList.toggle("active", store.filters[cat]);
+        if (cat === "traffic") applyTrafficVisibility(store);
+        store.markers.forEach((rec) => {
+          if (rec.cat === cat || (cat === "traffic" && rec.ringed)) applyFleetFilter(rec);
+        });
+      });
+    });
+  }
+  if (!token) return;
+  try {
+    store.es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+    store.es.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === "snapshot") {
+        applyFleetSnapshot(el, msg, { fit: !store.fitted });
+        store.fitted = true;
+      } else if (msg.type === "driver.location" || msg.type === "driver.presence") {
+        applyFleetDriverEvent(el, msg);
+      } else if (msg.type === "order.status") {
+        applyFleetOrderEvent(el, msg);
+      } else if (msg.type === "traffic.grid") {
+        applyTrafficGrid(el, msg.cells);
+      }
+    };
+    store.es.onerror = () => { store.es = null; };
+  } catch { /* SSE unsupported */ }
+}
+
+/* ---------- System health & security posture ---------- */
+
+async function renderSystem(root) {
+  root.innerHTML = `
+    <div class="grid" id="sys-metrics"><div class="empty">Loading system status…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Components</h3><div id="sys-components" class="empty">…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Security posture</h3><div id="sys-security" class="empty">…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Settlement schedule</h3><div id="sys-settlements" class="empty">…</div></div>`;
+
+  const paint = async () => {
+    if (!document.getElementById("sys-metrics")) return;
+    try {
+      const [health, posture, settlements] = await Promise.all([
+        api("/admin/system/health"),
+        api("/admin/security/posture"),
+        api("/admin/finance/settlements"),
+      ]);
+      const c = health.components || {};
+      const compRow = (label, ok, detail) => `
+        <tr><td>${esc(label)}</td>
+        <td><span class="pill ${ok ? "ok" : "bad"}">${ok ? "healthy" : "degraded"}</span></td>
+        <td class="muted">${esc(detail || "—")}</td></tr>`;
+      document.getElementById("sys-metrics").innerHTML = `
+        <div class="metric"><div class="value" style="color:${health.status === "ok" ? "#22c55e" : "#ef4444"}">${esc(health.status)}</div><div class="label">Overall status</div></div>
+        <div class="metric"><div class="value">${Math.floor(health.uptimeSeconds / 60)}m</div><div class="label">Uptime</div></div>
+        <div class="metric"><div class="value">${health.resources?.heapUsedMb ?? "—"} MB</div><div class="label">Heap used</div></div>
+        <div class="metric"><div class="value">${c.eventStreams?.activeSseClients ?? 0}</div><div class="label">Live streams</div></div>`;
+      document.getElementById("sys-components").innerHTML = `<table><tbody>
+        ${compRow("API gateway", c.api?.ok, `${c.api?.latencyMs ?? "—"} ms`)}
+        ${compRow("PostgreSQL", c.database?.ok, `${c.database?.ms ?? "—"} ms`)}
+        ${compRow("Redis", c.redis?.ok, "pub/sub + geo index")}
+        ${compRow("Event streams", true, `${c.eventStreams?.activeSseClients ?? 0} SSE clients`)}
+      </tbody></table>
+      <p class="muted" style="margin-top:8px;font-size:12px">${esc(health.failSafe?.note || "")}</p>`;
+      const controls = posture.controls || {};
+      document.getElementById("sys-security").innerHTML = `<table><tbody>
+        ${Object.entries(controls).map(([k, v]) => `
+          <tr><td>${esc(k.replaceAll(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()))}</td>
+          <td class="muted">${esc(typeof v === "object" ? JSON.stringify(v) : String(v))}</td></tr>`).join("")}
+      </tbody></table>`;
+      const stRow = (s) => `
+        <tr><td>${esc(s.driver || s.merchant)}</td><td>${esc(s.periodStart?.slice(0, 10))} → ${esc(s.periodEnd?.slice(0, 10))}</td>
+        <td>${esc(s.status)}</td><td>${fmtAmd(s.transferAmountAmd ?? s.payoutAmountAmd)}</td></tr>`;
+      document.getElementById("sys-settlements").innerHTML = `
+        <table><thead><tr><th>Party</th><th>Period</th><th>Status</th><th>Amount</th></tr></thead>
+        <tbody>${[...(settlements.drivers || []).slice(0, 10).map(stRow), ...(settlements.merchants || []).slice(0, 10).map(stRow)].join("")
+          || `<tr><td colspan="4" class="empty">No settlements</td></tr>`}</tbody></table>`;
+    } catch (err) {
+      document.getElementById("sys-metrics").innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    }
+  };
+  await paint();
+  const timer = setInterval(paint, 10_000);
+  root._sysTimer = timer;
+}
+
+async function renderFinance(root) {
+  root.innerHTML = `<div class="empty">Loading finance…</div>`;
+  const [pl, settlements, summary] = await Promise.all([
+    api("/admin/finance/pl"),
+    api("/admin/finance/settlements"),
+    api("/admin/finance/summary"),
+  ]);
+  const maxDay = Math.max(1, ...(pl.inflow?.daily || []).map((d) => d.inflowAmd));
+  const splitRows = Object.entries(pl.commission?.splits || {}).map(([key, v]) => {
+    const [party, type] = key.split(":");
+    return `<tr><td>${esc(party)}</td><td><span class="pill">${esc(type)}</span></td>
+      <td>${fmtAmd(v.grossAmd)}</td><td>${fmtAmd(v.payoutAmd)}</td><td>${fmtAmd(v.commissionAmd)}</td></tr>`;
+  }).join("");
+  const zoneRows = (pl.geoTax?.zones || []).map((z) => `
+    <tr><td>${esc(z.zone)}</td><td>${z.orders}</td><td>${fmtAmd(z.grossAmd)}</td>
+    <td>${(z.rate * 100).toFixed(0)}%</td><td>${fmtAmd(z.estimatedTaxAmd)}</td></tr>`).join("");
+  const stRow = (s, name) => `
+    <tr><td>${esc(name(s))}</td><td>${esc(s.periodStart?.slice(0, 10))} → ${esc(s.periodEnd?.slice(0, 10))}</td>
+    <td><span class="pill ${s.status === "PAID" ? "ok" : ""}">${esc(s.status)}</span></td>
+    <td>${fmtAmd(s.transferAmountAmd ?? s.payoutAmountAmd)}</td><td>${fmtDate(s.paidAt)}</td></tr>`;
+  root.innerHTML = `
+    <div class="grid">
+      <div class="metric"><div class="value">${fmtAmd(pl.inflow?.grossAmd)}</div><div class="label">Gross inflow (${pl.periodDays}d)</div></div>
+      <div class="metric"><div class="value">${fmtAmd(pl.outflow?.driverPayoutAmd)}</div><div class="label">Driver payouts</div></div>
+      <div class="metric"><div class="value">${fmtAmd(pl.outflow?.merchantPayoutAmd)}</div><div class="label">Merchant payouts</div></div>
+      <div class="metric"><div class="value">${fmtAmd(pl.commission?.platformCommissionAmd)}</div><div class="label">Platform commission</div></div>
+      <div class="metric"><div class="value">${fmtAmd(pl.outflow?.estimatedTaxAmd)}</div><div class="label">Est. geo-tax</div></div>
+      <div class="metric"><div class="value" style="color:${(pl.outflow?.netAmd ?? 0) >= 0 ? "#22c55e" : "#ef4444"}">${fmtAmd(pl.outflow?.netAmd)}</div><div class="label">Net position</div></div>
+      <div class="metric"><div class="value">${fmtAmd(summary?.escrowBalanceAmd)}</div><div class="label">Escrow balance</div></div>
+      <div class="metric"><div class="value">${fmtAmd(summary?.cashDebtOutstandingAmd)}</div><div class="label">Cash debt outstanding</div></div>
+    </div>
+    <div class="card"><h3 style="margin-bottom:10px">Daily inflow — last ${pl.periodDays} days</h3>
+      <div style="display:flex;align-items:flex-end;gap:3px;height:120px">
+        ${(pl.inflow?.daily || []).map((d) => `
+          <div title="${d.date}: ${fmtAmd(d.inflowAmd)} · ${d.orders} orders" style="flex:1;background:#0066ff;border-radius:2px 2px 0 0;height:${Math.max(2, (d.inflowAmd / maxDay) * 100)}%;opacity:${d.inflowAmd ? 0.9 : 0.15}"></div>`).join("")}
+      </div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Commission &amp; fee split engine</h3>
+      <table><thead><tr><th>Party</th><th>Entry</th><th>Gross</th><th>Payout</th><th>Commission</th></tr></thead>
+      <tbody>${splitRows || `<tr><td colspan="5" class="empty">No settlements in period</td></tr>`}</tbody></table>
+      <p class="muted" style="margin-top:8px;font-size:12px">Effective platform take: ${((pl.commission?.commissionRate ?? 0) * 100).toFixed(1)}% of gross</p></div>
+    <div class="card"><h3 style="margin-bottom:10px">Geo-tax estimates by region</h3>
+      <table><thead><tr><th>Zone</th><th>Orders</th><th>Gross</th><th>Rate</th><th>Est. tax</th></tr></thead>
+      <tbody>${zoneRows || `<tr><td colspan="5" class="empty">No completed orders in period</td></tr>`}</tbody></table>
+      <p class="muted" style="margin-top:8px;font-size:12px">${esc(pl.geoTax?.disclaimer || "")}</p></div>
+    <div class="card"><h3 style="margin-bottom:10px">Payout ledger — drivers &amp; merchants</h3>
+      <table><thead><tr><th>Party</th><th>Period</th><th>Status</th><th>Amount</th><th>Paid</th></tr></thead>
+      <tbody>${[...(settlements.drivers || []).slice(0, 15).map((s) => stRow(s, (x) => x.driver)),
+        ...(settlements.merchants || []).slice(0, 15).map((s) => stRow(s, (x) => x.merchant))].join("")
+        || `<tr><td colspan="5" class="empty">No settlements yet</td></tr>`}</tbody></table></div>
+    <div class="card"><h3 style="margin-bottom:10px">Recent ledger entries</h3>
+      <table><thead><tr><th>Time</th><th>Party</th><th>Type</th><th>Gross</th><th>Payout</th><th>Commission</th><th>Order</th></tr></thead>
+      <tbody>${(summary?.recentLedger || []).map((e) => `
+        <tr><td>${fmtDate(e.createdAt)}</td><td>${esc(e.party)}</td>
+        <td><span class="pill">${esc(e.type)}</span></td>
+        <td>${fmtAmd(e.grossAmd)}</td><td>${fmtAmd(e.payoutAmd)}</td>
+        <td>comm. ${fmtAmd(e.commissionAmd)}</td>
+        <td>${esc(e.order?.id?.slice(0, 8) || "—")} <span class="muted">${esc(e.order?.type || "")}</span></td></tr>`).join("")
+        || `<tr><td colspan="7" class="empty">No ledger entries yet</td></tr>`}
+      </tbody></table></div>`;
+}
+
+/* ---------- Partners & users directory ---------- */
+
+const PARTNER_KINDS = [
+  { id: "all", label: "All" },
+  { id: "driver", label: "Drivers" },
+  { id: "merchant", label: "Merchants" },
+  { id: "user", label: "Users" },
+];
+
+const PARTNER_SECTORS = [
+  "all", "Rides", "Cargo & Moped", "Restaurant", "Grocery", "Pharmacy", "Shop", "Beauty", "Client",
+];
+
+const DRIVER_TIERS_BY_VEHICLE = {
+  CAR: ["START", "COMFORT", "BUSINESS"],
+  MOPED: ["MOPED_EXPRESS", "FOOD_DELIVERY", "GROCERY", "PHARMACY"],
+  MOTORCYCLE: ["MOPED_EXPRESS", "FOOD_DELIVERY", "GROCERY", "PHARMACY"],
+  VAN: ["CARGO"],
+  SPRINTER: ["CARGO"],
+  TRUCK: ["CARGO"],
+};
+
+const MERCHANT_CATEGORIES = ["FOOD", "GROCERY", "PHARMACY", "SHOP", "BEAUTY"];
+const VEHICLE_TYPES = ["CAR", "MOTORCYCLE", "MOPED", "VAN", "SPRINTER", "TRUCK"];
+
+let partnerItems = [];
+let partnerQuery = { q: "", kind: "all", sector: "all", suspended: "" };
+let partnerSearchTimer = null;
+
+async function loadPartners(root) {
+  const params = new URLSearchParams();
+  if (partnerQuery.q) params.set("q", partnerQuery.q);
+  if (partnerQuery.kind !== "all") params.set("kind", partnerQuery.kind);
+  if (partnerQuery.sector !== "all") params.set("sector", partnerQuery.sector);
+  if (partnerQuery.suspended) params.set("suspended", partnerQuery.suspended);
+  const data = await api(`/admin/partners?${params.toString()}`);
+  partnerItems = data.partners || [];
+  paintPartners(root);
+}
+
+function paintPartners(root) {
+  const results = root.querySelector("#partners-results") || root;
+  if (!partnerItems.length) {
+    results.innerHTML = `<div class="card empty">No partners match the current filters.</div>`;
+    return;
+  }
+  results.innerHTML = `<div class="card"><table>
+    <thead><tr><th>Partner</th><th>Kind</th><th>Sector / Tier</th><th>Contact</th><th>Status</th><th>Flags</th></tr></thead>
+    <tbody>${partnerItems.map((p) => `
+      <tr class="clickable" data-kind="${esc(p.kind)}" data-id="${esc(p.id)}">
+        <td><strong>${esc(p.name)}</strong><br/><span class="muted">${esc(p.accountId || "")}</span></td>
+        <td><span class="pill">${esc(p.kind)}</span></td>
+        <td><span class="pill accent">${esc(p.sector || "—")}</span><br/>
+          <span class="muted">${esc(p.tier || p.vehicleType || "")}</span></td>
+        <td>${esc(p.contact || "—")}</td>
+        <td>${p.suspended
+          ? '<span class="pill bad">suspended</span>'
+          : p.isVerified
+            ? '<span class="pill ok">verified</span>'
+            : `<span class="pill">${esc(p.verificationStatus || "pending")}</span>`}
+          ${p.kind === "driver" && p.isOnline ? '<span class="pill ok">online</span>' : ""}</td>
+        <td>${p.isSponsored ? '<span class="pill accent">sponsored</span>' : ""}
+          ${p.featuredRank != null ? `<span class="pill">#${p.featuredRank}</span>` : ""}
+          ${p.kind === "merchant" && !p.acceptsOrders ? '<span class="pill warn">orders off</span>' : ""}</td>
+      </tr>`).join("")}
+    </tbody></table></div>`;
+  results.querySelectorAll("tr.clickable").forEach((row) => {
+    row.addEventListener("click", () => {
+      openPartnerDrawer(row.dataset.kind, row.dataset.id);
+    });
+  });
+}
+
+async function renderPartners(root) {
+  root.innerHTML = `<div class="empty">Loading partners…</div>`;
+  const toolbar = document.createElement("div");
+  toolbar.className = "queue-toolbar";
+  toolbar.innerHTML = `
+    <input type="search" id="partner-search" placeholder="Search name, email, phone, account ID, business…" />
+    <div class="sector-tabs" id="partner-kinds">${PARTNER_KINDS.map((k) =>
+      `<button class="sector-tab ${partnerQuery.kind === k.id ? "active" : ""}" data-kind="${k.id}">${k.label}</button>`).join("")}
+    </div>
+    <div class="sector-tabs" id="partner-sectors">${PARTNER_SECTORS.map((s) =>
+      `<button class="sector-tab ${partnerQuery.sector === s ? "active" : ""}" data-sector="${s}">${s === "all" ? "All sectors" : s}</button>`).join("")}
+    </div>
+    <label class="muted" style="display:flex;gap:8px;align-items:center;font-size:12px">
+      <input type="checkbox" id="partner-suspended" ${partnerQuery.suspended === "true" ? "checked" : ""} style="width:auto" />
+      Show suspended only
+    </label>
+    <div id="partners-results"></div>`;
+  root.innerHTML = "";
+  root.appendChild(toolbar);
+
+  toolbar.querySelector("#partner-search").addEventListener("input", (e) => {
+    clearTimeout(partnerSearchTimer);
+    partnerSearchTimer = setTimeout(() => {
+      partnerQuery.q = e.target.value.trim();
+      loadPartners(root).catch((err) => alert(err.message));
+    }, 250);
+  });
+  toolbar.querySelectorAll("#partner-kinds [data-kind]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      partnerQuery.kind = btn.dataset.kind;
+      toolbar.querySelectorAll("#partner-kinds [data-kind]").forEach((b) => b.classList.toggle("active", b === btn));
+      loadPartners(root).catch((err) => alert(err.message));
+    });
+  });
+  toolbar.querySelectorAll("#partner-sectors [data-sector]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      partnerQuery.sector = btn.dataset.sector;
+      toolbar.querySelectorAll("#partner-sectors [data-sector]").forEach((b) => b.classList.toggle("active", b === btn));
+      loadPartners(root).catch((err) => alert(err.message));
+    });
+  });
+  toolbar.querySelector("#partner-suspended").addEventListener("change", (e) => {
+    partnerQuery.suspended = e.target.checked ? "true" : "";
+    loadPartners(root).catch((err) => alert(err.message));
+  });
+
+  try {
+    await loadPartners(root);
+  } catch (err) {
+    const results = root.querySelector("#partners-results");
+    if (results) results.innerHTML = `<div class="card empty">${esc(err.message)}</div>`;
+  }
+}
+
+/* ---------- Partner drawer ---------- */
+
+function fieldRow(label, control) {
+  return `<div class="drawer-field"><label>${esc(label)}</label>${control}</div>`;
+}
+
+function selectControl(name, options, current) {
+  return `<select name="${name}" class="drawer-input">${options.map((o) =>
+    `<option value="${esc(o)}" ${o === current ? "selected" : ""}>${esc(String(o).replaceAll("_", " "))}</option>`).join("")}
+    ${current != null && !options.includes(current) ? `<option value="${esc(current)}" selected>${esc(String(current).replaceAll("_", " "))}</option>` : ""}
+  </select>`;
+}
+
+function textControl(name, value, placeholder = "") {
+  return `<input name="${name}" class="drawer-input" value="${esc(value ?? "")}" placeholder="${esc(placeholder)}" />`;
+}
+
+async function openPartnerDrawer(kind, id) {
+  let overlay = document.getElementById("drawer-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "drawer-overlay";
+    overlay.className = "drawer-overlay hidden";
+    document.body.appendChild(overlay);
+  }
+  overlay.classList.remove("hidden");
+  overlay.innerHTML = `<div class="drawer"><div class="empty">Loading…</div></div>`;
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.add("hidden"); };
+
+  try {
+    const { partner } = await api(`/admin/partners/${kind}/${id}`);
+    renderDrawer(overlay, kind, id, partner);
+  } catch (err) {
+    overlay.querySelector(".drawer").innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+
+function renderDrawer(overlay, kind, id, p) {
+  const docs = (p.documents || []).map((d) =>
+    `<span class="doc-chip ${d.type.includes("ID") || d.type.includes("LICENSE") ? "sensitive" : ""}">${esc(d.type)} · ${esc(d.status)}</span>`).join("") || '<span class="muted">none</span>';
+
+  let editFields = "";
+  if (kind === "driver") {
+    const tiers = DRIVER_TIERS_BY_VEHICLE[p.vehicleType] || ["START", "COMFORT", "BUSINESS", "MOPED_EXPRESS", "FOOD_DELIVERY", "GROCERY", "PHARMACY", "CARGO"];
+    editFields = `
+      ${fieldRow("Vehicle type", selectControl("vehicleType", VEHICLE_TYPES, p.vehicleType))}
+      ${fieldRow("Service tier", selectControl("serviceTier", tiers, p.serviceTier))}
+      ${fieldRow("Vehicle make", textControl("vehicleMake", p.vehicleMake, "e.g. Toyota, Kia, Mercedes-Benz"))}
+      ${fieldRow("Vehicle model", textControl("vehicleModel", p.vehicleModel, "e.g. Camry, Elantra, E-Class"))}
+      ${fieldRow("Vehicle year", textControl("vehicleYear", p.vehicleYear ?? "", "e.g. 2022"))}
+      ${fieldRow("Vehicle color", textControl("vehicleColor", p.vehicleColor, "e.g. white"))}
+      ${fieldRow("Plate / registration", textControl("vehicleRegistration", p.vehicleRegistration, "e.g. 123-ABC"))}`;
+  } else if (kind === "merchant") {
+    editFields = `
+      ${fieldRow("Category", selectControl("category", MERCHANT_CATEGORIES, p.category))}
+      ${fieldRow("Sponsored", `<label class="drawer-check"><input type="checkbox" name="isSponsored" ${p.isSponsored ? "checked" : ""} /> Pinned to top of client feeds</label>`)}
+      ${fieldRow("Featured rank", textControl("featuredRank", p.featuredRank ?? "", "lower = higher (blank = unranked)"))}
+      ${fieldRow("Accepting orders", `<label class="drawer-check"><input type="checkbox" name="acceptsOrders" ${p.acceptsOrders !== false ? "checked" : ""} /> Visible & dispatchable</label>`)}`;
+  }
+
+  overlay.querySelector(".drawer").innerHTML = `
+    <div class="drawer-head">
+      <div><h3>${esc(p.businessName || `${p.user?.firstName ?? ""} ${p.user?.lastName ?? ""}`.trim() || p.name || "Partner")}</h3>
+      <span class="muted">${esc(p.accountId || p.user?.accountId || "")} · ${esc(kind)}</span></div>
+      <button class="btn ghost small" id="drawer-close">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="grid">
+        <div class="metric"><div class="value" style="font-size:15px">${esc(p.sector || "—")}</div><div class="label">Sector</div></div>
+        <div class="metric"><div class="value" style="font-size:15px">${esc(p.tier || p.vehicleType || "—")}</div><div class="label">Tier / vehicle</div></div>
+        <div class="metric"><div class="value" style="font-size:15px">${p.suspended ? "suspended" : p.isVerified ? "verified" : esc(p.verificationStatus || "pending")}</div><div class="label">Verification</div></div>
+        <div class="metric"><div class="value" style="font-size:15px">${esc(p.contact || p.user?.email || p.user?.phone || "—")}</div><div class="label">Contact</div></div>
+      </div>
+      ${kind === "driver" ? `
+        <div class="card" style="margin-top:12px"><h3 style="margin-bottom:8px">Dispatch & wallet</h3>
+          <table><tbody>
+            <tr><td class="muted">Online</td><td>${p.isOnline ? "yes" : "no"}</td></tr>
+            <tr><td class="muted">Cash debt</td><td>${fmtAmd(p.cashDebtAmd)}</td></tr>
+            <tr><td class="muted">Escrow</td><td>${fmtAmd(p.wallet?.escrowBalanceAmd)}</td></tr>
+            <tr><td class="muted">Rating / trips</td><td>${p.rating ?? "—"} / ${p.completedTrips ?? "—"}</td></tr>
+            <tr><td class="muted">Vehicle</td><td>${[p.vehicleYear, p.vehicleMake, p.vehicleModel, p.vehicleColor].filter(Boolean).join(" ") || "—"}${p.vehicleRegistration ? ` · ${esc(p.vehicleRegistration)}` : ""}</td></tr>
+            <tr><td class="muted">Dispatch blocked until</td><td>${fmtDate(p.dispatchBlockedUntil)}</td></tr>
+          </tbody></table></div>` : ""}
+      ${kind === "merchant" ? `
+        <div class="card" style="margin-top:12px"><h3 style="margin-bottom:8px">Merchant</h3>
+          <table><tbody>
+            <tr><td class="muted">Address</td><td>${esc(p.address || "—")}</td></tr>
+            <tr><td class="muted">Coords</td><td>${p.latitude != null ? `${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)}` : "—"}</td></tr>
+            <tr><td class="muted">Branches</td><td>${(p.branches || []).length}</td></tr>
+          </tbody></table></div>` : ""}
+      <div class="card" style="margin-top:12px"><h3 style="margin-bottom:8px">Verification documents</h3><div>${docs}</div>
+        ${p.verificationReason ? `<p class="muted" style="margin-top:8px">Reason: ${esc(p.verificationReason)}</p>` : ""}</div>
+      ${editFields ? `<div class="card" style="margin-top:12px"><h3 style="margin-bottom:10px">Manage</h3><div class="drawer-form">${editFields}</div>
+        <button class="btn primary" id="drawer-save" style="margin-top:12px">Save changes</button></div>` : ""}
+      <div class="card" style="margin-top:12px"><h3 style="margin-bottom:10px">Account control</h3>
+        ${p.suspended
+          ? `<p class="muted" style="margin-bottom:8px">Suspended${p.suspensionReason ? `: ${esc(p.suspensionReason)}` : ""}</p>
+             <button class="btn approve" id="drawer-unfreeze">Unfreeze account</button>`
+          : `<div class="reject-box"><input type="text" id="freeze-reason" placeholder="Suspension reason (required)" />
+             <button class="btn reject" id="drawer-freeze">Freeze account</button></div>`}
+      </div>
+    </div>`;
+
+  overlay.querySelector("#drawer-close").onclick = () => overlay.classList.add("hidden");
+
+  const saveBtn = overlay.querySelector("#drawer-save");
+  if (saveBtn) {
+    saveBtn.onclick = async () => {
+      saveBtn.disabled = true;
+      try {
+        const form = overlay.querySelector(".drawer-form");
+        const body = {};
+        const NULLABLE_NUM = new Set(["vehicleYear", "featuredRank"]);
+        const NULLABLE_TXT = new Set(["vehicleMake", "vehicleModel", "vehicleColor"]);
+        form.querySelectorAll("input[name], select[name]").forEach((el) => {
+          if (el.type === "checkbox") {
+            body[el.name] = el.checked;
+          } else if (el.value !== "") {
+            body[el.name] = NULLABLE_NUM.has(el.name) ? Number(el.value) : el.value;
+          } else if (NULLABLE_NUM.has(el.name) || NULLABLE_TXT.has(el.name)) {
+            body[el.name] = null;
+          }
+        });
+        await api(`/admin/partners/${kind}/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+        overlay.classList.add("hidden");
+        showView(currentView);
+      } catch (err) {
+        alert(`Save failed: ${err.message}`);
+        saveBtn.disabled = false;
+      }
+    };
+  }
+
+  const freezeBtn = overlay.querySelector("#drawer-freeze");
+  if (freezeBtn) {
+    freezeBtn.onclick = async () => {
+      const reason = overlay.querySelector("#freeze-reason").value.trim();
+      if (reason.length < 3) return alert("Suspension reason is required.");
+      freezeBtn.disabled = true;
+      try {
+        await api(`/admin/partners/${kind}/${id}/freeze`, {
+          method: "POST", body: JSON.stringify({ reason }),
+        });
+        overlay.classList.add("hidden");
+        showView(currentView);
+      } catch (err) {
+        alert(`Freeze failed: ${err.message}`);
+        freezeBtn.disabled = false;
+      }
+    };
+  }
+  const unfreezeBtn = overlay.querySelector("#drawer-unfreeze");
+  if (unfreezeBtn) {
+    unfreezeBtn.onclick = async () => {
+      unfreezeBtn.disabled = true;
+      try {
+        await api(`/admin/partners/${kind}/${id}/unfreeze`, { method: "POST" });
+        overlay.classList.add("hidden");
+        showView(currentView);
+      } catch (err) {
+        alert(`Unfreeze failed: ${err.message}`);
+        unfreezeBtn.disabled = false;
+      }
+    };
+  }
+}
+
+/* ---------- Support & disputes ---------- */
+
+function supportFileUrl(fileId) {
+  return `/v1/support/files/${encodeURIComponent(fileId)}?token=${encodeURIComponent(token || "")}`;
+}
+
+function supportAttachmentHtml(a) {
+  const name = esc(a.name || "attachment");
+  if (String(a.mime || "").startsWith("image/")) {
+    return `<a href="${supportFileUrl(a.fileId)}" target="_blank" rel="noopener"><img src="${supportFileUrl(a.fileId)}" alt="${name}" style="max-width:220px;max-height:220px;border-radius:8px;margin-top:6px;display:block;border:1px solid #2a2a2a" /></a>`;
+  }
+  return `<a class="pill" href="${supportFileUrl(a.fileId)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;margin-top:6px;text-decoration:none">📎 ${name} <span class="muted">${a.size ? Math.ceil(a.size / 1024) + " KB" : ""}</span></a>`;
+}
+
+function supportMsgHtml(m) {
+  const mine = m.author === "AGENT";
+  const attachments = Array.isArray(m.attachments) ? m.attachments : [];
+  return `
+    <div class="vx-msg ${m.author === "BOT" ? "bot" : mine ? "agent" : "user"}" style="max-width:88%">
+      <div style="font-size:10px;color:#666;margin-bottom:3px;text-transform:uppercase;letter-spacing:.4px">${esc(m.author)} · ${fmtDate(m.createdAt)}</div>
+      <div style="white-space:pre-wrap;word-break:break-word">${esc(m.body || "")}</div>
+      ${attachments.map(supportAttachmentHtml).join("")}
+    </div>`;
+}
+
+async function uploadSupportFile(file) {
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await fetch(`${API}/support/chat/attachments`, {
+    method: "POST",
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || data?.message || `Upload failed (${res.status})`);
+  }
+  return data;
+}
+
+let openSupportTicketId = null;
+let supportThreadTimer = null;
+
+async function refreshSupportThread(ticketId, scrollBottom = true) {
+  const box = document.getElementById("support-thread");
+  if (!box || openSupportTicketId !== ticketId) return;
+  try {
+    const data = await api(`/support/chat/${encodeURIComponent(ticketId)}`);
+    const ticket = data.ticket || {};
+    const head = document.getElementById("support-thread-head");
+    if (head) {
+      const agentName = ticket.assignedAgent ? `${ticket.assignedAgent.firstName} ${ticket.assignedAgent.lastName}`.trim() : null;
+      const rating = ticket.rating ? `${"★".repeat(ticket.rating.rating)}${"☆".repeat(5 - ticket.rating.rating)}` : null;
+      head.innerHTML = `
+        <div><strong>${esc(ticket.subject || "Support conversation")}</strong>
+        <div class="muted" style="font-size:11px;margin-top:3px">
+          ${ticket.referenceId ? `<span class="pill" style="margin-right:6px">${esc(ticket.referenceId)}</span>` : ""}
+          ${esc(ticket.customer ? `${ticket.customer.firstName} ${ticket.customer.lastName}` : "")} ${ticket.customer?.phone ? "· " + esc(ticket.customer.phone) : ""}
+          ${agentName ? ` · agent ${esc(agentName)}` : ""}
+          ${rating ? ` · ${rating}` : ""}
+          ${ticket.order ? ` · order ${esc(ticket.order.id.slice(0, 8))} (${esc(ticket.order.status)}) ${fmtAmd(ticket.order.fareAmd)}` : ""}
+        </div></div>
+        <span class="pill ${ticket.status === "OPEN" ? "warn" : ["RESOLVED", "CLOSED"].includes(ticket.status) ? "ok" : ticket.status === "EXPIRED" ? "" : ""}">${esc(ticket.status)}</span>`;
+    }
+    box.innerHTML = (data.messages || []).map(supportMsgHtml).join("")
+      || `<div class="empty">No messages yet.</div>`;
+    if (scrollBottom) box.scrollTop = box.scrollHeight;
+    const composer = document.getElementById("support-composer");
+    if (composer) composer.style.display = ["RESOLVED", "CLOSED", "EXPIRED"].includes(ticket.status) ? "none" : "";
+  } catch (err) {
+    box.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+
+function openSupportDrawer(ticketId) {
+  openSupportTicketId = ticketId;
+  let overlay = document.getElementById("drawer-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "drawer-overlay";
+    overlay.className = "drawer-overlay hidden";
+    document.body.appendChild(overlay);
+  }
+  overlay.classList.remove("hidden");
+  overlay.innerHTML = `
+    <div class="drawer support-drawer" style="width:min(560px,100%)">
+      <div class="drawer-head" id="support-thread-head"><div class="empty">Loading conversation…</div></div>
+      <div id="support-thread" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px 2px;min-height:200px"></div>
+      <div id="support-composer" class="drawer-form" style="margin-top:12px;border-top:1px solid #1c1c1e;padding-top:12px">
+        <div id="support-attach-list" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+        <textarea id="support-reply" class="drawer-input" rows="3" placeholder="Reply to customer… (Enter to send, Shift+Enter for newline)" maxlength="4000"></textarea>
+        <div style="display:flex;gap:8px;align-items:center">
+          <label class="btn small ghost" style="cursor:pointer">📎 Attach<input id="support-file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden /></label>
+          <button class="btn primary" id="support-send" style="flex:1">Send reply</button>
+          <button class="btn ghost" id="support-resolve">Resolve</button>
+          <button class="btn ghost" id="support-close" title="End conversation without resolving">End chat</button>
+        </div>
+        <div class="muted" style="font-size:11px">JPG, PNG, WebP or official Vonix PDF — max 8 MB each.</div>
+      </div>
+    </div>`;
+  const pendingFiles = [];
+  const attachList = overlay.querySelector("#support-attach-list");
+  overlay.querySelector("#support-file").addEventListener("change", async (e) => {
+    for (const f of e.target.files || []) {
+      const chip = document.createElement("span");
+      chip.className = "pill";
+      chip.textContent = `⏳ ${f.name}`;
+      attachList.appendChild(chip);
+      try {
+        const meta = await uploadSupportFile(f);
+        pendingFiles.push(meta);
+        chip.className = "pill ok";
+        chip.textContent = `✓ ${meta.name}`;
+      } catch (err) {
+        chip.className = "pill warn";
+        chip.textContent = `✗ ${f.name}: ${err.message}`;
+      }
+    }
+    e.target.value = "";
+  });
+  overlay.querySelector("#support-reply").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      overlay.querySelector("#support-send").click();
+    }
+  });
+  overlay.querySelector("#support-send").onclick = async () => {
+    const body = overlay.querySelector("#support-reply").value.trim();
+    if (!body && !pendingFiles.length) return;
+    const btn = overlay.querySelector("#support-send");
+    btn.disabled = true;
+    try {
+      await api(`/support/chat/${encodeURIComponent(ticketId)}/reply`, {
+        method: "POST",
+        body: JSON.stringify({
+          body: body || "📎 Attachment",
+          ...(pendingFiles.length ? { attachments: pendingFiles.splice(0) } : {}),
+        }),
+      });
+      overlay.querySelector("#support-reply").value = "";
+      attachList.innerHTML = "";
+      await refreshSupportThread(ticketId);
+      patchTicketRow(ticketId, { status: "IN_PROGRESS" });
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  overlay.querySelector("#support-resolve").onclick = () => {
+    overlay.classList.add("hidden");
+    openSupportTicketId = null;
+    resolveTicket(ticketId, document.getElementById("view-root"));
+  };
+  overlay.querySelector("#support-close").onclick = async () => {
+    try {
+      await api(`/support/chat/${encodeURIComponent(ticketId)}/close`, { method: "POST" });
+      overlay.classList.add("hidden");
+      openSupportTicketId = null;
+      await refreshSupportThread(ticketId);
+      patchTicketRow(ticketId, { status: "CLOSED" });
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+  overlay.onclick = (e) => { if (e.target === overlay) { overlay.classList.add("hidden"); openSupportTicketId = null; } };
+  void refreshSupportThread(ticketId);
+  clearInterval(supportThreadTimer);
+  supportThreadTimer = setInterval(() => {
+    if (openSupportTicketId) void refreshSupportThread(openSupportTicketId, false);
+  }, 6_000);
+}
+
+function patchTicketRow(ticketId, patch) {
+  const row = document.querySelector(`tr[data-ticket-id="${CSS.escape(ticketId)}"]`);
+  if (!row) return;
+  if (patch.status) {
+    const pill = row.querySelector("td:nth-child(4) .pill");
+    if (pill) {
+      pill.textContent = patch.status;
+      pill.className = `pill ${patch.status === "OPEN" ? "warn" : patch.status === "RESOLVED" || patch.status === "CLOSED" ? "ok" : ""}`;
+    }
+  }
+}
+
+async function renderSupport(root) {
+  root.innerHTML = `<div class="queue-toolbar">
+    <input type="search" id="ticket-q" placeholder="Search tickets, customers, orders…" />
+    <div class="sector-tabs" id="ticket-status">
+      ${["", "OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED", "EXPIRED"].map((s) =>
+        `<button class="sector-tab ${!s ? "active" : ""}" data-status="${s}">${s || "All"}</button>`).join("")}
+    </div>
+    <div id="support-results"></div></div>`;
+  const results = root.querySelector("#support-results");
+  let status = "";
+  let reloadTimer = null;
+  const load = async () => {
+    const params = new URLSearchParams();
+    const q = root.querySelector("#ticket-q").value.trim();
+    if (q) params.set("q", q);
+    if (status) params.set("status", status);
+    const [data, statsData] = await Promise.all([
+      api(`/admin/support/tickets?${params}`),
+      api("/admin/support/agent-stats").catch(() => ({ agents: [] })),
+    ]);
+    const tickets = data.tickets || [];
+    const flagged = (statsData.agents || []).filter((a) => a.flagged);
+    results.innerHTML = `
+      ${flagged.length ? `<div class="card" style="border-color:#7f1d1d"><strong style="color:#fca5a5">⚠ Agent quality alerts</strong>
+        <div class="muted" style="margin-top:4px;font-size:12px">${flagged.map((a) => `${esc(a.name)} — avg ${a.avgRating}★ across ${a.totalRatings} ratings (${a.lowRatings} low)`).join(" · ")}</div></div>` : ""}
+      ${tickets.length ? `<div class="card"><table>
+      <thead><tr><th>Ticket</th><th>Customer</th><th>Agent</th><th>Order</th><th>Status</th><th>Created</th><th></th></tr></thead>
+      <tbody>${tickets.map((t) => `
+        <tr data-ticket-id="${esc(t.id)}" data-ticket-row style="cursor:pointer">
+          <td><strong>${esc(t.referenceId || t.subject)}</strong><br/><span class="muted">${esc(t.subject)}</span></td>
+          <td>${esc(t.customer ? `${t.customer.firstName} ${t.customer.lastName}` : "—")}<br/><span class="muted">${esc(t.customer?.phone || "")}</span></td>
+          <td>${t.assignedAgent ? esc(`${t.assignedAgent.firstName} ${t.assignedAgent.lastName}`) : "—"}${t.rating ? `<br/><span class="muted">${"★".repeat(t.rating.rating)}${"☆".repeat(5 - t.rating.rating)}</span>` : ""}</td>
+          <td>${t.order ? `${esc(t.order.id.slice(0, 8))} · ${esc(t.order.status)} · ${fmtAmd(t.order.fareAmd)}` : "—"}</td>
+          <td><span class="pill ${t.status === "OPEN" ? "warn" : ["RESOLVED", "CLOSED"].includes(t.status) ? "ok" : ""}">${esc(t.status)}</span></td>
+          <td>${fmtDate(t.createdAt)}</td>
+          <td><button class="btn small ghost" data-resolve="${esc(t.id)}">Resolve</button></td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="card empty">No tickets found.</div>`}`;
+    results.querySelectorAll("[data-ticket-row]").forEach((tr) => {
+      tr.onclick = (e) => {
+        if (e.target.closest("[data-resolve]")) return;
+        openSupportDrawer(tr.dataset.ticketId);
+      };
+    });
+    results.querySelectorAll("[data-resolve]").forEach((btn) => {
+      btn.onclick = (e) => { e.stopPropagation(); resolveTicket(btn.dataset.resolve, results); };
+    });
+  };
+  root.querySelector("#ticket-q").addEventListener("input", debounce(load, 300));
+  root.querySelectorAll("#ticket-status [data-status]").forEach((b) => {
+    b.onclick = () => {
+      status = b.dataset.status;
+      root.querySelectorAll("#ticket-status [data-status]").forEach((x) => x.classList.toggle("active", x === b));
+      load().catch((e) => alert(e.message));
+    };
+  });
+  // Live ticket/message sync over the admin fleet SSE channel.
+  if (token && !root._supportES) {
+    try {
+      const es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+      root._supportES = es;
+      es.onmessage = (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        if (msg.type === "support.ticket" && msg.ticketId) {
+          patchTicketRow(msg.ticketId, { status: msg.status });
+          clearTimeout(reloadTimer);
+          reloadTimer = setTimeout(() => { if (root.isConnected) void load(); }, 800);
+        } else if (msg.type === "support.message" && msg.ticketId) {
+          if (openSupportTicketId === msg.ticketId) void refreshSupportThread(msg.ticketId);
+        }
+      };
+    } catch { /* SSE unsupported — manual refresh remains */ }
+  }
+  await load();
+}
+
+function debounce(fn, ms) {
+  let t;
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+}
+
+async function resolveTicket(ticketId, container) {
+  const status = prompt("Resolution status (RESOLVED / CLOSED / IN_PROGRESS):", "RESOLVED");
+  if (!status) return;
+  const resolution = prompt("Resolution notes:", "");
+  if (!resolution || resolution.trim().length < 3) return alert("Resolution notes required.");
+  const refundRaw = prompt("Refund amount AMD (0 for none):", "0");
+  const refundAmd = Math.max(0, parseInt(refundRaw || "0", 10) || 0);
+  try {
+    await api(`/admin/support/tickets/${ticketId}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ status, resolution: resolution.trim(), refundAmd }),
+    });
+    if (container) container.innerHTML = "";
+    renderSupport(document.getElementById("view-root"));
+  } catch (err) {
+    alert(`Resolve failed: ${err.message}`);
+  }
+}
+
+/* ---------- Geofence & surge zones ---------- */
+
+/* Live pricing map — order-density heat + traffic congestion + surge zones. */
+async function initPricingMap(el) {
+  if (!el || el._mapInit) return;
+  el._mapInit = true;
+  try {
+    await loadMapLibre();
+  } catch {
+    el.innerHTML = `<div class="empty" style="padding:40px">Map tiles unavailable (offline).</div>`;
+    return;
+  }
+  const store = fleetStore(el);
+  store.viewId = "pricing";
+  const map = new maplibregl.Map({
+    container: el,
+    style: FLEET_MAP_STYLE,
+    center: [44.5151, 40.1792],
+    zoom: 11,
+    attributionControl: { compact: true },
+  });
+  el._map = map;
+  map.addControl(new maplibregl.NavigationControl(), "top-right");
+  ensureTrafficLayer(el);
+
+  const densityFC = { type: "FeatureCollection", features: [] };
+  const zoneFC = { type: "FeatureCollection", features: [] };
+  map.on("load", () => {
+    map.addSource("pricing-density", { type: "geojson", data: densityFC });
+    map.addSource("pricing-zones", { type: "geojson", data: zoneFC });
+    map.addLayer({
+      id: "pricing-density-fill", type: "circle", source: "pricing-density",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["get", "orders24h"], 0, 70, 5, 150, 15, 260, 40, 420],
+        "circle-color": ["interpolate", ["linear"], ["get", "orders24h"], 0, "#1d4ed8", 8, "#0066ff", 20, "#f97316", 45, "#ef4444"],
+        "circle-opacity": ["interpolate", ["linear"], ["get", "orders24h"], 0, 0.10, 10, 0.20, 40, 0.34],
+        "circle-blur": 0.85,
+      },
+    });
+    map.addLayer({
+      id: "pricing-zone-fill", type: "fill", source: "pricing-zones",
+      paint: { "fill-color": "rgba(96,165,250,0.05)", "fill-outline-color": "rgba(96,165,250,0.55)" },
+    });
+    map.addLayer({
+      id: "pricing-zone-line", type: "line", source: "pricing-zones",
+      paint: { "line-color": "#60a5fa", "line-width": 1.5, "line-opacity": 0.8 },
+    });
+  });
+
+  try {
+    const data = await api("/admin/pricing/density");
+    densityFC.features = (data.cells || []).map((c) => ({
+      type: "Feature",
+      properties: { orders24h: c.orders24h, active: c.active },
+      geometry: { type: "Point", coordinates: [c.lng, c.lat] },
+    }));
+    const toRad = (d) => (d * Math.PI) / 180;
+    zoneFC.features = (data.zones || []).map((z) => {
+      const ring = [];
+      for (let i = 0; i <= 64; i++) {
+        const a = (i / 64) * 2 * Math.PI;
+        const dLat = (z.radiusMeters / 6_371_000) * Math.cos(a);
+        const dLng = (z.radiusMeters / (6_371_000 * Math.cos(toRad(z.lat)))) * Math.sin(a);
+        ring.push([z.lng + (dLng * 180) / Math.PI, z.lat + (dLat * 180) / Math.PI]);
+      }
+      return {
+        type: "Feature",
+        properties: { name: z.name, mult: z.baseMultiplier },
+        geometry: { type: "Polygon", coordinates: [ring] },
+      };
+    });
+    const srcD = map.getSource("pricing-density");
+    const srcZ = map.getSource("pricing-zones");
+    if (srcD) srcD.setData(densityFC);
+    if (srcZ) srcZ.setData(zoneFC);
+  } catch { /* density unavailable — traffic layer still streams */ }
+
+  if (token) {
+    try {
+      store.es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+      store.es.onmessage = (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        if (msg.type === "driver.location" || msg.type === "driver.presence") {
+          if (msg.online === false) {
+            store.congestionPoints?.delete(msg.driverId);
+            pushTrafficData(el);
+            return;
+          }
+          if (msg.latitude == null || !msg.congestion) return;
+          store.congestionPoints?.set(msg.driverId, {
+            lng: Number(msg.longitude), lat: Number(msg.latitude), level: msg.congestion.level,
+          });
+          pushTrafficData(el);
+        } else if (msg.type === "traffic.grid") {
+          applyTrafficGrid(el, msg.cells);
+        }
+      };
+      store.es.onerror = () => { store.es = null; };
+    } catch { /* SSE unsupported */ }
+  }
+}
+
+async function renderPricing(root) {
+  root.innerHTML = `<div class="card" style="padding:0;overflow:hidden">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid #1c1c1e">
+        <div><strong>Live demand &amp; congestion</strong> <span class="muted" style="font-size:11px">order density (24h) · traffic heat · surge zone rings</span></div>
+        <button class="btn small ghost" id="pricing-map-fs" title="Toggle fullscreen">⛶ Fullscreen</button>
+      </div>
+      <div id="pricing-live-map" style="height:52vh;min-height:380px;background:#0d0d0f"></div>
+      <div class="muted" style="padding:6px 14px;font-size:11px">Blue→red bubbles = order volume per pickup cell · green/orange/red glow = live driver congestion · blue rings = active surge zones</div>
+    </div>
+    <div class="card"><h3 style="margin-bottom:10px">Surge zones — Yerevan</h3>
+    <div id="zones-results" class="empty">Loading…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Add zone</h3>
+      <div class="drawer-form">
+        <input id="zone-name" class="drawer-input" placeholder="District name (e.g. Kentron)" />
+        <div style="display:flex;gap:8px">
+          <input id="zone-lat" class="drawer-input" placeholder="Latitude" inputmode="decimal" />
+          <input id="zone-lng" class="drawer-input" placeholder="Longitude" inputmode="decimal" />
+        </div>
+        <div style="display:flex;gap:8px">
+          <input id="zone-radius" class="drawer-input" placeholder="Radius m" inputmode="numeric" />
+          <input id="zone-mult" class="drawer-input" placeholder="Base multiplier (1.0–2.5)" inputmode="decimal" />
+        </div>
+        <button class="btn primary" id="zone-add">Create zone</button>
+      </div></div>`;
+  const mapPane = root.querySelector(".card");
+  root.querySelector("#pricing-map-fs")?.addEventListener("click", () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void mapPane?.requestFullscreen?.();
+  });
+  document.addEventListener("fullscreenchange", () => document.getElementById("pricing-live-map")?._map?.resize());
+  void initPricingMap(document.getElementById("pricing-live-map"));
+  const results = root.querySelector("#zones-results");
+  const load = async () => {
+    const [data, liveData] = await Promise.all([
+      api("/admin/pricing/zones"),
+      api("/admin/pricing/zones/live").catch(() => ({ zones: [] })),
+    ]);
+    const zones = data.zones || [];
+    const liveById = new Map((liveData.zones || []).map((z) => [z.id, z]));
+    results.className = "";
+    results.innerHTML = zones.length ? `<table>
+      <thead><tr><th>Zone</th><th>H3 cell</th><th>Weather</th><th>Traffic</th><th>Center</th><th>Radius</th><th>Multiplier</th><th>Cap / Lock</th><th>Status</th><th></th></tr></thead>
+      <tbody>${zones.map((z) => {
+        const live = liveById.get(z.id);
+        const cond = live
+          ? `${live.weather}${live.traffic !== "none" ? ` · ${live.traffic}` : ""}`
+          : "—";
+        return `
+        <tr><td><strong>${esc(z.name)}</strong></td>
+        <td class="muted" style="font-size:11px">${live ? esc(String(live.h3Cell).slice(0, 7)) : "—"}</td>
+        <td>${live ? `<span class="pill ${live.weather === "clear" ? "ok" : "warn"}">${esc(live.weather)}</span>` : "—"}</td>
+        <td>${live ? `<span class="pill ${live.traffic === "none" ? "ok" : "warn"}">${esc(live.traffic)}</span>` : "—"}</td>
+        <td>${Number(z.latitude).toFixed(4)}, ${Number(z.longitude).toFixed(4)}</td>
+        <td>${z.radiusMeters} m</td><td>${Number(z.baseMultiplier).toFixed(2)}×${z.manualOverrideUntil && new Date(z.manualOverrideUntil) > new Date()
+          ? ` <span class="pill warn">manual until ${new Date(z.manualOverrideUntil).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>` : ""}</td>
+        <td class="row-actions" style="gap:4px">
+          <input class="drawer-input" data-zone-cap="${esc(z.id)}" placeholder="cap" inputmode="decimal" style="width:56px;padding:4px 6px;font-size:11px" value="${z.multiplierCap ?? ""}" />
+          <button class="btn small ghost" data-zone-capset="${esc(z.id)}">Set</button>
+          <button class="btn small ${z.pricingLocked ? "primary" : "ghost"}" data-zone-lock="${esc(z.id)}|${z.pricingLocked ? 0 : 1}">${z.pricingLocked ? "Locked" : "Lock"}</button>
+        </td>
+        <td><span class="pill ${z.isActive ? "ok" : ""}">${z.isActive ? "active" : "off"}</span></td>
+        <td class="row-actions">
+          <button class="btn small ghost" data-zone-toggle="${esc(z.id)}|${z.isActive ? 0 : 1}">${z.isActive ? "Disable" : "Enable"}</button>
+          <button class="btn small reject" data-zone-del="${esc(z.id)}">Delete</button>
+        </td></tr>`;
+      }).join("")}
+      </tbody></table>` : `<div class="empty">No zones configured — demand/weather surge still applies globally.</div>`;
+    results.querySelectorAll("[data-zone-capset]").forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.zoneCapset;
+        const raw = results.querySelector(`[data-zone-cap="${id}"]`)?.value.trim();
+        const cap = raw === "" ? null : parseFloat(raw);
+        if (cap !== null && (!Number.isFinite(cap) || cap < 1 || cap > 2.5)) {
+          alert("Cap must be between 1.0 and 2.5 (leave empty for default).");
+          return;
+        }
+        await api(`/admin/pricing/zones/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify(cap === null ? { multiplierCap: 2.5 } : { multiplierCap: cap }),
+        });
+        load();
+      };
+    });
+    results.querySelectorAll("[data-zone-lock]").forEach((b) => {
+      b.onclick = async () => {
+        const [id, locked] = b.dataset.zoneLock.split("|");
+        await api(`/admin/pricing/zones/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ pricingLocked: locked === "1" }),
+        });
+        load();
+      };
+    });
+    results.querySelectorAll("[data-zone-toggle]").forEach((b) => {
+      b.onclick = async () => {
+        const [id, active] = b.dataset.zoneToggle.split("|");
+        await api(`/admin/pricing/zones/${id}`, { method: "PATCH", body: JSON.stringify({ isActive: active === "1" }) });
+        load();
+      };
+    });
+    results.querySelectorAll("[data-zone-del]").forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm("Delete this zone?")) return;
+        await api(`/admin/pricing/zones/${b.dataset.zoneDel}`, { method: "DELETE" });
+        load();
+      };
+    });
+  };
+  root.querySelector("#zone-add").onclick = async () => {
+    try {
+      await api("/admin/pricing/zones", {
+        method: "POST",
+        body: JSON.stringify({
+          name: root.querySelector("#zone-name").value.trim(),
+          latitude: parseFloat(root.querySelector("#zone-lat").value),
+          longitude: parseFloat(root.querySelector("#zone-lng").value),
+          radiusMeters: parseInt(root.querySelector("#zone-radius").value, 10) || 2000,
+          baseMultiplier: parseFloat(root.querySelector("#zone-mult").value) || 1,
+        }),
+      });
+      load();
+    } catch (err) { alert(err.message); }
+  };
+  await load();
+}
+
+/* ---------- Promotions ---------- */
+
+async function renderPromos(root) {
+  root.innerHTML = `<div class="card"><h3 style="margin-bottom:10px">Promo codes</h3>
+    <div id="promos-results" class="empty">Loading…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Create promo</h3>
+      <div class="drawer-form">
+        <div style="display:flex;gap:8px">
+          <input id="promo-code" class="drawer-input" placeholder="CODE" style="text-transform:uppercase" />
+          <select id="promo-type" class="drawer-input" style="max-width:160px">
+            <option value="PERCENT">% off</option><option value="FIXED_AMD">AMD off</option>
+          </select>
+          <input id="promo-value" class="drawer-input" placeholder="Value" inputmode="numeric" style="max-width:120px" />
+        </div>
+        <div style="display:flex;gap:8px">
+          <input id="promo-max" class="drawer-input" placeholder="Max uses (blank = ∞)" inputmode="numeric" />
+          <input id="promo-segment" class="drawer-input" placeholder="Segment (e.g. CLIENT)" />
+        </div>
+        <div style="display:flex;gap:8px">
+          <input id="promo-start" class="drawer-input" type="datetime-local" />
+          <input id="promo-end" class="drawer-input" type="datetime-local" />
+        </div>
+        <button class="btn primary" id="promo-add">Create promo</button>
+      </div></div>`;
+  const results = root.querySelector("#promos-results");
+  const load = async () => {
+    const data = await api("/admin/promos");
+    const promos = data.promos || [];
+    results.className = "";
+    results.innerHTML = promos.length ? `<table>
+      <thead><tr><th>Code</th><th>Discount</th><th>Uses</th><th>Window</th><th>Status</th><th></th></tr></thead>
+      <tbody>${promos.map((p) => `
+        <tr><td><strong>${esc(p.code)}</strong><br/><span class="muted">${esc(p.description || p.segment || "")}</span></td>
+        <td>${p.discountType === "PERCENT" ? `${p.discountValue}%` : fmtAmd(p.discountValue)}</td>
+        <td>${p.usedCount}${p.maxUses != null ? ` / ${p.maxUses}` : ""}</td>
+        <td>${fmtDate(p.startsAt)} → ${fmtDate(p.endsAt)}</td>
+        <td><span class="pill ${p.isActive ? "ok" : ""}">${p.isActive ? "active" : "off"}</span></td>
+        <td><button class="btn small ghost" data-promo-toggle="${esc(p.id)}|${p.isActive ? 0 : 1}">${p.isActive ? "Disable" : "Enable"}</button></td></tr>`).join("")}
+      </tbody></table>` : `<div class="empty">No promo codes yet.</div>`;
+    results.querySelectorAll("[data-promo-toggle]").forEach((b) => {
+      b.onclick = async () => {
+        const [id, active] = b.dataset.promoToggle.split("|");
+        await api(`/admin/promos/${id}`, { method: "PATCH", body: JSON.stringify({ isActive: active === "1" }) });
+        load();
+      };
+    });
+  };
+  root.querySelector("#promo-add").onclick = async () => {
+    try {
+      const val = (id) => root.querySelector(id).value;
+      await api("/admin/promos", {
+        method: "POST",
+        body: JSON.stringify({
+          code: val("#promo-code"),
+          discountType: val("#promo-type"),
+          discountValue: parseInt(val("#promo-value"), 10),
+          maxUses: val("#promo-max") ? parseInt(val("#promo-max"), 10) : null,
+          segment: val("#promo-segment") || undefined,
+          startsAt: new Date(val("#promo-start")).toISOString(),
+          endsAt: new Date(val("#promo-end")).toISOString(),
+        }),
+      });
+      load();
+    } catch (err) { alert(err.message); }
+  };
+  await load();
+}
+
+/* ---------- Sub-fleets ---------- */
+
+async function renderFleet(root) {
+  root.innerHTML = `<div class="card"><div id="fleet-results" class="empty">Loading…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Register fleet partner</h3>
+      <div class="drawer-form">
+        <input id="fleet-name" class="drawer-input" placeholder="Park / fleet name" />
+        <div style="display:flex;gap:8px">
+          <input id="fleet-contact" class="drawer-input" placeholder="Contact name" />
+          <input id="fleet-phone" class="drawer-input" placeholder="Phone" />
+        </div>
+        <div style="display:flex;gap:8px">
+          <select id="fleet-sector" class="drawer-input" style="max-width:200px">
+            <option value="MULTI_SECTOR">Multi-sector</option>
+            <option value="TAXI_PARK">Taxi park</option>
+            <option value="CARGO_FLEET">Cargo fleet</option>
+            <option value="MOPED_AGENCY">Moped agency</option>
+            <option value="RETAIL_CHAIN">Retail chain</option>
+          </select>
+          <input id="fleet-share" class="drawer-input" placeholder="Driver payout share % (0–50)" inputmode="numeric" style="max-width:200px" />
+          <input id="fleet-agency" class="drawer-input" placeholder="Agency share % (0–30)" inputmode="numeric" style="max-width:200px" />
+        </div>
+        <input id="fleet-manager" class="drawer-input" placeholder="Manager email (agency portal login)" />
+        <button class="btn primary" id="fleet-add">Create</button>
+      </div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Fleet live map</h3>
+      <div id="fleet-section-map" style="height:320px;border-radius:8px;overflow:hidden;background:#0d0d0f"></div>
+      <div class="muted" style="margin-top:6px;font-size:11px">All online drivers · live stream</div></div>`;
+  initFleetSectionMap();
+  const results = root.querySelector("#fleet-results");
+  const load = async () => {
+    const data = await api("/admin/fleet/partners");
+    const partners = data.partners || [];
+    results.className = "";
+    results.innerHTML = partners.length ? partners.map((p) => `
+      <div class="card" style="margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div><strong>${esc(p.name)}</strong> <span class="pill">${esc((p.sector || "MULTI_SECTOR").replaceAll("_", " ").toLowerCase())}</span>
+            <span class="muted">${esc(p.contactName || "")} ${esc(p.phone || "")}</span></div>
+          <div><span class="pill accent">${p.payoutSharePercent}% driver</span>
+            <span class="pill accent">${p.agencySharePercent ?? 0}% agency</span>
+            <span class="pill">${p._count?.assignments ?? (p.assignments || []).length} drivers</span>
+            ${p.isActive === false ? '<span class="pill bad">inactive</span>' : ""}</div>
+        </div>
+        <table style="margin-top:10px"><thead><tr><th>Driver</th><th>Tier</th><th>Online</th><th>Since</th><th></th></tr></thead>
+        <tbody>${(p.assignments || []).map((a) => `
+          <tr><td>${esc(`${a.driver.user?.firstName ?? ""} ${a.driver.user?.lastName ?? ""}`.trim() || a.driver.id)}</td>
+          <td>${esc(a.driver.serviceTier || "—")} / ${esc(a.driver.vehicleType || "—")}</td>
+          <td>${a.driver.isOnline ? '<span class="pill ok">online</span>' : '<span class="pill">off</span>'}</td>
+          <td>${fmtDate(a.assignedAt)}</td>
+          <td><button class="btn small reject" data-end="${esc(a.id)}">End</button></td></tr>`).join("")
+          || `<tr><td colspan="5" class="empty">No drivers assigned</td></tr>`}
+        </tbody></table>
+        <div class="reject-box" style="margin-top:8px">
+          <input type="text" placeholder="Driver profile ID (drv_…)" data-assign />
+          <button class="btn small approve" data-assign-btn="${esc(p.id)}">Assign</button>
+        </div>
+      </div>`).join("") : `<div class="empty">No fleet partners registered.</div>`;
+    results.querySelectorAll("[data-end]").forEach((b) => {
+      b.onclick = async () => {
+        await api(`/admin/fleet/assignments/${b.dataset.end}/end`, { method: "POST" });
+        load();
+      };
+    });
+    results.querySelectorAll("[data-assign-btn]").forEach((b) => {
+      b.onclick = async () => {
+        const card = b.closest(".card");
+        const driverProfileId = card.querySelector("[data-assign]").value.trim();
+        if (!driverProfileId) return;
+        try {
+          await api(`/admin/fleet/partners/${b.dataset.assignBtn}/drivers`, {
+            method: "POST", body: JSON.stringify({ driverProfileId }),
+          });
+          load();
+        } catch (err) { alert(err.message); }
+      };
+    });
+  };
+  root.querySelector("#fleet-add").onclick = async () => {
+    try {
+      await api("/admin/fleet/partners", {
+        method: "POST",
+        body: JSON.stringify({
+          name: root.querySelector("#fleet-name").value.trim(),
+          sector: root.querySelector("#fleet-sector").value,
+          contactName: root.querySelector("#fleet-contact").value.trim() || undefined,
+          phone: root.querySelector("#fleet-phone").value.trim() || undefined,
+          managerEmail: root.querySelector("#fleet-manager").value.trim() || undefined,
+          payoutSharePercent: parseInt(root.querySelector("#fleet-share").value, 10) || 10,
+          agencySharePercent: parseInt(root.querySelector("#fleet-agency").value, 10) || 5,
+        }),
+      });
+      load();
+    } catch (err) { alert(err.message); }
+  };
+  await load();
+}
+
+async function renderStaff(root) {
+  let staffData;
+  let statsData = { agents: [] };
+  try {
+    [staffData, statsData] = await Promise.all([
+      api("/admin/staff"),
+      api("/admin/support/agent-stats").catch(() => ({ agents: [] })),
+    ]);
+  } catch (e) {
+    root.innerHTML = `<div class="card empty">${esc(e.message)}</div>`;
+    return;
+  }
+  const staffList = staffData.staff || [];
+  const ratingByAgent = new Map((statsData.agents || []).map((a) => [a.agentId, a]));
+  const roleOptions = [
+    ["SUPER_ADMIN", "Super admin"], ["OPERATIONS_MANAGER", "Operations manager"],
+    ["OPERATIONS_AGENT", "Operations agent"], ["SUPERVISOR", "Supervisor"],
+    ["IN_OFFICE_VERIFIER", "In-office verifier"], ["FINANCE_MANAGER", "Finance manager"],
+    ["SUPPORT_AGENT", "Support agent"],
+  ];
+  root.innerHTML = `
+    <h1>Staff management</h1>
+    <p class="subtitle">Individual credentials per employee — no shared accounts. Every action is audited.</p>
+    <div class="card"><h3>Provision staff account</h3>
+      <div class="form-grid">
+        <label>First name<input id="st-first" maxlength="60" required /></label>
+        <label>Last name<input id="st-last" maxlength="60" required /></label>
+        <label>Email<input id="st-email" type="email" maxlength="160" required /></label>
+        <label>Temporary password<input id="st-pass" type="password" minlength="10" maxlength="128" required /></label>
+        <label>Role<select id="st-role">${roleOptions.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+      </div>
+      <button class="btn btn-primary" id="st-create">Provision account</button>
+      <span class="form-note" id="st-msg"></span>
+    </div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Employee</th><th>Account</th><th>Role</th><th>Support rating</th><th>Status</th><th>Created</th><th></th></tr></thead>
+      <tbody>${staffList.map((s) => {
+        const rating = ratingByAgent.get(s.id);
+        return `
+        <tr>
+          <td><strong>${esc(s.firstName)} ${esc(s.lastName)}</strong><br><span class="muted">${esc(s.email)}</span></td>
+          <td>${esc(s.accountId)}</td>
+          <td><span class="chip">${esc(s.roles[0] ?? "—")}</span></td>
+          <td>${rating ? `${rating.avgRating}★ · ${rating.resolvedChats} chats${rating.flagged ? ' <span class="chip chip-warn">flagged</span>' : ""}` : '<span class="muted">—</span>'}</td>
+          <td>${s.suspendedAt ? '<span class="chip chip-warn">Suspended</span>' : '<span class="chip chip-ok">Active</span>'}</td>
+          <td class="muted">${fmtDate(s.createdAt)}</td>
+          <td><button class="btn btn-sm btn-ghost" data-susp="${esc(s.id)}" data-state="${s.suspendedAt ? "0" : "1"}">${s.suspendedAt ? "Unsuspend" : "Suspend"}</button></td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="7" class="muted">No staff accounts</td></tr>`}
+      </tbody>
+    </table></div>`;
+
+  document.getElementById("st-create").addEventListener("click", async () => {
+    const msg = document.getElementById("st-msg");
+    msg.textContent = "";
+    try {
+      const user = await api("/admin/staff", {
+        method: "POST",
+        body: JSON.stringify({
+          firstName: document.getElementById("st-first").value.trim(),
+          lastName: document.getElementById("st-last").value.trim(),
+          email: document.getElementById("st-email").value.trim(),
+          password: document.getElementById("st-pass").value,
+          role: document.getElementById("st-role").value,
+        }),
+      });
+      msg.textContent = `Provisioned ${user.accountId}`;
+      msg.className = "form-note";
+      renderStaff(root);
+    } catch (e) {
+      msg.textContent = e.message;
+      msg.className = "form-note error";
+    }
+  });
+
+  root.querySelectorAll("[data-susp]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const suspended = btn.dataset.state === "1";
+      const reason = suspended ? prompt("Suspension reason (required):") : null;
+      if (suspended && !reason) return;
+      try {
+        await api(`/admin/staff/${btn.dataset.susp}`, {
+          method: "PATCH",
+          body: JSON.stringify({ suspended, suspensionReason: reason ?? undefined }),
+        });
+      } catch (e) {
+        alert(e.message);
+        return;
+      }
+      renderStaff(root);
+    });
+  });
+}
+
+const VIEWS = {
+  verification: renderVerification,
+  partners: renderPartners,
+  support: renderSupport,
+  pricing: renderPricing,
+  promos: renderPromos,
+  fleet: renderFleet,
+  operations: renderOperations,
+  maps: renderMaps,
+  system: renderSystem,
+  finance: renderFinance,
+  staff: renderStaff,
+};
+
+function renderNav() {
+  const allowed = allowedViews();
+  const nav = document.getElementById("nav");
+  nav.innerHTML = NAV.filter((n) => allowed.has(n.id)).map((n) => `
+    <button class="nav-item ${currentView === n.id ? "active" : ""}" data-view="${n.id}">${n.icon} ${n.label}</button>`).join("");
+  nav.querySelectorAll("[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => showView(btn.dataset.view));
+  });
+}
+
+async function showView(viewId) {
+  if (!allowedViews().has(viewId)) return;
+  if (viewId !== "operations" && viewId !== "maps" && viewId !== "fleet") {
+    if (opsEventSource) {
+      opsEventSource.close();
+      opsEventSource = null;
+    }
+  }
+  for (const el of liveFleetElements) {
+    if (el._fleet?.es && el._fleet.viewId !== viewId) {
+      el._fleet.es.close();
+      el._fleet.es = null;
+    }
+  }
+  if (viewId !== "system") {
+    const root = document.getElementById("view-root");
+    if (root?._sysTimer) { clearInterval(root._sysTimer); root._sysTimer = null; }
+  }
+  if (viewId !== "support") {
+    const root = document.getElementById("view-root");
+    if (root?._supportES) { root._supportES.close(); root._supportES = null; }
+    clearInterval(supportThreadTimer);
+    openSupportTicketId = null;
+  }
+  currentView = viewId;
+  renderNav();
+  document.getElementById("view-title").textContent =
+    NAV.find((n) => n.id === viewId)?.label || viewId;
+  const root = document.getElementById("view-root");
+  root.innerHTML = `<div class="empty">Loading…</div>`;
+  try {
+    await VIEWS[viewId](root);
+  } catch (err) {
+    if (err.status === 401 || err.status === 403) return; // sessionExpired already reset UI
+    root.innerHTML = `<div class="card empty">Failed to load: ${esc(err.message)}</div>`;
+  }
+}
+
+/* ---------- Auth ---------- */
+
+async function refreshSession() {
+  try {
+    const res = await fetch("/v1/auth/refresh", {
+      method: "POST",
+      credentials: "same-origin",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.accessToken) {
+      token = data.accessToken;
+      localStorage.setItem(TOKEN_KEY, token);
+      return true;
+    }
+  } catch { /* server down — next heartbeat retries */ }
+  return false;
+}
+
+function startHeartbeat() {
+  setInterval(async () => {
+    if (!token || document.getElementById("app-view").classList.contains("hidden")) return;
+    try { await fetch("/health"); } catch { /* offline banner handled by api() */ }
+    const payload = decodeJwt(token);
+    const expiresInMs = payload?.exp ? payload.exp * 1000 - Date.now() : 0;
+    if (expiresInMs < 120_000) await refreshSession();
+  }, 60_000);
+}
+
+function enterApp(jwt) {
+  token = jwt;
+  localStorage.setItem(TOKEN_KEY, jwt);
+  const banner = document.getElementById("session-banner");
+  if (banner) banner.classList.add("hidden");
+  const payload = decodeJwt(jwt) || {};
+  staffRoles = payload.roles || [];
+  staffName = payload.email || payload.sub || "staff";
+  document.getElementById("staff-name").textContent = staffName;
+  document.getElementById("login-view").classList.add("hidden");
+  document.getElementById("app-view").classList.remove("hidden");
+  const first = NAV.find((n) => allowedViews().has(n.id));
+  if (first) showView(first.id);
+  else document.getElementById("view-root").innerHTML =
+    `<div class="card empty">No portal permissions assigned to this account.</div>`;
+}
+
+function logout() {
+  token = null;
+  localStorage.removeItem(TOKEN_KEY);
+  location.reload();
+}
+
+function isLocalDevHost() {
+  return ["localhost", "127.0.0.1", "::1"].includes(location.hostname);
+}
+
+function watchTurnstileWidget() {
+  const form = document.getElementById("login-form");
+  const widget = form && form.querySelector(".cf-turnstile");
+  if (!widget) return;
+  if (isLocalDevHost()) {
+    // Local dev: backend bypasses Turnstile for loopback clients — hide the
+    // widget so an unreachable Cloudflare endpoint never blocks or alarms.
+    widget.style.display = "none";
+    return;
+  }
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const input = document.querySelector('[name="cf-turnstile-response"]');
+    if (input || Date.now() - started > 8000) {
+      clearInterval(timer);
+      if (!input) {
+        const errEl = document.getElementById("login-error");
+        if (errEl) {
+          errEl.textContent =
+            "Security verification could not load. Check your connection and reload the page.";
+        }
+      }
+    }
+  }, 500);
+  // api.js loads with render=explicit — render once the library is ready.
+  const renderTimer = setInterval(() => {
+    if (window.turnstile && typeof window.turnstile.render === "function") {
+      clearInterval(renderTimer);
+      window.turnstile.render(widget, {
+        sitekey: widget.dataset.sitekey,
+        theme: widget.dataset.theme || "dark",
+      });
+    } else if (Date.now() - started > 10000) {
+      clearInterval(renderTimer);
+    }
+  }, 250);
+}
+
+async function boot() {
+  watchTurnstileWidget();
+  document.getElementById("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("login-error");
+    errEl.textContent = "";
+    const turnstileToken = document.querySelector('[name="cf-turnstile-response"]')?.value || "";
+    const isLocalDev = isLocalDevHost();
+    if (!turnstileToken && !isLocalDev) {
+      errEl.textContent = "Please complete the security verification challenge.";
+      return;
+    }
+    try {
+      const data = await api("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          identifier: document.getElementById("login-id").value.trim(),
+          password: document.getElementById("login-pass").value,
+          cfTurnstileResponse: turnstileToken,
+        }),
+      });
+      enterApp(data.accessToken);
+    } catch (err) {
+      errEl.textContent = err.message;
+    }
+  });
+
+  document.getElementById("logout-btn").addEventListener("click", logout);
+  startHeartbeat();
+  document.getElementById("refresh-btn").addEventListener("click", () => {
+    if (currentView) showView(currentView);
+  });
+
+  if (token) {
+    const payload = decodeJwt(token);
+    if (payload && payload.exp * 1000 > Date.now()) enterApp(token);
+    else logout();
+  }
+}
+
+document.addEventListener("DOMContentLoaded", boot);

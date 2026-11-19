@@ -1,0 +1,78 @@
+{
+  "expo": {
+    "name": "Vonix",
+    "slug": "vonix",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/logo.jpg",
+    "scheme": "vonix",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/images/vonix-splash-light.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F8F9FA",
+      "dark": {
+        "image": "./assets/images/vonix-splash-dark.png",
+        "backgroundColor": "#0A0A0C"
+      }
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "am.vonix.client",
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "entitlements": {
+        "keychain-access-groups": [
+          "$(AppIdentifierPrefix)$(CFBundleIdentifier)"
+        ]
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/logo.jpg",
+        "backgroundColor": "#0A0A0A"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth",
+      "expo-router",
+      "expo-dev-client",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Vonix uses the camera to capture identity and service documents for partner verification.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "16.4",
+            "useFrameworks": "dynamic"
+          }
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Vonix uses your location to set pickup points and coordinate active trips."
+        }
+      ],
+      "expo-secure-store",
+      "./plugins/withVonixLiveActivities",
+      "expo-speech"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

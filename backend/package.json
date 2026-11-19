@@ -1,0 +1,48 @@
+{
+  "name": "@vonix/backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "e2e:seed": "tsx scripts/seed-e2e.ts",
+    "e2e:ride": "node scripts/e2e-ride-lifecycle.mjs",
+    "demo:seed": "tsx scripts/seed-demo-stores.ts",
+    "e2e:cargo": "node scripts/e2e-cargo-lifecycle.mjs",
+    "e2e:store-courier": "node scripts/e2e-store-courier.mjs",
+    "test": "NODE_ENV=test BYPASS_PARTNER_EMAIL_VERIFICATION=false DATABASE_URL=postgresql://test:test@127.0.0.1:5432/test REDIS_URL=redis://127.0.0.1:6379 JWT_ACCESS_SECRET=unit-test-secret-which-is-not-used-in-production OTP_DELIVERY_URL=https://example.test/send OTP_DELIVERY_TOKEN=unit-test-provider-secret node --import tsx --test test/*.test.ts",
+    "db:generate": "prisma generate",
+    "db:deploy": "prisma migrate deploy",
+    "db:validate": "prisma validate",
+    "seed:admin-zones": "tsx scripts/seed-admin-zones.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/jwt": "^10.2.5",
+    "@fastify/multipart": "^9.4.0",
+    "@fastify/websocket": "^11.0.1",
+    "@prisma/client": "^6.19.0",
+    "@whiskeysockets/baileys": "^6.7.24",
+    "argon2": "^0.44.0",
+    "dotenv": "^16.6.1",
+    "fastify": "^5.6.1",
+    "graphql": "^17.0.2",
+    "h3-js": "^4.2.1",
+    "ioredis": "^5.7.0",
+    "mercurius": "^16.12.0",
+    "qrcode-terminal": "^0.12.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.7.2",
+    "@types/qrcode-terminal": "^0.12.2",
+    "prisma": "^6.19.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "deepmerge-ts": "^8.0.2"
+  }
+}

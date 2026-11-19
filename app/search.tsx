@@ -1,0 +1,403 @@
+import { Ionicons } from "@expo/vector-icons";
+import * as Location from "expo-location";
+import { useRouter } from "expo-router";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Keyboard,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { ScreenHeader } from "@/components/ScreenHeader";
+import { Theme } from "@/constants/Theme";
+import { selectionHaptic } from "@/services/haptics";
+import { useLanguage } from "@/services/language";
+import { API_BASE_URL } from "@/config";
+import {
+  addSearchItemToBasket,
+  fetchUnifiedSearch,
+  type SearchItem,
+  type SearchMerchant,
+  type SearchSection,
+  type UnifiedSearchResult,
+} from "@/services/search";
+import { useAppTheme } from "@/services/theme";
+
+type Row =
+  | { kind: "merchant"; key: string; merchant: SearchMerchant }
+  | { kind: "section"; key: string; section: SearchSection }
+  | { kind: "item"; key: string; item: SearchItem };
+
+function merchantToRows(merchants: SearchMerchant[]): Row[] {
+  return merchants.map((merchant) => ({
+    kind: "merchant",
+    key: `m-${merchant.id}`,
+    merchant,
+  }));
+}
+
+function sectionToRows(sections: SearchSection[]): Row[] {
+  return sections.map((section) => ({
+    kind: "section",
+    key: `s-${section.id}`,
+    section,
+  }));
+}
+
+function itemToRows(items: SearchItem[]): Row[] {
+  return items.map((item) => ({ kind: "item", key: `i-${item.id}`, item }));
+}
+
+export default function UnifiedSearchScreen() {
+  const router = useRouter();
+  const { t, language } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const [query, setQuery] = useState("");
+  const [result, setResult] = useState<UnifiedSearchResult | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [addedKeys, setAddedKeys] = useState<Set<string>>(new Set());
+  const locationRef = useRef<{ lat: number; lng: number } | null>(null);
+  const inputRef = useRef<TextInput>(null);
+  const normalized = query.trim();
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const permission = await Location.requestForegroundPermissionsAsync();
+        if (!permission.granted || !active) return;
+        const position = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (active) {
+          locationRef.current = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          };
+        }
+      } catch {
+        // Search still works without coordinates.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (normalized.length < 2) {
+      setResult(null);
+      setSearching(false);
+      setFailed(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setSearching(true);
+      setFailed(false);
+      void fetchUnifiedSearch(normalized, controller.signal, locationRef.current ?? undefined, language)
+        .then((data) => {
+          if (!controller.signal.aborted) setResult(data);
+        })
+        .catch((cause: unknown) => {
+          if (controller.signal.aborted) return;
+          console.warn("Unified search is temporarily unavailable.", cause);
+          setResult(null);
+          setFailed(true);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearching(false);
+        });
+    }, 280);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [language, normalized]);
+
+  const rows: Row[] = result
+    ? [
+        ...merchantToRows(result.merchants),
+        ...sectionToRows(result.sections),
+        ...itemToRows(result.items),
+      ]
+    : [];
+
+  const addItemToCart = async (item: SearchItem) => {
+    selectionHaptic();
+    try {
+      await addSearchItemToBasket(item);
+      setAddedKeys((current) => new Set(current).add(item.id));
+      setTimeout(() => {
+        setAddedKeys((current) => {
+          const next = new Set(current);
+          next.delete(item.id);
+          return next;
+        });
+      }, 1600);
+    } catch (cause) {
+      console.warn("Could not add search result to the draft basket.", cause);
+    }
+  };
+
+  const openMerchantId = (merchantId: string) => {
+    selectionHaptic();
+    Keyboard.dismiss();
+    router.push({
+      pathname: "/services/food",
+      params: { merchantId },
+    });
+  };
+
+  const palette = {
+    bg: darkMode ? "#0A0A0A" : Theme.colors.background,
+    surface: darkMode ? "#16181D" : Theme.colors.white,
+    border: darkMode ? "#2A2E36" : Theme.colors.border,
+    text: darkMode ? "#FFFFFF" : Theme.colors.text,
+    muted: darkMode ? "#9CA3AF" : Theme.colors.muted,
+    accent: "#0066FF",
+  };
+
+  const renderRow = ({ item }: { item: Row }) => {
+    if (item.kind === "merchant") {
+      const { merchant } = item;
+      return (
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() => openMerchantId(merchant.id)}
+          style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
+        >
+          {merchant.imageUrl ? (
+            <Image source={{ uri: merchant.imageUrl }} style={styles.thumb} />
+          ) : (
+            <View style={[styles.thumb, styles.thumbFallback]}>
+              <Ionicons name="storefront-outline" size={22} color={palette.accent} />
+            </View>
+          )}
+          <View style={styles.cardBody}>
+            <Text numberOfLines={1} style={[styles.cardTitle, { color: palette.text }]}>
+              {merchant.name}
+            </Text>
+            <Text numberOfLines={1} style={[styles.cardSubtitle, { color: palette.muted }]}>
+              {[
+                merchant.category.toLowerCase(),
+                merchant.open ? null : "closed",
+                merchant.distanceKm !== null
+                  ? `${merchant.distanceKm.toFixed(1)} km`
+                  : null,
+                merchant.etaMinutes !== null ? `~${merchant.etaMinutes} min` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.statusPill,
+              { backgroundColor: merchant.open ? "#0F2E1D" : palette.border },
+            ]}
+          >
+            <Text
+              style={[
+                styles.statusText,
+                { color: merchant.open ? "#4ADE80" : palette.muted },
+              ]}
+            >
+              {merchant.open ? "Open" : "Closed"}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={palette.muted} />
+        </TouchableOpacity>
+      );
+    }
+
+    if (item.kind === "section") {
+      const { section } = item;
+      const iconUri = section.iconUrl
+        ? section.iconUrl.startsWith("http") || !API_BASE_URL
+          ? section.iconUrl
+          : `${API_BASE_URL.replace(/\/+$/, "")}${section.iconUrl}`
+        : null;
+      return (
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() => openMerchantId(section.merchantId)}
+          style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
+        >
+          {iconUri ? (
+            <Image source={{ uri: iconUri }} style={styles.thumb} />
+          ) : (
+            <View style={[styles.thumb, styles.thumbFallback]}>
+              <Ionicons name="grid-outline" size={20} color={palette.accent} />
+            </View>
+          )}
+          <View style={styles.cardBody}>
+            <Text numberOfLines={1} style={[styles.cardTitle, { color: palette.text }]}>
+              {section.name}
+            </Text>
+            <Text numberOfLines={1} style={[styles.cardSubtitle, { color: palette.muted }]}>
+              {section.merchantName} · {section.category.toLowerCase()}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={palette.muted} />
+        </TouchableOpacity>
+      );
+    }
+
+    const { item: product } = item;
+    const added = addedKeys.has(product.id);
+    return (
+      <View
+        style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
+      >
+        {product.imageUrl ? (
+          <Image source={{ uri: product.imageUrl }} style={styles.thumb} />
+        ) : (
+          <View style={[styles.thumb, styles.thumbFallback]}>
+            <Ionicons name="fast-food-outline" size={20} color={palette.accent} />
+          </View>
+        )}
+        <View style={styles.cardBody}>
+          <Text numberOfLines={1} style={[styles.cardTitle, { color: palette.text }]}>
+            {product.name}
+          </Text>
+          <Text numberOfLines={1} style={[styles.cardSubtitle, { color: palette.muted }]}>
+            {product.merchantName}
+            {product.sectionName ? ` · ${product.sectionName}` : ""}
+          </Text>
+          <Text style={[styles.price, { color: palette.text }]}>
+            {product.priceAmd.toLocaleString()} ֏
+          </Text>
+        </View>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={added ? "Added" : "Add to cart"}
+          onPress={() => void addItemToCart(product)}
+          style={[styles.addButton, { backgroundColor: added ? "#0F2E1D" : palette.accent }]}
+        >
+          <Ionicons
+            name={added ? "checkmark" : "add"}
+            size={18}
+            color="#FFFFFF"
+          />
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
+      <ScreenHeader title={t("home.searchLocations")} forceDark={darkMode} />
+      <View style={styles.searchWrap}>
+        <View
+          style={[
+            styles.inputRow,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <Ionicons name="search" size={18} color={palette.muted} />
+          <TextInput
+            ref={inputRef}
+            autoFocus
+            autoCorrect={false}
+            onChangeText={setQuery}
+            placeholder={t("food.searchPlaceholder")}
+            placeholderTextColor={palette.muted}
+            returnKeyType="search"
+            style={[styles.input, { color: palette.text }]}
+            value={query}
+          />
+          {searching ? (
+            <ActivityIndicator color={palette.accent} size="small" />
+          ) : normalized.length > 0 ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => setQuery("")}
+              hitSlop={8}
+            >
+              <Ionicons name="close-circle" size={18} color={palette.muted} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
+      {normalized.length < 2 ? (
+        <View style={styles.hintWrap}>
+          <Ionicons name="restaurant-outline" size={40} color={palette.muted} />
+          <Text style={[styles.hint, { color: palette.muted }]}>
+            {t("food.searchTip")}
+          </Text>
+        </View>
+      ) : (
+        <FlatList
+          data={rows}
+          keyExtractor={(row) => row.key}
+          renderItem={renderRow}
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={
+            searching ? (
+              <ActivityIndicator color={palette.accent} style={styles.loader} />
+            ) : failed ? (
+              <Text style={[styles.hint, { color: palette.muted }]}>
+                {t("food.searchUnavailable")}
+              </Text>
+            ) : (
+              <Text style={[styles.hint, { color: palette.muted }]}>
+                {t("food.noResults")}
+              </Text>
+            )
+          }
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  searchWrap: { paddingHorizontal: 16, paddingBottom: 8 },
+  inputRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  input: { flex: 1, fontSize: 15, fontWeight: "600", paddingVertical: 10 },
+  list: { paddingHorizontal: 16, paddingBottom: 32, gap: 10 },
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  thumb: { width: 52, height: 52, borderRadius: 12 },
+  thumbFallback: { alignItems: "center", justifyContent: "center" },
+  cardBody: { flex: 1, gap: 2 },
+  cardTitle: { fontSize: 15, fontWeight: "700" },
+  cardSubtitle: { fontSize: 12, fontWeight: "500" },
+  price: { fontSize: 14, fontWeight: "800", marginTop: 2 },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+  statusText: { fontSize: 10, fontWeight: "800", textTransform: "uppercase" },
+  addButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  hintWrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 32 },
+  hint: { fontSize: 14, fontWeight: "500", textAlign: "center" },
+  loader: { marginTop: 24 },
+});

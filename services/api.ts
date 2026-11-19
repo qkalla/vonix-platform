@@ -1,0 +1,418 @@
+import * as SecureStore from "expo-secure-store";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import "react-native-get-random-values";
+import { API_BASE_URL } from "@/config";
+import { createAttestationToken } from "@/services/deviceAttestation";
+import {
+  assertServerAvailable,
+  markServerAvailable,
+  markServerUnavailable,
+} from "@/services/connectivity";
+
+const ACCESS_TOKEN_KEY = "vonix.api.accessToken";
+const INSTALL_ID_KEY = "vonix.api.installId";
+const INSTALL_ID_HEADER = "X-Vonix-Install-Id";
+
+let installIdPromise: Promise<string> | null = null;
+
+function createInstallId(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"));
+  return [
+    hex.slice(0, 4).join(""),
+    hex.slice(4, 6).join(""),
+    hex.slice(6, 8).join(""),
+    hex.slice(8, 10).join(""),
+    hex.slice(10, 16).join(""),
+  ].join("-");
+}
+
+async function getInstallId(): Promise<string> {
+  if (!installIdPromise) {
+    installIdPromise = (async () => {
+      try {
+        const existing = await AsyncStorage.getItem(INSTALL_ID_KEY);
+        if (existing) return existing;
+        const created = createInstallId();
+        await AsyncStorage.setItem(INSTALL_ID_KEY, created);
+        return created;
+      } catch (cause) {
+        throw cause instanceof Error
+          ? cause
+          : new Error("App installation storage is unavailable.", { cause });
+      }
+    })().catch((error: unknown) => {
+      installIdPromise = null;
+      throw error;
+    });
+  }
+  return installIdPromise;
+}
+
+export function getApiInstallId(): Promise<string> {
+  return getInstallId();
+}
+
+export async function getMobileClientHeaders(): Promise<Record<string, string>> {
+  const installId = await getInstallId();
+  const attestation = await createAttestationToken(installId);
+  return {
+    [INSTALL_ID_HEADER]: installId,
+    "X-Vonix-Mobile-Client": "vonix-app",
+    [attestation.header]: attestation.value,
+  };
+}
+
+type ApiRequestOptions = Omit<RequestInit, "body" | "credentials"> & {
+  body?: unknown;
+  authenticated?: boolean;
+  retryOnUnauthorized?: boolean;
+};
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+function secureStoreFailure(cause: unknown): Error {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  if (/KeyChainException|entitlement|-34018/i.test(message)) {
+    return new Error(
+      "Secure credential storage is unavailable because this iOS build is missing its Keychain access entitlement. Rebuild the iOS app with the updated native configuration.",
+      { cause },
+    );
+  }
+  return cause instanceof Error
+    ? cause
+    : new Error("Secure credential storage operation failed.", { cause });
+}
+
+function apiRoot(): string {
+  const configured = API_BASE_URL.trim();
+  const root = (configured || (__DEV__ ? "http://localhost:4000" : "")).replace(
+    /\/+$/,
+    "",
+  );
+  if (!root) {
+    throw new Error(
+      "Vonix API is not configured. Set EXPO_PUBLIC_API_BASE_URL to the API origin.",
+    );
+  }
+
+  let endpoint: URL;
+  try {
+    endpoint = new URL(root);
+  } catch {
+    throw new Error("Vonix API URL must be a valid absolute URL.");
+  }
+  if (
+    endpoint.username ||
+    endpoint.password ||
+    (endpoint.protocol !== "https:" &&
+      !(endpoint.protocol === "http:" && __DEV__))
+  ) {
+    throw new Error("Vonix API must use HTTPS outside development.");
+  }
+  if (endpoint.search || endpoint.hash) {
+    throw new Error("Vonix API URL must not include a query or fragment.");
+  }
+  return root.replace(/\/(?:api\/)?v1$/i, "");
+}
+
+function endpoint(path: string, prefix: "/v1" | "/api/v1"): string {
+  const normalizedPath = path.replace(/^\/+/, "");
+  if (!normalizedPath || normalizedPath.includes("..")) {
+    throw new Error("API path must be a non-empty relative path.");
+  }
+  return `${apiRoot()}${prefix}/${normalizedPath}`;
+}
+
+function retryDelay(response: Response | undefined, retryIndex: number): number {
+  const retryAfter = response?.headers?.get("Retry-After");
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    const retryAt = Number.isFinite(seconds)
+      ? Date.now() + seconds * 1_000
+      : Date.parse(retryAfter);
+    if (Number.isFinite(retryAt)) {
+      return Math.max(0, Math.min(30_000, retryAt - Date.now()));
+    }
+  }
+  return Math.min(4_000, 500 * 2 ** retryIndex) + Math.floor(Math.random() * 250);
+}
+
+function waitBeforeRetry(
+  delayMs: number,
+  signal?: AbortSignal | null,
+): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new Error("The API request was aborted."),
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      reject(
+        signal?.reason instanceof Error
+          ? signal.reason
+          : new Error("The API request was aborted."),
+      );
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export async function getApiAccessToken(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
+  } catch (cause) {
+    throw secureStoreFailure(cause);
+  }
+}
+
+export async function setApiAccessToken(token: string): Promise<void> {
+  if (!token.trim()) throw new Error("Access token cannot be empty.");
+  try {
+    await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, token);
+  } catch (cause) {
+    throw secureStoreFailure(cause);
+  }
+}
+
+export async function clearApiAccessToken(): Promise<void> {
+  try {
+    await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
+  } catch (cause) {
+    throw secureStoreFailure(cause);
+  }
+}
+
+let refreshInFlight: Promise<string> | null = null;
+
+export async function refreshApiAccessToken(): Promise<string> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const response = await requestResponse(
+        "POST",
+        "/auth/refresh",
+        undefined,
+        false,
+        false,
+      );
+      const payload: unknown = await readJson(response);
+      if (
+        typeof payload !== "object" ||
+        payload === null ||
+        !("accessToken" in payload) ||
+        typeof payload.accessToken !== "string" ||
+        payload.accessToken.length < 16
+      ) {
+        throw new ApiError("Auth service returned an invalid refresh response.", 502);
+      }
+      await setApiAccessToken(payload.accessToken);
+      return payload.accessToken;
+    })().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  if (response.status === 204) return undefined;
+  try {
+    return await response.json();
+  } catch {
+    throw new ApiError("API returned an invalid JSON response.", response.status);
+  }
+}
+
+function parseError(response: Response, body: unknown): ApiError {
+  const root =
+    typeof body === "object" && body !== null
+      ? (body as Record<string, unknown>)
+      : {};
+  const nested =
+    typeof root.error === "object" && root.error !== null
+      ? (root.error as Record<string, unknown>)
+      : root;
+  const fields =
+    Array.isArray(nested.fields) &&
+    nested.fields.every((field) => typeof field === "string")
+      ? nested.fields
+      : [];
+  const message =
+    typeof nested.message === "string"
+      ? nested.message
+      : `Vonix API returned ${response.status}.`;
+  return new ApiError(
+    fields.length > 0 ? `${message} Fields: ${fields.join(", ")}.` : message,
+    response.status,
+    typeof nested.code === "string" ? nested.code : undefined,
+  );
+}
+
+async function requestResponse(
+  method: string,
+  path: string,
+  options: ApiRequestOptions["body"],
+  authenticated: boolean,
+  retryOnUnauthorized: boolean,
+  init: Omit<ApiRequestOptions, "body" | "authenticated" | "retryOnUnauthorized"> = {},
+): Promise<Response> {
+  assertServerAvailable();
+  const token = authenticated ? await getApiAccessToken() : null;
+  const headers = new Headers(init.headers);
+  const installId = await getInstallId();
+  headers.set(INSTALL_ID_HEADER, installId);
+  headers.set("X-Vonix-Mobile-Client", "vonix-app");
+  const attestation = await createAttestationToken(installId);
+  headers.set(attestation.header, attestation.value);
+  if (options !== undefined) headers.set("Content-Type", "application/json");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const body = options === undefined ? undefined : JSON.stringify(options);
+
+  const send = (prefix: "/v1" | "/api/v1") =>
+    fetch(endpoint(path, prefix), {
+      ...init,
+      method,
+      headers,
+      ...(body === undefined ? {} : { body }),
+      credentials: "include",
+    });
+
+  const sendWithReadRetry = async (
+    prefix: "/v1" | "/api/v1",
+  ): Promise<Response> => {
+    const mayRetry = ["GET", "HEAD"].includes(method.toUpperCase());
+    for (let attempt = 0; ; attempt += 1) {
+      let response: Response;
+      try {
+        response = await send(prefix);
+      } catch (cause) {
+        if (!mayRetry || attempt >= 2 || init.signal?.aborted) throw cause;
+        await waitBeforeRetry(retryDelay(undefined, attempt), init.signal);
+        continue;
+      }
+      const retryableStatus =
+        response.status === 408 ||
+        response.status === 429 ||
+        response.status >= 500;
+      if (!mayRetry || !retryableStatus || attempt >= 2) return response;
+      await waitBeforeRetry(retryDelay(response, attempt), init.signal);
+    }
+  };
+
+  let response: Response;
+  try {
+    response = await sendWithReadRetry("/v1");
+    if (response.status === 404) {
+      response = await sendWithReadRetry("/api/v1");
+    }
+  } catch (cause) {
+    if (!init.signal?.aborted) markServerUnavailable();
+    throw cause;
+  }
+  markServerAvailable();
+
+  const shouldRetryAuth =
+    authenticated &&
+    retryOnUnauthorized &&
+    (response.status === 401 || (method.toUpperCase() === "GET" && response.status === 403));
+  if (shouldRetryAuth) {
+    try {
+      const latestToken = await getApiAccessToken();
+      const refreshedToken =
+        token && latestToken && latestToken !== token
+          ? latestToken
+          : await refreshApiAccessToken();
+      headers.set("Authorization", `Bearer ${refreshedToken}`);
+      try {
+        response = await sendWithReadRetry(
+          response.url.includes("/api/v1/") ? "/api/v1" : "/v1",
+        );
+        if (response.status === 404) {
+          response = await sendWithReadRetry(
+            response.url.includes("/api/v1/") ? "/v1" : "/api/v1",
+          );
+        }
+        markServerAvailable();
+      } catch (cause) {
+        if (!init.signal?.aborted) markServerUnavailable();
+        throw cause;
+      }
+    } catch (cause) {
+      if (
+        response.status === 401 ||
+        (cause instanceof ApiError && cause.status === 401)
+      ) {
+        await clearApiAccessToken();
+        throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
+      }
+      throw cause;
+    }
+  }
+  if (response.status === 401 && authenticated) {
+    await clearApiAccessToken();
+    throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
+  }
+  return response;
+}
+
+export async function request<T>(
+  method: string,
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<T> {
+  const {
+    body,
+    authenticated = true,
+    retryOnUnauthorized = true,
+    ...init
+  } = options;
+  const response = await requestResponse(
+    method,
+    path,
+    body,
+    authenticated,
+    retryOnUnauthorized,
+    init,
+  );
+  const payload = await readJson(response);
+  if (!response.ok) throw parseError(response, payload);
+  return payload as T;
+}
+
+export const api = {
+  get: <T>(path: string, options?: Omit<ApiRequestOptions, "body">) =>
+    request<T>("GET", path, options),
+  post: <T>(
+    path: string,
+    body?: unknown,
+    options?: Omit<ApiRequestOptions, "body">,
+  ) => request<T>("POST", path, { ...options, body }),
+  patch: <T>(
+    path: string,
+    body?: unknown,
+    options?: Omit<ApiRequestOptions, "body">,
+  ) => request<T>("PATCH", path, { ...options, body }),
+  delete: <T>(path: string, options?: Omit<ApiRequestOptions, "body">) =>
+    request<T>("DELETE", path, options),
+};

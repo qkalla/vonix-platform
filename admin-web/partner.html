@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vonix Partner Portal</title>
+  <link rel="stylesheet" href="/partner/styles.css" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+</head>
+<body>
+  <div id="login-view" class="login-wrap">
+    <div class="login-card">
+      <div class="brand">VONIX <span>PARTNER</span></div>
+      <p class="subtitle">Fleet &amp; merchant partner sign-in</p>
+      <form id="login-form">
+        <label>Email or phone<input id="identifier" type="text" autocomplete="username" required /></label>
+        <label>Password<input id="password" type="password" autocomplete="current-password" required /></label>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+        <div class="cf-turnstile" data-sitekey="0x4AAAAAAGBHrTovNgJRgB94" data-theme="dark" data-refresh-expired="auto"></div>
+        <div id="login-error" class="form-note error hidden"></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="app-view" class="app hidden">
+    <header class="topbar">
+      <div class="brand">VONIX <span>PARTNER</span></div>
+      <div class="topbar-right">
+        <span id="partner-name" class="muted"></span>
+        <button id="logout-btn" class="btn btn-ghost btn-sm">Sign out</button>
+      </div>
+    </header>
+    <main id="view-root" class="view-root"></main>
+  </div>
+
+  <script src="/partner/support-widget.js"></script>
+  <script src="/partner/partner.js"></script>
+</body>
+</html>

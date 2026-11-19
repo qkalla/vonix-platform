@@ -1,0 +1,58 @@
+import React from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useRouter } from "expo-router";
+import { VonixLogo } from "@/components/VonixLogo";
+import { Theme } from "@/constants/Theme";
+
+export function HeaderLogo() {
+  const router = useRouter();
+
+  const toggle = () => {
+    router.dismissTo("/(tabs)");
+  };
+
+  return (
+    <TouchableOpacity
+      accessibilityLabel="Go to home and expand Vonix logo"
+      accessibilityRole="button"
+      onPress={toggle}
+      style={styles.touchTarget}
+    >
+      <View style={styles.logo}>
+        <View style={styles.emblem}>
+          <VonixLogo size={28} showWordmark={false} />
+        </View>
+        <Text style={styles.wordmark}>VONIX</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  touchTarget: {
+    minWidth: 44,
+    minHeight: 44,
+    justifyContent: "center",
+    overflow: "visible",
+  },
+  logo: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    overflow: "visible",
+  },
+  emblem: {
+    zIndex: 2,
+    width: 36,
+    height: 40,
+    justifyContent: "center",
+    backgroundColor: Theme.colors.white,
+  },
+  wordmark: {
+    overflow: "hidden",
+    color: Theme.colors.text,
+    fontSize: 13,
+    fontWeight: "900",
+    letterSpacing: 2.2,
+  },
+});

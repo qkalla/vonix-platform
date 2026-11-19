@@ -1,0 +1,2 @@
+ALTER TABLE "Order"
+  ADD COLUMN "isOnHold" BOOLEAN NOT NULL DEFAULT false;

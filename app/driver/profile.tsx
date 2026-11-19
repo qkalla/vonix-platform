@@ -1,0 +1,528 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Theme } from "@/constants/Theme";
+import {
+  fetchDriverDashboard,
+  getDriverAccessToken,
+  signOutDriver,
+  updateDriverServiceTier,
+  type DriverServiceTier,
+  type DriverVehicleType,
+  type DriverDashboardData,
+} from "@/services/driverApi";
+import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
+import { PartnerAccessGate } from "@/components/PartnerAccessGate";
+import { NavigationVoiceSettings } from "@/components/NavigationVoiceSettings";
+import {
+  clearPartnerSession,
+  getPartnerRole,
+  type PartnerRole,
+} from "@/services/partnerOnboarding";
+
+const DRIVER_ROLES: readonly PartnerRole[] = [
+  "ride_driver",
+  "moped_courier",
+  "cargo_driver",
+];
+
+export default function DriverProfileScreen() {
+  return (
+    <PartnerAccessGate allowedRoles={DRIVER_ROLES}>
+      <DriverProfileContent />
+    </PartnerAccessGate>
+  );
+}
+
+function DriverProfileContent() {
+  const router = useRouter();
+  const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const [dashboard, setDashboard] = useState<DriverDashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tierSaving, setTierSaving] = useState(false);
+  const [partnerRole, setPartnerRole] = useState<PartnerRole | null>(null);
+  const [selectedVehicleType, setSelectedVehicleType] = useState<DriverVehicleType | null>(null);
+  const [registrationInput, setRegistrationInput] = useState("");
+  const [makeInput, setMakeInput] = useState("");
+  const [modelInput, setModelInput] = useState("");
+  const [yearInput, setYearInput] = useState("");
+  const [colorInput, setColorInput] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const token = await getDriverAccessToken();
+        if (!token) throw new Error(t("driver.signInDescription"));
+        const [data, role] = await Promise.all([
+          fetchDriverDashboard(),
+          getPartnerRole(),
+        ]);
+        if (active) {
+          setDashboard(data);
+          setPartnerRole(role);
+          setSelectedVehicleType(data.driver.vehicleType);
+          setRegistrationInput(data.driver.vehicleRegistration ?? "");
+          setMakeInput(data.driver.vehicleMake ?? "");
+          setModelInput(data.driver.vehicleModel ?? "");
+          setYearInput(data.driver.vehicleYear != null ? String(data.driver.vehicleYear) : "");
+          setColorInput(data.driver.vehicleColor ?? "");
+        }
+      } catch (cause) {
+        if (active) {
+          console.error("Could not load the Vonix Business profile.", cause);
+          setError(cause instanceof Error ? cause.message : t("driver.unavailable"));
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [t]);
+
+  const signOut = async () => {
+    setLoading(true);
+    try {
+      await Promise.all([signOutDriver(), clearPartnerSession()]);
+      router.replace("/driver");
+    } catch (cause) {
+      console.error("Could not sign out of Vonix Business.", cause);
+      setError(cause instanceof Error ? cause.message : t("driver.unavailable"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const returnToDashboard = async () => {
+    try {
+      const role = await getPartnerRole();
+      router.replace(role === "moped_courier" ? "/moped" : "/driver/dashboard");
+    } catch (cause) {
+      console.error("Could not determine the partner dashboard route.", cause);
+      router.replace("/driver/dashboard");
+    }
+  };
+
+  const serviceTiers: DriverServiceTier[] =
+    dashboard?.driver.vehicleType === "CAR"
+      ? ["START", "COMFORT", "BUSINESS"]
+      : dashboard?.driver.vehicleType === "MOPED" ||
+          dashboard?.driver.vehicleType === "MOTORCYCLE"
+        ? ["MOPED_EXPRESS", "FOOD_DELIVERY", "GROCERY", "PHARMACY"]
+        : dashboard?.driver.vehicleType
+          ? ["CARGO"]
+          : [];
+
+  const vehicleOptions: DriverVehicleType[] =
+    partnerRole === "ride_driver"
+      ? ["CAR"]
+      : partnerRole === "moped_courier"
+        ? ["MOPED", "MOTORCYCLE"]
+        : partnerRole === "cargo_driver"
+          ? ["VAN", "SPRINTER", "TRUCK"]
+          : [];
+
+  const defaultTierForVehicle = (vehicleType: DriverVehicleType): DriverServiceTier =>
+    vehicleType === "CAR"
+      ? "START"
+      : vehicleType === "MOPED" || vehicleType === "MOTORCYCLE"
+        ? "MOPED_EXPRESS"
+        : "CARGO";
+
+  const effectiveRegistration =
+    dashboard?.driver.vehicleRegistration || registrationInput.trim();
+
+  const vehicleDetailsPayload = () => {
+    const year = Number.parseInt(yearInput.trim(), 10);
+    return {
+      ...(makeInput.trim() ? { vehicleMake: makeInput.trim() } : {}),
+      ...(modelInput.trim() ? { vehicleModel: modelInput.trim() } : {}),
+      ...(Number.isInteger(year) && year >= 1990 && year <= 2100 ? { vehicleYear: year } : {}),
+      ...(colorInput.trim() ? { vehicleColor: colorInput.trim() } : {}),
+    };
+  };
+
+  const saveVehicle = async () => {
+    if (!selectedVehicleType || effectiveRegistration.length < 2 || tierSaving) return;
+    setTierSaving(true);
+    setError(null);
+    try {
+      await updateDriverServiceTier({
+        vehicleType: selectedVehicleType,
+        vehicleRegistration: effectiveRegistration,
+        serviceTier: defaultTierForVehicle(selectedVehicleType),
+        ...vehicleDetailsPayload(),
+      });
+      const refreshed = await fetchDriverDashboard();
+      setDashboard(refreshed);
+      setSelectedVehicleType(refreshed.driver.vehicleType);
+      setRegistrationInput(refreshed.driver.vehicleRegistration ?? "");
+      setMakeInput(refreshed.driver.vehicleMake ?? "");
+      setModelInput(refreshed.driver.vehicleModel ?? "");
+      setYearInput(refreshed.driver.vehicleYear != null ? String(refreshed.driver.vehicleYear) : "");
+      setColorInput(refreshed.driver.vehicleColor ?? "");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("driver.unavailable"));
+    } finally {
+      setTierSaving(false);
+    }
+  };
+
+  const changeServiceTier = async (serviceTier: DriverServiceTier) => {
+    const vehicleType = dashboard?.driver.vehicleType;
+    const vehicleRegistration = effectiveRegistration;
+    if (!vehicleType || vehicleRegistration.length < 2 || tierSaving) return;
+    setTierSaving(true);
+    setError(null);
+    try {
+      await updateDriverServiceTier({
+        vehicleType,
+        vehicleRegistration,
+        serviceTier,
+        ...vehicleDetailsPayload(),
+      });
+      const refreshed = await fetchDriverDashboard();
+      setDashboard(refreshed);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("driver.unavailable"));
+    } finally {
+      setTierSaving(false);
+    }
+  };
+
+  return (
+    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+      <StatusBar style={darkMode ? "light" : "dark"} />
+      <View style={styles.header}>
+        <TouchableOpacity
+          accessibilityLabel={t("nav.returnMap")}
+          accessibilityRole="button"
+          onPress={() => void returnToDashboard()}
+          style={styles.back}
+        >
+          <Ionicons name="arrow-back" size={20} color={Theme.colors.text} />
+        </TouchableOpacity>
+        <View style={styles.headerCopy}>
+          <Text style={styles.headerTitle}>{t("driver.profile")}</Text>
+        </View>
+      </View>
+      {loading ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={Theme.colors.blue} />
+        </View>
+      ) : dashboard ? (
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.identityCard}>
+            <View style={styles.avatar}>
+              <Ionicons name="person" size={27} color={Theme.colors.blue} />
+            </View>
+            <Text style={styles.name}>{dashboard.driver.name}</Text>
+            <Text style={styles.vehicle}>{dashboard.driver.vehicle}</Text>
+            {dashboard.driver.rating !== undefined &&
+            dashboard.driver.rating !== null ? (
+              <View style={styles.rating}>
+                <Ionicons name="star" size={15} color={Theme.colors.amber} />
+                <Text style={styles.ratingText}>{dashboard.driver.rating.toFixed(1)}</Text>
+              </View>
+            ) : null}
+          </View>
+          {vehicleOptions.length ? (
+            <View style={styles.tierCard}>
+              <Text style={styles.sectionTitle}>{t("driver.vehicleType")}</Text>
+              <Text style={styles.tierDescription}>
+                {t("driver.vehicleTypeDescription")}
+              </Text>
+              <View style={styles.tierOptions}>
+                {vehicleOptions.map((vehicleType) => (
+                  <TouchableOpacity
+                    key={vehicleType}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      selected: selectedVehicleType === vehicleType,
+                      disabled: tierSaving,
+                    }}
+                    disabled={tierSaving}
+                    onPress={() => setSelectedVehicleType(vehicleType)}
+                    style={[
+                      styles.tierOption,
+                      selectedVehicleType === vehicleType && styles.tierOptionSelected,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tierOptionText,
+                        selectedVehicleType === vehicleType && styles.tierOptionTextSelected,
+                      ]}
+                    >
+                      {vehicleType.replaceAll("_", " ")}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TextInput
+                value={registrationInput}
+                onChangeText={setRegistrationInput}
+                placeholder={t("driver.vehicleRegistrationPlate")}
+                placeholderTextColor={Theme.colors.muted}
+                autoCapitalize="characters"
+                style={styles.registrationInput}
+              />
+              <View style={styles.vehicleDetailsRow}>
+                <TextInput
+                  value={makeInput}
+                  onChangeText={setMakeInput}
+                  placeholder="Make (e.g. Toyota)"
+                  placeholderTextColor={Theme.colors.muted}
+                  style={[styles.registrationInput, styles.vehicleDetailInput]}
+                />
+                <TextInput
+                  value={modelInput}
+                  onChangeText={setModelInput}
+                  placeholder="Model (e.g. Camry)"
+                  placeholderTextColor={Theme.colors.muted}
+                  style={[styles.registrationInput, styles.vehicleDetailInput]}
+                />
+              </View>
+              <View style={styles.vehicleDetailsRow}>
+                <TextInput
+                  value={yearInput}
+                  onChangeText={setYearInput}
+                  placeholder="Year (e.g. 2022)"
+                  placeholderTextColor={Theme.colors.muted}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  style={[styles.registrationInput, styles.vehicleDetailInput]}
+                />
+                <TextInput
+                  value={colorInput}
+                  onChangeText={setColorInput}
+                  placeholder="Color (e.g. white)"
+                  placeholderTextColor={Theme.colors.muted}
+                  style={[styles.registrationInput, styles.vehicleDetailInput]}
+                />
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                disabled={
+                  tierSaving ||
+                  !selectedVehicleType ||
+                  effectiveRegistration.length < 2 ||
+                  (selectedVehicleType === dashboard.driver.vehicleType &&
+                    effectiveRegistration === (dashboard.driver.vehicleRegistration ?? ""))
+                }
+                onPress={() => void saveVehicle()}
+                style={[
+                  styles.saveVehicleButton,
+                  (tierSaving ||
+                    !selectedVehicleType ||
+                    effectiveRegistration.length < 2) &&
+                    styles.saveVehicleButtonDisabled,
+                ]}
+              >
+                {tierSaving ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.saveVehicleButtonText}>{t("driver.saveVehicle")}</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          {serviceTiers.length ? (
+            <View style={styles.tierCard}>
+              <Text style={styles.sectionTitle}>{t("driver.serviceCategory")}</Text>
+              <Text style={styles.tierDescription}>
+                {t("driver.serviceCategoryDescription")}
+              </Text>
+              <View style={styles.tierOptions}>
+                {serviceTiers.map((serviceTier) => (
+                  <TouchableOpacity
+                    key={serviceTier}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      selected: dashboard.driver.serviceTier === serviceTier,
+                      disabled: tierSaving,
+                    }}
+                    disabled={tierSaving}
+                    onPress={() => void changeServiceTier(serviceTier)}
+                    style={[
+                      styles.tierOption,
+                      dashboard.driver.serviceTier === serviceTier &&
+                        styles.tierOptionSelected,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tierOptionText,
+                        dashboard.driver.serviceTier === serviceTier &&
+                          styles.tierOptionTextSelected,
+                      ]}
+                    >
+                      {serviceTier.replaceAll("_", " ")}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {tierSaving ? (
+                <ActivityIndicator color={Theme.colors.blue} />
+              ) : null}
+              {error ? <Text accessibilityRole="alert" style={styles.tierError}>{error}</Text> : null}
+            </View>
+          ) : null}
+          <Text style={styles.sectionTitle}>{t("driver.accountStats")}</Text>
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>{t("driver.earnings")}</Text>
+            <Text style={styles.statValue}>
+              {new Intl.NumberFormat("hy-AM", {
+                style: "currency",
+                currency: "AMD",
+                maximumFractionDigits: 0,
+              }).format(dashboard.earningsTodayAmd)}
+            </Text>
+          </View>
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>{t("driver.recentTrips")}</Text>
+            <Text style={styles.statValue}>{dashboard.completedTripsToday}</Text>
+          </View>
+          <NavigationVoiceSettings />
+          <TouchableOpacity onPress={() => void signOut()} style={styles.signOut}>
+            <Ionicons name="log-out-outline" size={18} color={Theme.colors.danger} />
+            <Text style={styles.signOutText}>{t("account.signOut")}</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      ) : (
+        <View style={styles.loading}>
+          <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+          <TouchableOpacity onPress={() => router.replace("/driver")} style={styles.signOut}>
+            <Text style={styles.signOutText}>{t("driver.retry")}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: Theme.colors.background },
+  header: {
+    minHeight: 60,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    paddingHorizontal: 15,
+  },
+  back: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 13,
+    backgroundColor: Theme.colors.white,
+  },
+  headerCopy: { gap: 3 },
+  headerTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center", padding: 22 },
+  content: { gap: 12, padding: 16 },
+  identityCard: {
+    alignItems: "center",
+    padding: 22,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.white,
+  },
+  avatar: {
+    width: 62,
+    height: 62,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 20,
+    backgroundColor: Theme.colors.blueSoft,
+  },
+  name: { color: Theme.colors.text, fontSize: 20, fontWeight: "800", marginTop: 13 },
+  vehicle: { color: Theme.colors.muted, fontSize: 13, marginTop: 4 },
+  rating: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 9 },
+  ratingText: { color: Theme.colors.text, fontSize: 13, fontWeight: "800" },
+  tierCard: {
+    gap: 10,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.white,
+  },
+  tierDescription: { color: Theme.colors.muted, fontSize: 12, lineHeight: 17 },
+  tierOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tierOption: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 12,
+    backgroundColor: Theme.colors.white,
+  },
+  tierOptionSelected: {
+    borderColor: Theme.colors.blue,
+    backgroundColor: Theme.colors.blueSoft,
+  },
+  tierOptionText: { color: Theme.colors.text, fontSize: 12, fontWeight: "700" },
+  tierOptionTextSelected: { color: Theme.colors.blue },
+  tierError: { color: Theme.colors.danger, fontSize: 12 },
+  registrationInput: {
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: Theme.colors.text,
+    fontSize: 13,
+    fontWeight: "600",
+    backgroundColor: Theme.colors.background,
+  },
+  vehicleDetailsRow: { flexDirection: "row", gap: 8 },
+  vehicleDetailInput: { flex: 1 },
+  saveVehicleButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 44,
+    borderRadius: 12,
+    backgroundColor: Theme.colors.blue,
+  },
+  saveVehicleButtonDisabled: { opacity: 0.45 },
+  saveVehicleButtonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
+  sectionTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800", marginTop: 4 },
+  statCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 61,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.white,
+  },
+  statLabel: { color: Theme.colors.muted, fontSize: 12, fontWeight: "600" },
+  statValue: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
+  signOut: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 8,
+    borderRadius: 14,
+    backgroundColor: Theme.colors.dangerSoft,
+  },
+  signOutText: { color: Theme.colors.danger, fontSize: 13, fontWeight: "800" },
+  error: { color: Theme.colors.danger, fontSize: 13, textAlign: "center" },
+});

@@ -1,0 +1,227 @@
+import { getApiBaseUrl } from "@/config";
+import {
+  markServerAvailable,
+  markServerUnavailable,
+} from "@/services/connectivity";
+import {
+  persistPartnerSession,
+  parsePartnerSession,
+  type OtpChallenge,
+  type PartnerRole,
+} from "@/services/partnerOnboarding";
+import { requireE164Phone } from "@/services/phoneNumber";
+
+export type OtpAppVariant = "Vonix Business" | "Vonix";
+
+export type OtpRegistrationContext = {
+  flow: "registration";
+  registrationId: string;
+  challengeId: string;
+  role: PartnerRole;
+};
+
+export type OtpSignInContext = {
+  flow: "sign-in";
+  challengeId: string;
+  role: PartnerRole;
+};
+
+export type OtpContext = OtpRegistrationContext | OtpSignInContext;
+
+const REQUEST_TIMEOUT_MS = 10_000;
+
+function apiUrl(): string {
+  return getApiBaseUrl("OTP service");
+}
+
+async function postJson(
+  path: string,
+  payload: Record<string, string>,
+  appVariant: OtpAppVariant,
+): Promise<unknown> {
+  const url = `${apiUrl()}${path}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Vonix-App-Variant": appVariant,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } catch (cause) {
+    markServerUnavailable();
+    throw new Error(
+      cause instanceof Error && cause.name === "AbortError"
+        ? "The verification service timed out. Check your connection and try again."
+        : "The verification service is unreachable. Check your connection and try again.",
+      { cause },
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  markServerAvailable();
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    if (!response.ok) {
+      throw new Error(`The verification service returned ${response.status}.`);
+    }
+    throw new Error("The verification service returned an invalid response.");
+  }
+  if (!response.ok) {
+    const root =
+      typeof result === "object" && result !== null
+        ? (result as Record<string, unknown>)
+        : {};
+    const nested =
+      typeof root.error === "object" && root.error !== null
+        ? (root.error as Record<string, unknown>)
+        : root;
+    const message =
+      typeof nested.message === "string"
+        ? nested.message
+        : `The verification service returned ${response.status}.`;
+    throw new Error(message);
+  }
+  return result;
+}
+
+function parseOtpChallenge(value: unknown): OtpChallenge {
+  if (typeof value !== "object" || value === null) {
+    throw new Error("The verification service returned an invalid OTP challenge.");
+  }
+  const data = value as Record<string, unknown>;
+  if (
+    typeof data.challengeId !== "string" ||
+    data.challengeId.length < 8 ||
+    typeof data.expiresAt !== "string" ||
+    !Number.isFinite(Date.parse(data.expiresAt))
+  ) {
+    throw new Error("The verification service returned an invalid OTP challenge.");
+  }
+  return {
+    challengeId: data.challengeId,
+    expiresAt: data.expiresAt,
+    provider: "delivery",
+    ...(typeof data.developmentCode === "string" &&
+    /^\d{6}$/.test(data.developmentCode)
+      ? { developmentCode: data.developmentCode }
+      : {}),
+  };
+}
+
+export async function sendOTP(
+  phoneNumber: string,
+  appVariant: OtpAppVariant = "Vonix Business",
+  context?: OtpRegistrationContext,
+): Promise<OtpChallenge> {
+  const normalizedPhone = requireE164Phone(phoneNumber);
+  const payload = await postJson(
+    context
+      ? "/v1/partner/auth/registrations/phone/resend"
+      : "/v1/partner/auth/otp/send",
+    context
+      ? {
+          registrationId: context.registrationId,
+          challengeId: context.challengeId,
+          phoneNumber: normalizedPhone,
+        }
+      : {
+          phoneNumber: normalizedPhone,
+          appVariant,
+        },
+    appVariant,
+  );
+  return parseOtpChallenge(payload);
+}
+
+export async function sendEmailOTP(
+  email: string,
+  role: PartnerRole,
+  appVariant: OtpAppVariant = "Vonix Business",
+): Promise<OtpChallenge> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error("Enter a valid email address.");
+  }
+  const payload = await postJson(
+    "/v1/partner/auth/otp/email/send",
+    { email: normalizedEmail, role, appVariant },
+    appVariant,
+  );
+  return parseOtpChallenge(payload);
+}
+
+export async function verifyEmailOTP(
+  email: string,
+  otpCode: string,
+  challengeId: string,
+  role: PartnerRole,
+  appVariant: OtpAppVariant = "Vonix Business",
+) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error("Enter a valid email address.");
+  }
+  if (!/^\d{6}$/.test(otpCode)) {
+    throw new Error("Enter the six-digit verification code.");
+  }
+  const payload = await postJson(
+    "/v1/partner/auth/otp/email/verify",
+    {
+      email: normalizedEmail,
+      role,
+      appVariant,
+      challengeId,
+      code: otpCode,
+    },
+    appVariant,
+  );
+  const session = parsePartnerSession(payload, role);
+  await persistPartnerSession(session, role);
+  return session;
+}
+
+export async function verifyOTP(
+  phoneNumber: string,
+  otpCode: string,
+  context: OtpContext,
+  appVariant: OtpAppVariant = "Vonix Business",
+) {
+  if (!/^\d{6}$/.test(otpCode)) {
+    throw new Error("Enter the six-digit verification code.");
+  }
+  const registration = context.flow === "registration";
+  const normalizedPhone = requireE164Phone(phoneNumber);
+  const payload = await postJson(
+    registration
+      ? "/v1/partner/auth/registrations/phone/verify"
+      : "/v1/partner/auth/otp/verify",
+    registration
+      ? {
+          registrationId: context.registrationId,
+          challengeId: context.challengeId,
+          role: context.role,
+          phoneNumber: normalizedPhone,
+          code: otpCode,
+        }
+      : {
+          challengeId: context.challengeId,
+          role: context.role,
+          phoneNumber: normalizedPhone,
+          code: otpCode,
+          appVariant,
+        },
+    appVariant,
+  );
+  const session = parsePartnerSession(payload, context.role);
+  await persistPartnerSession(session, context.role);
+  return session;
+}

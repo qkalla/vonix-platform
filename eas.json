@@ -1,0 +1,68 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "vonix": {
+      "channel": "vonix-production",
+      "distribution": "store",
+      "env": {
+        "VONIX_APP_VARIANT": "vonix"
+      }
+    },
+    "vonix-android": {
+      "channel": "vonix-production",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "VONIX_APP_VARIANT": "vonix"
+      }
+    },
+    "vonix-business": {
+      "channel": "business-production",
+      "distribution": "store",
+      "developmentClient": false,
+      "env": {
+        "VONIX_APP_VARIANT": "business",
+        "VONIX_STANDALONE_BUILD": "1"
+      }
+    },
+    "business-sandbox": {
+      "channel": "business-sandbox",
+      "distribution": "internal",
+      "developmentClient": false,
+      "env": {
+        "VONIX_APP_VARIANT": "business",
+        "VONIX_STANDALONE_BUILD": "1",
+        "EXPO_PUBLIC_API_BASE_URL": "https://wieldable-grating-culture.ngrok-free.dev"
+      }
+    },
+    "vonix-business-android": {
+      "channel": "business-production",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "VONIX_APP_VARIANT": "business"
+      }
+    },
+    "vonix-development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "VONIX_APP_VARIANT": "vonix"
+      }
+    },
+    "business-development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "VONIX_APP_VARIANT": "business"
+      }
+    }
+  }
+}

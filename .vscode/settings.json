@@ -1,0 +1,8 @@
+{
+    "chat.tools.terminal.autoApprove": {
+        "/^npx jest services/__tests__/foodOrders\\.test\\.ts --runInBand$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
+    }
+}

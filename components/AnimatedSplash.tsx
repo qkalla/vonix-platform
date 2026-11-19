@@ -1,0 +1,189 @@
+import React, { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { IS_BUSINESS_APP } from "@/services/appVariant";
+import { useAppTheme } from "@/services/theme";
+import { Theme } from "@/constants/Theme";
+
+export function AnimatedSplash({
+  onComplete,
+}: {
+  onComplete: () => void;
+}) {
+  const { darkMode } = useAppTheme();
+  const [opacityProgress] = useState(() => new Animated.Value(0));
+  const [scaleProgress] = useState(() => new Animated.Value(0.84));
+
+  useEffect(() => {
+    const entrance = Animated.parallel([
+      Animated.timing(opacityProgress, {
+        toValue: 1,
+        duration: 560,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(scaleProgress, {
+        toValue: 1,
+        friction: 7,
+        tension: 60,
+        useNativeDriver: true,
+      }),
+    ]);
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(scaleProgress, {
+          toValue: 1.035,
+          duration: 620,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(scaleProgress, {
+          toValue: 1,
+          duration: 620,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    entrance.start(({ finished }) => {
+      if (finished) animation.start();
+    });
+    const completionTimer = setTimeout(onComplete, 1650);
+
+    return () => {
+      clearTimeout(completionTimer);
+      entrance.stop();
+      animation.stop();
+    };
+  }, [opacityProgress, onComplete, scaleProgress]);
+
+  if (!IS_BUSINESS_APP) {
+    return (
+      <View
+        style={[
+          styles.screen,
+          { backgroundColor: darkMode ? "#0A0A0A" : "#F8F9FA" },
+        ]}
+        accessibilityRole="progressbar"
+        accessibilityLabel="Loading Vonix"
+      >
+        <Animated.Image
+          source={
+            darkMode
+              ? require("../assets/images/vonix-splash-dark.png")
+              : require("../assets/images/vonix-splash-light.png")
+          }
+          resizeMode="contain"
+          style={[
+            styles.logo,
+            {
+              opacity: opacityProgress,
+              transform: [{ scale: scaleProgress }],
+            },
+          ]}
+        />
+        <ActivityIndicator
+          color={Theme.colors.blue}
+          size="small"
+          style={styles.indicator}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.businessScreen} accessibilityRole="progressbar">
+      <Animated.View
+        style={[
+          styles.businessBrand,
+          {
+            opacity: opacityProgress,
+            transform: [
+              { scale: scaleProgress },
+              {
+                translateY: opacityProgress.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [12, 0],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <Animated.Image
+          source={require("../assets/images/logobuss.jpg")}
+          resizeMode="contain"
+          style={styles.businessLogo}
+          accessibilityLabel="Vonix Business logo"
+        />
+        <Text style={styles.businessTitle}>VONIX BUSINESS</Text>
+        <Text style={styles.businessSubtitle}>PARTNER OPERATIONS</Text>
+        <ActivityIndicator
+          color={Theme.colors.blue}
+          size="small"
+          style={styles.businessIndicator}
+        />
+        <Text style={styles.loadingLabel}>Preparing your workspace</Text>
+      </Animated.View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F8F9FA",
+  },
+  logo: {
+    width: 240,
+    height: 254,
+  },
+  businessScreen: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Theme.colors.background,
+  },
+  businessBrand: {
+    alignItems: "center",
+    gap: 8,
+  },
+  businessLogo: {
+    width: 210,
+    height: 210,
+    borderRadius: 28,
+    backgroundColor: "#FFFFFF",
+  },
+  businessTitle: {
+    color: Theme.colors.text,
+    fontSize: 18,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+  },
+  businessSubtitle: {
+    color: Theme.colors.muted,
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 2,
+  },
+  indicator: {
+    marginTop: 20,
+  },
+  businessIndicator: {
+    marginTop: 14,
+  },
+  loadingLabel: {
+    color: Theme.colors.muted,
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.4,
+  },
+});

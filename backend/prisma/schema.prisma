@@ -1,0 +1,1142 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+enum SettlementParty {
+  DRIVER
+  MERCHANT
+  VONIX
+}
+
+enum OrderLedgerEntryType {
+  SETTLEMENT
+  CANCELLATION_FEE
+  REFUND
+}
+
+enum DriverWalletEntryType {
+  CARD_EARNINGS_ESCROW
+  CASH_COMMISSION_DEBT
+  CASH_DEBT_SETTLEMENT
+  WEEKLY_PAYOUT
+}
+
+enum DriverWeeklySettlementStatus {
+  AWAITING_BANK_TRANSFER
+  PAID
+  FAILED
+}
+
+enum MerchantWeeklySettlementStatus {
+  AWAITING_BANK_TRANSFER
+  PAID
+  FAILED
+}
+
+enum OrderItemAvailability {
+  AVAILABLE
+  OUT_OF_STOCK
+}
+
+enum CustomerCancellationDebtEntryType {
+  CHARGE
+  SETTLEMENT
+}
+
+enum DeferredCancellationFeeStatus {
+  PENDING
+  INCLUDED_IN_CHECKOUT
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  WALLET
+}
+
+enum VonixCoinEntryType {
+  EARN
+  REDEEM
+  EXPIRE
+  SIGNUP_REWARD
+}
+
+enum VonixReserveEntryType {
+  PLATFORM_EARNINGS
+  COIN_REDEMPTION
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+  EXPIRED
+}
+
+enum PartnerAgreementType {
+  INDEPENDENT_PARTNER
+  MERCHANT_SERVICE
+}
+
+enum CampaignEventPreset {
+  CUSTOM
+  ARMENIA_INDEPENDENCE_DAY
+  YEREVAN_CITY_DAY
+  NEW_YEAR
+}
+
+enum FiscalReceiptKind {
+  CASH_SUMMARY
+  ELECTRONIC_RECEIPT
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+model OrderLedgerEntry {
+  id              String               @id @default(cuid())
+  orderId         String
+  order           Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  party           SettlementParty
+  entryType       OrderLedgerEntryType @default(SETTLEMENT)
+  accountId       String
+  driverProfileId String?
+  driver          DriverProfile?       @relation("DriverSettlements", fields: [driverProfileId], references: [id], onDelete: SetNull)
+  merchantId      String?
+  merchant        MerchantProfile?     @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+  grossAmd        Int
+  commissionAmd   Int
+  payoutAmd       Int
+  createdAt       DateTime             @default(now())
+
+  @@unique([orderId, party, entryType])
+  @@index([driverProfileId, createdAt])
+  @@index([merchantId, createdAt])
+}
+
+model DailySettlementAggregate {
+  id              String         @id @default(cuid())
+  settlementDate  DateTime       @db.Date
+  party           SettlementParty
+  accountId       String
+  grossAmd        Int
+  commissionAmd   Int
+  payoutAmd       Int
+  entryCount      Int
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([settlementDate, party, accountId])
+  @@index([settlementDate])
+}
+
+enum Role {
+  CLIENT
+  RIDE_DRIVER
+  MOPED_COURIER
+  CARGO_DRIVER
+  RESTAURANT_OWNER
+  GROCERY_OWNER
+  PHARMA_BEAUTY_OWNER
+  ADMIN
+  SUPER_ADMIN
+  OPERATIONS_AGENT
+  IN_OFFICE_VERIFIER
+  FINANCE_MANAGER
+  SUPPORT_AGENT
+  OPERATIONS_MANAGER
+  SUPERVISOR
+  FLEET_PARTNER_ADMIN
+}
+
+enum VehicleType {
+  CAR
+  MOTORCYCLE
+  MOPED
+  VAN
+  SPRINTER
+  TRUCK
+}
+
+enum DriverDocumentType {
+  GOVERNMENT_ID_FRONT
+  GOVERNMENT_ID_BACK
+  DRIVER_LICENSE
+  VEHICLE_REGISTRATION
+  SELFIE
+  DELIVERY_BAG
+}
+
+enum DriverDocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+enum LivenessStatus {
+  NOT_STARTED
+  PENDING
+  PASSED
+  FAILED
+}
+
+enum MerchantDocumentType {
+  BUSINESS_LICENSE
+  TAX_REGISTRATION
+  HEALTH_PERMIT
+  OWNER_ID
+}
+
+enum MerchantDocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CatalogCategory {
+  FOOD
+  GROCERY
+  PHARMACY
+  BEAUTY
+  SHOP
+}
+
+enum OrderType {
+  RIDE
+  EXPRESS_MOPED
+  CARGO
+  FOOD_DELIVERY
+  GROCERY_PICKUP
+  PHARMA_PRESCRIPTION
+}
+
+enum ServiceTier {
+  START
+  COMFORT
+  BUSINESS
+  MOPED_EXPRESS
+  CARGO
+  FOOD_DELIVERY
+  GROCERY
+  PHARMACY
+}
+
+enum OrderStatus {
+  REQUESTED
+  PAYMENT_FAILED_PENDING_RETRY
+  ACCEPTED
+  DRIVER_EN_ROUTE
+  ARRIVED_AT_PICKUP
+  PREPARING
+  READY_FOR_PICKUP
+  READY_FOR_DELIVERY
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+enum StoreOrderStatus {
+  PENDING
+  ACCEPTED
+  PREPARING
+  READY_FOR_PICKUP
+}
+
+model User {
+  id                       String                    @id @default(dbgenerated("('usr_'::text || gen_random_uuid()::text)"))
+  accountId                String                    @unique
+  email                    String?                   @unique
+  phone                    String?                   @unique
+  passwordHash             String
+  firstName                String
+  middleName               String?
+  lastName                 String
+  birthDate                DateTime?
+  roles                    Role[]                    @default([CLIENT])
+  fleetPartnerId           String?
+  fleetPartner             FleetPartner?              @relation(fields: [fleetPartnerId], references: [id])
+  emailVerifiedAt          DateTime?
+  phoneVerifiedAt          DateTime?
+  verificationStatus       VerificationStatus        @default(UNVERIFIED)
+  verificationReason       String?
+  isGuest                  Boolean                   @default(false)
+  failedLoginCount         Int                       @default(0)
+  lockedUntil              DateTime?
+  suspendedAt               DateTime?
+  suspensionReason          String?
+  expoPushToken             String?
+  preferredLanguage         String?
+  clientProfile            ClientProfile?
+  driverProfile            DriverProfile?
+  cancellationDebtAmd      Int                       @default(0)
+  consecutiveCancellations Int                       @default(0)
+  cancellationDebtEntries CustomerCancellationDebtEntry[]
+  merchantProfile          MerchantProfile?
+  customerOrders           Order[]                   @relation("CustomerOrders")
+  deferredCancellationFees DeferredCancellationFee[] @relation("CancellationFeeCustomer")
+  vonixCoinWallet          VonixCoinWallet?
+  vonixCoinEntries         VonixCoinEntry[]
+  vonixReserveEntries      VonixReserveEntry[]
+  welcomePromotionClaim    WelcomePromotionIdentityClaim?
+  supportTickets           SupportTicket[]
+  assignedSupportTickets   SupportTicket[]           @relation("SupportTicketAgent")
+  dispatchAdminActions     DispatchAdminAudit[] @relation("DispatchAdminActor")
+  partnerAgreements        PartnerAgreementAcceptance[]
+  reviewsWritten           Review[]                  @relation("ReviewAuthor")
+  reviewsReceived          Review[]                  @relation("ReviewSubject")
+  refreshSessions          RefreshSession[]
+  verificationReviews      VerificationAudit[]       @relation("VerificationSubject")
+  verificationActions      VerificationAudit[]       @relation("VerificationReviewer")
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
+
+  @@index([createdAt])
+  @@index([isGuest, createdAt])
+}
+
+model VonixCoinWallet {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balanceCoins   Int      @default(0)
+  lastActivityAt DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([lastActivityAt])
+}
+
+model WelcomePromotionIdentityClaim {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phoneHash   String   @unique
+  installHash String   @unique
+  createdAt   DateTime @default(now())
+}
+
+model VonixCoinEntry {
+  id              String             @id @default(cuid())
+  userId          String
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId         String?
+  order           Order?             @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type            VonixCoinEntryType
+  amount          Int
+  remainingCoins  Int                @default(0)
+  expiresAt       DateTime?
+  createdAt       DateTime           @default(now())
+
+  @@unique([orderId, type])
+  @@index([userId, createdAt])
+  @@index([type, expiresAt])
+}
+
+model VonixPlatformReserve {
+  id         String               @id
+  balanceAmd Int                  @default(0)
+  entries    VonixReserveEntry[]
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+}
+
+model VonixReserveEntry {
+  id         String                 @id @default(cuid())
+  reserveId  String
+  reserve    VonixPlatformReserve   @relation(fields: [reserveId], references: [id], onDelete: Restrict)
+  userId     String?
+  user       User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  orderId    String?
+  order      Order?                 @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type       VonixReserveEntryType
+  amountAmd  Int
+  balanceAmd Int
+  createdAt  DateTime               @default(now())
+
+  @@unique([orderId, type])
+  @@index([reserveId, createdAt])
+}
+
+model VerificationAudit {
+  id             String   @id @default(cuid())
+  subjectUserId  String
+  subject        User     @relation("VerificationSubject", fields: [subjectUserId], references: [id], onDelete: Cascade)
+  reviewerUserId String
+  reviewer       User     @relation("VerificationReviewer", fields: [reviewerUserId], references: [id], onDelete: Restrict)
+  method         String
+  createdAt      DateTime @default(now())
+
+  @@index([subjectUserId, createdAt])
+  @@index([reviewerUserId, createdAt])
+}
+
+model ClientProfile {
+  id             String         @id @default(cuid())
+  userId         String         @unique
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  savedAddresses SavedAddress[]
+  basketState    Json?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
+model SavedAddress {
+  id              String        @id @default(cuid())
+  clientProfileId String
+  clientProfile   ClientProfile @relation(fields: [clientProfileId], references: [id], onDelete: Cascade)
+  label           String
+  description     String
+  latitude        Decimal       @db.Decimal(10, 7)
+  longitude       Decimal       @db.Decimal(10, 7)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([clientProfileId, label])
+  @@index([clientProfileId, createdAt])
+}
+
+model DriverProfile {
+  id                         String                               @id @default(dbgenerated("('drv_'::text || gen_random_uuid()::text)"))
+  userId                     String                               @unique
+  user                       User                                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehicleType                VehicleType?
+  serviceTier                ServiceTier?
+  vehicleMake                String?
+  vehicleModel               String?
+  vehicleYear                Int?
+  vehicleRegistration        String?
+  vehicleColor               String?
+  isVerified                 Boolean                              @default(false)
+  verificationStatus         VerificationStatus                   @default(UNVERIFIED)
+  verificationReason         String?
+  ballerineWorkflowRuntimeId String?
+  livenessStatus             LivenessStatus                       @default(NOT_STARTED)
+  thermalBagVerified         Boolean                              @default(false)
+  mopedLicenseCategory       String?
+  rating                     Decimal                              @default(5.0) @db.Decimal(3, 2)
+  completedTrips             Int                                  @default(0)
+  isOnline                   Boolean                              @default(false)
+  latitude                   Decimal?                             @db.Decimal(10, 7)
+  longitude                  Decimal?                             @db.Decimal(10, 7)
+  locationAccuracyM          Float?
+  locationRecordedAt         DateTime?
+  location                   Unsupported("geometry(Point,4326)")?
+  activeOrders               Order[]                              @relation("AssignedDriver")
+  settlements                OrderLedgerEntry[]                   @relation("DriverSettlements")
+  wallet                     DriverWallet?
+  walletEntries              DriverWalletEntry[]
+  weeklySettlements          DriverWeeklySettlement[]
+  cashDebtAmd                Int                                  @default(0)
+  activityScore              Int                                  @default(100)
+  acceptedTripDropsToday     Int                                  @default(0)
+  acceptedTripDropsDay       DateTime?                            @db.Date
+  dispatchBlockedUntil       DateTime?
+  promoCommissionFreeUntil   DateTime?
+  launchPromo                DriverLaunchPromo?
+  partnerAgreementAcceptedAt DateTime?
+  partnerAgreementVersion    String?
+  cancellationFees           DeferredCancellationFee[]            @relation("CancellationFeeDriver")
+  documents                  DriverDocument[]
+  fleetAssignment            DriverFleetAssignment?
+  createdAt                  DateTime                             @default(now())
+  updatedAt                  DateTime                             @updatedAt
+
+  @@index([isOnline, vehicleType])
+  @@index([latitude, longitude])
+}
+
+model DriverDocument {
+  id                 String               @id @default(cuid())
+  driverProfileId    String
+  driverProfile      DriverProfile        @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  type               DriverDocumentType
+  objectKey          String
+  biometricSessionId String?
+  status             DriverDocumentStatus @default(PENDING)
+  submittedAt        DateTime             @default(now())
+  reviewedAt         DateTime?
+
+  @@unique([driverProfileId, type, objectKey])
+  @@index([driverProfileId, status])
+}
+
+model MerchantProfile {
+  id                         String                               @id @default(dbgenerated("('mrt_'::text || gen_random_uuid()::text)"))
+  userId                     String                               @unique
+  user                       User                                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessName               String
+  category                   CatalogCategory
+  address                    String
+  latitude                   Decimal                              @db.Decimal(10, 7)
+  longitude                  Decimal                              @db.Decimal(10, 7)
+  location                   Unsupported("geometry(Point,4326)")?
+  isVerified                 Boolean                              @default(false)
+  verificationStatus         VerificationStatus                   @default(UNVERIFIED)
+  verificationReason         String?
+  ballerineWorkflowRuntimeId String?
+  businessLicenseUrl         String?
+  taxRegistrationUrl         String?
+  healthPermitUrl            String?
+  ownerIdUrl                 String?
+  taxRegistrationNumber      String?
+  bankIban                   String?
+  acceptsOrders              Boolean                              @default(false)
+  isSponsored                Boolean                              @default(false)
+  featuredRank               Int?
+  serviceAgreementAcceptedAt DateTime?
+  serviceAgreementVersion    String?
+  imageUrl                   String?
+  menuSections               MenuSection[]
+  documents                  MerchantDocument[]
+  orders                     Order[]
+  branches                   MerchantBranch[]
+  settlements                OrderLedgerEntry[]
+  weeklySettlements          MerchantWeeklySettlement[]
+  createdAt                  DateTime                             @default(now())
+  updatedAt                  DateTime                             @updatedAt
+
+  @@index([category])
+  @@index([latitude, longitude])
+}
+
+model MerchantBranch {
+  id              String          @id @default(cuid())
+  merchantId      String
+  merchant        MerchantProfile @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  name            String
+  address         String
+  latitude        Decimal         @db.Decimal(10, 7)
+  longitude       Decimal         @db.Decimal(10, 7)
+  isActive        Boolean         @default(true)
+  orders          Order[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([merchantId, isActive])
+  @@index([latitude, longitude])
+}
+
+model BallerineWebhookEvent {
+  id         String   @id
+  accountId  String
+  eventName  String
+  receivedAt DateTime @default(now())
+
+  @@index([accountId, receivedAt])
+}
+
+model MerchantDocument {
+  id                String                 @id @default(cuid())
+  merchantProfileId String
+  merchantProfile   MerchantProfile        @relation(fields: [merchantProfileId], references: [id], onDelete: Cascade)
+  type              MerchantDocumentType
+  objectKey         String
+  status            MerchantDocumentStatus @default(PENDING)
+  submittedAt       DateTime               @default(now())
+  reviewedAt        DateTime?
+
+  @@unique([merchantProfileId, type, objectKey])
+  @@index([merchantProfileId, status])
+}
+
+model MenuSection {
+  id         String          @id @default(cuid())
+  merchantId String
+  merchant   MerchantProfile @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  name       String
+  iconUrl    String?
+  i18n       Json?
+  sortOrder  Int             @default(0)
+  items      CatalogItem[]
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@unique([merchantId, name])
+  @@index([merchantId, sortOrder])
+}
+
+model CatalogItem {
+  id           String               @id @default(cuid())
+  sectionId    String
+  section      MenuSection          @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  name         String
+  i18n         Json?
+  description  String?
+  category     CatalogCategory
+  priceAmd     Int
+  currency     String               @default("AMD")
+  modelGlbPath String?
+  imageUrl     String?
+  sku          String?
+  barcode      String?
+  isInStock    Boolean              @default(true)
+  requiresPrescription Boolean      @default(false)
+  weightGrams  Int?
+  lengthCm     Int?
+  widthCm      Int?
+  heightCm     Int?
+  modifiers    ItemModifier[]
+  optionGroups CatalogOptionGroup[]
+  orderItems   OrderItem[]
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  @@unique([sectionId, sku])
+  @@index([category, isInStock])
+  @@index([barcode])
+}
+
+model CatalogOptionGroup {
+  id            String          @id @default(cuid())
+  catalogItemId String
+  catalogItem   CatalogItem     @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+  label         String
+  required      Boolean         @default(false)
+  minSelections Int             @default(0)
+  maxSelections Int             @default(1)
+  sortOrder     Int             @default(0)
+  options       CatalogOption[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([catalogItemId, sortOrder])
+}
+
+model CatalogOption {
+  id            String             @id @default(cuid())
+  groupId       String
+  group         CatalogOptionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  label         String
+  priceDeltaAmd Int                @default(0)
+  isAvailable   Boolean            @default(true)
+  sortOrder     Int                @default(0)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([groupId, sortOrder])
+}
+
+model ItemModifier {
+  id            String      @id @default(cuid())
+  catalogItemId String
+  catalogItem   CatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+  name          String
+  priceDeltaAmd Int         @default(0)
+  spiceLevel    Int?
+  size          String?
+  createdAt     DateTime    @default(now())
+
+  @@index([catalogItemId])
+}
+
+model Order {
+  id                             String                    @id @default(dbgenerated("('ord_'::text || gen_random_uuid()::text)"))
+  orderNumber                    Int                       @unique @default(autoincrement())
+  customerId                     String
+  customer                       User                      @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  driverProfileId                String?
+  driver                         DriverProfile?            @relation("AssignedDriver", fields: [driverProfileId], references: [id], onDelete: SetNull)
+  rejectedDriverIds              String[]                   @default([])
+  isQueued                       Boolean                   @default(false)
+  chainRoutes                    Json?
+  merchantId                     String?
+  merchant                       MerchantProfile?          @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+  merchantBranchId               String?
+  merchantBranch                 MerchantBranch?           @relation(fields: [merchantBranchId], references: [id], onDelete: SetNull)
+  type                           OrderType
+  serviceTier                    ServiceTier?
+  status                         OrderStatus               @default(REQUESTED)
+  isOnHold                       Boolean                   @default(false)
+  paymentMethod                  PaymentMethod             @default(CASH)
+  storeStatus                    StoreOrderStatus?
+  pickupVerificationPinHash      String?
+  pickupVerificationPinEncrypted String?
+  pickupVerifiedAt               DateTime?
+  prepMinutes                    Int?
+  dispatchScheduledAt            DateTime?
+  courierDispatchCalls           Int                       @default(0)
+  pickupLabel                    String
+  pickupLatitude                 Decimal                   @db.Decimal(10, 7)
+  pickupLongitude                Decimal                   @db.Decimal(10, 7)
+  dropoffLabel                   String
+  dropoffLatitude                Decimal                   @db.Decimal(10, 7)
+  dropoffLongitude               Decimal                   @db.Decimal(10, 7)
+  fareAmd                        Int
+  coinRedemptionAmd              Int                       @default(0)
+  welcomeDiscountAmd             Int                       @default(0)
+  deferredCancellationFeeAmd     Int                       @default(0)
+  currency                       String                    @default("AMD")
+  routeQuoteId                   String?                   @unique
+  scheduledPickupAt              DateTime?
+  deliveryDetails                Json?
+  routeStops                     Json?
+  rideOptions                    Json?
+  driverTipAmd                   Int                       @default(0)
+  prescriptionObjectKey          String?
+  notes                          String?
+  items                          OrderItem[]
+  trackingLogs                   TrackingLog[]
+  reviews                        Review[]
+  createdAt                      DateTime                  @default(now())
+  updatedAt                      DateTime                  @updatedAt
+  completedAt                    DateTime?
+  pickupArrivedAt                DateTime?
+  pickupDepartedAt               DateTime?
+  dropoffArrivedAt               DateTime?
+  settledAt                      DateTime?
+  waitingChargeAmd               Int                       @default(0)
+  deliveryFeeAmd                 Int                       @default(0)
+  serviceFeeAmd                  Int                       @default(0)
+  pricingReceipt                 Json?
+  financials                     OrderFinancials?
+  ledgerEntries                  OrderLedgerEntry[]
+  vonixCoinEntries               VonixCoinEntry[]
+  vonixReserveEntries            VonixReserveEntry[]
+  supportTickets                 SupportTicket[]
+  fiscalReceipt                  OrderFiscalReceipt?
+  driverWalletEntries            DriverWalletEntry[]
+  itemRefunds                    OrderItemRefund[]
+  cancellationDebtEntries        CustomerCancellationDebtEntry[]
+  cancellationFeeOrigin          DeferredCancellationFee?  @relation("CancellationFeeOrigin")
+  cancellationFeesApplied        DeferredCancellationFee[] @relation("CancellationFeeApplied")
+
+  @@index([customerId, createdAt])
+  @@index([driverProfileId, status])
+  @@index([merchantId, status])
+  @@index([merchantBranchId])
+  @@index([status, type, createdAt])
+  @@index([status, serviceTier, storeStatus, createdAt])
+  @@index([status, dispatchScheduledAt])
+}
+
+model OrderFinancials {
+  id                 String        @id @default(cuid())
+  orderId            String        @unique
+  order              Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentMethod      PaymentMethod
+  grossFare          Int
+  coinRedemptionAmd  Int           @default(0)
+  welcomeDiscountAmd Int           @default(0)
+  stateDutyFee       Int
+  paymentGatewayFee  Int
+  platformCommission Int
+  netCompanyProfit   Int
+  driverPayout       Int
+  merchantCommission Int
+  merchantPayout     Int
+  createdAt          DateTime      @default(now())
+}
+
+model OrderFiscalReceipt {
+  id                    String           @id @default(cuid())
+  orderId               String           @unique
+  order                 Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind                  FiscalReceiptKind
+  taxTransactionId      String           @unique
+  receiptReference      String           @unique
+  currency              String           @default("AMD")
+  payload               Json
+  qrData                String
+  stateDutyBaseAmd      Int
+  stateDutyFeeAmd       Int
+  platformCommissionAmd Int
+  issuedAt              DateTime         @default(now())
+  externalProvider      String           @default("INTERNAL_SUMMARY")
+  externalReceiptId     String?
+
+  @@index([issuedAt])
+  @@index([kind, issuedAt])
+}
+
+model PartnerAgreementAcceptance {
+  id          String               @id @default(cuid())
+  userId      String
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        PartnerAgreementType
+  version     String
+  acceptedAt  DateTime             @default(now())
+  source      String               @default("MOBILE_APP")
+  ipAddress   String?
+  userAgent   String?
+
+  @@unique([userId, type, version])
+  @@index([userId, type, acceptedAt])
+}
+
+model CampaignBanner {
+  id             String             @id @default(cuid())
+  slug           String             @unique
+  eventPreset    CampaignEventPreset @default(CUSTOM)
+  startsAt       DateTime
+  endsAt         DateTime
+  isActive       Boolean            @default(false)
+  audience       String[]           @default(["CLIENT", "BUSINESS"])
+  localizedCopy  Json
+  theme          Json
+  promoCode      String?
+  confetti       Boolean            @default(false)
+  createdById    String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([isActive, startsAt, endsAt])
+}
+
+model DriverLaunchPromo {
+  id                  String        @id @default(cuid())
+  driverProfileId     String        @unique
+  driver              DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  slot                Int           @unique
+  registeredAt        DateTime      @default(now())
+  commissionFreeUntil DateTime
+
+  @@index([slot])
+}
+
+model DeferredCancellationFee {
+  id                    String                        @id @default(cuid())
+  originalOrderId       String                        @unique
+  originalOrder         Order                         @relation("CancellationFeeOrigin", fields: [originalOrderId], references: [id], onDelete: Restrict)
+  customerAccountId     String
+  customer              User                          @relation("CancellationFeeCustomer", fields: [customerAccountId], references: [id], onDelete: Restrict)
+  driverProfileId       String
+  driver                DriverProfile                 @relation("CancellationFeeDriver", fields: [driverProfileId], references: [id], onDelete: Restrict)
+  platformAccountId     String                        @default("vonix_platform")
+  amountAmd             Int                           @default(200)
+  driverAllocationAmd   Int                           @default(100)
+  platformAllocationAmd Int                           @default(100)
+  status                DeferredCancellationFeeStatus @default(PENDING)
+  checkoutOrderId       String?
+  checkoutOrder         Order?                        @relation("CancellationFeeApplied", fields: [checkoutOrderId], references: [id], onDelete: SetNull)
+  createdAt             DateTime                      @default(now())
+  includedAt            DateTime?
+
+  @@index([customerAccountId, status, createdAt])
+  @@index([checkoutOrderId])
+}
+
+model OrderItem {
+  id              String       @id @default(cuid())
+  orderId         String
+  order           Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  catalogItemId   String?
+  catalogItem     CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
+  itemName        String
+  quantity        Int
+  unitPriceAmd    Int
+  selectedOptions Json?
+  availability    OrderItemAvailability @default(AVAILABLE)
+
+  @@index([orderId])
+}
+
+model DriverWallet {
+  id                    String               @id @default(cuid())
+  driverProfileId       String               @unique
+  driver                DriverProfile        @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  escrowBalanceAmd      Int                  @default(0)
+  cashDebtAmd           Int                  @default(0)
+  updatedAt             DateTime             @updatedAt
+  createdAt             DateTime             @default(now())
+
+  @@index([cashDebtAmd])
+}
+
+model DriverWalletEntry {
+  id                String                 @id @default(cuid())
+  driverProfileId   String
+  driver            DriverProfile          @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  orderId           String?
+  order             Order?                 @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type              DriverWalletEntryType
+  amountAmd         Int
+  balanceAfterAmd   Int
+  externalReference String?                @unique
+  createdAt         DateTime               @default(now())
+
+  @@unique([orderId, type])
+  @@index([driverProfileId, createdAt])
+}
+
+model DriverWeeklySettlement {
+  id                 String                         @id @default(cuid())
+  driverProfileId    String
+  driver             DriverProfile                  @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  periodStart        DateTime                       @db.Date
+  periodEnd          DateTime                       @db.Date
+  tripCount          Int
+  distanceMeters     Int
+  cashCollectedAmd   Int
+  grossEarningsAmd   Int
+  cashDebtAmd        Int
+  transferAmountAmd  Int
+  status             DriverWeeklySettlementStatus   @default(AWAITING_BANK_TRANSFER)
+  createdAt          DateTime                       @default(now())
+  paidAt             DateTime?
+
+  @@unique([driverProfileId, periodStart])
+  @@index([periodStart, status])
+}
+
+model MerchantWeeklySettlement {
+  id                String                         @id @default(cuid())
+  merchantId        String
+  merchant          MerchantProfile                @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  periodStart       DateTime                       @db.Date
+  periodEnd         DateTime                       @db.Date
+  orderCount        Int
+  grossSalesAmd     Int
+  commissionAmd     Int
+  payoutAmountAmd   Int
+  status            MerchantWeeklySettlementStatus @default(AWAITING_BANK_TRANSFER)
+  createdAt         DateTime                       @default(now())
+  paidAt            DateTime?
+
+  @@unique([merchantId, periodStart])
+  @@index([periodStart, status])
+}
+
+model DispatchAdminAudit {
+  id            String   @id @default(cuid())
+  adminUserId   String
+  admin         User     @relation("DispatchAdminActor", fields: [adminUserId], references: [id], onDelete: Restrict)
+  action        String
+  targetType    String
+  targetId      String
+  details       Json
+  createdAt     DateTime @default(now())
+
+  @@index([targetType, targetId, createdAt])
+  @@index([adminUserId, createdAt])
+}
+
+model SupportTicket {
+  id              String              @id @default(cuid())
+  referenceId     String              @unique
+  customerId      String
+  customer        User                @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  assignedAgentId String?
+  assignedAgent   User?               @relation("SupportTicketAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  orderId         String?
+  order           Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  subject         String
+  message         String
+  status          SupportTicketStatus @default(OPEN)
+  resolution      String?
+  resolvedAt      DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  chatMessages    SupportChatMessage[]
+  rating          SupportTicketRating?
+
+  @@index([status, createdAt])
+  @@index([customerId, createdAt])
+  @@index([orderId])
+}
+
+model SupportTicketRating {
+  id        String        @id @default(cuid())
+  ticketId  String        @unique
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId    String
+  agentId   String?
+  rating    Int
+  feedback  String?
+  createdAt DateTime      @default(now())
+
+  @@index([agentId])
+}
+
+model SupportChatMessage {
+  id        String         @id @default(cuid())
+  ticketId  String?
+  ticket    SupportTicket? @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  userId    String
+  author    String         // CUSTOMER | AGENT | BOT
+  body      String
+  metadata  Json?
+  attachments Json?
+  createdAt DateTime       @default(now())
+
+  @@index([ticketId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model OrderItemRefund {
+  id               String   @id @default(cuid())
+  orderId          String
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItemId      String
+  amountAmd        Int
+  providerRef      String?
+  status           String   @default("PENDING_PROVIDER")
+  createdAt        DateTime @default(now())
+  processedAt      DateTime?
+
+  @@unique([orderId, orderItemId])
+  @@index([status, createdAt])
+}
+
+model CustomerCancellationDebtEntry {
+  id              String                           @id @default(cuid())
+  userId          String
+  user            User                             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId         String?
+  order           Order?                           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type            CustomerCancellationDebtEntryType
+  amountAmd       Int
+  balanceAfterAmd Int
+  externalReference String?                         @unique
+  createdAt       DateTime                         @default(now())
+
+  @@unique([orderId, type])
+  @@index([userId, createdAt])
+}
+
+model TrackingLog {
+  id         BigInt                               @id @default(autoincrement())
+  eventId    String                               @unique
+  orderId    String
+  order      Order                                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  latitude   Decimal                              @db.Decimal(10, 7)
+  longitude  Decimal                              @db.Decimal(10, 7)
+  location   Unsupported("geometry(Point,4326)")?
+  accuracyM  Float?
+  headingDeg Float?
+  speedMps   Float?
+  recordedAt DateTime
+
+  @@index([orderId, recordedAt])
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   User     @relation("ReviewSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+
+  @@unique([orderId, authorId, subjectId])
+  @@index([subjectId, createdAt])
+}
+
+model RefreshSession {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+enum PromoDiscountType {
+  PERCENT
+  FIXED_AMD
+}
+
+model PricingZone {
+  id             String   @id @default(cuid())
+  name           String
+  latitude       Decimal  @db.Decimal(10, 7)
+  longitude      Decimal  @db.Decimal(10, 7)
+  radiusMeters   Int      @default(2000)
+  baseMultiplier Decimal  @default(1.00) @db.Decimal(4, 2)
+  multiplierCap  Decimal? @db.Decimal(4, 2)
+  pricingLocked  Boolean  @default(false)
+  manualOverrideUntil DateTime?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+model PromoCode {
+  id             String             @id @default(cuid())
+  code           String             @unique
+  description    String?
+  discountType   PromoDiscountType
+  discountValue  Int
+  maxUses        Int?
+  usedCount      Int                @default(0)
+  segment        String?
+  startsAt       DateTime
+  endsAt         DateTime
+  isActive       Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+  redemptions    PromoRedemption[]
+
+  @@index([isActive, startsAt, endsAt])
+}
+
+model PromoRedemption {
+  id          String   @id @default(cuid())
+  promoCodeId String
+  promoCode   PromoCode @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  userId      String
+  orderId     String?
+  amountAmd   Int
+  createdAt   DateTime @default(now())
+
+  @@index([promoCodeId])
+  @@index([userId])
+}
+
+enum FleetSector {
+  TAXI_PARK
+  CARGO_FLEET
+  MOPED_AGENCY
+  RETAIL_CHAIN
+  MULTI_SECTOR
+}
+
+model FleetPartner {
+  id                   String   @id @default(cuid())
+  name                 String
+  sector               FleetSector @default(MULTI_SECTOR)
+  contactName          String?
+  phone                String?
+  email                String?
+  managerEmail         String?
+  payoutSharePercent   Int      @default(10)
+  agencySharePercent   Int      @default(5)
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  assignments          DriverFleetAssignment[]
+  admins               User[]
+
+  @@index([isActive])
+}
+
+model DriverFleetAssignment {
+  id              String   @id @default(cuid())
+  fleetPartnerId  String
+  fleetPartner    FleetPartner @relation(fields: [fleetPartnerId], references: [id], onDelete: Cascade)
+  driverProfileId String   @unique
+  driver          DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  assignedAt      DateTime @default(now())
+  endedAt         DateTime?
+
+  @@index([fleetPartnerId])
+}

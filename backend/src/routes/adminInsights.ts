@@ -1,0 +1,364 @@
+import { OrderStatus, Role, SettlementParty } from "@prisma/client";
+import type { FastifyInstance } from "fastify";
+import { prisma } from "../db.js";
+import { ApiError } from "../errors.js";
+import { redis } from "../redis.js";
+import { activeFleetStreamClients } from "./fleetStream.js";
+
+const STAFF_ROLES = [
+  Role.ADMIN,
+  Role.SUPER_ADMIN,
+  Role.OPERATIONS_AGENT,
+  Role.OPERATIONS_MANAGER,
+  Role.SUPERVISOR,
+  Role.IN_OFFICE_VERIFIER,
+  Role.FINANCE_MANAGER,
+  Role.SUPPORT_AGENT,
+] as const;
+
+function requireStaff(request: { user?: { roles?: Role[] } }): void {
+  if (!request.user?.roles?.some((r) => (STAFF_ROLES as readonly Role[]).includes(r))) {
+    throw new ApiError(403, "FORBIDDEN", "Staff access is required.");
+  }
+}
+
+/* Armenian regional tax zones — placeholder statutory estimates; finance
+   must replace with approved regional rates before production use. */
+const GEO_TAX_ZONES = [
+  { zone: "YEREVAN", lat: 40.1792, lng: 44.5151, radiusKm: 18, rate: 0.18 },
+  { zone: "GYUMRI", lat: 40.1872, lng: 43.8478, radiusKm: 15, rate: 0.15 },
+  { zone: "VANADZOR", lat: 40.8106, lng: 44.4917, radiusKm: 15, rate: 0.15 },
+  { zone: "KAPAN", lat: 39.2157, lng: 46.4074, radiusKm: 20, rate: 0.12 },
+] as const;
+const DEFAULT_TAX_RATE = 0.1;
+const PL_DAYS = 14;
+
+function zoneFor(latitude: number | null, longitude: number | null): string {
+  if (latitude == null || longitude == null) return "UNKNOWN";
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  for (const z of GEO_TAX_ZONES) {
+    const dLat = toRad(Number(latitude) - z.lat);
+    const dLng = toRad(Number(longitude) - z.lng);
+    const h =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(z.lat)) * Math.cos(toRad(Number(latitude))) * Math.sin(dLng / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.sqrt(h));
+    if (km <= z.radiusKm) return z.zone;
+  }
+  return "OTHER";
+}
+
+function taxRateFor(zone: string): number {
+  return GEO_TAX_ZONES.find((z) => z.zone === zone)?.rate ?? DEFAULT_TAX_RATE;
+}
+
+export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook("preHandler", async (request) => {
+    const queryToken = (request.query as { token?: string } | undefined)?.token;
+    if (queryToken && !request.headers.authorization) {
+      request.headers.authorization = `Bearer ${queryToken}`;
+    }
+    await app.authenticate(request);
+  });
+
+  /* ---------- P&L, commission split, geo-tax ---------- */
+
+  app.get("/finance/pl", async (request) => {
+    requireStaff(request);
+    const since = new Date(Date.now() - PL_DAYS * 24 * 60 * 60 * 1000);
+
+    const [orders, ledger, settlementsDriver, settlementsMerchant] = await Promise.all([
+      prisma.order.findMany({
+        where: {
+          status: { in: [OrderStatus.COMPLETED, OrderStatus.DELIVERED] },
+          completedAt: { gte: since },
+        },
+        select: {
+          fareAmd: true, driverTipAmd: true, pickupLatitude: true, pickupLongitude: true,
+          completedAt: true, type: true,
+        },
+        orderBy: { completedAt: "asc" },
+        take: 20_000,
+      }),
+      prisma.orderLedgerEntry.groupBy({
+        by: ["party", "entryType"],
+        where: { createdAt: { gte: since } },
+        _sum: { grossAmd: true, commissionAmd: true, payoutAmd: true },
+      }),
+      prisma.driverWeeklySettlement.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+        _sum: { transferAmountAmd: true },
+      }),
+      prisma.merchantWeeklySettlement.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+        _sum: { payoutAmountAmd: true },
+      }),
+    ]);
+
+    // Daily inflow/outflow series
+    const days: Record<string, { inflowAmd: number; outflowAmd: number; orders: number }> = {};
+    for (let i = PL_DAYS - 1; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      days[d] = { inflowAmd: 0, outflowAmd: 0, orders: 0 };
+    }
+    let grossAmd = 0;
+    let tipsAmd = 0;
+    const zoneAgg: Record<string, { orders: number; grossAmd: number; estimatedTaxAmd: number }> = {};
+    for (const o of orders) {
+      const day = (o.completedAt ?? new Date()).toISOString().slice(0, 10);
+      const bucket = days[day] ?? (days[day] = { inflowAmd: 0, outflowAmd: 0, orders: 0 });
+      const fare = Number(o.fareAmd ?? 0);
+      const tip = Number(o.driverTipAmd ?? 0);
+      bucket.inflowAmd += fare;
+      bucket.orders += 1;
+      grossAmd += fare;
+      tipsAmd += tip;
+      const zone = zoneFor(
+        o.pickupLatitude == null ? null : Number(o.pickupLatitude),
+        o.pickupLongitude == null ? null : Number(o.pickupLongitude),
+      );
+      const z = (zoneAgg[zone] ??= { orders: 0, grossAmd: 0, estimatedTaxAmd: 0 });
+      z.orders += 1;
+      z.grossAmd += fare;
+      z.estimatedTaxAmd += Math.round(fare * taxRateFor(zone));
+    }
+    const partyTotals = ledger.reduce(
+      (acc, e) => {
+        const key = `${e.party}:${e.entryType}`;
+        acc[key] = {
+          grossAmd: (acc[key]?.grossAmd ?? 0) + (e._sum.grossAmd ?? 0),
+          commissionAmd: (acc[key]?.commissionAmd ?? 0) + (e._sum.commissionAmd ?? 0),
+          payoutAmd: (acc[key]?.payoutAmd ?? 0) + (e._sum.payoutAmd ?? 0),
+        };
+        return acc;
+      },
+      {} as Record<string, { grossAmd: number; commissionAmd: number; payoutAmd: number }>,
+    );
+
+    const driverPayout = partyTotals[`${SettlementParty.DRIVER}:SETTLEMENT`]?.payoutAmd ?? 0;
+    const merchantPayout = partyTotals[`${SettlementParty.MERCHANT}:SETTLEMENT`]?.payoutAmd ?? 0;
+    const platformCommission = Object.values(partyTotals).reduce(
+      (s, p) => s + p.commissionAmd, 0,
+    );
+    const refunds = ledger
+      .filter((e) => e.entryType === "REFUND")
+      .reduce((s, e) => s + (e._sum.payoutAmd ?? 0), 0);
+    const estimatedTaxAmd = Object.values(zoneAgg).reduce((s, z) => s + z.estimatedTaxAmd, 0);
+
+    return {
+      periodDays: PL_DAYS,
+      generatedAt: new Date().toISOString(),
+      inflow: {
+        grossAmd,
+        tipsAmd,
+        orderCount: orders.length,
+        daily: Object.entries(days).map(([date, v]) => ({ date, ...v })),
+      },
+      outflow: {
+        driverPayoutAmd: driverPayout,
+        merchantPayoutAmd: merchantPayout,
+        refundsAmd: refunds,
+        estimatedTaxAmd,
+        netAmd: grossAmd + tipsAmd - driverPayout - merchantPayout - refunds - estimatedTaxAmd,
+      },
+      commission: {
+        platformCommissionAmd: platformCommission,
+        commissionRate: grossAmd > 0 ? platformCommission / grossAmd : 0,
+        splits: partyTotals,
+      },
+      geoTax: {
+        disclaimer: "Estimated regional deductions — placeholder rates pending finance-approved statutory table.",
+        zones: Object.entries(zoneAgg).map(([zone, v]) => ({
+          zone, ...v, rate: taxRateFor(zone),
+        })),
+      },
+      settlements: {
+        drivers: settlementsDriver.map((s) => ({
+          status: s.status, count: s._count._all, amountAmd: s._sum.transferAmountAmd ?? 0,
+        })),
+        merchants: settlementsMerchant.map((s) => ({
+          status: s.status, count: s._count._all, amountAmd: s._sum.payoutAmountAmd ?? 0,
+        })),
+      },
+    };
+  });
+
+  app.get("/finance/settlements", async (request) => {
+    requireStaff(request);
+    const [drivers, merchants] = await Promise.all([
+      prisma.driverWeeklySettlement.findMany({
+        include: {
+          driver: { select: { user: { select: { firstName: true, lastName: true } } } },
+        },
+        orderBy: { periodEnd: "desc" },
+        take: 100,
+      }),
+      prisma.merchantWeeklySettlement.findMany({
+        include: { merchant: { select: { businessName: true } } },
+        orderBy: { periodEnd: "desc" },
+        take: 100,
+      }),
+    ]);
+    return {
+      drivers: drivers.map((s) => ({
+        id: s.id,
+        driver: `${s.driver.user.firstName} ${s.driver.user.lastName}`.trim(),
+        periodStart: s.periodStart, periodEnd: s.periodEnd,
+        tripCount: s.tripCount, grossEarningsAmd: s.grossEarningsAmd,
+        cashDebtAmd: s.cashDebtAmd, transferAmountAmd: s.transferAmountAmd,
+        status: s.status, paidAt: s.paidAt,
+      })),
+      merchants: merchants.map((s) => ({
+        id: s.id,
+        merchant: s.merchant.businessName,
+        periodStart: s.periodStart, periodEnd: s.periodEnd,
+        orderCount: s.orderCount, grossSalesAmd: s.grossSalesAmd,
+        commissionAmd: s.commissionAmd, payoutAmountAmd: s.payoutAmountAmd,
+        status: s.status, paidAt: s.paidAt,
+      })),
+    };
+  });
+
+  /* ---------- Infrastructure health ---------- */
+
+  app.get("/system/health", async (request) => {
+    requireStaff(request);
+    const started = Date.now();
+    const [db, redisPing] = await Promise.all([
+      prisma.$queryRaw`SELECT 1`.then(() => ({ ok: true, ms: Date.now() - started })).catch((e) => ({
+        ok: false, ms: Date.now() - started, error: e instanceof Error ? e.name : "DB_ERROR",
+      })),
+      redis.ping().then(() => ({ ok: true })).catch(() => ({ ok: false })),
+    ]);
+    const mem = process.memoryUsage();
+    return {
+      status: db.ok && redisPing.ok ? "ok" : "degraded",
+      uptimeSeconds: Math.floor(process.uptime()),
+      checkedAt: new Date().toISOString(),
+      components: {
+        api: { ok: true, latencyMs: Date.now() - started },
+        database: db,
+        redis: { ...redisPing, latencyMs: null },
+        eventStreams: { activeSseClients: activeFleetStreamClients() },
+      },
+      resources: {
+        heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
+        rssMb: Math.round(mem.rss / 1024 / 1024),
+        node: process.version,
+      },
+      failSafe: {
+        mode: "monitoring",
+        note: "Critical dependency failures degrade gracefully per-route; no automatic container isolation in this deployment profile.",
+      },
+    };
+  });
+
+  /* ---------- Map provider config ---------- */
+
+  app.get("/map/config", async (request) => {
+    const roles = request.user?.roles ?? [];
+    const allowed =
+      roles.some((r) => (STAFF_ROLES as readonly Role[]).includes(r)) ||
+      roles.includes(Role.FLEET_PARTNER_ADMIN);
+    if (!allowed) {
+      throw new ApiError(403, "FORBIDDEN", "Staff access is required.");
+    }
+    return {
+      // Optional external live-traffic raster tile template ({z}/{x}/{y}).
+      // e.g. TomTom/HERE traffic overlay URL. Null = fleet-derived layers only.
+      trafficTileUrl: process.env.VONIX_TRAFFIC_TILE_URL ?? null,
+    };
+  });
+
+  /* ---------- Live order density for pricing ---------- */
+
+  app.get("/pricing/density", async (request) => {
+    requireStaff(request);
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const activeStatuses = [
+      OrderStatus.REQUESTED, OrderStatus.ACCEPTED, OrderStatus.DRIVER_EN_ROUTE,
+      OrderStatus.ARRIVED_AT_PICKUP, OrderStatus.PREPARING, OrderStatus.READY_FOR_PICKUP,
+      OrderStatus.READY_FOR_DELIVERY, OrderStatus.PICKED_UP, OrderStatus.IN_TRANSIT,
+    ];
+    const [cells, zones] = await Promise.all([
+      prisma.$queryRaw<
+        { lat: number; lng: number; active: bigint; recent: bigint; fare: unknown }[]
+      >`
+        SELECT
+          ROUND("pickupLatitude"::numeric, 3) AS lat,
+          ROUND("pickupLongitude"::numeric, 3) AS lng,
+          COUNT(*) FILTER (WHERE status::text = ANY(${activeStatuses.map(String)})) AS active,
+          COUNT(*) FILTER (WHERE "createdAt" >= ${since}) AS recent,
+          COALESCE(SUM("fareAmd") FILTER (WHERE "createdAt" >= ${since}), 0) AS fare
+        FROM "Order"
+        WHERE "pickupLatitude" IS NOT NULL AND "pickupLongitude" IS NOT NULL
+          AND "createdAt" >= ${new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)}
+        GROUP BY 1, 2
+        ORDER BY recent DESC
+        LIMIT 200
+      `,
+      prisma.pricingZone.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, latitude: true, longitude: true, radiusMeters: true, baseMultiplier: true },
+      }),
+    ]);
+    return {
+      generatedAt: new Date().toISOString(),
+      windowHours: 24,
+      cells: cells.map((c) => ({
+        lat: Number(c.lat),
+        lng: Number(c.lng),
+        active: Number(c.active),
+        orders24h: Number(c.recent),
+        fareAmd24h: Number(c.fare),
+      })),
+      zones: zones.map((z) => ({
+        id: z.id, name: z.name,
+        lat: Number(z.latitude), lng: Number(z.longitude),
+        radiusMeters: z.radiusMeters, baseMultiplier: Number(z.baseMultiplier),
+      })),
+    };
+  });
+
+  /* ---------- Security posture ---------- */
+
+  app.get("/security/posture", async (request) => {
+    requireStaff(request);
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [staffUsers, auditEvents24h, chatMessages24h, openTickets] = await Promise.all([
+      prisma.user.findMany({
+        where: { roles: { hasSome: [...STAFF_ROLES] } },
+        select: { roles: true },
+        take: 500,
+      }),
+      prisma.dispatchAdminAudit.count({ where: { createdAt: { gte: since24h } } }),
+      prisma.supportChatMessage.count({ where: { createdAt: { gte: since24h } } }),
+      prisma.supportTicket.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] } } }),
+    ]);
+    const roleCounts = new Map<string, number>();
+    for (const u of staffUsers) {
+      for (const r of u.roles) {
+        if ((STAFF_ROLES as readonly Role[]).includes(r)) {
+          roleCounts.set(r, (roleCounts.get(r) ?? 0) + 1);
+        }
+      }
+    }
+    return {
+      generatedAt: new Date().toISOString(),
+      controls: {
+        rbacStaffAccounts: staffUsers.length,
+        staffRoleDistribution: [...roleCounts.entries()].map(([role, count]) => ({ role, count })),
+        adminAuditEvents24h: auditEvents24h,
+        supportChatMessages24h: chatMessages24h,
+        openSupportTickets: openTickets,
+        deviceAttestation: "HMAC-SHA256 signed install-bound tokens (mobile)",
+        botProtection: "Cloudflare Turnstile (web portals) + PoW/rate-limit/blacklist",
+        secrets: "Environment-injected; no secrets in source control",
+        payments: "Tokenized gateway references only — no raw PAN storage",
+        ledgerIntegrity: "AES-256-at-rest database volume; append-only settlement entries",
+      },
+    };
+  });
+}

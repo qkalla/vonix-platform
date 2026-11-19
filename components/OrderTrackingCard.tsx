@@ -1,0 +1,1576 @@
+import { Ionicons } from "@expo/vector-icons";
+import type { CameraRef } from "@maplibre/maplibre-react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Animated,
+  Image,
+  Linking,
+  PanResponder,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
+import { VonixMap } from "@/components/map/VonixMap";
+import { VonixRoute } from "@/components/map/VonixRoute";
+import { DriverStaleBadge } from "@/components/DriverStaleBadge";
+import { Theme } from "@/constants/Theme";
+import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
+import {
+  canCancelFoodOrder,
+  cancelFoodOrder,
+  FOOD_ORDER_CANCELLATION_WINDOW_MS,
+  getFoodOrderCancellationPreview,
+  foodOrderStatusTranslationKey,
+  foodOrderTimelineTranslationKey,
+  type FoodOrder,
+} from "@/services/foodOrders";
+import type { TrackingConnectionState } from "@/services/trackingSocket";
+import type { Coordinate } from "@/type";
+import {
+  distanceToRouteMeters,
+  requestOSRMRoute,
+  type OSRMRoute,
+} from "@/services/mapRouting";
+
+const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.5151 };
+const PREP_ESTIMATE_MINUTES = 15;
+const TRACKING_STAGES = [
+  "food.timeline.placed",
+  "food.timeline.preparing",
+  "food.timeline.toStore",
+  "food.timeline.collecting",
+  "food.timeline.enRoute",
+  "food.timeline.delivered",
+] as const;
+const DIRECT_TRACKING_STAGES = [
+  "food.timeline.placed",
+  "food.timeline.driverAssigned",
+  "food.timeline.toPickup",
+  "food.timeline.collecting",
+  "food.timeline.enRoute",
+  "food.timeline.delivered",
+] as const;
+const RIDE_TRACKING_STAGES = [
+  "food.timeline.ridePlaced",
+  "food.timeline.rideAssigned",
+  "food.timeline.rideToPickup",
+  "food.timeline.rideArrived",
+  "food.timeline.rideStarted",
+  "food.timeline.rideCompleted",
+] as const;
+const receiptLabelKeys: Record<string, string> = {
+  Items: "food.itemsSubtotal",
+  Delivery: "food.deliveryFee",
+  "Service fee": "food.serviceFee",
+  Waiting: "food.waitingFee",
+  "Delivery fare": "food.deliveryFare",
+  Rounding: "food.roundingAdjustment",
+};
+const supportUrl = process.env.EXPO_PUBLIC_SUPPORT_URL?.trim() ?? "";
+const supportEmail = process.env.EXPO_PUBLIC_SUPPORT_EMAIL?.trim() ?? "";
+const validSupportUrl = (() => {
+  try {
+    const url = new URL(supportUrl);
+    return url.protocol === "https:" ? url.toString() : "";
+  } catch {
+    return "";
+  }
+})();
+const validSupportEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(supportEmail)
+  ? supportEmail
+  : "";
+
+const formatAmd = (amount: number) =>
+  `${new Intl.NumberFormat("hy-AM").format(amount)} ֏`;
+
+function timelineIcon(
+  serviceType: FoodOrder["serviceType"],
+  stage: number,
+  storeCategory: FoodOrder["storeCategory"],
+): React.ComponentProps<typeof Ionicons>["name"] {
+  if (serviceType === "taxi") {
+    const rideIcons: React.ComponentProps<typeof Ionicons>["name"][] = [
+      "receipt-outline",
+      "car-outline",
+      "navigate-outline",
+      "location-outline",
+      "car-outline",
+      "checkmark-done-outline",
+    ];
+    return rideIcons[stage] ?? "receipt-outline";
+  }
+  if (stage === 0) return "receipt-outline";
+  if (stage === 1 && !serviceType) {
+    if (storeCategory === "pharmacy") return "medkit-outline";
+    if (storeCategory === "grocery") return "basket-outline";
+    if (storeCategory === "beauty") return "sparkles-outline";
+    if (storeCategory === "shop") return "bag-outline";
+    return "restaurant-outline";
+  }
+  if (stage === 3) return "bag-check-outline";
+  if (stage === 5) return "checkmark-done-outline";
+  return "bicycle-outline";
+}
+
+export function OrderTrackingCard({
+  order,
+  trackingConnection,
+  courierStale = false,
+  onClose,
+  onOrderUpdated,
+}: {
+  order: FoodOrder;
+  trackingConnection: TrackingConnectionState;
+  /** True when courier telemetry has been quiet >45s — the pin keeps showing
+   *  the last known position until the backend's 5-minute re-dispatch. */
+  courierStale?: boolean;
+  onClose: () => void;
+  onOrderUpdated: (order: FoodOrder) => void;
+}) {
+  const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const palette = darkMode
+    ? {
+        surface: "#0A0A0A",
+        card: "#121212",
+        text: "#FFFFFF",
+        muted: "#A1A1AA",
+        border: "#2A3242",
+        blue: "#60A5FA",
+        blueText: "#93C5FD",
+        blueSoft: "#17243A",
+        control: "#171717",
+      }
+    : {
+        surface: "#FFFFFF",
+        card: "#FFFFFF",
+        text: "#0F172A",
+        muted: "#475569",
+        border: "#E2E8F0",
+        blue: "#2563EB",
+        blueText: "#1D4ED8",
+        blueSoft: "#EFF6FF",
+        control: "rgba(255,255,255,0.94)",
+      };
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const cameraRef = useRef<CameraRef>(null);
+  const autoFollowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const courierLocationRef = useRef(order.courierLocation);
+  const rerouteInFlightRef = useRef(false);
+  const rerouteControllerRef = useRef<AbortController | null>(null);
+  const collapsedHeight = Math.min(
+    windowHeight * 0.42,
+    Math.max(windowHeight * 0.34, 300),
+  );
+  const summaryRows = (order.items?.length ?? 0) +
+    (order.receiptLines?.length ?? 0);
+  const desiredExpandedHeight =
+    470 +
+    summaryRows * 34 +
+    (order.courierProfile ? 76 : 0) +
+    (order.trackingMessage ? 24 : 0);
+  const expandedHeight = Math.max(
+    collapsedHeight,
+    Math.min(
+      desiredExpandedHeight,
+      windowHeight * 0.78,
+      windowHeight - insets.top - 96,
+    ),
+  );
+  const [sheetHeight] = useState(() => new Animated.Value(collapsedHeight));
+  const [expanded, setExpanded] = useState(false);
+  const [clock, setClock] = useState(0);
+  const [prepStartedAt, setPrepStartedAt] = useState<number | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [canceling, setCanceling] = useState(false);
+  const [autoFollow, setAutoFollow] = useState(true);
+  const [mapZoom, setMapZoom] = useState(16);
+  const [courierRoute, setCourierRoute] = useState<{
+    orderId: string;
+    destination: Coordinate;
+    route: OSRMRoute;
+  } | null>(null);
+  const locations = useMemo(
+    () =>
+      [order.pickupLocation, order.courierLocation, order.dropoffLocation].filter(
+        (point): point is Coordinate => !!point,
+      ),
+    [order.courierLocation, order.dropoffLocation, order.pickupLocation],
+  );
+  const stage = Math.max(
+    0,
+    Math.min(5, order.trackingStage ?? fallbackStage(order.status)),
+  );
+  const [timelineProgress] = useState(() => new Animated.Value(stage));
+  const timelineStages =
+    order.serviceType === "taxi"
+      ? RIDE_TRACKING_STAGES
+      : order.serviceType
+        ? DIRECT_TRACKING_STAGES
+        : TRACKING_STAGES;
+  const timelineWidth = Math.max(windowWidth - 72, timelineStages.length * 78);
+  const timelineInset = 8 + (timelineWidth - 16) / timelineStages.length / 2;
+  const trackingLabel =
+    order.status === "cancelled" || order.status === "failed"
+      ? t(foodOrderStatusTranslationKey(order.status, order.storeCategory))
+      : t(
+          (!order.serviceType
+            ? foodOrderTimelineTranslationKey(stage, order.storeCategory)
+            : undefined) ?? timelineStages[stage],
+        );
+  const hasMerchant =
+    order.storeCategory !== undefined ||
+    order.merchantPhone !== undefined ||
+    order.merchantImageUrl !== undefined;
+
+  useEffect(() => {
+    const animation = Animated.timing(timelineProgress, {
+      toValue: stage,
+      duration: 650,
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [stage, timelineProgress]);
+  const etaMinutes = order.status === "delivering" && order.etaAt
+    ? Math.max(0, Math.ceil((Date.parse(order.etaAt) - clock) / 60_000))
+    : null;
+  const canCancel = clock > 0 && canCancelFoodOrder(order, clock);
+  const routeDestination =
+    stage >= 3 ? order.dropoffLocation : order.pickupLocation;
+  const courierLatitude = order.courierLocation?.lat;
+  const courierLongitude = order.courierLocation?.lng;
+  const destinationLatitude = routeDestination?.lat;
+  const destinationLongitude = routeDestination?.lng;
+  const pickupLatitude = order.pickupLocation?.lat;
+  const pickupLongitude = order.pickupLocation?.lng;
+  const isCourierEnRoute =
+    stage >= 2 &&
+    stage < 5 &&
+    courierLatitude !== undefined &&
+    courierLongitude !== undefined;
+
+  useEffect(() => {
+    if (stage === 1) {
+      setPrepStartedAt((current) => current ?? Date.now());
+    } else {
+      setPrepStartedAt(null);
+    }
+  }, [stage]);
+
+  const prepElapsedMinutes =
+    prepStartedAt === null || clock === 0
+      ? null
+      : Math.max(
+          0,
+          Math.floor((clock - prepStartedAt) / 60_000),
+        );
+  const prepProgress =
+    prepElapsedMinutes === null
+      ? 0
+      : Math.min(1, prepElapsedMinutes / PREP_ESTIMATE_MINUTES);
+
+  useEffect(() => {
+    courierLocationRef.current = order.courierLocation;
+  }, [courierLatitude, courierLongitude, order.courierLocation]);
+
+  const pauseAutoFollow = () => {
+    setAutoFollow(false);
+    if (autoFollowTimerRef.current) clearTimeout(autoFollowTimerRef.current);
+    autoFollowTimerRef.current = setTimeout(() => {
+      setAutoFollow(true);
+      setMapZoom(16);
+    }, 10_000);
+  };
+
+  useEffect(() => {
+    if (destinationLatitude === undefined || destinationLongitude === undefined) {
+      return;
+    }
+    const origin =
+      courierLocationRef.current ??
+      (pickupLatitude !== undefined && pickupLongitude !== undefined
+        ? { lat: pickupLatitude, lng: pickupLongitude }
+        : undefined);
+    if (!origin) return;
+    rerouteControllerRef.current?.abort();
+    rerouteControllerRef.current = null;
+    rerouteInFlightRef.current = false;
+    const destination = { lat: destinationLatitude, lng: destinationLongitude };
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void requestOSRMRoute(
+        order.serviceType === "taxi"
+          ? "taxi"
+          : order.serviceType === "cargo"
+            ? "cargo"
+            : "moped",
+        origin,
+        destination,
+        controller.signal,
+      )
+        .then((route) => {
+          if (route) {
+            const next = { orderId: order.id, destination, route };
+            setCourierRoute(next);
+          }
+        })
+        .catch((cause: unknown) => {
+          if (controller.signal.aborted) return;
+          console.warn("Could not refresh courier route on the customer tracking map.", cause);
+        });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    order.id,
+    order.status,
+    order.serviceType,
+    pickupLatitude,
+    pickupLongitude,
+    destinationLatitude,
+    destinationLongitude,
+  ]);
+  useEffect(() => {
+    if (
+      !courierRoute ||
+      courierRoute.orderId !== order.id ||
+      courierRoute.destination.lat !== destinationLatitude ||
+      courierRoute.destination.lng !== destinationLongitude ||
+      courierLatitude === undefined ||
+      courierLongitude === undefined ||
+      distanceToRouteMeters(courierRoute.route.coordinates, {
+        lat: courierLatitude,
+        lng: courierLongitude,
+      }) <= 50 ||
+      rerouteInFlightRef.current
+    ) {
+      return;
+    }
+
+    const origin = { lat: courierLatitude, lng: courierLongitude };
+    const destination = courierRoute.destination;
+    const controller = new AbortController();
+    rerouteControllerRef.current = controller;
+    rerouteInFlightRef.current = true;
+    void requestOSRMRoute(
+      order.serviceType === "taxi"
+        ? "taxi"
+        : order.serviceType === "cargo"
+          ? "cargo"
+          : "moped",
+      origin,
+      destination,
+      controller.signal,
+    )
+      .then((route) => {
+        if (route && !controller.signal.aborted) {
+          setCourierRoute({ orderId: order.id, destination, route });
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          console.warn("Could not reroute the courier on the customer tracking map.", cause);
+        }
+      })
+      .finally(() => {
+        if (rerouteControllerRef.current === controller) {
+          rerouteControllerRef.current = null;
+          rerouteInFlightRef.current = false;
+        }
+      });
+  }, [
+    courierLatitude,
+    courierLongitude,
+    courierRoute,
+    destinationLatitude,
+    destinationLongitude,
+    order.id,
+    order.serviceType,
+  ]);
+  useEffect(
+    () => () => {
+      rerouteControllerRef.current?.abort();
+      rerouteControllerRef.current = null;
+      rerouteInFlightRef.current = false;
+    },
+    [],
+  );
+  const activeCourierRoute =
+    courierRoute &&
+    courierRoute.orderId === order.id &&
+    courierRoute.destination.lat === destinationLatitude &&
+    courierRoute.destination.lng === destinationLongitude
+      ? courierRoute.route
+      : null;
+
+  const confirmCancel = () => {
+    setCanceling(true);
+    void getFoodOrderCancellationPreview(order.id)
+      .then(({ cancellationFeeAmd }) => {
+        const message = cancellationFeeAmd > 0
+          ? t("food.cancelOrderFeeConfirm").replace(
+              "{amount}",
+              new Intl.NumberFormat("hy-AM", {
+                style: "currency",
+                currency: "AMD",
+                maximumFractionDigits: 0,
+              }).format(cancellationFeeAmd),
+            )
+          : t("food.cancelOrderConfirm");
+        Alert.alert(t("food.cancelOrder"), message, [
+          {
+            text: t("food.keepOrder"),
+            style: "cancel",
+            onPress: () => setCanceling(false),
+          },
+          {
+            text: t("food.cancelOrder"),
+            style: "destructive",
+            onPress: () => {
+              void cancelFoodOrder(order.id)
+                .then(onOrderUpdated)
+                .catch((cause: unknown) => {
+                  console.error("Could not cancel the food order.", cause);
+                  Alert.alert(
+                    t("food.cancelOrder"),
+                    cause instanceof Error
+                      ? cause.message
+                      : t("food.cancelOrderFailed"),
+                  );
+                })
+                .finally(() => setCanceling(false));
+            },
+          },
+        ]);
+      })
+      .catch((cause: unknown) => {
+        console.error("Could not calculate the food-order cancellation fee.", cause);
+        setCanceling(false);
+        Alert.alert(
+          t("food.cancelOrder"),
+          cause instanceof Error
+            ? cause.message
+            : t("food.cancelOrderFailed"),
+        );
+      });
+  };
+
+  useEffect(() => {
+    const initialTick = setTimeout(() => setClock(Date.now()), 0);
+    const timer = setInterval(
+      () => setClock(Date.now()),
+      canCancel ? Math.min(1_000, FOOD_ORDER_CANCELLATION_WINDOW_MS) : 30_000,
+    );
+    return () => {
+      clearTimeout(initialTick);
+      clearInterval(timer);
+    };
+  }, [canCancel]);
+
+  useEffect(() => {
+    if (!mapReady || locations.length < 2 || isCourierEnRoute) return;
+    const west = Math.min(...locations.map(({ lng }) => lng));
+    const south = Math.min(...locations.map(({ lat }) => lat));
+    const east = Math.max(...locations.map(({ lng }) => lng));
+    const north = Math.max(...locations.map(({ lat }) => lat));
+    const minSpan = 0.0002;
+    cameraRef.current?.fitBounds(
+      [
+        east - west < minSpan ? west - minSpan / 2 : west,
+        north - south < minSpan ? south - minSpan / 2 : south,
+        east - west < minSpan ? east + minSpan / 2 : east,
+        north - south < minSpan ? north + minSpan / 2 : north,
+      ],
+      {
+        padding: {
+          top: insets.top + 84,
+          right: 70,
+          bottom: (expanded ? expandedHeight : collapsedHeight) + 28,
+          left: 70,
+        },
+        duration: 650,
+        easing: "ease",
+      },
+    );
+  }, [
+    collapsedHeight,
+    expanded,
+    expandedHeight,
+    insets.top,
+    locations,
+    mapReady,
+    isCourierEnRoute,
+    order.status,
+  ]);
+
+  useEffect(() => {
+    if (
+      !mapReady ||
+      !autoFollow ||
+      !isCourierEnRoute ||
+      courierLongitude === undefined ||
+      courierLatitude === undefined
+    ) return;
+    cameraRef.current?.easeTo({
+      center: [courierLongitude, courierLatitude],
+      zoom: mapZoom,
+      bearing: order.courierHeadingDeg ?? 0,
+      pitch: 52,
+      padding: {
+        top: insets.top + 84,
+        right: 48,
+        bottom: (expanded ? expandedHeight : collapsedHeight) + 52,
+        left: 48,
+      },
+      duration: 750,
+      easing: "ease",
+    });
+  }, [
+    autoFollow,
+    collapsedHeight,
+    courierLatitude,
+    courierLongitude,
+    expanded,
+    expandedHeight,
+    insets.top,
+    isCourierEnRoute,
+    mapReady,
+    mapZoom,
+    order.courierHeadingDeg,
+  ]);
+
+  useEffect(
+    () => () => {
+      if (autoFollowTimerRef.current) clearTimeout(autoFollowTimerRef.current);
+    },
+    [],
+  );
+
+  const contactCourier = async (method: "call" | "text") => {
+    if (!order.courierPhone) {
+      Alert.alert(t("food.contactCourier"), t("food.courierContactUnavailable"));
+      return;
+    }
+    try {
+      await Linking.openURL(
+        `${method === "call" ? "tel" : "sms"}:${order.courierPhone}`,
+      );
+    } catch (cause) {
+      console.error(`Could not ${method} the food courier.`, cause);
+      Alert.alert(t("food.contactCourier"), t("food.courierContactFailed"));
+    }
+  };
+
+  const contactMerchant = async () => {
+    if (!order.merchantPhone) {
+      Alert.alert(t("food.callMerchant"), t("food.merchantContactUnavailable"));
+      return;
+    }
+    try {
+      await Linking.openURL(`tel:${order.merchantPhone}`);
+    } catch (cause) {
+      console.error("Could not call the order merchant.", cause);
+      Alert.alert(t("food.callMerchant"), t("food.courierContactFailed"));
+    }
+  };
+
+  const contactSupport = async () => {
+    const url = validSupportEmail
+      ? `mailto:${validSupportEmail}?subject=${encodeURIComponent(`Vonix order ${order.id}`)}`
+      : validSupportUrl;
+    if (!url) {
+      Alert.alert(t("account.contact"), t("account.contactUnavailable"));
+      return;
+    }
+    try {
+      await Linking.openURL(url);
+    } catch (cause) {
+      console.error("Could not open Vonix order support.", cause);
+      Alert.alert(t("account.contact"), t("account.contactUnavailable"));
+    }
+  };
+
+  useEffect(() => {
+    const nextHeight = expanded ? expandedHeight : collapsedHeight;
+    sheetHeight.setValue(nextHeight);
+  }, [collapsedHeight, expanded, expandedHeight, sheetHeight]);
+
+  const panResponder = useMemo(
+    () => {
+      const startHeight = expanded ? expandedHeight : collapsedHeight;
+      return PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dy) > 3,
+        onPanResponderMove: (_event, gesture) => {
+          sheetHeight.setValue(
+            Math.min(
+              expandedHeight,
+              Math.max(collapsedHeight, startHeight - gesture.dy),
+            ),
+          );
+        },
+        onPanResponderRelease: (_event, gesture) => {
+          const midpoint = (collapsedHeight + expandedHeight) / 2;
+          const nextExpanded =
+            gesture.vy < -0.45 ||
+            (Math.abs(gesture.vy) <= 0.45 &&
+              startHeight - gesture.dy > midpoint);
+          setExpanded(nextExpanded);
+        },
+        onPanResponderTerminate: () => setExpanded(false),
+      });
+    },
+    [collapsedHeight, expanded, expandedHeight, sheetHeight],
+  );
+
+  const recenter = () => {
+    if (isCourierEnRoute && order.courierLocation) {
+      if (autoFollowTimerRef.current) clearTimeout(autoFollowTimerRef.current);
+      setAutoFollow(true);
+      setMapZoom(16);
+      cameraRef.current?.easeTo({
+        center: [order.courierLocation.lng, order.courierLocation.lat],
+        zoom: 16,
+        bearing: order.courierHeadingDeg ?? 0,
+        pitch: 52,
+        padding: {
+          top: insets.top + 84,
+          right: 48,
+          bottom: (expanded ? expandedHeight : collapsedHeight) + 52,
+          left: 48,
+        },
+        duration: 500,
+        easing: "ease",
+      });
+      return;
+    }
+    const points = locations.length ? locations : [YEREVAN];
+    if (points.length === 1) {
+      cameraRef.current?.easeTo({
+        center: [points[0].lng, points[0].lat],
+        zoom: 16.5,
+        duration: 450,
+        easing: "ease",
+      });
+      return;
+    }
+    const west = Math.min(...points.map(({ lng }) => lng));
+    const south = Math.min(...points.map(({ lat }) => lat));
+    const east = Math.max(...points.map(({ lng }) => lng));
+    const north = Math.max(...points.map(({ lat }) => lat));
+    cameraRef.current?.fitBounds(
+      [west, south, east, north],
+      {
+        padding: {
+          top: insets.top + 80,
+          right: 70,
+          bottom: (expanded ? expandedHeight : collapsedHeight) + 28,
+          left: 70,
+        },
+        duration: 550,
+        easing: "ease",
+      },
+    );
+  };
+
+  return (
+    <View style={[styles.screen, { backgroundColor: palette.surface }]}>
+      <VonixMap
+        cameraRef={cameraRef}
+        darkMode={darkMode}
+        initialCenter={order.courierLocation ?? order.pickupLocation ?? YEREVAN}
+        initialZoom={isCourierEnRoute ? 16 : 14.5}
+        initialPitch={isCourierEnRoute ? 52 : 0}
+        onRegionIsChanging={(event) => {
+          if (event.nativeEvent.userInteraction) pauseAutoFollow();
+        }}
+        onDidFinishRenderingMapFully={() => setMapReady(true)}
+        style={StyleSheet.absoluteFill}
+      >
+        {order.pickupLocation ? (
+          <Smooth3DVehicleMarker
+            category={
+              order.serviceType
+                ? order.serviceType === "taxi"
+                  ? "home"
+                  : "package"
+                : "restaurant"
+            }
+            coordinate={order.pickupLocation}
+            title={t(
+              order.serviceType
+                ? "food.timeline.pickupPin"
+                : "food.timeline.storePin",
+            )}
+            description={order.restaurantName}
+            deadReckoning={false}
+          />
+        ) : null}
+        {activeCourierRoute ? (
+          <VonixRoute
+            id={`customer-courier-${order.id}`}
+            coordinates={activeCourierRoute.coordinates}
+            color="#2563EB"
+          />
+        ) : null}
+        {order.courierLocation ? (
+          <Smooth3DVehicleMarker
+            category={
+              order.serviceType === "taxi"
+                ? "car"
+                : order.serviceType === "cargo"
+                  ? "cargo"
+                  : "moped"
+            }
+            coordinate={order.courierLocation}
+            title={t("food.timeline.courierPin")}
+            description={t(
+              foodOrderStatusTranslationKey(order.status, order.storeCategory),
+            )}
+            heading={order.courierHeadingDeg}
+            interpolationMs={2_500}
+            deadReckoning={false}
+          />
+        ) : null}
+        {order.dropoffLocation ? (
+          <Smooth3DVehicleMarker
+            category="flag"
+            coordinate={order.dropoffLocation}
+            title={t("food.timeline.dropoffPin")}
+            description={order.deliveryAddress}
+            deadReckoning={false}
+          />
+        ) : null}
+      </VonixMap>
+      {courierStale ? (
+        <View style={styles.staleBadgeWrap} pointerEvents="none">
+          <DriverStaleBadge dark={darkMode} />
+        </View>
+      ) : null}
+      <TouchableOpacity
+        accessibilityLabel={t("food.closeOrders")}
+        accessibilityRole="button"
+        onPress={onClose}
+        style={[
+          styles.mapCloseButton,
+          {
+            top: insets.top + 8,
+            backgroundColor: palette.control,
+            borderColor: palette.border,
+          },
+        ]}
+      >
+        <Ionicons name="close" size={21} color={palette.text} />
+      </TouchableOpacity>
+      <View style={[styles.mapControls, { top: insets.top + 64 }]}>
+        <TouchableOpacity
+          accessibilityLabel={t("food.zoomIn")}
+          accessibilityRole="button"
+          onPress={() => {
+            pauseAutoFollow();
+            setMapZoom((zoom) => Math.min(19, zoom + 1));
+            cameraRef.current?.zoomTo(Math.min(19, mapZoom + 1), { duration: 250 });
+          }}
+          style={[
+            styles.controlButton,
+            { backgroundColor: palette.card, borderColor: palette.border },
+          ]}
+        >
+          <Ionicons name="add" size={20} color={palette.text} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityLabel={t("food.zoomOut")}
+          accessibilityRole="button"
+          onPress={() => {
+            pauseAutoFollow();
+            setMapZoom((zoom) => Math.max(12, zoom - 1));
+            cameraRef.current?.zoomTo(Math.max(12, mapZoom - 1), { duration: 250 });
+          }}
+          style={[
+            styles.controlButton,
+            { backgroundColor: palette.card, borderColor: palette.border },
+          ]}
+        >
+          <Ionicons name="remove" size={20} color={palette.text} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityLabel={t("food.recenterMap")}
+          accessibilityRole="button"
+          onPress={recenter}
+          style={[
+            styles.controlButton,
+            { backgroundColor: palette.card, borderColor: palette.border },
+          ]}
+        >
+          <Ionicons name="locate" size={18} color={palette.blue} />
+        </TouchableOpacity>
+      </View>
+
+      <Animated.View
+        style={[
+          styles.sheet,
+          {
+            height: sheetHeight,
+            paddingBottom: insets.bottom + 12,
+            backgroundColor: palette.surface,
+            borderColor: palette.border,
+          },
+        ]}
+      >
+        <View {...panResponder.panHandlers} style={styles.dragHandleArea}>
+          <View style={styles.dragHandle} />
+        </View>
+        {hasMerchant ? <View
+          style={[
+            styles.merchantHeader,
+            { backgroundColor: palette.card, borderColor: palette.border },
+          ]}
+        >
+          <View
+            style={[
+              styles.merchantLogo,
+              { backgroundColor: palette.blueSoft, borderColor: palette.border },
+            ]}
+          >
+            {order.merchantImageUrl ? (
+              <Image
+                source={{ uri: order.merchantImageUrl }}
+                style={styles.merchantLogoImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <Ionicons
+                name={
+                  order.storeCategory === "pharmacy"
+                    ? "medkit-outline"
+                    : order.storeCategory === "grocery"
+                      ? "basket-outline"
+                      : order.storeCategory === "beauty"
+                        ? "sparkles-outline"
+                        : order.storeCategory === "shop"
+                          ? "bag-outline"
+                          : "restaurant-outline"
+                }
+                size={22}
+                color={palette.blue}
+              />
+            )}
+          </View>
+          <View style={styles.merchantHeaderCopy}>
+            <Text numberOfLines={2} style={[styles.merchantName, { color: palette.text }]}>
+              {order.restaurantName}
+            </Text>
+            {trackingConnection === "connected" ? (
+              <View style={styles.liveIndicator}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveLabel}>LIVE</Text>
+              </View>
+            ) : null}
+          </View>
+        </View> : null}
+        <View style={styles.sheetTitleRow}>
+          <View style={styles.sheetTitleCopy}>
+            <Text numberOfLines={2} style={[styles.sheetTitle, { color: palette.text }]}>
+              {trackingLabel}
+            </Text>
+            <Text style={[styles.sheetSubtitle, { color: palette.muted }]}>
+              {order.deliveryAddress}
+            </Text>
+            <Text style={[styles.orderReference, { color: palette.muted }]}>
+              {t("food.orderId")} #{order.orderNumber ?? order.id.replace(/[^0-9]/g, "").slice(-8)}
+            </Text>
+          </View>
+          {etaMinutes !== null ? (
+            <View style={[styles.etaBadge, { backgroundColor: palette.blueSoft }]}>
+              <Ionicons name="time-outline" size={15} color={palette.blue} />
+              <Text style={[styles.etaText, { color: palette.blueText }]}>
+                {etaMinutes} min
+              </Text>
+            </View>
+          ) : order.status === "delivering" ? (
+            <ActivityIndicator color={palette.blue} />
+          ) : null}
+          <TouchableOpacity
+            accessibilityLabel={t("food.yourOrder")}
+            accessibilityRole="button"
+            onPress={() => setExpanded((value) => !value)}
+            style={[
+              styles.expandButton,
+              { backgroundColor: palette.blueSoft, borderColor: palette.border },
+            ]}
+          >
+            <Ionicons
+              name={expanded ? "chevron-down" : "chevron-up"}
+              size={18}
+              color={palette.blue}
+            />
+          </TouchableOpacity>
+        </View>
+        {stage === 1 && prepElapsedMinutes !== null ? (
+          <View style={styles.prepRow}>
+            <View
+              style={[
+                styles.prepTrack,
+                { backgroundColor: palette.border },
+              ]}
+            >
+              <View
+                style={[
+                  styles.prepFill,
+                  {
+                    backgroundColor: palette.blue,
+                    width: `${Math.round(prepProgress * 100)}%`,
+                  },
+                ]}
+              />
+            </View>
+            <Text style={[styles.prepText, { color: palette.muted }]}>
+              {t("food.prepElapsed").replace(
+                "{minutes}",
+                String(prepElapsedMinutes),
+              )}
+            </Text>
+          </View>
+        ) : null}
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={styles.sheetContent}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
+          {order.trackingMessage ? (
+            <Text style={[styles.trackingMessage, { color: palette.blueText }]}>
+              {order.trackingMessage}
+            </Text>
+          ) : null}
+          {order.isOnHold && !["cancelled", "delivered", "failed"].includes(order.status) ? (
+            <View style={[styles.holdNotice, { backgroundColor: palette.blueSoft, borderColor: palette.border }]}>
+              <Ionicons name="pause-circle-outline" size={18} color={palette.blue} />
+              <Text style={[styles.holdNoticeText, { color: palette.blue }]}>
+                {t("food.orderOnHold")}
+              </Text>
+            </View>
+          ) : null}
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator={false}
+            style={styles.timelineScroller}
+          >
+            <View style={[styles.timeline, { width: timelineWidth, backgroundColor: palette.card, borderColor: palette.border }]}>
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.timelineTrack,
+                  { left: timelineInset, right: timelineInset, backgroundColor: palette.border },
+                ]}
+              >
+                <Animated.View
+                  style={[
+                    styles.timelineProgress,
+                    {
+                      backgroundColor: palette.blue,
+                      width: timelineProgress.interpolate({
+                        inputRange: [0, timelineStages.length - 1],
+                        outputRange: ["0%", "100%"],
+                      }),
+                    },
+                  ]}
+                />
+              </View>
+              {timelineStages.map((label, index) => {
+                const complete = index < stage;
+                const current = index === stage;
+                return (
+                  <View key={label} style={styles.timelineStep}>
+                    <View
+                      style={[
+                        styles.timelineDot,
+                        { backgroundColor: palette.card, borderColor: palette.border },
+                        (complete || current) && styles.timelineDotActive,
+                      ]}
+                    >
+                      <Ionicons
+                        name={complete
+                          ? "checkmark"
+                          : timelineIcon(order.serviceType, index, order.storeCategory)}
+                        size={11}
+                        color={complete || current ? "#FFFFFF" : palette.muted}
+                      />
+                    </View>
+                    <Text
+                      style={[
+                        styles.timelineLabel,
+                        { color: palette.muted },
+                        (complete || current) && { color: palette.text, fontWeight: "800" },
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {t(
+                        !order.serviceType
+                          ? foodOrderTimelineTranslationKey(index, order.storeCategory) ?? label
+                          : label,
+                      )}
+                    </Text>
+                    {current && etaMinutes !== null ? (
+                      <Text style={[styles.timelineEta, { color: palette.blueText }]}>
+                        {t("food.etaMinutes").replace("{minutes}", String(etaMinutes))}
+                      </Text>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          </ScrollView>
+
+          {order.courierProfile ? (
+            <View
+              style={[
+                styles.courierCard,
+                { backgroundColor: palette.card, borderColor: palette.border },
+              ]}
+            >
+              <View style={[styles.courierAvatar, { backgroundColor: palette.blueSoft }]}>
+                <Ionicons name="person" size={20} color={palette.blue} />
+              </View>
+              <View style={styles.courierDetails}>
+                <Text style={[styles.courierName, { color: palette.text }]}>
+                  {order.courierProfile.fullName}
+                </Text>
+                <View style={styles.courierMeta}>
+                  <Ionicons name="star" size={13} color="#D4A017" />
+                  <Text style={[styles.courierMetaText, { color: palette.muted }]}>
+                    {order.courierProfile.rating.toFixed(1)}
+                  </Text>
+                  {order.courierProfile.vehicleType ? (
+                    <Text style={[styles.courierMetaText, { color: palette.muted }]}>
+                      {order.courierProfile.vehicleType.replaceAll("_", " ")}
+                    </Text>
+                  ) : null}
+                </View>
+                {order.courierProfile.vehicleRegistration ? (
+                  <Text style={[styles.courierRegistration, { color: palette.muted }]}>
+                    {order.courierProfile.vehicleRegistration}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+
+          {order.items?.length || order.receiptLines?.length || order.serviceType ? (
+            <View
+              style={[
+                styles.receiptCard,
+                { backgroundColor: palette.card, borderColor: palette.border },
+              ]}
+            >
+              <View
+                style={[
+                  styles.receiptHeading,
+                  { borderBottomColor: palette.border },
+                ]}
+              >
+                <Text style={[styles.receiptTitle, { color: palette.text }]}>
+                  {t("food.yourOrder")}
+                </Text>
+                <Text style={[styles.receiptTitle, { color: palette.text }]}>
+                  {formatAmd(order.totalAmd)}
+                </Text>
+              </View>
+              {order.items?.map((item, index) => {
+                return (
+                <View key={`${item.name}-${index}`} style={styles.receiptRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[
+                        styles.receiptItem,
+                        {
+                          color:
+                            item.availability === "OUT_OF_STOCK"
+                              ? palette.muted
+                              : palette.text,
+                          textDecorationLine:
+                            item.availability === "OUT_OF_STOCK"
+                              ? "line-through"
+                              : "none",
+                        },
+                      ]}
+                    >
+                      {item.quantity} × {item.name}
+                    </Text>
+                    {item.availability === "OUT_OF_STOCK" ? (
+                      <Text style={[styles.receiptItem, { color: Theme.colors.danger }]}>
+                        {t("food.itemOutOfStock")}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Text style={[styles.receiptPrice, { color: palette.text }]}>
+                    {formatAmd(item.quantity * item.unitPriceAmd)}
+                  </Text>
+                </View>
+                );
+              })}
+              {order.receiptLines?.map((line, index) => (
+                <View key={`${line.label}-${index}`} style={styles.receiptRow}>
+                  <Text style={[styles.receiptItem, { color: palette.muted }]}>
+                    {receiptLabelKeys[line.label]
+                      ? t(receiptLabelKeys[line.label])
+                      : line.label}
+                  </Text>
+                  <Text style={[styles.receiptPrice, { color: palette.text }]}>
+                    {formatAmd(line.amountAmd)}
+                  </Text>
+                </View>
+              ))}
+              {order.pendingRefundAmd ? (
+                <Text style={[styles.receiptItem, { color: palette.muted }]}>
+                  Card refund pending with payment provider · {formatAmd(order.pendingRefundAmd)}
+                </Text>
+              ) : null}
+              {!order.receiptLines?.length && !order.items?.length && order.serviceType ? (
+                <View style={styles.receiptRow}>
+                  <Text style={[styles.receiptItem, { color: palette.muted }]}>
+                    {t(
+                      order.serviceType === "cargo"
+                        ? "service.cargo"
+                        : "service.moped",
+                    )}
+                  </Text>
+                  <Text style={[styles.receiptPrice, { color: palette.text }]}>
+                    {formatAmd(order.totalAmd)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {order.fiscalReceipt ? (
+            <View
+              style={[
+                styles.receiptCard,
+                { backgroundColor: palette.card, borderColor: palette.border },
+              ]}
+            >
+              <Text style={[styles.receiptTitle, { color: palette.text }]}>
+                {t("fiscal.internalSummary")}
+              </Text>
+              <Text style={[styles.receiptItem, { color: palette.muted }]}>
+                {order.fiscalReceipt.receiptReference}
+              </Text>
+              <Text style={[styles.receiptItem, { color: palette.muted }]}>
+                {t("fiscal.dutyOnCommission")}: {formatAmd(order.fiscalReceipt.stateDutyFeeAmd)}
+              </Text>
+              {order.fiscalReceipt.kind === "CASH_SUMMARY" ? (
+                <Text style={[styles.receiptItem, { color: palette.muted }]}>
+                  {t("fiscal.cashDriverNotice")}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          {hasMerchant ? (
+            order.merchantPhone ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => void contactMerchant()}
+                style={[styles.merchantCallButton, { backgroundColor: palette.blue }]}
+              >
+                <Ionicons name="call-outline" size={17} color="#FFFFFF" />
+                <Text style={styles.contactButtonText}>{t("food.callMerchant")}</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={[styles.contactUnavailable, { color: palette.muted }]}>
+                {t("food.merchantContactUnavailable")}
+              </Text>
+            )
+          ) : null}
+          {!["delivered", "cancelled", "failed"].includes(order.status) &&
+          (order.courierPhone || order.courierProfile) ? (
+            <View style={styles.contactRow}>
+              {order.courierPhone ? (
+                <>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => void contactCourier("call")}
+                    style={[styles.contactButton, { backgroundColor: palette.blue }]}
+                  >
+                    <Ionicons name="call-outline" size={17} color="#FFFFFF" />
+                    <Text style={styles.contactButtonText}>{t("food.callCourier")}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => void contactCourier("text")}
+                    style={[
+                      styles.contactButton,
+                      { backgroundColor: palette.blueSoft, borderColor: palette.border },
+                    ]}
+                  >
+                    <Ionicons name="chatbubble-outline" size={17} color={palette.blue} />
+                    <Text style={[styles.contactButtonText, { color: palette.blue }]}>
+                      {t("food.textCourier")}
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <Text style={[styles.contactUnavailable, { color: palette.muted }]}>
+                  {t("food.courierContactUnavailable")}
+                </Text>
+              )}
+            </View>
+          ) : null}
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={() => void contactSupport()}
+            style={[
+              styles.supportButton,
+              { backgroundColor: palette.card, borderColor: palette.border },
+            ]}
+          >
+            <Ionicons name="help-circle-outline" size={17} color={palette.blue} />
+            <Text style={[styles.supportButtonText, { color: palette.blue }]}>
+              {t("account.contact")}
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+        {canCancel ? (
+          <View style={[styles.orderActions, { borderTopColor: palette.border, backgroundColor: palette.surface }]}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={canceling}
+              onPress={confirmCancel}
+              style={[styles.orderActionButton, styles.cancelActionButton]}
+            >
+              {canceling
+                ? <ActivityIndicator color="#B91C1C" size="small" />
+                : <Text style={[styles.orderActionText, { color: "#B91C1C" }]}>{t("food.cancelOrder")}</Text>}
+            </TouchableOpacity>
+          </View>
+        ) : null}
+      </Animated.View>
+    </View>
+  );
+}
+
+function fallbackStage(status: FoodOrder["status"]): number {
+  switch (status) {
+    case "placed": return 0;
+    case "confirmed":
+    case "preparing": return 1;
+    case "picked_up": return 3;
+    case "delivering": return 4;
+    case "delivered": return 5;
+    case "cancelled":
+    case "failed": return 0;
+  }
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: Theme.colors.background },
+  staleBadgeWrap: {
+    position: "absolute",
+    top: 120,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  mapCloseButton: {
+    position: "absolute",
+    right: 12,
+    zIndex: 21,
+    elevation: 21,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 22,
+    borderWidth: 1,
+  },
+  liveIndicator: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#16A34A" },
+  liveLabel: { color: "#15803D", fontSize: 8, fontWeight: "900", letterSpacing: 0.6 },
+  mapControls: { position: "absolute", right: 13, zIndex: 3, gap: 8 },
+  controlButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.surface,
+  },
+  contactRow: {
+    flexDirection: "row",
+    gap: 9,
+  },
+  contactButton: {
+    flex: 1,
+    minHeight: 42,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: "transparent",
+  },
+  merchantCallButton: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderRadius: 13,
+  },
+  contactButtonText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  contactUnavailable: {
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  supportButton: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    borderRadius: 13,
+    borderWidth: 1,
+  },
+  supportButtonText: { fontSize: 11, fontWeight: "800" },
+  sheet: {
+    position: "absolute",
+    zIndex: 2,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    gap: 8,
+    overflow: "hidden",
+    paddingHorizontal: 17,
+    paddingBottom: 20,
+    borderTopLeftRadius: 25,
+    borderTopRightRadius: 25,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.background,
+  },
+  sheetScroll: { flex: 1 },
+  dragHandleArea: {
+    minHeight: 27,
+    alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: -17,
+  },
+  dragHandle: {
+    width: 42,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: Theme.colors.muted,
+    opacity: 0.55,
+  },
+  merchantHeader: {
+    minHeight: 66,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    padding: 10,
+    borderRadius: 15,
+    borderWidth: 1,
+  },
+  merchantLogo: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    borderRadius: 13,
+    borderWidth: 1,
+  },
+  merchantLogoImage: { width: "100%", height: "100%" },
+  merchantHeaderCopy: { flex: 1, minWidth: 0 },
+  merchantName: { fontSize: 14, lineHeight: 19, fontWeight: "900" },
+  sheetTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  sheetTitleCopy: { flex: 1, gap: 4, minWidth: 0 },
+  expandButton: {
+    width: 35,
+    height: 35,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  sheetTitle: {
+    color: Theme.colors.text,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: "900",
+    flexShrink: 1,
+  },
+  sheetSubtitle: { color: Theme.colors.muted, fontSize: 10, lineHeight: 15 },
+  orderReference: { fontSize: 9, lineHeight: 13, fontWeight: "700" },
+  prepRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
+  },
+  prepTrack: {
+    flex: 1,
+    height: 5,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+  prepFill: { height: "100%", borderRadius: 999 },
+  prepText: { fontSize: 11, fontWeight: "700" },
+  etaBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: Theme.colors.blueSoft,
+  },
+  etaText: { color: Theme.colors.blue, fontSize: 11, fontWeight: "900" },
+  trackingMessage: {
+    color: Theme.colors.blue,
+    fontSize: 10,
+    lineHeight: 15,
+  },
+  cancelButton: {
+    minHeight: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: Theme.colors.danger,
+    backgroundColor: Theme.colors.surface,
+  },
+  cancelButtonDisabled: { opacity: 0.65 },
+  cancelButtonText: {
+    color: Theme.colors.danger,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  sheetContent: { flexGrow: 1, gap: 14, paddingBottom: 24 },
+  timelineScroller: { flexGrow: 0 },
+  timeline: {
+    position: "relative",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    paddingHorizontal: 8,
+    paddingVertical: 14,
+    borderRadius: 16,
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  timelineStep: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    gap: 7,
+    paddingHorizontal: 1,
+  },
+  timelineDot: {
+    zIndex: 1,
+    width: 22,
+    height: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: Theme.colors.border,
+    backgroundColor: Theme.colors.surface,
+  },
+  timelineDotActive: { borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blue },
+  timelineTrack: {
+    position: "absolute",
+    top: 24,
+    height: 3,
+    borderRadius: 2,
+    overflow: "hidden",
+  },
+  timelineProgress: {
+    height: 3,
+    borderRadius: 2,
+  },
+  timelineLabel: {
+    minHeight: 26,
+    alignSelf: "stretch",
+    color: Theme.colors.muted,
+    fontSize: 8,
+    lineHeight: 11,
+    textAlign: "center",
+  },
+  timelineLabelActive: { color: Theme.colors.text, fontWeight: "800" },
+  timelineEta: { color: Theme.colors.blue, fontSize: 9, fontWeight: "800" },
+  holdNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 11, borderRadius: 12, borderWidth: 1 },
+  holdNoticeText: { flex: 1, fontSize: 11, fontWeight: "800" },
+  orderActions: { flexDirection: "row", gap: 7, paddingTop: 10, borderTopWidth: 1 },
+  orderActionButton: { flex: 1, minHeight: 42, alignItems: "center", justifyContent: "center", paddingHorizontal: 5, borderWidth: 1, borderRadius: 12 },
+  orderActionText: { fontSize: 10, fontWeight: "800", textAlign: "center" },
+  cancelActionButton: {
+    backgroundColor: Theme.colors.dangerSoft,
+    borderColor: Theme.colors.danger,
+  },
+  editItemRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 7 },
+  quantityButton: { width: 28, height: 28, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 9 },
+  notesInput: { minHeight: 66, borderWidth: 1, borderRadius: 11, padding: 10, textAlignVertical: "top", fontSize: 11 },
+  courierCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 13,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  courierAvatar: {
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 21,
+  },
+  courierDetails: { flex: 1, gap: 4 },
+  courierName: { fontSize: 13, fontWeight: "900" },
+  courierMeta: { flexDirection: "row", alignItems: "center", gap: 5 },
+  courierMetaText: { fontSize: 10, fontWeight: "700", textTransform: "capitalize" },
+  courierRegistration: { fontSize: 10, fontWeight: "600" },
+  receiptCard: {
+    gap: 10,
+    padding: 13,
+    borderRadius: 16,
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  receiptHeading: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingBottom: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: Theme.colors.border,
+  },
+  receiptTitle: { color: Theme.colors.text, fontSize: 11, fontWeight: "900" },
+  receiptRow: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
+  receiptItem: { flex: 1, color: Theme.colors.muted, fontSize: 10 },
+  receiptPrice: { color: Theme.colors.text, fontSize: 10, fontWeight: "800" },
+});

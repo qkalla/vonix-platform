@@ -1,0 +1,36 @@
+import { resolveDeviceLocalhost } from "@/config";
+
+describe("development API host resolution", () => {
+  it("replaces loopback with the Expo host for physical devices", () => {
+    expect(
+      resolveDeviceLocalhost(
+        "http://localhost:4000/v1",
+        "192.168.1.24:8081",
+        true,
+      ),
+    ).toBe("http://192.168.1.24:4000/v1");
+  });
+
+  it("preserves loopback when the Expo host is localhost", () => {
+    expect(
+      resolveDeviceLocalhost("http://localhost:4000", "localhost:8081", true),
+    ).toBe("http://localhost:4000");
+  });
+
+  it("does not rewrite configured hosts or production URLs", () => {
+    expect(
+      resolveDeviceLocalhost(
+        "https://api.vonix.am/v1",
+        "192.168.1.24:8081",
+        true,
+      ),
+    ).toBe("https://api.vonix.am/v1");
+    expect(
+      resolveDeviceLocalhost(
+        "http://localhost:4000",
+        "192.168.1.24:8081",
+        false,
+      ),
+    ).toBe("http://localhost:4000");
+  });
+});

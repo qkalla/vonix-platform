@@ -1,0 +1,1368 @@
+import { API_BASE_URL } from "@/config";
+import * as FileSystem from "expo-file-system/legacy";
+import { api } from "@/services/api";
+import type { AppLanguage } from "@/services/language";
+import type { DynamicGeoPoint } from "@/type";
+
+export type FoodDataSource =
+  | "network"
+  | "offline_cache"
+  | "bundled_catalog";
+export type FoodCatalogResult = {
+  restaurants: FoodRestaurant[];
+  source: FoodDataSource;
+};
+export type FoodMenuResult = {
+  items: FoodMenuItem[];
+  source: FoodDataSource;
+};
+
+export type FoodRestaurant = {
+  id: string;
+  name: string;
+  town: string;
+  region: "Yerevan" | "Regional Armenia";
+  category: "restaurant" | "grocery";
+  retailCategory?: "shop" | "pharmacy" | "beauty";
+  address?: string;
+  photoUrl?: string;
+  photoAsset?: number;
+  isSponsored?: boolean;
+  rating: number;
+  deliveryMinutes: number;
+  minimumOrderAmd: number;
+  distanceMeters?: number;
+  nearestBranch?: {
+    id: string | null;
+    name: string;
+    address: string;
+    location: DynamicGeoPoint;
+  };
+};
+
+export type FoodAddon = {
+  id: string;
+  label: string;
+  priceAmd: number;
+};
+
+export type FoodOptionGroup = {
+  id: string;
+  label: string;
+  required: boolean;
+  minSelections: number;
+  maxSelections: number;
+  options: FoodAddon[];
+};
+
+export type FoodMenuItem = {
+  id: string;
+  sectionName?: string;
+  sectionIconUrl?: string;
+  name: string;
+  description: string;
+  photoUrl?: string;
+  photoAsset?: number;
+  priceAmd: number;
+  requiresPrescription: boolean;
+  optionGroups: FoodOptionGroup[];
+};
+
+export type FoodOrderLine = {
+  menuItemId: string;
+  quantity: number;
+  selectedAddons: { groupId: string; optionIds: string[] }[];
+};
+
+export type FoodOrderStatus =
+  | "placed"
+  | "confirmed"
+  | "preparing"
+  | "picked_up"
+  | "delivering"
+  | "delivered"
+  | "cancelled"
+  | "failed";
+
+export type FoodOrderItem = {
+  id?: string;
+  name: string;
+  quantity: number;
+  unitPriceAmd: number;
+  availability?: "AVAILABLE" | "OUT_OF_STOCK";
+};
+
+export type FoodReceiptLine = {
+  label: string;
+  amountAmd: number;
+};
+
+export type FoodStoreCategory =
+  | "restaurant"
+  | "grocery"
+  | "shop"
+  | "pharmacy"
+  | "beauty";
+export type CourierServiceType = "taxi" | "moped" | "cargo";
+
+export function foodOrderStatusTranslationKey(
+  status: FoodOrderStatus,
+  storeCategory?: FoodStoreCategory,
+): string {
+  if (
+    (status === "confirmed" || status === "preparing") &&
+    storeCategory &&
+    storeCategory !== "restaurant"
+  ) {
+    return `food.status.${status}.${storeCategory}`;
+  }
+  return `food.status.${status}`;
+}
+
+export const FOOD_ORDER_CANCELLATION_WINDOW_MS = 60_000;
+
+export function canCancelFoodOrder(
+  order: Pick<FoodOrder, "status" | "createdAt">,
+  nowMs: number,
+): boolean {
+  if (order.status === "confirmed" || order.status === "preparing") return true;
+  if (order.status !== "placed" || !order.createdAt) return false;
+  const createdAtMs = Date.parse(order.createdAt);
+  return Number.isFinite(createdAtMs) &&
+    nowMs >= createdAtMs &&
+    nowMs - createdAtMs < FOOD_ORDER_CANCELLATION_WINDOW_MS;
+}
+
+export function foodOrderTimelineTranslationKey(
+  stage: number,
+  storeCategory?: FoodStoreCategory,
+): string | undefined {
+  if (!storeCategory || storeCategory === "restaurant") return undefined;
+  if (stage === 1) return `food.timeline.preparing.${storeCategory}`;
+  if (stage === 2) return `food.timeline.toStore.${storeCategory}`;
+  return undefined;
+}
+
+export type CourierProfile = {
+  fullName: string;
+  rating: number;
+  vehicleType?: string | null;
+  vehicleRegistration?: string | null;
+};
+
+export type FiscalReceiptSummary = {
+  kind: "CASH_SUMMARY" | "ELECTRONIC_RECEIPT";
+  receiptReference: string;
+  currency: "AMD";
+  issuedAt: string;
+  externalProvider: "INTERNAL_SUMMARY";
+  platformCommissionAmd: number;
+  stateDutyBaseAmd: number;
+  stateDutyFeeAmd: number;
+  notice: string;
+};
+
+export type FoodOrder = {
+  id: string;
+  orderNumber?: string;
+  createdAt?: string;
+  status: FoodOrderStatus;
+  isOnHold?: boolean;
+  notes?: string;
+  restaurantName: string;
+  merchantPhone?: string;
+  merchantImageUrl?: string;
+  storeCategory?: FoodStoreCategory;
+  serviceType?: CourierServiceType;
+  deliveryAddress: string;
+  totalAmd: number;
+  updatedAt: string;
+  trackingMessage?: string;
+  etaAt?: string;
+  routeProgress?: number;
+  courierPhone?: string;
+  courierProfile?: CourierProfile;
+  receiptLines?: FoodReceiptLine[];
+  pendingRefundAmd?: number;
+  fiscalReceipt?: FiscalReceiptSummary;
+  courierHeadingDeg?: number;
+  pickupLocation?: DynamicGeoPoint;
+  dropoffLocation?: DynamicGeoPoint;
+  courierLocation?: DynamicGeoPoint;
+  trackingStage?: number;
+  items?: FoodOrderItem[];
+};
+
+export function isStandaloneServiceOrder(
+  order: Pick<FoodOrder, "serviceType" | "storeCategory">,
+): boolean {
+  return order.storeCategory === undefined && Boolean(order.serviceType);
+}
+
+export type FoodCheckoutQuote = {
+  quoteId: string;
+  itemSubtotalAmd: number;
+  deliveryFeeAmd: number;
+  deliveryDistanceMeters: number;
+  surge: {
+    zone: string;
+    baseFeeAmd: number;
+    weatherCondition: string;
+    weatherSurchargeAmd: number;
+    demandMultiplier: number;
+    totalMultiplier: number;
+  };
+  serviceFeeAmd: number;
+  totalAmd: number;
+  coinRedemptionAmd: number;
+  maxCoinRedemptionAmd: number;
+  welcomeDiscountAmd: number;
+  expiresAt: string;
+  expiresInSeconds: number;
+  receivedAtMs: number;
+};
+
+const foodCacheDirectory = FileSystem.documentDirectory
+  ? `${FileSystem.documentDirectory}vonix-food-cache/`
+  : null;
+
+const bundledRestaurantData: readonly {
+  id: string;
+  region: FoodRestaurant["region"];
+  town: string;
+  category?: FoodRestaurant["category"];
+  retailCategory?: FoodRestaurant["retailCategory"];
+  names: Record<AppLanguage, string>;
+  photoAsset?: number;
+}[] = [
+  {
+    id: "lavash-yerevan",
+    region: "Yerevan",
+    town: "Yerevan",
+    names: {
+      en: "Lavash",
+      ru: "Лаваш",
+      hy: "Լավաշ",
+      fr: "Lavash",
+    },
+  },
+  {
+    id: "sherep-yerevan",
+    region: "Yerevan",
+    town: "Yerevan",
+    names: {
+      en: "Sherep",
+      ru: "Шереп",
+      hy: "Շերեփ",
+      fr: "Sherep",
+    },
+  },
+  {
+    id: "tavern-yerevan",
+    region: "Yerevan",
+    town: "Yerevan",
+    names: {
+      en: "Tavern Yerevan",
+      ru: "Таверна Ереван",
+      hy: "Տավերն Երևան",
+      fr: "Tavern Yerevan",
+    },
+  },
+  {
+    id: "dolmama-yerevan",
+    region: "Yerevan",
+    town: "Yerevan",
+    names: {
+      en: "Dolmama",
+      ru: "Долмама",
+      hy: "Դոլմամա",
+      fr: "Dolmama",
+    },
+  },
+  {
+    id: "the-club-yerevan",
+    region: "Yerevan",
+    town: "Yerevan",
+    names: {
+      en: "The Club",
+      ru: "Клуб",
+      hy: "Քլաբ",
+      fr: "The Club",
+    },
+  },
+  {
+    id: "ponchik-monchik-gyumri",
+    region: "Regional Armenia",
+    town: "Gyumri",
+    names: {
+      en: "Ponchik-Monchik",
+      ru: "Пончик-Мончик",
+      hy: "Պոնչիկ-Մոնչիկ",
+      fr: "Ponchik-Monchik",
+    },
+  },
+  {
+    id: "aregak-gyumri",
+    region: "Regional Armenia",
+    town: "Gyumri",
+    names: {
+      en: "Aregak Bakery & Café",
+      ru: "Пекарня «Арегак»",
+      hy: "Արեգակ հացատուն",
+      fr: "Aregak Bakery & Café",
+    },
+  },
+  {
+    id: "herbs-honey-gyumri",
+    region: "Regional Armenia",
+    town: "Gyumri",
+    names: {
+      en: "Herbs & Honey",
+      ru: "Herbs & Honey",
+      hy: "Herbs & Honey",
+      fr: "Herbs & Honey",
+    },
+  },
+  {
+    id: "kchuch-dilijan",
+    region: "Regional Armenia",
+    town: "Dilijan",
+    names: {
+      en: "Kchuch",
+      ru: "Кчуч",
+      hy: "Կճուճ",
+      fr: "Kchuch",
+    },
+  },
+  {
+    id: "flying-ostrich-dilijan",
+    region: "Regional Armenia",
+    town: "Dilijan",
+    names: {
+      en: "Flying Ostrich",
+      ru: "Летучий страус",
+      hy: "Թռչող ջայլամ",
+      fr: "Flying Ostrich",
+    },
+  },
+  {
+    id: "yerevan-city-grocery",
+    region: "Yerevan",
+    town: "Yerevan",
+    category: "grocery",
+    retailCategory: "shop",
+    names: {
+      en: "Yerevan City",
+      ru: "Yerevan City",
+      hy: "Երևան Սիթի",
+      fr: "Yerevan City",
+    },
+    photoAsset: require("../assets/food/yerevan-city-logo.png"),
+  },
+  {
+    id: "sas-grocery",
+    region: "Yerevan",
+    town: "Yerevan",
+    category: "grocery",
+    retailCategory: "shop",
+    names: {
+      en: "SAS Supermarket",
+      ru: "Супермаркет SAS",
+      hy: "SAS սուպերմարկետ",
+      fr: "Supermarché SAS",
+    },
+    photoAsset: require("../assets/food/sas-supermarket-logo.png"),
+  },
+];
+
+function bundledRestaurants(language: AppLanguage): FoodRestaurant[] {
+  return bundledRestaurantData.map((restaurant) => ({
+    id: restaurant.id,
+    name: restaurant.names[language],
+    town: restaurant.town,
+    region: restaurant.region,
+    category: restaurant.category ?? "restaurant",
+    retailCategory: restaurant.retailCategory,
+    photoAsset: restaurant.photoAsset,
+    rating: 0,
+    deliveryMinutes: 0,
+    minimumOrderAmd: 0,
+  }));
+}
+
+function bundledGroceryStores(language: AppLanguage): FoodRestaurant[] {
+  return bundledRestaurants(language).filter(
+    (restaurant) => restaurant.category === "grocery",
+  );
+}
+
+function foodCachePath(key: string): string | null {
+  return foodCacheDirectory
+    ? `${foodCacheDirectory}${encodeURIComponent(key)}.json`
+    : null;
+}
+
+async function readCachedFood<T>(
+  key: string,
+  parse: (value: unknown) => T,
+): Promise<T | null> {
+  const path = foodCachePath(key);
+  if (!path) return null;
+  try {
+    const info = await FileSystem.getInfoAsync(path);
+    if (!info.exists) return null;
+    return parse(JSON.parse(await FileSystem.readAsStringAsync(path)));
+  } catch (cause) {
+    console.warn("Could not read the cached Vonix food data.", cause);
+    return null;
+  }
+}
+
+async function writeCachedFood(key: string, value: unknown): Promise<void> {
+  if (!foodCacheDirectory) return;
+  try {
+    await FileSystem.makeDirectoryAsync(foodCacheDirectory, {
+      intermediates: true,
+    });
+    const path = foodCachePath(key);
+    if (path) await FileSystem.writeAsStringAsync(path, JSON.stringify(value));
+  } catch (cause) {
+    console.warn("Could not save Vonix food data for offline browsing.", cause);
+  }
+}
+
+function record(value: unknown, field: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`Food service returned invalid ${field}.`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function amount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function imageUrl(value: unknown): string {
+  if (!text(value)) throw new Error("Food service returned an invalid image URL.");
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("Food service returned an invalid image URL.");
+  }
+  if (url.protocol !== "https:") {
+    throw new Error("Food service image URLs must use HTTPS.");
+  }
+  return url.toString();
+}
+
+function coordinate(value: unknown): DynamicGeoPoint {
+  const point = record(value, "delivery coordinate");
+  if (
+    typeof point.lat !== "number" ||
+    !Number.isFinite(point.lat) ||
+    point.lat < -90 ||
+    point.lat > 90 ||
+    typeof point.lng !== "number" ||
+    !Number.isFinite(point.lng) ||
+    point.lng < -180 ||
+    point.lng > 180
+  ) {
+    throw new Error("Food service returned invalid delivery coordinates.");
+  }
+  return { lat: point.lat, lng: point.lng };
+}
+
+async function request(path: string, init?: RequestInit): Promise<unknown> {
+  if (!API_BASE_URL) throw new Error("Food ordering requires the Vonix API.");
+  const response = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}${path}`,
+    init,
+  );
+  if (!response.ok) {
+    let detail = `Food service returned ${response.status}.`;
+    try {
+      const body = record(await response.json(), "error");
+      if (text(body.message)) detail = body.message;
+    } catch {
+      // Preserve the HTTP error when the service response has no JSON body.
+    }
+    throw new Error(detail);
+  }
+  return response.json();
+}
+
+function parseRestaurant(value: unknown): FoodRestaurant {
+  const item = record(value, "restaurant");
+  const nearestBranchValue = item.nearestBranch === undefined
+    ? undefined
+    : record(item.nearestBranch, "nearest branch");
+  const nearestBranchLocation = nearestBranchValue
+    ? nearestBranchValue.location
+    : undefined;
+  if (
+    nearestBranchValue &&
+    (!text(nearestBranchValue.name) ||
+      !text(nearestBranchValue.address) ||
+      (nearestBranchValue.id !== null && !text(nearestBranchValue.id)) ||
+      !isCoordinate(nearestBranchLocation))
+  ) {
+    throw new Error("Food service returned an invalid nearest branch.");
+  }
+  const recordRetailCategory =
+    item.retailCategory === "shop" ||
+    item.retailCategory === "pharmacy" ||
+    item.retailCategory === "beauty"
+      ? item.retailCategory
+      : undefined;
+  const categoryRetailCategory: FoodRestaurant["retailCategory"] =
+    item.category === "shop"
+      ? "shop"
+      : item.category === "pharmacy"
+        ? "pharmacy"
+        : item.category === "beauty"
+          ? "beauty"
+          : undefined;
+  const retailCategory = recordRetailCategory ?? categoryRetailCategory;
+  if (
+    !text(item.id) ||
+    !text(item.name) ||
+    !text(item.town) ||
+    (item.region !== "Yerevan" && item.region !== "Regional Armenia") ||
+    !text(item.address) ||
+    (item.isSponsored !== undefined &&
+      typeof item.isSponsored !== "boolean") ||
+    !amount(item.minimumOrderAmd) ||
+    typeof item.rating !== "number" ||
+    !Number.isFinite(item.rating) ||
+    item.rating < 0 ||
+    item.rating > 5 ||
+    typeof item.deliveryMinutes !== "number" ||
+    !Number.isInteger(item.deliveryMinutes) ||
+    item.deliveryMinutes < 1 ||
+    (item.distanceMeters !== undefined &&
+      (typeof item.distanceMeters !== "number" ||
+        !Number.isFinite(item.distanceMeters) ||
+        item.distanceMeters < 0))
+  ) {
+    throw new Error("Food service returned an invalid restaurant record.");
+  }
+  return {
+    id: item.id,
+    ...(text(item.sectionName) ? { sectionName: item.sectionName } : {}),
+    ...(text(item.sectionIconUrl)
+      ? {
+          sectionIconUrl: item.sectionIconUrl.startsWith("/")
+            ? `${API_BASE_URL.replace(/\/+$/, "")}${item.sectionIconUrl}`
+            : item.sectionIconUrl,
+        }
+      : {}),
+    name: item.name,
+    town: item.town,
+    region: item.region,
+    category:
+      item.category === "grocery" || categoryRetailCategory
+        ? "grocery"
+        : "restaurant",
+    ...(retailCategory ? { retailCategory } : {}),
+    address: item.address,
+    ...(item.photoUrl === undefined || item.photoUrl === null
+      ? {}
+      : { photoUrl: imageUrl(item.photoUrl) }),
+    ...(typeof item.isSponsored === "boolean"
+      ? { isSponsored: item.isSponsored }
+      : {}),
+    rating: item.rating,
+    deliveryMinutes: item.deliveryMinutes,
+    minimumOrderAmd: item.minimumOrderAmd,
+    ...(typeof item.distanceMeters === "number"
+      ? { distanceMeters: item.distanceMeters }
+      : {}),
+    ...(nearestBranchValue
+      ? {
+          nearestBranch: {
+            id: nearestBranchValue.id as string | null,
+            name: nearestBranchValue.name as string,
+            address: nearestBranchValue.address as string,
+            location: nearestBranchLocation as DynamicGeoPoint,
+          },
+        }
+      : {}),
+  };
+}
+
+export async function getCuratedRestaurants(
+  language: AppLanguage,
+  signal?: AbortSignal,
+  deliveryLocation?: DynamicGeoPoint,
+): Promise<FoodCatalogResult> {
+  const cacheKey = deliveryLocation
+    ? `restaurants-${language}-${deliveryLocation.lat.toFixed(3)}-${deliveryLocation.lng.toFixed(3)}`
+    : `restaurants-${language}`;
+  let response: unknown;
+  try {
+    const query = new URLSearchParams({ languageCode: language });
+    if (deliveryLocation) {
+      query.set("lat", String(deliveryLocation.lat));
+      query.set("lng", String(deliveryLocation.lng));
+    }
+    response = await request(
+      `/v1/food/restaurants?${query.toString()}`,
+      { signal },
+    );
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    const cached = await readCachedFood(
+      cacheKey,
+      parseRestaurantCatalog,
+    );
+    if (cached) {
+      return {
+        restaurants: [...cached, ...bundledGroceryStores(language)],
+        source: "offline_cache",
+      };
+    }
+    console.warn("Using the bundled Vonix food catalog while offline.", cause);
+    return {
+      restaurants: bundledRestaurants(language),
+      source: "bundled_catalog",
+    };
+  }
+  const restaurants = parseRestaurantCatalog(response);
+  await writeCachedFood(cacheKey, { restaurants });
+  return {
+    restaurants: [...restaurants, ...bundledGroceryStores(language)],
+    source: "network",
+  };
+}
+
+function parseRestaurantCatalog(value: unknown): FoodRestaurant[] {
+  const result = record(value, "restaurant catalog");
+  if (!Array.isArray(result.restaurants) || result.restaurants.length > 100) {
+    throw new Error("Food catalog returned an invalid store list.");
+  }
+  const restaurants = result.restaurants.map(parseRestaurant);
+  if (new Set(restaurants.map(({ id }) => id)).size !== restaurants.length) {
+    throw new Error("Food catalog returned duplicate restaurants.");
+  }
+  return restaurants;
+}
+
+function parseMenuItem(value: unknown): FoodMenuItem {
+  const item = record(value, "menu item");
+  if (
+    !text(item.id) ||
+    !text(item.name) ||
+    !text(item.description) ||
+    !amount(item.priceAmd) ||
+    (item.requiresPrescription !== undefined &&
+      typeof item.requiresPrescription !== "boolean") ||
+    !Array.isArray(item.optionGroups)
+  ) {
+    throw new Error("Food service returned an invalid menu item.");
+  }
+  const optionGroups = item.optionGroups.map((groupValue): FoodOptionGroup => {
+    const group = record(groupValue, "item option group");
+    if (
+      !text(group.id) ||
+      !text(group.label) ||
+      typeof group.required !== "boolean" ||
+      typeof group.minSelections !== "number" ||
+      !Number.isInteger(group.minSelections) ||
+      typeof group.maxSelections !== "number" ||
+      !Number.isInteger(group.maxSelections) ||
+      group.minSelections < 0 ||
+      group.maxSelections < group.minSelections ||
+      !Array.isArray(group.options)
+    ) {
+      throw new Error("Food service returned an invalid option group.");
+    }
+    const options = group.options.map((optionValue): FoodAddon => {
+      const option = record(optionValue, "item add-on");
+      if (!text(option.id) || !text(option.label) || !amount(option.priceAmd)) {
+        throw new Error("Food service returned an invalid add-on.");
+      }
+      return { id: option.id, label: option.label, priceAmd: option.priceAmd };
+    });
+    if (group.maxSelections > options.length) {
+      throw new Error("Food service option limits exceed available choices.");
+    }
+    if (new Set(options.map(({ id }) => id)).size !== options.length) {
+      throw new Error("Food service returned duplicate add-ons.");
+    }
+    const minSelections = group.required
+      ? Math.max(1, group.minSelections)
+      : group.minSelections;
+    if (minSelections > group.maxSelections) {
+      throw new Error("Food service option limits exceed available choices.");
+    }
+    return {
+      id: group.id,
+      label: group.label,
+      required: group.required,
+      minSelections,
+      maxSelections: group.maxSelections,
+      options,
+    };
+  });
+  if (
+    new Set(optionGroups.map(({ id }) => id)).size !== optionGroups.length
+  ) {
+    throw new Error("Food service returned duplicate option groups.");
+  }
+  return {
+    id: item.id,
+    ...(text(item.sectionName) ? { sectionName: item.sectionName } : {}),
+    ...(text(item.sectionIconUrl)
+      ? {
+          sectionIconUrl: item.sectionIconUrl.startsWith("/")
+            ? `${API_BASE_URL.replace(/\/+$/, "")}${item.sectionIconUrl}`
+            : item.sectionIconUrl,
+        }
+      : {}),
+    name: item.name,
+    description: item.description,
+    ...(item.photoUrl === undefined || item.photoUrl === null
+      ? {}
+      : { photoUrl: imageUrl(item.photoUrl) }),
+    priceAmd: item.priceAmd,
+    requiresPrescription: item.requiresPrescription === true,
+    optionGroups,
+  };
+}
+
+export async function getRestaurantMenu(
+  restaurantId: string,
+  language: AppLanguage,
+  signal?: AbortSignal,
+): Promise<FoodMenuResult> {
+  const cacheKey = `menu-${language}-${restaurantId}`;
+  let response: unknown;
+  try {
+    response = await request(
+      `/v1/food/restaurants/${encodeURIComponent(restaurantId)}/menu?languageCode=${encodeURIComponent(language)}`,
+      { signal },
+    );
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    const cached = await readCachedFood(cacheKey, parseRestaurantMenu);
+    if (cached) return { items: cached, source: "offline_cache" };
+    throw cause;
+  }
+  const items = parseRestaurantMenu(response);
+  await writeCachedFood(cacheKey, { items });
+  return { items, source: "network" };
+}
+
+function parseRestaurantMenu(value: unknown): FoodMenuItem[] {
+  const result = record(value, "menu");
+  if (!Array.isArray(result.items)) {
+    throw new Error("Food service returned an invalid menu.");
+  }
+  return result.items.map(parseMenuItem);
+}
+
+const orderStatuses: readonly FoodOrderStatus[] = [
+  "placed",
+  "confirmed",
+  "preparing",
+  "picked_up",
+  "delivering",
+  "delivered",
+  "cancelled",
+  "failed",
+];
+
+function isFoodOrderStatus(value: unknown): value is FoodOrderStatus {
+  return orderStatuses.some((status) => status === value);
+}
+
+function parseCourierProfile(value: unknown): CourierProfile {
+  const profile = record(value, "courier profile");
+  if (
+    typeof profile.fullName !== "string" ||
+    profile.fullName.trim().length === 0 ||
+    typeof profile.rating !== "number" ||
+    !Number.isFinite(profile.rating) ||
+    profile.rating < 0 ||
+    profile.rating > 5 ||
+    (profile.vehicleType !== null &&
+      profile.vehicleType !== undefined &&
+      typeof profile.vehicleType !== "string") ||
+    (profile.vehicleRegistration !== null &&
+      profile.vehicleRegistration !== undefined &&
+      typeof profile.vehicleRegistration !== "string")
+  ) {
+    throw new Error("Food service returned an invalid courier profile.");
+  }
+  return {
+    fullName: profile.fullName,
+    rating: profile.rating,
+    ...(typeof profile.vehicleType === "string" || profile.vehicleType === null
+      ? { vehicleType: profile.vehicleType }
+      : {}),
+    ...(typeof profile.vehicleRegistration === "string" ||
+    profile.vehicleRegistration === null
+      ? { vehicleRegistration: profile.vehicleRegistration }
+      : {}),
+  };
+}
+
+function parseReceiptLines(value: unknown): FoodReceiptLine[] {
+  const lines =
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "lines" in value
+      ? value.lines
+      : value;
+  if (!Array.isArray(lines)) return [];
+  return lines.flatMap((line) => {
+    if (
+      typeof line !== "object" ||
+      line === null ||
+      Array.isArray(line) ||
+      !("label" in line) ||
+      typeof line.label !== "string" ||
+      !("amountAmd" in line) ||
+      typeof line.amountAmd !== "number" ||
+      !Number.isSafeInteger(line.amountAmd)
+    ) {
+      return [];
+    }
+    return [{ label: line.label, amountAmd: line.amountAmd }];
+  });
+}
+
+function parseOrder(value: unknown): FoodOrder {
+  const order = record(value, "order");
+  const storeCategory =
+    order.storeCategory === "restaurant" ||
+    order.storeCategory === "grocery" ||
+    order.storeCategory === "shop" ||
+    order.storeCategory === "pharmacy" ||
+    order.storeCategory === "beauty"
+      ? order.storeCategory
+      : undefined;
+  const serviceType =
+    order.serviceType === "taxi" ||
+    order.serviceType === "moped" ||
+    order.serviceType === "cargo"
+      ? order.serviceType
+      : undefined;
+  const courierProfile =
+    order.courierProfile === undefined
+      ? undefined
+      : parseCourierProfile(order.courierProfile);
+  const fiscalReceipt =
+    order.fiscalReceipt === undefined || order.fiscalReceipt === null
+      ? undefined
+      : parseFiscalReceipt(order.fiscalReceipt);
+  if (
+    !text(order.id) ||
+    (order.orderNumber !== undefined &&
+      (typeof order.orderNumber !== "string" ||
+        !/^\d{1,12}$/u.test(order.orderNumber))) ||
+    !isFoodOrderStatus(order.status) ||
+    !text(order.restaurantName) ||
+    !text(order.deliveryAddress) ||
+    !amount(order.totalAmd) ||
+    !text(order.updatedAt) ||
+    (order.createdAt !== undefined &&
+      (typeof order.createdAt !== "string" ||
+        !Number.isFinite(Date.parse(order.createdAt)))) ||
+    (order.etaAt !== undefined &&
+      (typeof order.etaAt !== "string" ||
+        !Number.isFinite(Date.parse(order.etaAt)))) ||
+    (order.routeProgress !== undefined &&
+      (typeof order.routeProgress !== "number" ||
+        !Number.isFinite(order.routeProgress) ||
+        order.routeProgress < 0 ||
+        order.routeProgress > 1)) ||
+    (order.courierPhone !== undefined &&
+      (typeof order.courierPhone !== "string" ||
+        !/^\+[1-9]\d{6,14}$/.test(order.courierPhone))) ||
+    (order.merchantPhone !== undefined &&
+      (typeof order.merchantPhone !== "string" ||
+        !/^\+[1-9]\d{6,14}$/.test(order.merchantPhone))) ||
+    (order.courierHeadingDeg !== undefined &&
+      (typeof order.courierHeadingDeg !== "number" ||
+        !Number.isFinite(order.courierHeadingDeg) ||
+        order.courierHeadingDeg < 0 ||
+        order.courierHeadingDeg > 360))
+    ||
+    (order.trackingMessage !== undefined &&
+      typeof order.trackingMessage !== "string") ||
+    (order.trackingStage !== undefined &&
+      (typeof order.trackingStage !== "number" ||
+        !Number.isInteger(order.trackingStage) ||
+        order.trackingStage < 0 ||
+        order.trackingStage > 5)) ||
+    (order.pendingRefundAmd !== undefined &&
+      !amount(order.pendingRefundAmd))
+  ) {
+    throw new Error("Food service returned an invalid order.");
+  }
+  return {
+    id: order.id,
+    ...(typeof order.orderNumber === "string"
+      ? { orderNumber: order.orderNumber }
+      : {}),
+    status: order.status,
+    ...(typeof order.isOnHold === "boolean"
+      ? { isOnHold: order.isOnHold }
+      : {}),
+    ...(typeof order.notes === "string" ? { notes: order.notes } : {}),
+    ...(typeof order.createdAt === "string"
+      ? { createdAt: order.createdAt }
+      : {}),
+    restaurantName: order.restaurantName,
+    ...(typeof order.merchantPhone === "string" &&
+    /^\+[1-9]\d{6,14}$/u.test(order.merchantPhone)
+      ? { merchantPhone: order.merchantPhone }
+      : {}),
+    ...(typeof order.merchantImageUrl === "string"
+      ? { merchantImageUrl: order.merchantImageUrl }
+      : {}),
+    ...(storeCategory ? { storeCategory } : {}),
+    ...(serviceType ? { serviceType } : {}),
+    deliveryAddress: order.deliveryAddress,
+    totalAmd: order.totalAmd,
+    updatedAt: order.updatedAt,
+    ...(typeof order.trackingMessage === "string"
+      ? { trackingMessage: order.trackingMessage }
+      : {}),
+    ...(typeof order.etaAt === "string" ? { etaAt: order.etaAt } : {}),
+    ...(typeof order.routeProgress === "number"
+      ? { routeProgress: order.routeProgress }
+      : {}),
+    ...(typeof order.courierPhone === "string"
+      ? { courierPhone: order.courierPhone }
+      : {}),
+    ...(courierProfile ? { courierProfile } : {}),
+    ...(typeof order.courierHeadingDeg === "number"
+      ? { courierHeadingDeg: order.courierHeadingDeg }
+      : {}),
+    ...(isCoordinate(order.pickupLocation)
+      ? { pickupLocation: order.pickupLocation }
+      : {}),
+    ...(isCoordinate(order.dropoffLocation)
+      ? { dropoffLocation: order.dropoffLocation }
+      : {}),
+    ...(isCoordinate(order.courierLocation)
+      ? { courierLocation: order.courierLocation }
+      : {}),
+    ...(typeof order.trackingStage === "number"
+      ? { trackingStage: order.trackingStage }
+      : {}),
+    ...(Array.isArray(order.receiptLines)
+      ? { receiptLines: parseReceiptLines(order.receiptLines) }
+      : {}),
+    ...(typeof order.pendingRefundAmd === "number"
+      ? { pendingRefundAmd: order.pendingRefundAmd }
+      : {}),
+    ...(fiscalReceipt ? { fiscalReceipt } : {}),
+    ...(Array.isArray(order.items) ? { items: parseOrderItems(order.items) } : {}),
+  };
+}
+
+function parseFiscalReceipt(value: unknown): FiscalReceiptSummary {
+  const receipt = record(value, "digital fiscal summary");
+  const payload = record(receipt.payload, "digital fiscal summary payload");
+  if (
+    (receipt.kind !== "CASH_SUMMARY" && receipt.kind !== "ELECTRONIC_RECEIPT") ||
+    !text(receipt.receiptReference) ||
+    receipt.currency !== "AMD" ||
+    typeof receipt.issuedAt !== "string" ||
+    !Number.isFinite(Date.parse(receipt.issuedAt)) ||
+    receipt.externalProvider !== "INTERNAL_SUMMARY" ||
+    !amount(receipt.platformCommissionAmd) ||
+    !amount(receipt.stateDutyBaseAmd) ||
+    !amount(receipt.stateDutyFeeAmd) ||
+    typeof payload.notice !== "string"
+  ) {
+    throw new Error("Food service returned an invalid digital fiscal summary.");
+  }
+  return {
+    kind: receipt.kind,
+    receiptReference: receipt.receiptReference,
+    currency: "AMD",
+    issuedAt: receipt.issuedAt,
+    externalProvider: "INTERNAL_SUMMARY",
+    platformCommissionAmd: receipt.platformCommissionAmd,
+    stateDutyBaseAmd: receipt.stateDutyBaseAmd,
+    stateDutyFeeAmd: receipt.stateDutyFeeAmd,
+    notice: payload.notice,
+  };
+}
+
+function isCoordinate(value: unknown): value is DynamicGeoPoint {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "lat" in value &&
+    "lng" in value &&
+    typeof value.lat === "number" &&
+    Number.isFinite(value.lat) &&
+    value.lat >= -90 &&
+    value.lat <= 90 &&
+    typeof value.lng === "number" &&
+    Number.isFinite(value.lng) &&
+    value.lng >= -180 &&
+    value.lng <= 180
+  );
+}
+
+function parseOrderItems(values: unknown[]): FoodOrderItem[] {
+  return values.flatMap((value) => {
+    if (
+    typeof value !== "object" ||
+    value === null ||
+    !("name" in value) ||
+    typeof value.name !== "string" ||
+    !("quantity" in value) ||
+    typeof value.quantity !== "number" ||
+    !Number.isInteger(value.quantity) ||
+    value.quantity < 1 ||
+    !("unitPriceAmd" in value) ||
+    typeof value.unitPriceAmd !== "number" ||
+    !amount(value.unitPriceAmd) ||
+    ("availability" in value &&
+      value.availability !== "AVAILABLE" &&
+      value.availability !== "OUT_OF_STOCK")
+    ) {
+      return [];
+    }
+    return [{
+      ...("id" in value && typeof value.id === "string"
+        ? { id: value.id }
+        : {}),
+      name: value.name,
+      quantity: value.quantity,
+      unitPriceAmd: value.unitPriceAmd,
+      ...("availability" in value &&
+      (value.availability === "AVAILABLE" ||
+        value.availability === "OUT_OF_STOCK")
+        ? { availability: value.availability }
+        : {}),
+    }];
+  });
+}
+
+export async function placeFoodOrder(input: {
+  restaurantId: string;
+  quoteId: string;
+  deliveryLocation: DynamicGeoPoint;
+  deliveryAddress: string;
+  items: FoodOrderLine[];
+  language: AppLanguage;
+  vonixCoinsToRedeem?: number;
+  specialInstructions?: string;
+}): Promise<FoodOrder> {
+  if (!input.items.length || !text(input.deliveryAddress)) {
+    throw new Error("Choose menu items and a delivery address first.");
+  }
+  return parseOrder(
+    await api.post<unknown>("/food/orders", {
+      restaurantId: input.restaurantId,
+      quoteId: input.quoteId,
+      deliveryLocation: coordinate(input.deliveryLocation),
+      deliveryAddress: input.deliveryAddress,
+      languageCode: input.language,
+      vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
+      items: input.items,
+      ...(input.specialInstructions
+        ? { specialInstructions: input.specialInstructions }
+        : {}),
+    }, {
+      headers: { "X-Idempotency-Key": input.quoteId },
+    }),
+  );
+}
+
+export async function getFoodCheckoutQuote(input: {
+  restaurantId: string;
+  deliveryLocation: DynamicGeoPoint;
+  deliveryAddress: string;
+  items: FoodOrderLine[];
+  language: AppLanguage;
+  vonixCoinsToRedeem?: number;
+  signal?: AbortSignal;
+}): Promise<FoodCheckoutQuote> {
+  if (!input.items.length || !text(input.deliveryAddress)) {
+    throw new Error("Choose menu items and a delivery address first.");
+  }
+  const result = record(
+    await api.post<unknown>("/food/orders/quote", {
+      restaurantId: input.restaurantId,
+      deliveryLocation: coordinate(input.deliveryLocation),
+      deliveryAddress: input.deliveryAddress,
+      languageCode: input.language,
+      vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
+      items: input.items,
+    }, { signal: input.signal }),
+    "checkout quote",
+  );
+  const receivedAtMs = Date.now();
+  const surge = record(result.surge, "delivery surge breakdown");
+  const unroundedTotalAmd =
+    typeof result.itemSubtotalAmd === "number" &&
+    typeof result.deliveryFeeAmd === "number" &&
+    typeof result.serviceFeeAmd === "number"
+      ? result.itemSubtotalAmd + result.deliveryFeeAmd + result.serviceFeeAmd
+      : Number.NaN;
+  const coinRedemptionAmd = result.coinRedemptionAmd;
+  const maxCoinRedemptionAmd = result.maxCoinRedemptionAmd;
+  const welcomeDiscountAmd = result.welcomeDiscountAmd ?? 0;
+  if (
+    !text(result.quoteId) ||
+    !amount(result.itemSubtotalAmd) ||
+    !amount(result.deliveryFeeAmd) ||
+    !amount(result.deliveryDistanceMeters) ||
+    !amount(result.serviceFeeAmd) ||
+    !amount(result.totalAmd) ||
+    !amount(coinRedemptionAmd) ||
+    !amount(maxCoinRedemptionAmd) ||
+    !amount(welcomeDiscountAmd) ||
+    welcomeDiscountAmd > 1_000 ||
+    welcomeDiscountAmd > Math.floor(unroundedTotalAmd / 2) ||
+    coinRedemptionAmd > maxCoinRedemptionAmd ||
+    coinRedemptionAmd > Math.floor(result.itemSubtotalAmd / 2) ||
+    !text(result.expiresAt) ||
+    !Number.isFinite(Date.parse(result.expiresAt)) ||
+    typeof result.expiresInSeconds !== "number" ||
+    !Number.isFinite(result.expiresInSeconds) ||
+    result.expiresInSeconds <= 0 ||
+    result.expiresInSeconds > 5 * 60 ||
+    !Number.isSafeInteger(unroundedTotalAmd) ||
+    result.totalAmd !==
+      Math.round(unroundedTotalAmd / 100) * 100 -
+        coinRedemptionAmd -
+        welcomeDiscountAmd ||
+    !amount(surge.baseFeeAmd) ||
+    !text(surge.zone) ||
+    !text(surge.weatherCondition) ||
+    !amount(surge.weatherSurchargeAmd) ||
+    typeof surge.demandMultiplier !== "number" ||
+    !Number.isFinite(surge.demandMultiplier) ||
+    surge.demandMultiplier < 1 ||
+    surge.demandMultiplier > 2.2 ||
+    typeof surge.totalMultiplier !== "number" ||
+    !Number.isFinite(surge.totalMultiplier) ||
+    surge.totalMultiplier < 1 ||
+    surge.totalMultiplier > 2.2
+  ) {
+    throw new Error("Food service returned an invalid or expired checkout quote.");
+  }
+  return {
+    quoteId: result.quoteId,
+    itemSubtotalAmd: result.itemSubtotalAmd,
+    deliveryFeeAmd: result.deliveryFeeAmd,
+    deliveryDistanceMeters: result.deliveryDistanceMeters,
+    surge: {
+      zone: surge.zone,
+      baseFeeAmd: surge.baseFeeAmd,
+      weatherCondition: surge.weatherCondition,
+      weatherSurchargeAmd: surge.weatherSurchargeAmd,
+      demandMultiplier: surge.demandMultiplier,
+      totalMultiplier: surge.totalMultiplier,
+    },
+    serviceFeeAmd: result.serviceFeeAmd,
+    totalAmd: result.totalAmd,
+    coinRedemptionAmd,
+    maxCoinRedemptionAmd,
+    welcomeDiscountAmd,
+    expiresAt: result.expiresAt,
+    expiresInSeconds: result.expiresInSeconds,
+    receivedAtMs,
+  };
+}
+
+export function isFoodCheckoutQuoteExpired(
+  quote: FoodCheckoutQuote,
+  nowMs = Date.now(),
+): boolean {
+  return nowMs - quote.receivedAtMs >= quote.expiresInSeconds * 1_000;
+}
+
+export async function getFoodOrder(
+  orderId: string,
+  signal?: AbortSignal,
+): Promise<FoodOrder> {
+  return parseOrder(
+    await api.get<unknown>(`/food/orders/${encodeURIComponent(orderId)}`, { signal }),
+  );
+}
+
+export async function cancelFoodOrder(orderId: string): Promise<FoodOrder> {
+  const result = record(
+    await api.post<unknown>(
+      `/orders/${encodeURIComponent(orderId)}/cancel`,
+      {},
+    ),
+    "order cancellation",
+  );
+  if (result.status !== "CANCELLED") {
+    throw new Error("Food service did not confirm the order cancellation.");
+  }
+  return getFoodOrder(orderId);
+}
+
+export async function getFoodOrderCancellationPreview(
+  orderId: string,
+): Promise<{ cancellationFeeAmd: number }> {
+  const result = record(
+    await api.get<unknown>(
+      `/orders/${encodeURIComponent(orderId)}/cancellation-preview`,
+    ),
+    "order cancellation preview",
+  );
+  if (!amount(result.cancellationFeeAmd)) {
+    throw new Error("Food service returned an invalid cancellation fee.");
+  }
+  return { cancellationFeeAmd: result.cancellationFeeAmd };
+}
+
+export function foodOrderStatusFromApi(
+  value: unknown,
+  storeStatus?: unknown,
+): FoodOrderStatus {
+  switch (value) {
+    case "REQUESTED":
+      if (storeStatus === "ACCEPTED") return "confirmed";
+      if (storeStatus === "PREPARING" || storeStatus === "READY_FOR_PICKUP") {
+        return "preparing";
+      }
+      return "placed";
+    case "ACCEPTED":
+    case "DRIVER_EN_ROUTE":
+    case "ARRIVED_AT_PICKUP":
+      return "confirmed";
+    case "PREPARING":
+    case "READY_FOR_PICKUP":
+      return "preparing";
+    case "READY_FOR_DELIVERY":
+    case "PICKED_UP":
+      return "picked_up";
+    case "IN_TRANSIT":
+      return "delivering";
+    case "DELIVERED":
+    case "COMPLETED":
+      return "delivered";
+    case "CANCELLED":
+      return "cancelled";
+    default:
+      throw new Error("Food order history returned an unsupported order status.");
+  }
+}
+
+export async function getCustomerFoodOrderHistory(): Promise<FoodOrder[]> {
+  const response = record(
+    await api.get<unknown>("/orders/history?limit=50"),
+    "order history",
+  );
+  if (!Array.isArray(response.orders)) {
+    throw new Error("Food service returned invalid order history.");
+  }
+  return response.orders.flatMap((value) => {
+    const order = record(value, "order history item");
+    if (
+      typeof order.id !== "string" ||
+      typeof order.type !== "string" ||
+      ![
+        "FOOD_DELIVERY",
+        "GROCERY_PICKUP",
+        "PHARMA_PRESCRIPTION",
+        "RIDE",
+        "EXPRESS_MOPED",
+        "CARGO",
+      ].includes(order.type) ||
+      typeof order.pickupLabel !== "string" ||
+      typeof order.dropoffLabel !== "string" ||
+      !amount(order.fareAmd) ||
+      typeof order.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(order.createdAt))
+    ) {
+      return [];
+    }
+    const merchant = order.merchant === null
+      ? null
+      : record(order.merchant, "merchant order summary");
+    const merchantCategory =
+      merchant?.category === "FOOD"
+        ? "restaurant"
+        : merchant?.category === "GROCERY"
+          ? "grocery"
+        : merchant?.category === "PHARMACY"
+          ? "pharmacy"
+          : merchant?.category === "BEAUTY"
+            ? "beauty"
+            : merchant?.category === "SHOP"
+              ? "shop"
+              : undefined;
+    const updatedAt =
+      typeof order.updatedAt === "string" ? order.updatedAt : order.createdAt;
+    if (!Number.isFinite(Date.parse(updatedAt))) {
+      return [];
+    }
+    return [{
+      id: order.id,
+      ...(typeof order.orderNumber === "string"
+        ? { orderNumber: order.orderNumber }
+        : {}),
+      ...(typeof order.isOnHold === "boolean"
+        ? { isOnHold: order.isOnHold }
+        : {}),
+      ...(typeof order.notes === "string" ? { notes: order.notes } : {}),
+      createdAt: order.createdAt,
+      status: foodOrderStatusFromApi(order.status, order.storeStatus),
+      restaurantName: typeof merchant?.businessName === "string"
+        ? merchant.businessName
+        : order.pickupLabel,
+      ...(order.type === "RIDE"
+        ? { serviceType: "taxi" }
+        : order.type === "EXPRESS_MOPED"
+          ? { serviceType: "moped" }
+          : order.type === "CARGO"
+            ? { serviceType: "cargo" }
+            : {}),
+      ...(merchantCategory ? { storeCategory: merchantCategory } : {}),
+      ...(typeof order.merchantPhone === "string" &&
+      /^\+[1-9]\d{6,14}$/u.test(order.merchantPhone)
+        ? { merchantPhone: order.merchantPhone }
+        : {}),
+      ...(typeof order.merchantImageUrl === "string"
+        ? { merchantImageUrl: order.merchantImageUrl }
+        : {}),
+      deliveryAddress: order.dropoffLabel,
+      totalAmd: order.fareAmd,
+      updatedAt,
+      ...(isCoordinate(order.pickupLocation)
+        ? { pickupLocation: order.pickupLocation }
+        : {}),
+      ...(isCoordinate(order.dropoffLocation)
+        ? { dropoffLocation: order.dropoffLocation }
+        : {}),
+      ...(isCoordinate(order.courierLocation)
+        ? { courierLocation: order.courierLocation }
+        : {}),
+      ...(typeof order.trackingStage === "number"
+        ? { trackingStage: order.trackingStage }
+        : {}),
+      ...(order.pricingReceipt !== undefined
+        ? { receiptLines: parseReceiptLines(order.pricingReceipt) }
+        : {}),
+      ...(typeof order.pendingRefundAmd === "number"
+        ? { pendingRefundAmd: order.pendingRefundAmd }
+        : {}),
+      ...(order.courierProfile !== undefined
+        ? { courierProfile: parseCourierProfile(order.courierProfile) }
+        : {}),
+      ...(Array.isArray(order.items) ? { items: parseOrderItems(order.items) } : {}),
+    }];
+  });
+}

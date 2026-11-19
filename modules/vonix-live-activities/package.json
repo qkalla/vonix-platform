@@ -1,0 +1,11 @@
+{
+  "name": "vonix-live-activities",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.ts",
+  "expo": {
+    "modules": [
+      "VonixLiveActivitiesModule"
+    ]
+  }
+}

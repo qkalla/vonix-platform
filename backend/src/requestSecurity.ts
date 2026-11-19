@@ -1,0 +1,187 @@
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { env } from "./config.js";
+import { ApiError } from "./errors.js";
+import { getInstallIdFromRequest } from "./installIdentity.js";
+import { redis } from "./redis.js";
+
+const BURST_WINDOW_SECONDS = 10;
+const BLOCK_TTL_SECONDS = 15 * 60;
+const NONCE_TTL_SECONDS = 10 * 60;
+const SIGNATURE_SKEW_SECONDS = 300;
+
+const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
+
+const SIGNED_PATH = /^\/(?:api\/)?v1\/(?:auth\/(?:login|otp\/|whatsapp\/|partner\/login)|admin\/staff(?:\/|$)|admin\/support\/tickets\/[^/]+\/resolve|admin\/finance)/;
+const POW_PATH = /^\/(?:api\/)?v1\/(?:auth\/(?:login|otp\/request|otp\/send|partner\/login)|partner\/auth)/;
+
+export function isSignedPath(method: string, url: string): boolean {
+  return method !== "GET" && method !== "HEAD" && SIGNED_PATH.test(url.split("?")[0] ?? "");
+}
+
+export function isPowPath(method: string, url: string): boolean {
+  return method === "POST" && POW_PATH.test(url.split("?")[0] ?? "");
+}
+
+/* ---------- Behavioral burst detection & IP blacklist ---------- */
+
+export async function assertNotBlocked(request: FastifyRequest): Promise<void> {
+  const path = request.url.split("?")[0] ?? "/";
+  if (STAFF_PATH.test(path)) return;
+  const blocked = await redis.get(`blocked:ip:${request.ip}`);
+  if (blocked) {
+    throw new ApiError(429, "IP_BLOCKED", "Too many suspicious requests. Try again later.");
+  }
+}
+
+const STAFF_PATH = /^\/(?:api\/)?(?:v1\/)?(?:admin|partner)(?:\/|$)/;
+
+export async function recordRequestVelocity(request: FastifyRequest): Promise<void> {
+  const path = request.url.split("?")[0] ?? "/";
+  const isStaffPath = STAFF_PATH.test(path);
+  const limit = isStaffPath ? env.STAFF_BURST_LIMIT_PER_10S : env.BURST_LIMIT_PER_10S;
+  const key = `burst:ip:${isStaffPath ? "staff:" : ""}${request.ip}`;
+  const count = await redis.incr(key);
+  if (count === 1) await redis.expire(key, BURST_WINDOW_SECONDS);
+  if (count > limit) {
+    await redis.set(`blocked:ip:${request.ip}`, "1", "EX", BLOCK_TTL_SECONDS);
+    await redis.del(key);
+    throw new ApiError(429, "IP_BLOCKED", "Too many suspicious requests. Try again later.");
+  }
+}
+
+/* ---------- HMAC request signatures & replay defense ---------- */
+
+function signingKey(installId: string | null): Buffer {
+  return createHash("sha256")
+    .update(`vonix-req-sig:v1:${installId ?? "anonymous"}`)
+    .digest();
+}
+
+function expectedSignature(
+  request: FastifyRequest,
+  installId: string | null,
+): string {
+  const timestamp = request.headers["x-vonix-timestamp"] as string;
+  const nonce = request.headers["x-vonix-nonce"] as string;
+  const path = request.url.split("?")[0] ?? "/";
+  const bodyHash = sha256Hex(
+    request.body === undefined ? "" : JSON.stringify(request.body),
+  );
+  const payload = `${timestamp}.${nonce}.${request.method.toUpperCase()}.${path}.${bodyHash}`;
+  return createHmac("sha256", signingKey(installId)).update(payload).digest("hex");
+}
+
+export async function verifyRequestSignature(request: FastifyRequest): Promise<void> {
+  const timestampRaw = request.headers["x-vonix-timestamp"];
+  const nonce = request.headers["x-vonix-nonce"];
+  const signature = request.headers["x-vonix-signature"];
+  if (
+    typeof timestampRaw !== "string" ||
+    typeof nonce !== "string" ||
+    typeof signature !== "string"
+  ) {
+    throw new ApiError(401, "SIGNATURE_REQUIRED", "A valid request signature is required.");
+  }
+  const timestamp = Number(timestampRaw);
+  if (!Number.isFinite(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > SIGNATURE_SKEW_SECONDS) {
+    throw new ApiError(401, "SIGNATURE_EXPIRED", "The request signature has expired.");
+  }
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(nonce)) {
+    throw new ApiError(400, "INVALID_NONCE", "The request nonce is invalid.");
+  }
+  const installId = (() => {
+    try {
+      return getInstallIdFromRequest(request);
+    } catch {
+      return null;
+    }
+  })();
+  const expected = expectedSignature(request, installId);
+  const provided = Buffer.from(signature, "hex");
+  const expectedBuf = Buffer.from(expected, "hex");
+  if (provided.length !== expectedBuf.length || !timingSafeEqual(provided, expectedBuf)) {
+    await recordSecurityStrike(request.ip);
+    throw new ApiError(401, "INVALID_SIGNATURE", "The request signature is invalid.");
+  }
+  const nonceKey = `sig:nonce:${sha256Hex(`${installId ?? "anon"}:${nonce}`)}`;
+  const fresh = await redis.set(nonceKey, "1", "EX", NONCE_TTL_SECONDS, "NX");
+  if (!fresh) {
+    await recordSecurityStrike(request.ip);
+    throw new ApiError(409, "REPLAY_DETECTED", "This request has already been processed.");
+  }
+}
+
+/* ---------- Honey-pot strike tracking ---------- */
+
+const STRIKE_WINDOW_SECONDS = 10 * 60;
+const STRIKE_TRIP_THRESHOLD = 3;
+
+export class HoneypotDecoy extends Error {
+  constructor() {
+    super("Honeypot decoy response served.");
+    this.name = "HoneypotDecoy";
+  }
+}
+
+export async function isHoneypotTripped(ip: string): Promise<boolean> {
+  return Boolean(await redis.get(`honeypot:tripped:${ip}`));
+}
+
+export async function recordSecurityStrike(ip: string): Promise<void> {
+  const strikesKey = `honeypot:strikes:${ip}`;
+  const strikes = await redis.incr(strikesKey);
+  if (strikes === 1) await redis.expire(strikesKey, STRIKE_WINDOW_SECONDS);
+  if (strikes >= STRIKE_TRIP_THRESHOLD) {
+    await redis.set(`honeypot:tripped:${ip}`, "1", "EX", STRIKE_WINDOW_SECONDS);
+  }
+}
+
+export function randomDecoyPayload(): Record<string, unknown> {
+  const fields = ["session", "route", "token", "nonce", "vector", "seed"];
+  const pick = () => fields[Math.floor(Math.random() * fields.length)] ?? "data";
+  const out: Record<string, unknown> = {};
+  out[pick()] = randomBytes(24).toString("base64");
+  out[pick()] = Math.random().toString(36).slice(2);
+  out[pick()] = Date.now() + Math.floor(Math.random() * 1e6);
+  return out;
+}
+
+/* ---------- Proof-of-Work challenge ---------- */
+
+const powChallengeSchema = z.object({
+  challengeId: z.string().min(8).max(64),
+  prefix: z.string().min(8).max(64),
+  difficulty: z.number().int().min(1).max(8),
+});
+
+export async function securityRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/pow-challenge", async () => {
+    const challengeId = randomUUID();
+    const prefix = randomBytes(16).toString("hex");
+    const payload = { challengeId, prefix, difficulty: env.POW_DIFFICULTY };
+    await redis.set(`pow:${challengeId}`, JSON.stringify(payload), "EX", 300);
+    return payload;
+  });
+}
+
+export async function verifyPowHeader(request: FastifyRequest): Promise<void> {
+  const header = request.headers["x-vonix-pow"];
+  if (typeof header !== "string") {
+    throw new ApiError(403, "POW_REQUIRED", "A proof-of-work solution is required.");
+  }
+  const [challengeId, solution, extra] = header.split(".");
+  if (!challengeId || !solution || extra || !/^[0-9a-z]{1,32}$/i.test(solution)) {
+    throw new ApiError(400, "INVALID_POW", "The proof-of-work header is malformed.");
+  }
+  const raw = await redis.getdel(`pow:${challengeId}`);
+  if (!raw) {
+    throw new ApiError(403, "POW_EXPIRED", "The proof-of-work challenge is invalid or expired.");
+  }
+  const challenge = powChallengeSchema.parse(JSON.parse(raw));
+  const hash = sha256Hex(`${challenge.prefix}${solution.toLowerCase()}`);
+  if (!hash.startsWith("0".repeat(challenge.difficulty))) {
+    throw new ApiError(403, "POW_INVALID", "The proof-of-work solution is incorrect.");
+  }
+}

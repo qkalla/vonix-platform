@@ -1,0 +1,201 @@
+name: vonix-ha
+
+# Vonix dual-node active-standby stack:
+#   nginx LB -> app-a / app-b (stateless, either can serve all traffic)
+#   apps -> pgbouncer -> postgres-primary (hot standby: postgres-standby)
+#   apps -> redis-sentinel x3 -> redis-master (replica: redis-replica)
+#
+# Copy .env.example to .env and fill in secrets before `docker compose up`.
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/vonix-lb.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - app-a
+      - app-b
+    networks: [edge, backend]
+
+  app-a:
+    &app
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    restart: always
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4000
+      TRUST_PROXY: "true"
+      DATABASE_URL: postgresql://vonix:${POSTGRES_PASSWORD}@pgbouncer:6432/vonix
+      REDIS_SENTINEL_HOSTS: redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      REDIS_SENTINEL_NAME: ${REDIS_SENTINEL_NAME:-vonix-master}
+      REDIS_SENTINEL_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS in .env}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
+      REFRESH_TOKEN_TTL_SECONDS: ${REFRESH_TOKEN_TTL_SECONDS:-2592000}
+      COOKIE_SECURE: "true"
+      CLOUDFLARE_TURNSTILE_SITE_KEY: ${CLOUDFLARE_TURNSTILE_SITE_KEY:-}
+      CLOUDFLARE_TURNSTILE_SECRET_KEY: ${CLOUDFLARE_TURNSTILE_SECRET_KEY:-}
+      DEVICE_ATTEST_MASTER_SECRET: ${DEVICE_ATTEST_MASTER_SECRET:-}
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
+      TRAFFIC_PROVIDER_URL: ${TRAFFIC_PROVIDER_URL:-}
+      TRAFFIC_API_KEY: ${TRAFFIC_API_KEY:-}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "fetch('http://127.0.0.1:4000/health/ready')
+          .then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+    networks: [backend]
+
+  app-b:
+    <<: *app
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.24.1-p0
+    restart: always
+    volumes:
+      - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    environment:
+      DB_USER: vonix
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: postgres-primary
+      DB_PORT: 5432
+      DB_NAME: vonix
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 1000
+      DEFAULT_POOL_SIZE: 25
+      MIN_POOL_SIZE: 5
+      RESERVE_POOL_SIZE: 5
+      SERVER_RESET_QUERY: DISCARD ALL
+      QUERY_TIMEOUT: 20
+      SERVER_CHECK_DELAY: 10
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    networks: [backend]
+
+  postgres-primary:
+    image: postgis/postgis:15-3.5
+    restart: always
+    environment:
+      POSTGRES_DB: vonix
+      POSTGRES_USER: vonix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Set REPLICATION_PASSWORD in .env}
+    command: >
+      postgres
+      -c wal_level=replica
+      -c max_wal_senders=10
+      -c max_replication_slots=10
+      -c hot_standby=on
+      -c statement_timeout=15000
+      -c idle_in_transaction_session_timeout=30000
+      -c hba_file=/etc/postgresql/pg_hba.conf
+    volumes:
+      - pg_primary:/var/lib/postgresql/data
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/001-replication.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vonix -d vonix"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [backend]
+
+  postgres-standby:
+    image: postgis/postgis:15-3.5
+    restart: always
+    environment:
+      PGUSER: vonix
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    entrypoint: ["/bin/bash", "/standby-entrypoint.sh"]
+    volumes:
+      - pg_standby:/var/lib/postgresql/data
+      - ./postgres/standby-entrypoint.sh:/standby-entrypoint.sh:ro
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    networks: [backend]
+
+  redis-master:
+    image: redis:7-alpine
+    restart: always
+    command: >
+      redis-server --appendonly yes
+      --requirepass ${REDIS_PASSWORD}
+      --masterauth ${REDIS_PASSWORD}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    volumes:
+      - redis_master:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+  redis-replica:
+    image: redis:7-alpine
+    restart: always
+    command: >
+      redis-server --appendonly yes
+      --requirepass ${REDIS_PASSWORD}
+      --masterauth ${REDIS_PASSWORD}
+      --replicaof redis-master 6379
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - redis_replica:/data
+    depends_on:
+      - redis-master
+    networks: [backend]
+
+  redis-sentinel-1: &sentinel
+    image: redis:7-alpine
+    restart: always
+    entrypoint: ["/bin/sh", "/sentinel-entrypoint.sh"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      SENTINEL_QUORUM: "2"
+    volumes:
+      - ./redis/sentinel-entrypoint.sh:/sentinel-entrypoint.sh:ro
+    depends_on:
+      - redis-master
+    networks: [backend]
+
+  redis-sentinel-2:
+    <<: *sentinel
+
+  redis-sentinel-3:
+    <<: *sentinel
+
+volumes:
+  pg_primary:
+  pg_standby:
+  redis_master:
+  redis_replica:
+
+networks:
+  edge: {}
+  backend:
+    internal: true
