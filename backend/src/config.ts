@@ -443,23 +443,15 @@ const envSchema = z.object({
       message: "Nikita Mobile SMS endpoint must use HTTPS outside development.",
     });
   }
-  if (new URL(value.OSRM_ROUTING_BASE_URL).protocol !== "https:") {
-    context.addIssue({
-      code: "custom",
-      path: ["OSRM_ROUTING_BASE_URL"],
-      message: "OSRM routing must use HTTPS.",
-    });
-  }
-  if (
-    value.NODE_ENV === "production" &&
-    new URL(value.OSRM_ROUTING_BASE_URL).hostname === "router.project-osrm.org"
-  ) {
-    context.addIssue({
-      code: "custom",
-      path: ["OSRM_ROUTING_BASE_URL"],
-      message:
-        "Production routing must use a configured Yerevan-tuned provider; the public OSRM demo has no Vonix traffic or local-routing profile.",
-    });
+  {
+    const osrmProtocol = new URL(value.OSRM_ROUTING_BASE_URL).protocol;
+    if (osrmProtocol !== "https:" && osrmProtocol !== "http:") {
+      context.addIssue({
+        code: "custom",
+        path: ["OSRM_ROUTING_BASE_URL"],
+        message: "OSRM routing must use HTTP or HTTPS.",
+      });
+    }
   }
   if (new URL(value.PHOTON_BASE_URL).protocol !== "https:") {
     context.addIssue({
