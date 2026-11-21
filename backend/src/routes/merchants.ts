@@ -15,6 +15,7 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
+import type { ServerResponse } from "node:http";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
@@ -26,8 +27,10 @@ import {
   dispatchAttemptedDriversKey,
   dispatchOfferKey,
   dispatchSearchStartedAtKey,
+  ORDER_STATUS_EVENTS_CHANNEL,
   publishDriverOrderCreated,
   redis,
+  redisSubscriber,
   releaseDispatchOfferTarget,
   releaseMopedDispatchOffer,
 } from "../redis.js";
@@ -519,8 +522,125 @@ async function requireCurrentMerchantAgreement(
   return acceptance;
 }
 
+const MERCHANT_STREAM_HEARTBEAT_MS = 25_000;
+
+type MerchantStreamClient = {
+  raw: ServerResponse;
+  heartbeat: NodeJS.Timeout;
+};
+
+const merchantStreamClients = new Map<string, Set<MerchantStreamClient>>();
+const merchantIdByOrderId = new Map<string, string | null>();
+let merchantEventsSubscription: Promise<void> | null = null;
+
+function ensureMerchantEventsSubscription(): Promise<void> {
+  if (!merchantEventsSubscription) {
+    merchantEventsSubscription = (async () => {
+      await redisSubscriber.subscribe(ORDER_STATUS_EVENTS_CHANNEL);
+      redisSubscriber.on("message", (channel: string, raw: string) => {
+        if (channel === ORDER_STATUS_EVENTS_CHANNEL) {
+          void dispatchMerchantOrderEvent(raw);
+        }
+      });
+    })();
+  }
+  return merchantEventsSubscription;
+}
+
+async function merchantIdForOrder(orderId: string): Promise<string | null> {
+  if (merchantIdByOrderId.has(orderId)) {
+    return merchantIdByOrderId.get(orderId) ?? null;
+  }
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { merchantId: true },
+  });
+  const merchantId = order?.merchantId ?? null;
+  if (merchantIdByOrderId.size > 5_000) merchantIdByOrderId.clear();
+  merchantIdByOrderId.set(orderId, merchantId);
+  return merchantId;
+}
+
+async function dispatchMerchantOrderEvent(raw: string): Promise<void> {
+  if (!merchantStreamClients.size) return;
+  let payload: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null) return;
+    payload = parsed as Record<string, unknown>;
+  } catch {
+    return;
+  }
+  const orderId = typeof payload.orderId === "string" ? payload.orderId : null;
+  if (!orderId) return;
+  let merchantId =
+    typeof payload.merchantId === "string" ? payload.merchantId : null;
+  if (!merchantId) merchantId = await merchantIdForOrder(orderId);
+  if (!merchantId) return;
+  const clients = merchantStreamClients.get(merchantId);
+  if (!clients?.size) return;
+  const message = `data: ${JSON.stringify({ type: "order.status", ...payload })}\n\n`;
+  for (const client of clients) {
+    try {
+      client.raw.write(message);
+    } catch {
+      clients.delete(client);
+    }
+  }
+}
+
 export async function merchantRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("preHandler", app.authenticate);
+
+  app.get("/events", async (request, reply) => {
+    if (!request.user.roles.some((role) => merchantRoles.has(role))) {
+      throw new ApiError(403, "FORBIDDEN", "Merchant access is required.");
+    }
+    const account = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { merchantProfile: { select: { id: true } } },
+    });
+    const merchantId = account?.merchantProfile?.id;
+    if (!merchantId) {
+      throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant profile not found.");
+    }
+    await ensureMerchantEventsSubscription();
+    reply.raw.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    const client: MerchantStreamClient = {
+      raw: reply.raw,
+      heartbeat: setInterval(() => {
+        try {
+          reply.raw.write(`: ping ${Date.now()}\n\n`);
+        } catch {
+          /* socket closed */
+        }
+      }, MERCHANT_STREAM_HEARTBEAT_MS),
+    };
+    client.heartbeat.unref?.();
+    let clients = merchantStreamClients.get(merchantId);
+    if (!clients) {
+      clients = new Set();
+      merchantStreamClients.set(merchantId, clients);
+    }
+    clients.add(client);
+    const cleanup = () => {
+      clearInterval(client.heartbeat);
+      clients?.delete(client);
+      if (clients && !clients.size) {
+        merchantStreamClients.delete(merchantId);
+      }
+    };
+    request.raw.on("close", cleanup);
+    reply.raw.on("close", cleanup);
+    reply.raw.on("error", cleanup);
+    reply.raw.write(`data: ${JSON.stringify({ type: "merchant.ready" })}\n\n`);
+    return reply;
+  });
 
   app.post("/verification/submit", async (request, reply) => {
     if (!request.user.roles.some((role) => merchantRoles.has(role))) {

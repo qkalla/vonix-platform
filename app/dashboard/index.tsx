@@ -35,6 +35,7 @@ import {
   getPartnerRole,
   type PartnerRole,
 } from "@/services/partnerOnboarding";
+import { useMerchantOrderEvents } from "@/hooks/useMerchantOrderEvents";
 
 const RETAIL_ROLES: readonly PartnerRole[] = ["retail_shop", "grocery_store"];
 const DASHBOARD_POLL_INTERVAL_MS = 10_000;
@@ -101,6 +102,20 @@ function RetailPartnerDashboard() {
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load]);
+
+  useMerchantOrderEvents(() => {
+    if (dashboardRequestInFlight.current) return;
+    dashboardRequestInFlight.current = true;
+    void fetchRestaurantDashboard()
+      .then((data) => {
+        setDashboard(data);
+        setError("");
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        dashboardRequestInFlight.current = false;
+      });
+  });
 
   useEffect(() => {
     if (!__DEV__) return;

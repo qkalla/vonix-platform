@@ -39,6 +39,7 @@ import {
 } from "@/services/restaurant";
 import { clearPartnerSession } from "@/services/partnerOnboarding";
 import { subscribeToOrderStatus } from "@/services/trackingSocket";
+import { useMerchantOrderEvents } from "@/hooks/useMerchantOrderEvents";
 import { useAppTheme } from "@/services/theme";
 import { playVonixOrderChime } from "@/services/orderChime";
 
@@ -125,6 +126,10 @@ export function RestaurantKitchenTerminal() {
       clearInterval(timer);
     };
   }, [playOrderChime]);
+
+  useMerchantOrderEvents(() => {
+    void load(true);
+  });
 
   useEffect(() => {
     if (!dashboard?.orders.length) return;

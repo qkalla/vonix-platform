@@ -607,6 +607,7 @@ export async function publishOrderStatus(
       status: true,
       isOnHold: true,
       driverProfileId: true,
+      merchantId: true,
       storeStatus: true,
       updatedAt: true,
       fareAmd: true,
@@ -654,6 +655,7 @@ export async function publishOrderStatus(
     status,
     isOnHold: order.isOnHold,
     driverProfileId: order.driverProfileId,
+    merchantId: order.merchantId,
     ...(order.storeStatus ? { storeStatus: order.storeStatus } : {}),
     ...(driverName ? { driverName } : {}),
     ...(order.driver?.vehicleType

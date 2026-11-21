@@ -18,6 +18,7 @@ import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { PartnerDashboardLinks } from "@/components/PartnerDashboardLinks";
 import { Theme } from "@/constants/Theme";
 import { useAppTheme } from "@/services/theme";
+import { useMerchantOrderEvents } from "@/hooks/useMerchantOrderEvents";
 import {
   fetchRestaurantDashboard,
   setRestaurantAvailability,
@@ -90,6 +91,16 @@ export function RestaurantDashboard() {
       active = false;
     };
   }, []);
+
+  const silentRefresh = useCallback(() => {
+    void fetchRestaurantDashboard()
+      .then(setDashboard)
+      .catch((cause: unknown) => {
+        console.error("Restaurant dashboard event refresh failed.", cause);
+      });
+  }, []);
+
+  useMerchantOrderEvents(silentRefresh);
 
   useEffect(() => {
     const interval = setInterval(() => {
