@@ -631,19 +631,19 @@ export default function Account() {
             />
           </TouchableOpacity>
         </Link>
-        {IS_BUSINESS_APP ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => router.push("/driver/dashboard")}
-            style={styles.driverPortal}
-          >
-            <View style={styles.driverPortalIcon}>
-              <Ionicons name="car-sport-outline" size={20} color={Theme.colors.blue} />
-            </View>
-            <Text style={styles.driverPortalTitle}>{t("account.driveWith")}</Text>
-            <Ionicons name="chevron-forward" size={18} color={Theme.colors.text} />
-          </TouchableOpacity>
-        ) : null}
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() => router.push((IS_BUSINESS_APP ? "/driver/dashboard" : "/driver") as never)}
+          style={styles.driverPortal}
+        >
+          <View style={styles.driverPortalIcon}>
+            <Ionicons name="car-sport-outline" size={20} color={Theme.colors.blue} />
+          </View>
+          <Text style={styles.driverPortalTitle}>
+            {IS_BUSINESS_APP ? t("account.driveWith") : t("account.earnWithVonix")}
+          </Text>
+          <Ionicons name="chevron-forward" size={18} color={Theme.colors.text} />
+        </TouchableOpacity>
 
         <View style={styles.sectionHeading}>
           <Text style={styles.sectionTitle}>{t("account.settings")}</Text>

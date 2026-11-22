@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
@@ -221,9 +222,21 @@ function DriverProfileContent() {
       ) : dashboard ? (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.identityCard}>
-            <View style={styles.avatar}>
-              <Ionicons name="person" size={27} color={Theme.colors.blue} />
-            </View>
+            <LinearGradient
+              colors={["#0066FF", "#0B0B0F"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.avatar}
+            >
+              <Text style={styles.avatarInitials}>
+                {dashboard.driver.name
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((part) => part[0]?.toUpperCase())
+                  .join("") || "V"}
+              </Text>
+            </LinearGradient>
             <Text style={styles.name}>{dashboard.driver.name}</Text>
             <Text style={styles.vehicle}>{dashboard.driver.vehicle}</Text>
             {dashboard.driver.rating !== undefined &&
@@ -446,8 +459,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 20,
-    backgroundColor: Theme.colors.blueSoft,
+    borderCurve: "continuous",
+    overflow: "hidden",
   },
+  avatarInitials: { color: "#FFFFFF", fontSize: 22, fontWeight: "900" },
   name: { color: Theme.colors.text, fontSize: 20, fontWeight: "800", marginTop: 13 },
   vehicle: { color: Theme.colors.muted, fontSize: 13, marginTop: 4 },
   rating: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 9 },

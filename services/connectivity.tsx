@@ -21,9 +21,13 @@ import { useLanguage } from "@/services/language";
 export type ConnectionState = "checking" | "online" | "offline";
 
 const CONNECTION_CHECK_INTERVAL_MS = 20_000;
-const CONNECTION_CHECK_TIMEOUT_MS = 5_000;
+const CONNECTION_CHECK_TIMEOUT_MS = 8_000;
+// Require consecutive failure signals before declaring offline so a single
+// cold-start, timeout or flaky request never shows a false "Offline mode".
+const OFFLINE_FAILURE_THRESHOLD = 2;
 
 let connectionState: ConnectionState = "checking";
+let consecutiveFailures = 0;
 let activeCheck: Promise<ConnectionState> | null = null;
 const listeners = new Set<(state: ConnectionState) => void>();
 
@@ -45,11 +49,15 @@ export function subscribeToConnectionState(
 }
 
 export function markServerAvailable(): void {
+  consecutiveFailures = 0;
   updateConnectionState("online");
 }
 
 export function markServerUnavailable(): void {
-  updateConnectionState("offline");
+  consecutiveFailures += 1;
+  if (consecutiveFailures >= OFFLINE_FAILURE_THRESHOLD) {
+    updateConnectionState("offline");
+  }
 }
 
 export class ServerUnavailableError extends Error {
@@ -77,18 +85,25 @@ export function checkServerConnection(): Promise<ConnectionState> {
     try {
       apiBaseUrl = getApiBaseUrl("Connection check");
     } catch {
-      updateConnectionState("offline");
+      markServerUnavailable();
       clearTimeout(timeout);
       return connectionState;
     }
     try {
-      const response = await fetch(`${apiBaseUrl}/health`, {
+      // /health/live is a pure liveness probe — /health also reports 503 when
+      // optional dependencies (DB/Redis) are briefly degraded, which must not
+      // be treated as the server being unreachable.
+      const response = await fetch(`${apiBaseUrl}/health/live`, {
         method: "GET",
         signal: controller.signal,
       });
-      updateConnectionState(response.ok ? "online" : "offline");
+      if (response.ok) {
+        markServerAvailable();
+      } else {
+        markServerUnavailable();
+      }
     } catch {
-      updateConnectionState("offline");
+      markServerUnavailable();
     } finally {
       clearTimeout(timeout);
     }

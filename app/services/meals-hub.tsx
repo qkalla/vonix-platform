@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React from "react";
 import {
@@ -17,7 +18,7 @@ import { useAppTheme } from "@/services/theme";
 import { selectionHaptic } from "@/services/haptics";
 
 type HubTile = {
-  id: "restaurants" | "grocery";
+  id: "restaurants" | "grocery" | "boutiques" | "pharmacyBeauty" | "courier";
   titleKey: string;
   subtitleKey: string;
   icon: keyof typeof Ionicons.glyphMap;
@@ -45,6 +46,30 @@ const tiles: readonly HubTile[] = [
     route: "/services/food",
     params: { hub: "grocery" },
   },
+  {
+    id: "boutiques",
+    titleKey: "mealsHub.boutiques",
+    subtitleKey: "mealsHub.boutiquesSubtitle",
+    icon: "bag-handle-outline",
+    image: require("@/assets/categories/food/hub_boutiques.png"),
+    route: "/services/retail",
+  },
+  {
+    id: "pharmacyBeauty",
+    titleKey: "mealsHub.pharmacyBeauty",
+    subtitleKey: "mealsHub.pharmacyBeautySubtitle",
+    icon: "medkit-outline",
+    image: require("@/assets/categories/food/hub_pharmacy_beauty.png"),
+    route: "/services/retail",
+  },
+  {
+    id: "courier",
+    titleKey: "mealsHub.courier",
+    subtitleKey: "mealsHub.courierSubtitle",
+    icon: "bicycle-outline",
+    image: require("@/assets/categories/food/hub_courier.png"),
+    route: "/services/moped",
+  },
 ];
 
 export default function MealsHubScreen() {
@@ -60,6 +85,22 @@ export default function MealsHubScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text style={styles.title}>{t("mealsHub.heading")}</Text>
+        <LinearGradient
+          colors={["#0066FF", "#0B0B0F"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.introCard}
+        >
+          <Image
+            accessible={false}
+            source={require("@/assets/images/art-2.png")}
+            resizeMode="contain"
+            style={styles.introArt}
+          />
+          <Text style={styles.introEyebrow}>{t("mealsHub.eyebrow")}</Text>
+          <Text style={styles.introTitle}>{t("mealsHub.heading")}</Text>
+          <Text style={styles.introSub}>{t("mealsHub.introSub")}</Text>
+        </LinearGradient>
         <View style={styles.list}>
           {tiles.map((tile) => (
             <TouchableOpacity
@@ -130,6 +171,24 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     marginBottom: 10,
   },
+  introCard: {
+    borderRadius: 24,
+    borderCurve: "continuous",
+    padding: 20,
+    marginBottom: 14,
+    overflow: "hidden",
+  },
+  introArt: { width: "100%", height: 150, marginBottom: 6 },
+  introEyebrow: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    marginBottom: 2,
+  },
+  introTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "900" },
+  introSub: { color: "rgba(255,255,255,0.85)", fontSize: 13, fontWeight: "600", marginTop: 4 },
   list: { gap: 10 },
   tile: {
     flexDirection: "row",

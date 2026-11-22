@@ -48,17 +48,22 @@ describe("central API client", () => {
   it("updates the connection state from server health checks", async () => {
     const fetchSpy = jest.spyOn(globalThis, "fetch");
     fetchSpy
-      .mockResolvedValueOnce(responseFor("https://api.vonix.test/health", 503))
-      .mockResolvedValueOnce(responseFor("https://api.vonix.test/health", 200));
+      .mockResolvedValueOnce(responseFor("https://api.vonix.test/health/live", 503))
+      .mockResolvedValueOnce(responseFor("https://api.vonix.test/health/live", 503))
+      .mockResolvedValueOnce(responseFor("https://api.vonix.test/health/live", 200));
 
+    // A single failed probe must not flip the app to offline — cold starts and
+    // transient timeouts get a grace window via the failure threshold.
+    await expect(checkServerConnection()).resolves.not.toBe("offline");
     await expect(checkServerConnection()).resolves.toBe("offline");
     expect(() => assertServerAvailable()).toThrow(ServerUnavailableError);
     await expect(checkServerConnection()).resolves.toBe("online");
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 
   it("blocks server-backed requests while the server is known to be offline", async () => {
     const fetchSpy = jest.spyOn(globalThis, "fetch");
+    markServerUnavailable();
     markServerUnavailable();
 
     await expect(
@@ -67,8 +72,13 @@ describe("central API client", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("marks the connection offline after a network-level request failure", async () => {
+  it("marks the connection offline only after consecutive request failures", async () => {
     jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network down"));
+
+    await expect(
+      api.get("/orders", { authenticated: false }),
+    ).rejects.toThrow("Network down");
+    expect(() => assertServerAvailable()).not.toThrow();
 
     await expect(
       api.get("/orders", { authenticated: false }),

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
@@ -142,9 +143,21 @@ export function PartnerProfileMenuButton() {
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.profileCard}>
-                <View style={styles.avatar}>
-                  <Ionicons name="person" size={23} color={Theme.colors.blue} />
-                </View>
+                <LinearGradient
+                  colors={["#0066FF", "#0B0B0F"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.avatar}
+                >
+                  <Text style={styles.avatarInitials}>
+                    {(profile ? roleLabels[profile.role] : "Vonix")
+                      .trim()
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((part) => part[0]?.toUpperCase())
+                      .join("") || "V"}
+                  </Text>
+                </LinearGradient>
                 <View style={styles.profileCopy}>
                   <Text style={styles.profileTitle}>
                     {roleLabels[profile.role]}
@@ -317,10 +330,12 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 16,
+    borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Theme.colors.white,
+    overflow: "hidden",
   },
+  avatarInitials: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" },
   profileCopy: { flex: 1, gap: 3 },
   profileTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
   detail: { color: Theme.colors.muted, fontSize: 11 },

@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import Constants from "expo-constants";
+import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
 import {
@@ -348,9 +349,24 @@ export default function SettingsScreen() {
           <>
             <Text style={styles.sectionTitle}>Partner profile</Text>
             <View style={styles.businessProfileCard}>
-              <View style={styles.businessAvatar}>
-                <Ionicons name="person" size={23} color={Theme.colors.blue} />
-              </View>
+              <LinearGradient
+                colors={["#0066FF", "#0B0B0F"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.businessAvatar}
+              >
+                <Text style={styles.businessAvatarInitials}>
+                  {(partnerProfile
+                    ? businessRoleLabels[partnerProfile.role]
+                    : "Vonix"
+                  )
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((part) => part[0]?.toUpperCase())
+                    .join("") || "V"}
+                </Text>
+              </LinearGradient>
               <View style={styles.flex}>
                 <Text style={styles.rowTitle}>
                   {partnerProfile
@@ -727,8 +743,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 15,
-    backgroundColor: Theme.colors.blueSoft,
+    borderCurve: "continuous",
+    overflow: "hidden",
   },
+  businessAvatarInitials: { color: "#FFFFFF", fontSize: 17, fontWeight: "900" },
   profileStatus: {
     color: Theme.colors.blue,
     fontSize: 11,
