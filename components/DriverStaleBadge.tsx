@@ -1,8 +1,10 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useLanguage } from "@/services/language";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useAppTheme } from "@/services/theme";
 
 /**
  * Shown on live trackers when the driver's telemetry has gone quiet (>45s).
@@ -11,26 +13,30 @@ import { Theme } from "@/constants/Theme";
  */
 export function DriverStaleBadge({ dark = false }: { dark?: boolean }) {
   const { t } = useLanguage();
+  const { darkMode: appDarkMode } = useAppTheme();
+  const isDark = dark || appDarkMode;
+  const colors = isDark ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   return (
     <View
       accessibilityRole="alert"
       style={[
         styles.badge,
-        dark && {
+        isDark && {
           backgroundColor: "rgba(10,10,10,0.72)",
           borderColor: "rgba(255,255,255,0.14)",
         },
       ]}
     >
       <Ionicons name="cloud-offline-outline" size={14} color="#F59E0B" />
-      <Text style={[styles.text, dark && { color: "#FDE68A" }]}>
+      <Text style={[styles.text, isDark && { color: "#FDE68A" }]}>
         {t("tracking.driverDelayed")}
       </Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   badge: {
     flexDirection: "row",
     alignItems: "center",
@@ -40,9 +46,9 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
     ...Theme.card,
   },
-  text: { color: Theme.colors.text, fontSize: 12, fontWeight: "700" },
+  text: { color: colors.text, fontSize: 12, fontWeight: "700" },
 });

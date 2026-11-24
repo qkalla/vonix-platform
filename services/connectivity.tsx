@@ -1,10 +1,5 @@
-import {
-  AppState,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { AppText as Text } from "@/components/ui";
+import { AppState, StyleSheet, TouchableOpacity, View } from "react-native";
 import React, {
   createContext,
   useCallback,
@@ -17,10 +12,13 @@ import React, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getApiBaseUrl } from "@/config";
 import { useLanguage } from "@/services/language";
+import { Theme } from "@/constants/Theme";
+import { useAppTheme } from "@/services/theme";
 
 export type ConnectionState = "checking" | "online" | "offline";
 
 const CONNECTION_CHECK_INTERVAL_MS = 20_000;
+const OFFLINE_RETRY_INTERVAL_MS = 3_000;
 const CONNECTION_CHECK_TIMEOUT_MS = 8_000;
 // Require consecutive failure signals before declaring offline so a single
 // cold-start, timeout or flaky request never shows a false "Offline mode".
@@ -123,6 +121,9 @@ const ConnectivityContext = createContext<ConnectivityContextValue | null>(null)
 
 export function ConnectivityProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(getConnectionState);
+  const [appIsActive, setAppIsActive] = useState(
+    AppState.currentState === "active",
+  );
   const retry = useCallback(async () => {
     await checkServerConnection();
   }, []);
@@ -130,18 +131,26 @@ export function ConnectivityProvider({ children }: { children: ReactNode }) {
   useEffect(() => subscribeToConnectionState(setState), []);
 
   useEffect(() => {
-    void checkServerConnection();
-    const interval = setInterval(() => {
-      void checkServerConnection();
-    }, CONNECTION_CHECK_INTERVAL_MS);
     const appStateSubscription = AppState.addEventListener("change", (next) => {
-      if (next === "active") void checkServerConnection();
+      const active = next === "active";
+      setAppIsActive(active);
+      if (active) void checkServerConnection();
     });
     return () => {
-      clearInterval(interval);
       appStateSubscription.remove();
     };
   }, []);
+
+  useEffect(() => {
+    if (!appIsActive) return;
+    void checkServerConnection();
+    const interval = setInterval(() => {
+      void checkServerConnection();
+    }, state === "online"
+      ? CONNECTION_CHECK_INTERVAL_MS
+      : OFFLINE_RETRY_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [appIsActive, state]);
 
   const value = useMemo(() => ({ state, retry }), [retry, state]);
   return (
@@ -162,9 +171,11 @@ export function useConnectivity(): ConnectivityContextValue {
 export function ConnectivityBanner() {
   const { state, retry } = useConnectivity();
   const { language, t } = useLanguage();
+  const { darkMode } = useAppTheme();
   const insets = useSafeAreaInsets();
   const [retrying, setRetrying] = useState(false);
   if (state !== "offline") return null;
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
 
   const message = retrying
     ? t("connectivity.reconnecting")
@@ -177,9 +188,17 @@ export function ConnectivityBanner() {
       pointerEvents="box-none"
       style={[styles.bannerPosition, { marginTop: insets.top + 8 }]}
     >
-      <View style={styles.banner}>
-        <View style={styles.statusDot} />
-        <Text numberOfLines={2} style={styles.bannerText}>
+      <View
+        style={[
+          styles.banner,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        <View style={[styles.statusDot, { backgroundColor: colors.blue }]} />
+        <Text
+          numberOfLines={2}
+          style={[styles.bannerText, { color: colors.text }]}
+        >
           {message}
         </Text>
         <TouchableOpacity
@@ -203,7 +222,7 @@ export function ConnectivityBanner() {
             }
           }}
         >
-          <Text style={styles.retryText}>
+          <Text style={[styles.retryText, { color: colors.blue }]}>
             {retrying
               ? language === "hy"
                 ? "Կապ…"
@@ -239,7 +258,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 14,
-    backgroundColor: "#172033",
+    backgroundColor: "#0B0B0F",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.12)",
   },
@@ -247,17 +266,14 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: "#F0B44D",
   },
   bannerText: {
     flex: 1,
-    color: "#F8FAFC",
     fontSize: 12,
     fontWeight: "600",
     lineHeight: 16,
   },
   retryText: {
-    color: "#93B4FF",
     fontSize: 12,
     fontWeight: "700",
     paddingVertical: 6,

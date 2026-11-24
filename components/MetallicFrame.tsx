@@ -1,10 +1,8 @@
-import { LinearGradient } from "expo-linear-gradient";
+import { Theme } from "@/constants/Theme";
 import React from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 import { useAppTheme } from "@/services/theme";
 
-const darkMetal = ["#191B1E", "#141414", "#17191C"] as const;
-const lightMetal = ["#FFFFFF", "#F1F5F9", "#FFFFFF"] as const;
 
 export function MetallicFrame({
   style,
@@ -17,11 +15,11 @@ export function MetallicFrame({
 
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
-      <LinearGradient
-        colors={darkMode ? darkMetal : lightMetal}
-        end={{ x: 0.9, y: 1 }}
-        start={{ x: 0.1, y: 0 }}
-        style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: darkMode ? "#191B1E" : Theme.brand.white, borderRadius: radius },
+        ]}
       />
       <View
         style={[

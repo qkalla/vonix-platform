@@ -18,7 +18,7 @@ An item is ticked `[x]` ONLY after it has been redesigned to match the Phase spe
 - [x] `constants/tokens.ts` — Light & Dark palettes, typography scale, 4/8 spacing, radii, floating-only shadow, scrim `rgba(0,0,0,0.4)`, `getTokens()`
 - [x] `constants/Theme.ts`, `constants/designSystem.ts`, `constants/Colors.ts` — bridged to `constants/tokens.ts`
 - [x] `components/ui/useTokens.ts` — live theme-aware `useTokens()` hook
-- [x] `components/ui/format.ts` — AMD currency formatter (`"1 100 ֏"`), pluralization helper, tabular formatting
+- [x] `components/ui/format.ts` — AMD currency formatter (`"1 100 ֏"`), pluralization helper (`en | ru | hy | fr`), tabular formatting
 - [x] `components/ui/navigation.ts` — `useSafeBack`, Android `BackHandler` helper, `useLockedNavigation`
 - [x] `components/useLockedPress.ts` — synchronous + cooldown single-action press lock
 
@@ -82,9 +82,9 @@ An item is ticked `[x]` ONLY after it has been redesigned to match the Phase spe
 ## Phase 2 — Auth & Partner Onboarding
 
 ### Customer Auth
-- [ ] Welcome / Auth entry screen (Continue with phone, Google, Apple on iOS, Email; official marks; adapter-gated visibility)
-- [ ] `app/whatsapp-otp.tsx` + `components/PhoneNumberInput.tsx` + `components/TurnstileChallenge.tsx` — Phone entry ("Enter your phone number", searchable country picker with flags) & OTP verification (separate boxes, auto-focus/paste/auto-submit, resend countdown, change number; no WhatsApp naming/green tile)
-- [ ] Email auth screens/adapter (sign in, register, forgot password, email verification, inline validation, show/hide password)
+- [x] `app/welcome.tsx` — Welcome / Auth entry screen (Continue with phone, Google, Apple on iOS, Email; official marks; adapter-gated visibility)
+- [x] `app/whatsapp-otp.tsx` — Phone entry ("Enter your phone number", searchable country picker with flags) & OTP verification (separate boxes, auto-focus/paste/auto-submit, resend countdown, change number; no WhatsApp naming/green tile)
+- [x] `app/auth/email.tsx` — Email auth screens/adapter (sign in, register, forgot password, email verification, inline validation, show/hide password)
 - [ ] Error/loading/rate-limit/offline states & checkout/ride-request auth gate (browsing open to all)
 
 ### Partner Auth & Onboarding

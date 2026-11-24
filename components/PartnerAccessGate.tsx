@@ -1,14 +1,9 @@
 import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
 import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { fetchVerificationStatus } from "@/services/biometrics";
 import {
   getPartnerAccessToken,
@@ -20,6 +15,7 @@ import {
 import { getRestaurantBusinessStatus } from "@/services/restaurant";
 import { useConnectivity } from "@/services/connectivity";
 import { PartnerVerificationBlock } from "@/components/PartnerVerificationBlock";
+import { useAppTheme } from "@/services/theme";
 
 type VerificationRestriction = {
   role: PartnerRole;
@@ -39,6 +35,9 @@ export function PartnerAccessGate({
   requireBusinessApproval?: boolean;
 }) {
   const router = useRouter();
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const { state: connectionState } = useConnectivity();
   const [authorized, setAuthorized] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -206,7 +205,7 @@ export function PartnerAccessGate({
     <SafeAreaView style={styles.screen}>
       {checking ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={Theme.colors.blue} />
+          <ActivityIndicator size="large" color={themeColors.blue} />
           <Text style={styles.message}>Checking partner verification…</Text>
         </View>
       ) : error ? (
@@ -230,18 +229,18 @@ export function PartnerAccessGate({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 14 },
-  title: { color: Theme.colors.text, fontSize: 19, fontWeight: "800", textAlign: "center" },
-  message: { color: Theme.colors.muted, fontSize: 13, lineHeight: 19, textAlign: "center" },
+  title: { color: themeColors.text, fontSize: 19, fontWeight: "700", textAlign: "center" },
+  message: { color: themeColors.muted, fontSize: 13, lineHeight: 19, textAlign: "center" },
   button: {
     minHeight: 46,
     paddingHorizontal: 24,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 15,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: themeColors.blue,
   },
-  buttonText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
+  buttonText: { color: Theme.brand.white, fontSize: 14, fontWeight: "700" },
 });

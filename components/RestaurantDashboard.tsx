@@ -1,22 +1,12 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  LayoutAnimation,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, LayoutAnimation, RefreshControl, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { PartnerDashboardLinks } from "@/components/PartnerDashboardLinks";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useAppTheme } from "@/services/theme";
 import { useMerchantOrderEvents } from "@/hooks/useMerchantOrderEvents";
 import {
@@ -47,6 +37,8 @@ const orderFilters = [
 
 export function RestaurantDashboard() {
   const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [busy, setBusy] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -164,18 +156,11 @@ export function RestaurantDashboard() {
       >
         {busy ? (
           <View style={styles.loading}>
-            <ActivityIndicator size="large" color={Theme.colors.blue} />
+            <ActivityIndicator size="large" color={themeColors.blue} />
           </View>
         ) : dashboard ? (
           <>
-            <LinearGradient
-              colors={
-                dashboard.online
-                  ? ["#064E3B", "#052E2B"]
-                  : ["#18181B", "#111113"]
-              }
-              style={styles.availability}
-            >
+            <View style={styles.availability}>
               <View style={styles.copy}>
                 <Text style={styles.availabilityEyebrow}>
                   VONIX BUSINESS · LIVE OPERATIONS
@@ -191,9 +176,9 @@ export function RestaurantDashboard() {
                 accessibilityLabel="Restaurant order availability"
                 value={dashboard.online}
                 onValueChange={(value) => void changeAvailability(value)}
-                trackColor={{ false: "#52525B", true: "#34D399" }}
+                trackColor={{ false: themeColors.border, true: themeColors.blue }}
               />
-            </LinearGradient>
+            </View>
             <View style={styles.verificationCard}>
               <Text style={styles.cardTitle}>
                 Verification · {dashboard.verificationStatus.replace(/_/g, " ")}
@@ -205,17 +190,10 @@ export function RestaurantDashboard() {
                 Health permit: {dashboard.verificationBadges.healthPermit.replace(/_/g, " ")}
               </Text>
             </View>
-            <LinearGradient
-              colors={["#172554", "#0F172A", "#111827"]}
-              style={styles.financialCard}
-            >
+            <View style={styles.financialCard}>
               <View style={styles.financialHeading}>
                 <View style={styles.accountingIcon}>
-                  <LinearGradient
-                    colors={["#60A5FA", "#2563EB"]}
-                    style={StyleSheet.absoluteFill}
-                  />
-                  <Ionicons name="wallet-outline" size={20} color="#FFFFFF" />
+                  <Ionicons name="wallet-outline" size={20} color={Theme.brand.white} />
                 </View>
                 <View style={styles.copy}>
                   <Text style={styles.financialEyebrow}>TODAY · LIVE TOTALS</Text>
@@ -230,10 +208,10 @@ export function RestaurantDashboard() {
                 {amd(dashboard.earningsTodayAmd)}
               </Text>
               <View style={styles.financialFooter}>
-                <Text style={styles.financialFootLabel}>Completed orders</Text>
+                <Text style={styles.financialFootLabel}>Orders today</Text>
                 <Text style={styles.financialFootValue}>{dashboard.ordersToday}</Text>
               </View>
-            </LinearGradient>
+            </View>
             <OrderFlowChart
               orders={dashboard.orders}
               onSelect={(status) => setOrderFilter(status)}
@@ -246,8 +224,13 @@ export function RestaurantDashboard() {
             </Text>
             <View style={styles.headingRow}>
               <Text style={styles.heading}>Orders</Text>
-              <TouchableOpacity accessibilityRole="button" onPress={() => void refresh(true)}>
-                <Ionicons name="refresh-outline" size={20} color={Theme.colors.blue} />
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Refresh restaurant orders"
+                onPress={() => void refresh(true)}
+                style={styles.refreshButton}
+              >
+                <Ionicons name="refresh-outline" size={20} color={themeColors.blue} />
               </TouchableOpacity>
             </View>
             <ScrollView
@@ -274,7 +257,7 @@ export function RestaurantDashboard() {
             </ScrollView>
             {filteredOrders.length === 0 ? (
               <View style={styles.empty}>
-                <Ionicons name="receipt-outline" size={25} color={Theme.colors.muted} />
+                <Ionicons name="receipt-outline" size={25} color={themeColors.muted} />
                 <Text style={styles.emptyTitle}>
                   {dashboard.orders.length ? "No orders in this stage" : "No active orders"}
                 </Text>
@@ -315,7 +298,7 @@ export function RestaurantDashboard() {
           </>
         ) : (
           <View style={styles.errorPanel}>
-            <Ionicons name="cloud-offline-outline" size={28} color={Theme.colors.danger} />
+            <Ionicons name="cloud-offline-outline" size={28} color={themeColors.danger} />
             <Text style={styles.cardTitle}>Restaurant portal unavailable</Text>
             <Text accessibilityRole="alert" style={styles.body}>
               {error || "The restaurant service could not be reached."}
@@ -342,6 +325,9 @@ function OrderFlowChart({
   onSelect: (status: (typeof orderFilters)[number][0]) => void;
   darkMode: boolean;
 }) {
+  const { darkMode: appDarkMode } = useAppTheme();
+  const themeColors = appDarkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const stages = statusFilterOrder.map((status) => ({
     status,
     label: statusTitle[status],
@@ -349,10 +335,10 @@ function OrderFlowChart({
   }));
   const maximum = Math.max(1, ...stages.map((stage) => stage.count));
   const colors: Record<RestaurantOrder["status"], string> = {
-    incoming: "#2563EB",
-    preparing: "#3B82F6",
-    ready: "#10B981",
-    picked_up: "#A78BFA",
+    incoming: Theme.brand.blue,
+    preparing: Theme.brand.blue,
+    ready: Theme.brand.blue,
+    picked_up: Theme.brand.blue,
   };
 
   return (
@@ -397,11 +383,10 @@ function OrderFlowChart({
                   active && { backgroundColor: `${color}26` },
                 ]}
               >
-                <LinearGradient
-                  colors={[color, `${color}B8`]}
+                <View
                   style={[
                     styles.chartBar,
-                    { width: `${Math.max(4, (stage.count / maximum) * 100)}%` },
+                    { width: `${Math.max(4, (stage.count / maximum) * 100)}%`, backgroundColor: color },
                   ]}
                 />
               </View>
@@ -425,8 +410,8 @@ function orderStatusPalette(
         picked_up: { background: "#2E1065", text: "#C4B5FD" },
       }
     : {
-        incoming: { background: "#EFF6FF", text: "#1D4ED8" },
-        preparing: { background: "#EFF6FF", text: "#1D4ED8" },
+        incoming: { background: "#EFF6FF", text: Theme.brand.bluePressed },
+        preparing: { background: "#EFF6FF", text: Theme.brand.bluePressed },
         ready: { background: "#ECFDF5", text: "#047857" },
         picked_up: { background: "#F5F3FF", text: "#6D28D9" },
       };
@@ -454,94 +439,94 @@ function ActionButton({
   label: string;
   onPress: () => void;
 }) {
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   return (
     <TouchableOpacity
       accessibilityRole="button"
+      accessibilityLabel={label}
       disabled={busy}
       onPress={onPress}
       style={styles.action}
     >
-      {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.actionText}>{label}</Text>}
+      {busy ? <ActivityIndicator color={Theme.brand.white} /> : <Text style={styles.actionText}>{label}</Text>}
     </TouchableOpacity>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { padding: 18, gap: 14, paddingBottom: 35 },
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
+  content: { padding: Theme.spacing.lg, gap: Theme.spacing.md, paddingBottom: 40 },
   loading: { minHeight: 250, alignItems: "center", justifyContent: "center" },
   availability: {
-    overflow: "hidden",
+    minHeight: 92,
     flexDirection: "row",
     alignItems: "center",
-    padding: 16,
-    borderRadius: 26,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.lg,
+    borderRadius: Theme.radii.inner,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    ...Theme.card,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.surface,
   },
   availabilityEyebrow: {
-    color: "#A7F3D0",
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 1,
-    marginBottom: 5,
+    color: themeColors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+    marginBottom: Theme.spacing.xxs,
   },
-  availabilityTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "900" },
-  availabilityBody: { color: "#D1FAE5", fontSize: 12, lineHeight: 18 },
+  availabilityTitle: { color: themeColors.text, fontSize: Theme.typography.section.fontSize, lineHeight: Theme.typography.section.lineHeight, fontWeight: "700" },
+  availabilityBody: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
   verificationCard: {
-    gap: 6,
-    padding: 15,
-    borderRadius: 24,
-    backgroundColor: Theme.surfaces.glass,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.surfaces.glassBorder,
-    ...Theme.card,
+    gap: Theme.spacing.xs,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: themeColors.surface,
+    borderWidth: 1,
+    borderColor: themeColors.border,
   },
   financialCard: {
-    overflow: "hidden",
-    gap: 8,
-    padding: 19,
-    borderRadius: 28,
+    gap: Theme.spacing.sm,
+    padding: Theme.spacing.lg,
+    borderRadius: Theme.radii.inner,
     borderWidth: 1,
-    borderColor: "rgba(147,197,253,0.2)",
-    shadowColor: "#020617",
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.3,
-    shadowRadius: 22,
-    elevation: 6,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.surface,
   },
   financialHeading: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginBottom: 8,
+    gap: Theme.spacing.sm,
+    marginBottom: Theme.spacing.xs,
   },
   accountingIcon: {
-    overflow: "hidden",
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 16,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: themeColors.blue,
   },
-  financialEyebrow: { color: "#93C5FD", fontSize: 9, fontWeight: "900", letterSpacing: 1 },
-  financialTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "800", marginTop: 2 },
+  financialEyebrow: { color: themeColors.blue, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600", letterSpacing: 0.8 },
+  financialTitle: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600", marginTop: 2 },
   liveBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 14,
-    backgroundColor: "rgba(16,185,129,0.17)",
+    gap: Theme.spacing.xxs,
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: themeColors.successSoft,
   },
-  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#34D399" },
-  liveBadgeText: { color: "#6EE7B7", fontSize: 8, fontWeight: "900", letterSpacing: 0.8 },
+  liveDot: { width: 8, height: 8, borderRadius: Theme.radii.pill, backgroundColor: themeColors.success },
+  liveBadgeText: { color: themeColors.success, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600", letterSpacing: 0.4 },
   financialAmount: {
-    color: "#FFFFFF",
-    fontSize: 32,
-    fontWeight: "900",
+    color: themeColors.text,
+    fontSize: Theme.typography.display.fontSize,
+    lineHeight: Theme.typography.display.lineHeight,
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
     letterSpacing: -0.5,
   },
@@ -549,103 +534,104 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingTop: 10,
-    marginTop: 3,
+    paddingTop: Theme.spacing.sm,
+    marginTop: Theme.spacing.xxs,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Theme.colors.border,
+    borderTopColor: themeColors.border,
   },
-  financialFootLabel: { color: "#CBD5E1", fontSize: 11, fontWeight: "600" },
-  financialFootValue: { color: "#FFFFFF", fontSize: 16, fontWeight: "900" },
+  financialFootLabel: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
+  financialFootValue: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   chartCard: {
-    gap: 15,
-    padding: 17,
-    borderRadius: 26,
-    backgroundColor: Theme.surfaces.glass,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.surfaces.glassBorder,
-    ...Theme.card,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.lg,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: themeColors.surface,
+    borderWidth: 1,
+    borderColor: themeColors.border,
   },
   chartHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  chartEyebrow: { color: Theme.colors.blue, fontSize: 9, fontWeight: "900", letterSpacing: 1 },
-  chartTitle: { color: Theme.colors.text, fontSize: 17, fontWeight: "900", marginTop: 3 },
+  chartEyebrow: { color: themeColors.blue, fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight, fontWeight: "700", letterSpacing: 0.6 },
+  chartTitle: { color: themeColors.text, fontSize: Theme.typography.title.fontSize, lineHeight: Theme.typography.title.lineHeight, fontWeight: "700", marginTop: 2 },
   chartTotalBadge: {
     alignItems: "center",
     justifyContent: "center",
-    minWidth: 52,
-    minHeight: 48,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.blueSoft,
+    minWidth: 56,
+    minHeight: 52,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: themeColors.blueSoft,
   },
-  chartTotal: { color: Theme.colors.text, fontSize: 18, fontWeight: "900" },
-  chartTotalLabel: { color: Theme.colors.muted, fontSize: 8, fontWeight: "700" },
-  chartStages: { gap: 11 },
-  chartStage: { gap: 6 },
+  chartTotal: { color: themeColors.text, fontSize: Theme.typography.title.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  chartTotalLabel: { color: themeColors.muted, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
+  chartStages: { gap: Theme.spacing.sm },
+  chartStage: { gap: Theme.spacing.xs },
   chartStageHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  chartStageTitleWrap: { flexDirection: "row", alignItems: "center", gap: 7 },
+  chartStageTitleWrap: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.xs },
   chartStageDot: { width: 8, height: 8, borderRadius: 4 },
-  chartStageLabel: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
-  chartStageCount: { fontSize: 12, fontWeight: "900", fontVariant: ["tabular-nums"] },
-  chartTrack: { height: 8, overflow: "hidden", borderRadius: 5 },
+  chartStageLabel: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight, fontWeight: "600" },
+  chartStageCount: { fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  chartTrack: { height: 10, overflow: "hidden", borderRadius: 5 },
   chartBar: { height: "100%", borderRadius: 5 },
   accountingNote: {
-    marginTop: -8,
-    color: Theme.colors.muted,
-    fontSize: 10,
-    lineHeight: 15,
+    marginTop: -4,
+    color: themeColors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.metadata.lineHeight,
   },
   copy: { flex: 1, gap: 5 },
-  cardTitle: { color: Theme.colors.text, fontSize: 16, fontWeight: "800" },
-  body: { color: Theme.colors.muted, fontSize: 12, lineHeight: 18 },
+  cardTitle: { color: themeColors.text, fontSize: 16, fontWeight: "700" },
+  body: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
   metrics: { flexDirection: "row", gap: 10 },
   metric: {
     flex: 1,
     gap: 8,
     padding: 15,
-    borderRadius: 16,
-    backgroundColor: Theme.surfaces.glass,
-    ...Theme.card,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: themeColors.surface,
   },
-  eyebrow: { color: Theme.colors.muted, fontSize: 9, fontWeight: "800", letterSpacing: 0.8 },
-  metricValue: { color: Theme.colors.text, fontSize: 19, fontWeight: "800" },
+  eyebrow: { color: themeColors.muted, fontSize: Theme.typography.metadata.fontSize, fontWeight: "700", letterSpacing: 0.6 },
+  metricValue: { color: themeColors.text, fontSize: Theme.typography.heading.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   headingRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 5 },
-  heading: { color: Theme.colors.text, fontSize: 21, fontWeight: "800" },
+  heading: { color: themeColors.text, fontSize: Theme.typography.section.fontSize, lineHeight: Theme.typography.section.lineHeight, fontWeight: "700" },
+  refreshButton: { width: Theme.touchTarget, height: Theme.touchTarget, alignItems: "center", justifyContent: "center" },
   filterList: { gap: 8, paddingVertical: 2 },
   filterChip: {
-    minHeight: 34,
+    minHeight: Theme.touchTarget,
     justifyContent: "center",
     paddingHorizontal: 13,
-    borderRadius: 18,
+    borderRadius: Theme.radii.pill,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.surfaces.glass,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.surface,
   },
-  filterChipSelected: { backgroundColor: Theme.colors.blue, borderColor: Theme.colors.blue },
-  filterLabel: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
-  filterLabelSelected: { color: "#FFFFFF" },
+  filterChipSelected: { backgroundColor: themeColors.blue, borderColor: themeColors.blue },
+  filterLabel: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  filterLabelSelected: { color: Theme.brand.white },
   empty: {
     alignItems: "center",
     gap: 9,
     padding: 24,
-    borderRadius: 16,
-    backgroundColor: Theme.surfaces.glass,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: themeColors.surface,
+    borderWidth: 1,
+    borderColor: themeColors.border,
   },
-  emptyTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
-  orderCard: { gap: 10, padding: 17, borderRadius: 24, backgroundColor: Theme.surfaces.glass, borderWidth: StyleSheet.hairlineWidth, borderColor: Theme.surfaces.glassBorder, ...Theme.card },
+  emptyTitle: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, lineHeight: Theme.typography.body.lineHeight, fontWeight: "700" },
+  orderCard: { gap: Theme.spacing.md, padding: Theme.spacing.lg, borderRadius: Theme.radii.inner, backgroundColor: themeColors.surface, borderWidth: 1, borderColor: themeColors.border },
   orderHeader: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-  orderStatusBadge: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12 },
+  orderStatusBadge: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 7, borderRadius: Theme.radii.small },
   orderStatusDot: { width: 6, height: 6, borderRadius: 3 },
-  orderStatusText: { fontSize: 10, fontWeight: "900" },
-  amount: { color: Theme.colors.text, fontSize: 16, fontWeight: "900", fontVariant: ["tabular-nums"] },
-  orderItems: { color: Theme.colors.text, fontSize: 14, fontWeight: "700" },
+  orderStatusText: { fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight, fontWeight: "700" },
+  amount: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  orderItems: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, lineHeight: Theme.typography.body.lineHeight, fontWeight: "700" },
   action: {
-    minHeight: 46,
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 4,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.blue,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.blue,
   },
-  actionText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
-  error: { color: Theme.colors.danger, fontSize: 12, lineHeight: 18 },
-  errorPanel: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Theme.colors.white },
+  actionText: { color: Theme.brand.white, fontSize: 13, fontWeight: "700" },
+  error: { color: themeColors.danger, fontSize: 12, lineHeight: 18 },
+  errorPanel: { gap: 12, padding: 18, borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
 });

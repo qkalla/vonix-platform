@@ -1,26 +1,12 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { AppText as Text, BottomSheet, Dialog, PrimaryButton } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Animated,
-  Image,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { ActivityIndicator, Animated, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { File, Paths } from "expo-file-system";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { Theme } from "@/constants/Theme";
-import { ModalAtmosphere } from "@/components/ModalAtmosphere";
+import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useAppTheme } from "@/services/theme";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { APP_LANGUAGES, useLanguage, type AppLanguage } from "@/services/language";
 import {
@@ -156,23 +142,23 @@ const partnerAccessArtwork: Partial<
   },
   cargo_driver: {
     label: "Cargo courier",
-    image: require("@/assets/3d/cargo_transit.png"),
+    image: require("@/assets/3d/cargocarton-cutout.png"),
   },
   moped_courier: {
     label: "Moped courier",
-    image: require("@/assets/3d/delivery_moped.png"),
+    image: require("@/assets/3d/Unknown-2-cutout.png"),
   },
   restaurant: {
     label: "Restaurant",
-    image: require("@/assets/partner-artwork/restaurant-meals.png"),
+    image: require("@/assets/3d/Unknown-5-cutout.png"),
   },
   retail_shop: {
     label: "Shop, pharmacy and beauty",
-    image: require("@/assets/food/beauty-shopping.png"),
+    image: require("@/assets/3d/vnxfood-cutout.png"),
   },
   grocery_store: {
     label: "Grocery and supermarket",
-    image: require("@/assets/food/shopping-cart.png"),
+    image: require("@/assets/3d/vnxfood-cutout.png"),
   },
 };
 
@@ -183,6 +169,7 @@ function PartnerArtwork({
   role: PartnerRole | null;
   compact?: boolean;
 }) {
+  const { styles } = usePartnerOnboardingTheme();
   if (!role) return null;
 
   const artwork = partnerAccessArtwork[role];
@@ -227,6 +214,7 @@ function isNetworkFailure(cause: unknown): boolean {
 }
 
 export function PartnerOnboarding() {
+  const { themeColors, styles } = usePartnerOnboardingTheme();
   const router = useRouter();
   const { state: connectionState } = useConnectivity();
   const serverUnavailable = connectionState === "offline";
@@ -248,6 +236,7 @@ export function PartnerOnboarding() {
   const [languageError, setLanguageError] = useState("");
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   const [demoRolePickerOpen, setDemoRolePickerOpen] = useState(false);
+  const [passwordResetDoneDialog, setPasswordResetDoneDialog] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [registrationAttempted, setRegistrationAttempted] = useState(false);
@@ -806,19 +795,7 @@ export function PartnerOnboarding() {
   };
 
   const finishPasswordReset = () => {
-    Alert.alert(text("resetDoneTitle"), textWith("resetDoneBody", {
-      service: role ? roleName(role) : "",
-    }), [
-      {
-        text: text("ok"),
-        onPress: () => {
-          setIdentifier(resetIdentifier);
-          setCode("");
-          setError("");
-          setStep("login");
-        },
-      },
-    ]);
+    setPasswordResetDoneDialog(true);
   };
 
   const chooseLanguage = async (nextLanguage: (typeof APP_LANGUAGES)[number]["code"]) => {
@@ -889,7 +866,7 @@ export function PartnerOnboarding() {
     >
       <Text style={styles.languageFlag}>{languageFlag(language)}</Text>
       <Text style={styles.languageTriggerText}>{language.toUpperCase()}</Text>
-      <Ionicons name="chevron-down" size={14} color={Theme.colors.muted} />
+      <Ionicons name="chevron-down" size={14} color={themeColors.muted} />
     </TouchableOpacity>
   );
 
@@ -951,13 +928,13 @@ export function PartnerOnboarding() {
                         <Ionicons
                           name={slide.icon}
                           size={52}
-                          color={Theme.colors.blue}
+                          color={themeColors.blue}
                         />
                       </View>
                       <View style={styles.introMiniIcons}>
-                        <Ionicons name="car-outline" size={22} color={Theme.colors.muted} />
-                        <Ionicons name="storefront-outline" size={22} color={Theme.colors.muted} />
-                        <Ionicons name="restaurant-outline" size={22} color={Theme.colors.muted} />
+                        <Ionicons name="car-outline" size={22} color={themeColors.muted} />
+                        <Ionicons name="storefront-outline" size={22} color={themeColors.muted} />
+                        <Ionicons name="restaurant-outline" size={22} color={themeColors.muted} />
                       </View>
                     </View>
                     <Text style={styles.heading}>{text(slide.title)}</Text>
@@ -1027,7 +1004,7 @@ export function PartnerOnboarding() {
                   style={styles.roleCard}
                 >
                   <View style={styles.roleIcon}>
-                    <Ionicons name={roleIcon[card]} size={22} color={Theme.colors.text} />
+                    <Ionicons name={roleIcon[card]} size={22} color={themeColors.blue} />
                   </View>
                   <View style={styles.roleCopy}>
                     <Text style={styles.roleTitle}>{roleName(card)}</Text>
@@ -1035,7 +1012,7 @@ export function PartnerOnboarding() {
                       {text(roleDescriptionKey[card])}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color={Theme.colors.muted} />
+                  <Ionicons name="chevron-forward" size={18} color={themeColors.muted} />
                 </TouchableOpacity>
               ))}
               {__DEV__ ? (
@@ -1083,7 +1060,7 @@ export function PartnerOnboarding() {
                   keyboardType="email-address"
                   onChangeText={setIdentifier}
                   placeholder={text("phoneOrEmailPlaceholder")}
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   style={styles.input}
                   value={identifier}
                 />
@@ -1093,7 +1070,7 @@ export function PartnerOnboarding() {
                   autoComplete="current-password"
                   onChangeText={setPassword}
                   placeholder={text("passwordPlaceholder")}
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   secureTextEntry
                   style={styles.input}
                   value={password}
@@ -1115,7 +1092,7 @@ export function PartnerOnboarding() {
                 <Ionicons
                   name="business-outline"
                   size={19}
-                  color={Theme.colors.blue}
+                  color={themeColors.blue}
                 />
                 <View style={styles.demoButtonCopy}>
                   <Text style={styles.demoButtonTitle}>Try a demo account</Text>
@@ -1126,7 +1103,7 @@ export function PartnerOnboarding() {
                 <Ionicons
                   name="chevron-forward"
                   size={18}
-                  color={Theme.colors.blue}
+                  color={themeColors.blue}
                 />
               </TouchableOpacity>
               <TextButton
@@ -1187,7 +1164,7 @@ export function PartnerOnboarding() {
                   autoComplete="given-name"
                   onChangeText={setFirstName}
                   placeholder={text("firstName")}
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   style={[
                     styles.input,
                     registrationFieldError(firstName.trim().length < 2) &&
@@ -1201,7 +1178,7 @@ export function PartnerOnboarding() {
                   autoCapitalize="words"
                   onChangeText={setMiddleName}
                   placeholder={text("middleNamePlaceholder")}
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   style={styles.input}
                   value={middleName}
                 />
@@ -1212,7 +1189,7 @@ export function PartnerOnboarding() {
                   autoComplete="family-name"
                   onChangeText={setLastName}
                   placeholder={text("surnamePlaceholder")}
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   style={[
                     styles.input,
                     registrationFieldError(lastName.trim().length < 2) &&
@@ -1238,7 +1215,7 @@ export function PartnerOnboarding() {
                   autoComplete="tel"
                   onChangeText={setPhone}
                   placeholder="+374 XXXXXXXXX"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   style={[
                     styles.input,
                     registrationFieldError(!isValidE164Phone(phone)) &&
@@ -1254,7 +1231,7 @@ export function PartnerOnboarding() {
                   keyboardType="email-address"
                   onChangeText={setEmail}
                   placeholder="name@example.com"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   style={[
                     styles.input,
                     registrationFieldError(
@@ -1272,7 +1249,7 @@ export function PartnerOnboarding() {
                     autoCorrect={false}
                     onChangeText={setPassword}
                     placeholder={text("newPasswordPlaceholder")}
-                    placeholderTextColor={Theme.colors.muted}
+                    placeholderTextColor={themeColors.muted}
                     secureTextEntry={!registrationPasswordVisible}
                     style={[
                       styles.input,
@@ -1301,7 +1278,7 @@ export function PartnerOnboarding() {
                           : "eye-outline"
                       }
                       size={22}
-                      color={Theme.colors.muted}
+                      color={themeColors.muted}
                     />
                   </TouchableOpacity>
                 </View>
@@ -1329,7 +1306,7 @@ export function PartnerOnboarding() {
                   <Ionicons
                     name={partnerAgreementAccepted ? "checkbox" : "square-outline"}
                     size={21}
-                    color={partnerAgreementAccepted ? Theme.colors.blue : Theme.colors.muted}
+                    color={partnerAgreementAccepted ? themeColors.blue : themeColors.muted}
                   />
                   <Text style={styles.agreementAcceptText}>
                     {t("legal.partner.accept")}
@@ -1355,7 +1332,7 @@ export function PartnerOnboarding() {
                   autoComplete="tel"
                   onChangeText={setOtpLoginPhone}
                   placeholder="+374 XXXXXXXXX"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   style={styles.input}
                   value={otpLoginPhone}
                 />
@@ -1381,7 +1358,7 @@ export function PartnerOnboarding() {
                   keyboardType="email-address"
                   onChangeText={setOtpLoginEmail}
                   placeholder="name@example.com"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   style={styles.input}
                   value={otpLoginEmail}
                 />
@@ -1407,7 +1384,7 @@ export function PartnerOnboarding() {
                     ? "mail-outline"
                     : "phone-portrait-outline"}
                   size={28}
-                  color={Theme.colors.blue}
+                  color={themeColors.blue}
                 />
               </View>
               <Text style={styles.heading}>
@@ -1432,7 +1409,7 @@ export function PartnerOnboarding() {
                 maxLength={6}
                 onChangeText={(value) => setCode(value.replace(/\D/g, "").slice(0, 6))}
                 placeholder="000000"
-                placeholderTextColor={Theme.colors.muted}
+                placeholderTextColor={themeColors.muted}
                 style={[styles.input, styles.codeInput]}
                 value={code}
               />
@@ -1535,7 +1512,7 @@ export function PartnerOnboarding() {
                   keyboardType="email-address"
                   onChangeText={setResetIdentifier}
                   placeholder={text("phoneOrEmailPlaceholder")}
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   style={styles.input}
                   value={resetIdentifier}
                 />
@@ -1570,7 +1547,7 @@ export function PartnerOnboarding() {
                 maxLength={6}
                 onChangeText={setCode}
                 placeholder="000000"
-                placeholderTextColor={Theme.colors.muted}
+                placeholderTextColor={themeColors.muted}
                 style={[styles.input, styles.codeInput]}
                 value={code}
               />
@@ -1592,7 +1569,7 @@ export function PartnerOnboarding() {
                   autoComplete="new-password"
                   onChangeText={setNewPassword}
                   placeholder={text("newPasswordPlaceholder")}
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   secureTextEntry
                   style={styles.input}
                   value={newPassword}
@@ -1603,7 +1580,7 @@ export function PartnerOnboarding() {
                   autoComplete="new-password"
                   onChangeText={setConfirmPassword}
                   placeholder={text("confirmPasswordPlaceholder")}
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={themeColors.muted}
                   secureTextEntry
                   style={styles.input}
                   value={confirmPassword}
@@ -1625,7 +1602,7 @@ export function PartnerOnboarding() {
                 <Ionicons
                   name="checkmark-circle-outline"
                   size={30}
-                  color={Theme.colors.success}
+                  color={themeColors.success}
                 />
               </View>
               <Text style={styles.heading}>{text("resetDoneTitle")}</Text>
@@ -1644,32 +1621,11 @@ export function PartnerOnboarding() {
             </View>
           ) : null}
         </ScrollView>
-        <Modal
-          animationType="fade"
-          onRequestClose={() => setLanguageMenuOpen(false)}
-          transparent
+        <BottomSheet
           visible={languageMenuOpen && (step === "intro" || step === "roles")}
+          title={text("language")}
+          onClose={() => setLanguageMenuOpen(false)}
         >
-          <View style={styles.languageModalRoot}>
-            <ModalAtmosphere />
-            <TouchableOpacity
-              accessibilityLabel={text("close")}
-              accessibilityRole="button"
-              onPress={() => setLanguageMenuOpen(false)}
-              style={styles.languageModalScrim}
-            />
-            <View style={styles.languageMenu}>
-              <View style={styles.languageMenuHeader}>
-                <Text style={styles.languageMenuTitle}>{text("language")}</Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={text("close")}
-                  onPress={() => setLanguageMenuOpen(false)}
-                  hitSlop={12}
-                >
-                  <Ionicons name="close" size={21} color={Theme.colors.muted} />
-                </TouchableOpacity>
-              </View>
               {APP_LANGUAGES.map((item) => {
                 const selected = item.code === language;
                 return (
@@ -1688,7 +1644,7 @@ export function PartnerOnboarding() {
                       <Ionicons
                         name="checkmark-circle"
                         size={20}
-                        color={Theme.colors.blue}
+                        color={themeColors.blue}
                       />
                     ) : null}
                   </TouchableOpacity>
@@ -1699,33 +1655,15 @@ export function PartnerOnboarding() {
                   {languageError}
                 </Text>
               ) : null}
-            </View>
-          </View>
-        </Modal>
-        <Modal
-          animationType="slide"
-          onRequestClose={() => setDemoRolePickerOpen(false)}
-          transparent
+        </BottomSheet>
+        <BottomSheet
           visible={demoRolePickerOpen}
+          title="Choose a demo profile"
+          onClose={() => setDemoRolePickerOpen(false)}
         >
-          <View style={styles.demoModalBackdrop}>
-            <ModalAtmosphere />
-            <View style={styles.demoModal}>
-              <View style={styles.demoModalHeader}>
-                <View style={styles.demoButtonCopy}>
-                  <Text style={styles.demoModalTitle}>Choose a demo profile</Text>
-                  <Text style={styles.demoModalDescription}>
-                    Uses seeded development demo accounts. No live payments.
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Close demo profiles"
-                  onPress={() => setDemoRolePickerOpen(false)}
-                >
-                  <Ionicons name="close" size={23} color={Theme.colors.text} />
-                </TouchableOpacity>
-              </View>
+          <Text style={styles.demoModalDescription}>
+            Uses seeded development demo accounts. No live payments.
+          </Text>
               {demoRoleOptions.map((demoProfile) => (
                 <TouchableOpacity
                   key={`${demoProfile.role}-${"merchantCategory" in demoProfile ? demoProfile.merchantCategory : "default"}`}
@@ -1745,7 +1683,7 @@ export function PartnerOnboarding() {
                     <Ionicons
                       name={roleIcon[demoProfile.role]}
                       size={19}
-                      color={Theme.colors.blue}
+                      color={themeColors.blue}
                     />
                   </View>
                   <Text style={styles.demoRoleLabel}>
@@ -1756,7 +1694,7 @@ export function PartnerOnboarding() {
                   <Ionicons
                     name="chevron-forward"
                     size={17}
-                    color={Theme.colors.muted}
+                    color={themeColors.muted}
                   />
                 </TouchableOpacity>
               ))}
@@ -1765,15 +1703,33 @@ export function PartnerOnboarding() {
                   {error}
                 </Text>
               ) : null}
-            </View>
-          </View>
-        </Modal>
+        </BottomSheet>
       </KeyboardAvoidingView>
+      <Dialog
+        visible={passwordResetDoneDialog}
+        title={text("resetDoneTitle")}
+        description={textWith("resetDoneBody", {
+          service: role ? roleName(role) : "",
+        })}
+        onClose={() => setPasswordResetDoneDialog(false)}
+      >
+        <PrimaryButton
+          label={text("ok")}
+          onPress={() => {
+            setPasswordResetDoneDialog(false);
+            setIdentifier(resetIdentifier);
+            setCode("");
+            setError("");
+            setStep("login");
+          }}
+        />
+      </Dialog>
     </SafeAreaView>
   );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  const { styles } = usePartnerOnboardingTheme();
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -1795,6 +1751,7 @@ function SubmitButton({
   label: string;
   onPress: () => void;
 }) {
+  const { styles } = usePartnerOnboardingTheme();
   return (
     <>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -1805,7 +1762,7 @@ function SubmitButton({
         style={[styles.primaryButton, (busy || disabled) && styles.disabled]}
       >
         {busy ? (
-          <ActivityIndicator color="#FFFFFF" />
+          <ActivityIndicator color={Theme.brand.white} />
         ) : (
           <Text style={styles.primaryLabel}>{label}</Text>
         )}
@@ -1821,6 +1778,7 @@ function TextButton({
   label: string;
   onPress: () => void;
 }) {
+  const { styles } = usePartnerOnboardingTheme();
   return (
     <TouchableOpacity accessibilityRole="button" onPress={onPress} style={styles.textButton}>
       <Text style={styles.textButtonLabel}>{label}</Text>
@@ -1828,24 +1786,30 @@ function TextButton({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+function usePartnerOnboardingTheme() {
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  return { themeColors, styles: createStyles(themeColors) };
+}
+
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
   flex: { flex: 1 },
   languageTrigger: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
-    minHeight: 38,
-    paddingHorizontal: 11,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    gap: Theme.spacing.xs,
+    minHeight: Theme.touchTarget,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
   },
   languageTriggerText: {
-    color: Theme.colors.text,
-    fontSize: 11,
-    fontWeight: "700",
+    color: themeColors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
   },
   languageFlag: { fontSize: 19, lineHeight: 24 },
   languageModalRoot: {
@@ -1870,7 +1834,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderWidth: 1,
     borderColor: "rgba(59,130,246,0.28)",
-    backgroundColor: Theme.colors.white,
+    backgroundColor: themeColors.white,
     ...Theme.card,
   },
   languageMenuHeader: {
@@ -1881,55 +1845,55 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   languageMenuTitle: {
-    color: Theme.colors.text,
-    fontSize: 15,
+    color: themeColors.text,
+    fontSize: Theme.typography.body.fontSize,
     fontWeight: "700",
   },
   languageOption: {
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
-    minHeight: 48,
-    paddingHorizontal: 5,
+    minHeight: Theme.touchTarget,
+    paddingHorizontal: Theme.spacing.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Theme.colors.border,
+    borderTopColor: themeColors.border,
   },
   welcomeLogo: {
     width: 34,
     height: 34,
     borderRadius: 11,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Theme.brand.white,
   },
   languageOptionName: {
     flex: 1,
-    color: Theme.colors.text,
-    fontSize: 14,
-    fontWeight: "600",
+    color: themeColors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "500",
   },
   languageOptionEnglish: {
-    color: Theme.colors.muted,
+    color: themeColors.muted,
     fontSize: 11,
   },
   languageError: {
     marginTop: 4,
-    color: Theme.colors.danger,
+    color: themeColors.danger,
     fontSize: 10,
   },
   welcomeHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 20,
+    paddingHorizontal: Theme.spacing.screen,
     paddingTop: 4,
     paddingBottom: 8,
   },
   welcomeBrand: { flexDirection: "row", alignItems: "center", gap: 10 },
   welcomeBrandTitle: {
-    color: Theme.colors.text,
+    color: themeColors.text,
     fontSize: 19,
     fontWeight: "700",
   },
-  content: { padding: 20, paddingBottom: 36, gap: 14 },
+  content: { padding: Theme.spacing.screen, paddingBottom: 40, gap: Theme.spacing.md },
   introFlow: { flex: 1, justifyContent: "space-between", gap: 16 },
   introSlide: {
     minHeight: 470,
@@ -1943,8 +1907,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 24,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: "transparent",
   },
   introIconHalo: {
     width: 124,
@@ -1952,7 +1915,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 42,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: themeColors.blueSoft,
   },
   introMiniIcons: {
     position: "absolute",
@@ -1962,11 +1925,11 @@ const styles = StyleSheet.create({
     gap: 16,
     padding: 12,
     borderRadius: 16,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: themeColors.white,
   },
   slideCounter: {
     marginTop: 10,
-    color: Theme.colors.subtle,
+    color: themeColors.subtle,
     fontSize: 11,
     fontWeight: "700",
   },
@@ -1982,27 +1945,28 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: Theme.colors.border,
+    backgroundColor: themeColors.border,
   },
   introDotActive: {
     width: 22,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: themeColors.blue,
   },
   intro: { marginBottom: 5 },
   eyebrow: {
-    color: Theme.colors.blue,
+    color: themeColors.blue,
     fontSize: 11,
-    fontWeight: "800",
+    fontWeight: "700",
     letterSpacing: 1.3,
   },
   heading: {
-    color: Theme.colors.text,
-    fontSize: 25,
-    fontWeight: "800",
+    color: themeColors.text,
+    fontSize: Theme.typography.heading.fontSize,
+    lineHeight: Theme.typography.heading.lineHeight,
+    fontWeight: Theme.typography.titleWeight,
     marginTop: 8,
   },
   description: {
-    color: Theme.colors.muted,
+    color: themeColors.muted,
     fontSize: 14,
     lineHeight: 21,
     marginTop: 7,
@@ -2012,29 +1976,29 @@ const styles = StyleSheet.create({
     minHeight: 88,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 14,
-    borderRadius: 16,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
     ...Theme.card,
   },
   roleIcon: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: themeColors.blueSoft,
   },
-  roleCopy: { flex: 1, gap: 5 },
-  roleTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "700" },
+  roleCopy: { flex: 1, gap: Theme.spacing.xs },
+  roleTitle: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   roleDescription: {
     maxWidth: 190,
-    color: Theme.colors.muted,
-    fontSize: 12,
-    lineHeight: 17,
+    color: themeColors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
   },
   accessPanel: {
     flex: 1,
@@ -2085,27 +2049,27 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
   },
-  form: { gap: 9, paddingBottom: 30 },
-  field: { gap: 6 },
+  form: { gap: Theme.spacing.sm, paddingBottom: 32 },
+  field: { gap: Theme.spacing.xs },
   fieldLabel: {
-    color: Theme.colors.text,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1,
+    color: themeColors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.2,
   },
   input: {
-    minHeight: 52,
-    paddingHorizontal: 15,
+    minHeight: 56,
+    paddingHorizontal: Theme.spacing.md,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
-    borderRadius: 12,
-    color: Theme.colors.text,
+    borderColor: themeColors.border,
+    borderRadius: Theme.radii.button,
+    color: themeColors.text,
     fontSize: 15,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: themeColors.white,
   },
   inputInvalid: {
     borderWidth: 1.5,
-    borderColor: Theme.colors.danger,
+    borderColor: themeColors.danger,
   },
   passwordInputContainer: {
     justifyContent: "center",
@@ -2122,7 +2086,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   passwordRequirements: {
-    color: Theme.colors.muted,
+    color: themeColors.muted,
     fontSize: 11,
     lineHeight: 16,
   },
@@ -2130,11 +2094,11 @@ const styles = StyleSheet.create({
     minHeight: 60,
     textAlign: "center",
     fontSize: 25,
-    fontWeight: "800",
+    fontWeight: "700",
     letterSpacing: 8,
   },
   developmentCode: {
-    color: Theme.colors.amber,
+    color: themeColors.blue,
     fontSize: 12,
     fontWeight: "700",
     textAlign: "center",
@@ -2144,16 +2108,16 @@ const styles = StyleSheet.create({
     height: 4,
     overflow: "hidden",
     borderRadius: 2,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: themeColors.soft,
   },
   resendProgress: {
     width: "100%",
     height: "100%",
     borderRadius: 2,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: themeColors.blue,
   },
   resendCountdown: {
-    color: Theme.colors.muted,
+    color: themeColors.muted,
     fontSize: 12,
     textAlign: "center",
   },
@@ -2163,15 +2127,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 18,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: themeColors.blueSoft,
   },
   primaryButton: {
-    minHeight: 54,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 8,
-    borderRadius: 12,
-    backgroundColor: "#111111",
+    marginTop: Theme.spacing.sm,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.blue,
   },
   demoButton: {
     minHeight: 68,
@@ -2180,14 +2144,14 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 14,
     marginTop: 6,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
   },
   demoButtonCopy: { flex: 1, gap: 3 },
-  demoButtonTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "800" },
-  demoButtonSubtitle: { color: Theme.colors.muted, fontSize: 11, lineHeight: 15 },
+  demoButtonTitle: { color: themeColors.text, fontSize: 14, fontWeight: "700" },
+  demoButtonSubtitle: { color: themeColors.muted, fontSize: 11, lineHeight: 15 },
   demoModalBackdrop: {
     flex: 1,
     justifyContent: "flex-end",
@@ -2199,9 +2163,9 @@ const styles = StyleSheet.create({
     paddingBottom: 30,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: themeColors.white,
     borderTopWidth: 1,
-    borderColor: "rgba(59,130,246,0.28)",
+    borderColor: themeColors.border,
   },
   demoModalHeader: {
     flexDirection: "row",
@@ -2209,9 +2173,9 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 12,
   },
-  demoModalTitle: { color: Theme.colors.text, fontSize: 18, fontWeight: "800" },
+  demoModalTitle: { color: themeColors.text, fontSize: 18, fontWeight: "700" },
   demoModalDescription: {
-    color: Theme.colors.muted,
+    color: themeColors.muted,
     fontSize: 12,
     lineHeight: 17,
     marginTop: 4,
@@ -2222,7 +2186,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 11,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Theme.colors.border,
+    borderBottomColor: themeColors.border,
   },
   demoRoleIcon: {
     width: 34,
@@ -2230,40 +2194,40 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 10,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: themeColors.blueSoft,
   },
-  demoRoleLabel: { flex: 1, color: Theme.colors.text, fontSize: 13, fontWeight: "700" },
-  demoError: { color: Theme.colors.danger, fontSize: 12, marginTop: 12 },
-  primaryLabel: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
+  demoRoleLabel: { flex: 1, color: themeColors.text, fontSize: 13, fontWeight: "700" },
+  demoError: { color: themeColors.danger, fontSize: 12, marginTop: 12 },
+  primaryLabel: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   secondaryButton: {
-    minHeight: 54,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.white,
   },
-  secondaryLabel: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
+  secondaryLabel: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   privacyNote: {
-    color: Theme.colors.muted,
+    color: themeColors.muted,
     fontSize: 11,
     lineHeight: 17,
   },
   agreementCard: {
     gap: 8,
     padding: 13,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
   },
-  agreementTitle: { color: Theme.colors.text, fontSize: 13, fontWeight: "800" },
-  agreementText: { color: Theme.colors.muted, fontSize: 11, lineHeight: 16 },
-  agreementAcceptRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42 },
-  agreementAcceptText: { flex: 1, color: Theme.colors.text, fontSize: 12, fontWeight: "700" },
-  error: { color: Theme.colors.danger, fontSize: 12, lineHeight: 17 },
+  agreementTitle: { color: themeColors.text, fontSize: 13, fontWeight: "700" },
+  agreementText: { color: themeColors.muted, fontSize: 11, lineHeight: 16 },
+  agreementAcceptRow: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.sm, minHeight: Theme.touchTarget },
+  agreementAcceptText: { flex: 1, color: themeColors.text, fontSize: 12, fontWeight: "700" },
+  error: { color: themeColors.danger, fontSize: 12, lineHeight: 17 },
   disabled: { opacity: 0.65 },
   textButton: { minHeight: 46, alignItems: "center", justifyContent: "center" },
-  textButtonLabel: { color: Theme.colors.blue, fontSize: 13, fontWeight: "700" },
+  textButtonLabel: { color: themeColors.blue, fontSize: 13, fontWeight: "700" },
 });

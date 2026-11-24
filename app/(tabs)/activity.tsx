@@ -1,10 +1,11 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { Link, useFocusEffect } from "expo-router";
 import React, { useCallback, useState } from "react";
-import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { MobilityArtwork } from "@/components/MobilityArtwork";
 import { useDispatch, useSelector } from "react-redux";
@@ -27,6 +28,9 @@ import {
   type FoodStoreCategory,
 } from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
+import { useAppTheme } from "@/services/theme";
+import { useConnectivity } from "@/services/connectivity";
+import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 
 const serviceKey: Record<ServiceType, string> = {
   taxi: "service.start",
@@ -74,31 +78,55 @@ const formatAmd = (amount: number) =>
 
 export default function Activity() {
   const { language, t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const { state: connectionState, retry } = useConnectivity();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const booking = useSelector(selectBooking);
   const service = useSelector(selectService);
   const history = useSelector(selectTripHistory);
   const [serverHistory, setServerHistory] = useState<UnifiedHistoryEntry[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const dispatch = useDispatch();
   const isActive = Boolean(booking.requestId && booking.requestStatus);
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      fetchServerTripHistory()
-        .then((trips) => {
-          if (!cancelled && trips.length) {
-            dispatch(mergeStoredTripHistory(trips));
-          }
+      if (connectionState !== "online") {
+        return () => {
+          cancelled = true;
+        };
+      }
+      void Promise.resolve()
+        .then(() => {
+          if (cancelled) return;
+          setHistoryLoading(true);
+          return Promise.all([
+            fetchServerTripHistory()
+              .then((trips) => {
+                if (!cancelled && trips.length) {
+                  dispatch(mergeStoredTripHistory(trips));
+                }
+              })
+              .catch((cause: unknown) => {
+                console.warn("Could not load server trip history.", cause);
+              }),
+            fetchUnifiedOrderHistory()
+              .then((entries) => {
+                if (!cancelled) setServerHistory(entries);
+              })
+              .catch((cause: unknown) => {
+                console.warn("Could not load unified order history.", cause);
+              }),
+          ]);
         })
-        .catch(() => undefined);
-      fetchUnifiedOrderHistory()
-        .then((entries) => {
-          if (!cancelled) setServerHistory(entries);
-        })
-        .catch(() => undefined);
+        .finally(() => {
+          if (!cancelled) setHistoryLoading(false);
+        });
       return () => {
         cancelled = true;
       };
-    }, [dispatch]),
+    }, [connectionState, dispatch]),
   );
   const displayHistory = React.useMemo<UnifiedHistoryEntry[]>(() => {
     const merged = [...serverHistory];
@@ -123,6 +151,9 @@ export default function Activity() {
       (left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp),
     );
   }, [serverHistory, history]);
+  const historyNeedsLoading =
+    displayHistory.length === 0 &&
+    (historyLoading || connectionState !== "online");
   const entryServiceLabel = (entry: UnifiedHistoryEntry): string => {
     if (entry.kind === "store") {
       if (entry.merchantName) return entry.merchantName;
@@ -187,7 +218,7 @@ export default function Activity() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
-      <StatusBar style="auto" />
+      <StatusBar style={darkMode ? "light" : "dark"} />
       <ScreenHeader
         title={t("activity.title")}
       />
@@ -214,7 +245,7 @@ export default function Activity() {
               </View>
               {booking.driver ? (
                 <View style={styles.driverRow}>
-                  <Ionicons name="person-circle-outline" size={19} color={Theme.colors.muted} />
+                  <Ionicons name="person-circle-outline" size={19} color={colors.muted} />
                   <Text style={styles.driverText}>
                     {booking.driver.name} · {booking.driver.vehicle}
                     {booking.driver.rating === null
@@ -225,14 +256,14 @@ export default function Activity() {
               ) : null}
               <View style={styles.activeFooter}>
                 <Text style={styles.activeFooterText}>{t("activity.track")}</Text>
-                <Ionicons name="arrow-forward" size={17} color={Theme.colors.blue} />
+                <Ionicons name="arrow-forward" size={17} color={colors.blue} />
               </View>
             </TouchableOpacity>
           </Link>
         ) : (
           <View style={styles.emptyActive}>
             <View style={styles.emptyIcon}>
-              <Ionicons name="navigate-outline" size={23} color={Theme.colors.blue} />
+              <Ionicons name="navigate-outline" size={23} color={colors.blue} />
             </View>
             <Text style={styles.emptyTitle}>{t("activity.noTrips")}</Text>
             <Link href="/" asChild>
@@ -249,7 +280,13 @@ export default function Activity() {
             {displayHistory.length ? `${displayHistory.length} ${t("activity.savedCount")}` : t("activity.session")}
           </Text>
         </View>
-        {displayHistory.length ? (
+        {historyNeedsLoading ? (
+          <ServiceLoadingState
+            compact
+            offline={connectionState === "offline"}
+            onRetry={() => void retry()}
+          />
+        ) : displayHistory.length ? (
           displayHistory.map((entry) => (
             <View key={entry.id} style={styles.tripCard}>
               <View style={styles.tripIcon}>
@@ -257,7 +294,7 @@ export default function Activity() {
                   <Ionicons
                     name={storeCategoryIcon(entry.storeCategory)}
                     size={24}
-                    color={Theme.colors.blue}
+                    color={colors.blue}
                   />
                 ) : (
                   <MobilityArtwork type={entry.service ?? "taxi"} size={27} />
@@ -307,7 +344,7 @@ export default function Activity() {
                   <Ionicons
                     name="document-text-outline"
                     size={15}
-                    color={Theme.colors.blue}
+                    color={colors.blue}
                   />
                   <Text style={styles.receiptActionText}>
                     {t("activity.shareReceipt")}
@@ -318,7 +355,7 @@ export default function Activity() {
           ))
         ) : (
           <View style={styles.emptyHistory}>
-            <Ionicons name="time-outline" size={19} color={Theme.colors.amber} />
+            <Ionicons name="time-outline" size={19} color={colors.blue} />
             <Text style={styles.emptyHistoryText}>
               {t("activity.completedList")}
             </Text>
@@ -332,65 +369,67 @@ export default function Activity() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { padding: 20, paddingBottom: 112, gap: 14 },
-  header: { marginBottom: 7 },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { paddingHorizontal: Theme.spacing.lg, paddingTop: Theme.spacing.sm, paddingBottom: 112, gap: Theme.spacing.md },
+  header: { marginBottom: Theme.spacing.xs },
   eyebrow: {
-    color: Theme.colors.blue,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.5,
+    color: colors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    letterSpacing: 1.1,
   },
   title: {
-    color: Theme.colors.text,
-    fontSize: 30,
-    fontWeight: "800",
+    color: colors.text,
+    fontSize: Theme.typography.display.fontSize,
+    lineHeight: Theme.typography.display.lineHeight,
+    fontWeight: "700",
     marginTop: 5,
   },
   subtitle: {
-    color: Theme.colors.muted,
-    fontSize: 13,
+    color: colors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
     marginTop: 5,
   },
   activeCard: {
-    padding: 16,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
-  activeHeading: { flexDirection: "row", alignItems: "center", gap: 11 },
+  activeHeading: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.sm },
   serviceIcon: {
-    width: 43,
-    height: 43,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: colors.blueSoft,
   },
   activeTitleGroup: { flex: 1 },
-  activeService: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
-  activeStatus: { color: Theme.colors.muted, fontSize: 12, marginTop: 4 },
+  activeService: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  activeStatus: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, marginTop: Theme.spacing.xxs },
   livePill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 20,
-    backgroundColor: Theme.colors.successSoft,
+    gap: Theme.spacing.xxs,
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: colors.successSoft,
   },
-  liveDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: Theme.colors.success },
-  liveText: { color: Theme.colors.success, fontSize: 9, fontWeight: "800" },
+  liveDot: { width: 8, height: 8, borderRadius: Theme.radii.pill, backgroundColor: colors.success },
+  liveText: { color: colors.success, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
   driverRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
-    paddingTop: 13,
+    gap: Theme.spacing.xs,
+    paddingTop: Theme.spacing.md,
   },
-  driverText: { color: Theme.colors.muted, fontSize: 12 },
+  driverText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
   activeFooter: {
     flexDirection: "row",
     alignItems: "center",
@@ -398,18 +437,18 @@ const styles = StyleSheet.create({
     paddingTop: 13,
     marginTop: 13,
     borderTopWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: colors.border,
   },
-  activeFooterText: { color: Theme.colors.blue, fontSize: 12, fontWeight: "700" },
+  activeFooterText: { color: colors.blue, fontSize: 12, fontWeight: "700" },
   emptyActive: {
     padding: 16,
     flexDirection: "row",
     alignItems: "center",
     gap: 11,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderRadius: Theme.radii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   emptyIcon: {
@@ -418,43 +457,46 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: colors.blueSoft,
   },
   emptyCopy: { flex: 1 },
-  emptyTitle: { color: Theme.colors.text, fontSize: 13, fontWeight: "700" },
-  emptyText: { color: Theme.colors.muted, fontSize: 11, lineHeight: 16, marginTop: 4 },
+  emptyTitle: { color: colors.text, fontSize: 13, fontWeight: "700" },
+  emptyText: { color: colors.muted, fontSize: 11, lineHeight: 16, marginTop: 4 },
   planButton: {
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: Theme.colors.amber,
+    minHeight: Theme.touchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
   },
-  planButtonText: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
+  planButtonText: { color: Theme.brand.white, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
   historyHeading: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginTop: 8,
   },
-  sectionTitle: { color: Theme.colors.text, fontSize: 17, fontWeight: "800" },
-  countText: { color: Theme.colors.muted, fontSize: 11 },
+  sectionTitle: { color: colors.text, fontSize: Theme.typography.section.fontSize, fontWeight: "700" },
+  countText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
   tripCard: {
     flexDirection: "row",
-    gap: 11,
-    padding: 13,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    gap: Theme.spacing.sm,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   tripIcon: {
-    width: 37,
-    height: 37,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 11,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: colors.soft,
   },
   tripMain: { flex: 1 },
   tripTop: {
@@ -462,44 +504,44 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 5,
   },
-  tripService: { color: Theme.colors.text, fontSize: 12, fontWeight: "700" },
+  tripService: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   tripStatus: {
-    color: Theme.colors.blue,
-    fontSize: 11,
-    fontWeight: "700",
+    color: colors.blue,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
     marginTop: 1,
   },
-  tripFare: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  tripLocation: { color: Theme.colors.muted, fontSize: 11, marginTop: 3 },
-  tripDate: { color: Theme.colors.muted, fontSize: 10, marginTop: 6 },
+  tripFare: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  tripLocation: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, marginTop: Theme.spacing.xxs },
+  tripDate: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, marginTop: Theme.spacing.xs },
   receiptAction: {
-    minHeight: 36,
+    minHeight: Theme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
+    gap: Theme.spacing.xs,
     alignSelf: "flex-start",
     marginTop: 8,
-    paddingHorizontal: 10,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.blueSoft,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: colors.blueSoft,
   },
-  receiptActionText: { color: Theme.colors.blue, fontSize: 11, fontWeight: "700" },
+  receiptActionText: { color: colors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
   emptyHistory: {
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
     padding: 15,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderRadius: Theme.radii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
-  emptyHistoryText: { color: Theme.colors.muted, fontSize: 12 },
+  emptyHistoryText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
   disclaimer: {
-    color: Theme.colors.muted,
-    fontSize: 10,
-    lineHeight: 15,
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.metadata.lineHeight,
     marginTop: 5,
   },
 });

@@ -1,19 +1,9 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { ApiError } from "@/services/api";
 import {
   queryAssistantCatalog,
@@ -21,6 +11,7 @@ import {
 } from "@/services/VonixAssistantEngine";
 import type { AppLanguage } from "@/services/language";
 import type { DynamicGeoPoint } from "@/type";
+import { useAppTheme } from "@/services/theme";
 
 const copy: Record<AppLanguage, {
   title: string;
@@ -121,6 +112,9 @@ export function AIAssistantSheet({
   onStageItems: (result: AssistantCatalogResult) => Promise<void>;
   onProceedToCheckout: () => void;
 }) {
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const [language, setLanguage] = useState(initialLanguage);
   const [text, setText] = useState("");
   const [result, setResult] = useState<AssistantCatalogResult | null>(null);
@@ -208,7 +202,7 @@ export function AIAssistantSheet({
               onPress={close}
               style={styles.closeButton}
             >
-              <Ionicons name="close" size={21} color={Theme.colors.text} />
+              <Ionicons name="close" size={21} color={colors.text} />
             </TouchableOpacity>
           </View>
 
@@ -250,7 +244,7 @@ export function AIAssistantSheet({
               multiline
               onChangeText={setText}
               placeholder={t.placeholder}
-              placeholderTextColor={Theme.colors.muted}
+              placeholderTextColor={colors.muted}
               style={styles.input}
               value={text}
             />
@@ -261,10 +255,10 @@ export function AIAssistantSheet({
               style={[styles.primaryButton, (loading || text.trim().length < 3) && styles.disabled]}
             >
               {loading ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={Theme.brand.white} />
               ) : (
                 <>
-                  <Ionicons name="basket-outline" size={18} color="#FFFFFF" />
+                  <Ionicons name="basket-outline" size={18} color={Theme.brand.white} />
                   <Text style={styles.primaryText}>{t.search}</Text>
                 </>
               )}
@@ -272,7 +266,7 @@ export function AIAssistantSheet({
 
             {error ? (
               <View accessibilityRole="alert" style={styles.errorCard}>
-                <Ionicons name="information-circle-outline" size={19} color={Theme.colors.danger} />
+                <Ionicons name="information-circle-outline" size={19} color={colors.danger} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
             ) : null}
@@ -281,7 +275,7 @@ export function AIAssistantSheet({
               <View style={styles.resultCard}>
                 <View style={styles.storeHeader}>
                   <View style={styles.storeIcon}>
-                    <Ionicons name="storefront-outline" size={19} color={Theme.colors.blue} />
+                    <Ionicons name="storefront-outline" size={19} color={colors.blue} />
                   </View>
                   <View style={styles.storeCopy}>
                     <Text style={styles.storeName}>{result.merchant.name}</Text>
@@ -310,7 +304,7 @@ export function AIAssistantSheet({
                   style={[styles.secondaryButton, staging && styles.disabled]}
                 >
                   {staging ? (
-                    <ActivityIndicator color={Theme.colors.blue} />
+                    <ActivityIndicator color={colors.blue} />
                   ) : (
                     <Text style={styles.secondaryText}>{staged ? t.staged : t.stage}</Text>
                   )}
@@ -322,7 +316,7 @@ export function AIAssistantSheet({
                     style={styles.primaryButton}
                   >
                     <Text style={styles.primaryText}>{t.proceed}</Text>
-                    <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+                    <Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />
                   </TouchableOpacity>
                 ) : null}
               </View>
@@ -335,78 +329,90 @@ export function AIAssistantSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: Theme.colors.background },
-  keyboard: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.background },
+  keyboard: { flex: 1, backgroundColor: colors.background },
   sheet: {
     flex: 1,
     gap: 0,
     marginTop: 4,
     overflow: "hidden",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    backgroundColor: Theme.colors.background,
+    borderTopLeftRadius: Theme.radii.sheet,
+    borderTopRightRadius: Theme.radii.sheet,
+    backgroundColor: colors.background,
     borderTopWidth: 1,
-    borderColor: "rgba(59,130,246,0.28)",
+    borderColor: colors.border,
   },
   handle: {
     width: 38,
     height: 4,
     alignSelf: "center",
-    marginTop: 8,
-    marginBottom: 8,
+    marginTop: Theme.spacing.sm,
+    marginBottom: Theme.spacing.sm,
     borderRadius: 2,
-    backgroundColor: Theme.colors.muted,
+    backgroundColor: colors.muted,
     opacity: 0.45,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 8,
+    gap: Theme.spacing.md,
+    paddingHorizontal: Theme.spacing.screen,
+    paddingTop: Theme.spacing.sm,
+    paddingBottom: Theme.spacing.sm,
   },
-  headerCopy: { flex: 1, gap: 5 },
-  title: { color: Theme.colors.text, fontSize: 20, fontWeight: "700" },
+  headerCopy: { flex: 1, gap: Theme.spacing.xs },
+  title: {
+    color: colors.text,
+    fontSize: Theme.typography.section.fontSize,
+    fontWeight: "700",
+  },
   closeButton: {
-    width: 40,
-    height: 40,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.soft,
   },
   languageRow: {
     flexDirection: "row",
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 14,
+    gap: Theme.spacing.xs,
+    paddingHorizontal: Theme.spacing.screen,
+    paddingTop: Theme.spacing.md,
+    paddingBottom: Theme.spacing.md,
   },
   languageChip: {
-    minWidth: 48,
-    minHeight: 40,
+    minWidth: Theme.touchTarget,
+    minHeight: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: Theme.colors.soft,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: colors.soft,
   },
-  languageChipSelected: { backgroundColor: Theme.colors.blue },
-  languageText: { color: Theme.colors.text, fontSize: 13, fontWeight: "600" },
-  languageTextSelected: { color: "#FFFFFF" },
-  content: { gap: 14, paddingHorizontal: 20, paddingBottom: 32 },
+  languageChipSelected: { backgroundColor: colors.blue },
+  languageText: {
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  languageTextSelected: { color: Theme.brand.white },
+  content: {
+    gap: Theme.spacing.md,
+    paddingHorizontal: Theme.spacing.screen,
+    paddingBottom: Theme.spacing.xl,
+  },
   input: {
     minHeight: 90,
-    padding: 15,
-    borderRadius: 20,
-    backgroundColor: Theme.colors.soft,
-    color: Theme.colors.text,
-    fontSize: 16,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.soft,
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
     fontWeight: "400",
-    lineHeight: 21,
+    lineHeight: Theme.typography.body.lineHeight,
     textAlignVertical: "top",
   },
   primaryButton: {
@@ -414,64 +420,116 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 9,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: Theme.colors.blue,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
   },
-  primaryText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
   disabled: { opacity: 0.5 },
   errorCard: {
     flexDirection: "row",
-    gap: 9,
+    gap: Theme.spacing.sm,
     alignItems: "center",
-    padding: 13,
-    borderRadius: 20,
-    backgroundColor: Theme.colors.dangerSoft,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.dangerSoft,
   },
-  errorText: { flex: 1, color: Theme.colors.text, fontSize: 13, lineHeight: 18 },
+  errorText: {
+    flex: 1,
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+  },
   resultCard: {
-    gap: 13,
-    padding: 16,
-    borderRadius: 20,
-    backgroundColor: Theme.colors.white,
-    shadowColor: "#0F172A",
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.white,
+    shadowColor: Theme.brand.ink,
     shadowOffset: { width: 0, height: 5 },
     shadowOpacity: 0.08,
     shadowRadius: 18,
     elevation: 3,
   },
-  storeHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
+  storeHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.sm,
+  },
   storeIcon: {
-    width: 40,
-    height: 40,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: Theme.radii.input,
+    backgroundColor: colors.blueSoft,
   },
-  storeCopy: { flex: 1, gap: 4 },
-  storeName: { color: Theme.colors.text, fontSize: 16, fontWeight: "600" },
-  storeAddress: { color: Theme.colors.muted, fontSize: 13, fontWeight: "400" },
-  sectionTitle: { color: Theme.colors.text, fontSize: 20, fontWeight: "700" },
-  itemRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  itemName: { flex: 1, color: Theme.colors.text, fontSize: 16, fontWeight: "600" },
-  itemPrice: { color: Theme.colors.text, fontSize: 13, fontWeight: "600" },
+  storeCopy: { flex: 1, gap: Theme.spacing.xxs },
+  storeName: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  storeAddress: {
+    color: colors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "400",
+  },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.section.fontSize,
+    fontWeight: "700",
+  },
+  itemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.md,
+  },
+  itemName: {
+    flex: 1,
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  itemPrice: {
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
   totalRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingTop: 12,
+    paddingTop: Theme.spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Theme.colors.border,
+    borderTopColor: colors.border,
   },
-  totalLabel: { color: Theme.colors.text, fontSize: 16, fontWeight: "600" },
-  totalAmount: { color: Theme.colors.text, fontSize: 16, fontWeight: "700" },
+  totalLabel: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  totalAmount: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   secondaryButton: {
-    minHeight: 48,
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blueSoft,
   },
-  secondaryText: { color: Theme.colors.blue, fontSize: 16, fontWeight: "700" },
+  secondaryText: {
+    color: colors.blue,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
 });

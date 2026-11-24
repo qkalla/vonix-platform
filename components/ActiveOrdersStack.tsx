@@ -1,17 +1,12 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  LayoutChangeEvent,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Animated, LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useDispatch } from "react-redux";
 import { MobilityArtwork, type MobilityArtworkType } from "@/components/MobilityArtwork";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useAppTheme } from "@/services/theme";
 import {
   getBookingStatus,
   type CustomerOrderSummary,
@@ -81,10 +76,11 @@ function statusLabel(
 }
 
 function OrderGlyph({ order, size }: { order: CustomerOrderSummary; size: number }) {
+  const { themeColors } = useActiveOrdersTheme();
   const artwork = orderArtwork(order);
   if (artwork.kind === "icon" && artwork.icon) {
     return (
-      <Ionicons name={artwork.icon} size={Math.round(size * 0.62)} color={Theme.colors.blue} />
+      <Ionicons name={artwork.icon} size={Math.round(size * 0.62)} color={themeColors.blue} />
     );
   }
   return <MobilityArtwork type={artwork.type ?? "taxi"} size={size} />;
@@ -92,6 +88,7 @@ function OrderGlyph({ order, size }: { order: CustomerOrderSummary; size: number
 
 export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }) {
   const router = useRouter();
+  const { themeColors, styles } = useActiveOrdersTheme();
   const dispatch = useDispatch<AppDispatch>();
   const { t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
@@ -204,7 +201,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
         <Ionicons
           name={expanded ? "chevron-up" : "chevron-down"}
           size={16}
-          color={Theme.colors.blue}
+          color={themeColors.blue}
         />
       </TouchableOpacity>
 
@@ -262,7 +259,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
               <Ionicons
                 name="chevron-forward"
                 size={17}
-                color={Theme.colors.muted}
+                color={themeColors.muted}
               />
             </TouchableOpacity>
           ))}
@@ -272,24 +269,31 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
   );
 }
 
-const styles = StyleSheet.create({
+function useActiveOrdersTheme() {
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  return { themeColors, styles: createStyles(themeColors) };
+}
+
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   wrapper: {
-    marginHorizontal: 16,
-    marginBottom: 10,
+    marginHorizontal: Theme.spacing.lg,
+    marginBottom: Theme.spacing.md,
   },
   pill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: Theme.spacing.sm,
     alignSelf: "flex-start",
     maxWidth: "100%",
     paddingLeft: 8,
     paddingRight: 14,
-    paddingVertical: 8,
-    borderRadius: 24,
-    backgroundColor: Theme.colors.white,
+    minHeight: Theme.touchTarget,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: themeColors.white,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
+    borderColor: themeColors.border,
     ...Theme.card,
   },
   pillIcons: {
@@ -297,58 +301,58 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   pillIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 36,
+    height: 36,
+    borderRadius: Theme.radii.pill,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: themeColors.soft,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
+    borderColor: themeColors.border,
   },
   pillText: {
-    color: Theme.colors.blue,
-    fontSize: 13,
-    fontWeight: "800",
+    color: themeColors.blue,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
   },
   cardsContainer: {
     overflow: "hidden",
   },
   cardsInner: {
-    gap: 8,
-    paddingTop: 2,
+    gap: Theme.spacing.sm,
+    paddingTop: Theme.spacing.xxs,
   },
   orderCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.white,
+    gap: Theme.spacing.md,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: themeColors.white,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
+    borderColor: themeColors.border,
     ...Theme.card,
   },
   cardIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: Theme.radii.inner,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: themeColors.soft,
   },
-  cardBody: { flex: 1, gap: 2 },
+  cardBody: { flex: 1, gap: Theme.spacing.xxs },
   cardTopRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
   cardNumber: {
-    color: Theme.colors.blue,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.4,
+    color: themeColors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0,
   },
   liveDot: {
     width: 7,
@@ -357,19 +361,19 @@ const styles = StyleSheet.create({
     backgroundColor: "#22C55E",
   },
   cardStatus: {
-    color: Theme.colors.text,
-    fontSize: 13,
-    fontWeight: "700",
+    color: themeColors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
   },
   cardRoute: {
-    color: Theme.colors.muted,
-    fontSize: 11,
-    fontWeight: "600",
+    color: themeColors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "500",
   },
   cardDriver: {
-    color: Theme.colors.muted,
-    fontSize: 10,
-    fontWeight: "600",
+    color: themeColors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
     marginTop: 1,
   },
 });

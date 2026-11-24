@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Image, StyleSheet, View } from "react-native";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useAppTheme } from "@/services/theme";
 import type { ServiceType } from "@/type";
 
@@ -14,26 +14,26 @@ const pinAssets = {
 function PassengerHailingIcon() {
   return (
     <Svg width={30} height={30} viewBox="0 0 24 24">
-      <Circle cx="12" cy="4.4" r="2.7" fill="#FFFFFF" />
+      <Circle cx="12" cy="4.4" r="2.7" fill={Theme.brand.white} />
       <Path
         d="M12 7.4c-2.9 0-4.7 1.6-5.1 4l-.5 5.4c-.1.8.5 1.4 1.3 1.4h8.6c.8 0 1.4-.6 1.3-1.4l-.5-5.4c-.4-2.4-2.2-4-5.1-4Z"
-        fill="#FFFFFF"
+        fill={Theme.brand.white}
       />
       <Path
         d="M15.7 10.6l4-3.9"
-        stroke="#FFFFFF"
+        stroke={Theme.brand.white}
         strokeWidth={1.9}
         strokeLinecap="round"
       />
-      <Circle cx="20.1" cy="6.3" r="1.15" fill="#FFFFFF" />
+      <Circle cx="20.1" cy="6.3" r="1.15" fill={Theme.brand.white} />
       <Path
         d="M8.3 10.9l-2.1 3.7"
-        stroke="#FFFFFF"
+        stroke={Theme.brand.white}
         strokeWidth={1.9}
         strokeLinecap="round"
       />
-      <Circle cx="6" cy="15.1" r="1.15" fill="#FFFFFF" />
-      <Rect x="3.1" y="15.9" width="5.4" height="5.4" rx="1.4" fill="#FFFFFF" />
+      <Circle cx="6" cy="15.1" r="1.15" fill={Theme.brand.white} />
+      <Rect x="3.1" y="15.9" width="5.4" height="5.4" rx="1.4" fill={Theme.brand.white} />
       <Path
         d="M4.7 15.7q1.3-1.9 2.6 0"
         stroke="#0A0A0A"
@@ -53,6 +53,8 @@ export function MapPin({
   service?: ServiceType;
 }) {
   const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const pickup = kind === "pickup" || kind === "home";
   const merchant = kind === "merchant";
   const pickupIcon =
@@ -138,7 +140,7 @@ export function MapPin({
               !merchant && service === "cargo" && styles.cargoBadge,
             ]}
           >
-            <Ionicons name={pickupIcon} size={22} color="#FFFFFF" />
+            <Ionicons name={pickupIcon} size={22} color={Theme.brand.white} />
           </View>
           <View style={[styles.tip, styles.pickupTip]} />
           <View style={styles.anchor} />
@@ -166,7 +168,7 @@ export function MapPin({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   pin: {
     position: "relative",
     width: 54,
@@ -183,10 +185,10 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     marginTop: 12,
-    borderRadius: 9,
+    borderRadius: Theme.radii.pill,
     borderWidth: 2,
-    borderColor: "#FFFFFF",
-    backgroundColor: Theme.colors.blue,
+    borderColor: Theme.brand.white,
+    backgroundColor: colors.blue,
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.4,
@@ -198,19 +200,19 @@ const styles = StyleSheet.create({
     height: 42,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 21,
+    borderRadius: Theme.radii.pill,
     borderWidth: 2,
-    borderColor: "#FFFFFF",
-    backgroundColor: Theme.colors.blue,
+    borderColor: Theme.brand.white,
+    backgroundColor: colors.blue,
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.4,
     shadowRadius: 5,
     elevation: 5,
   },
-  darkMarkerOutline: { borderColor: "#2A3242" },
-  cargoBadge: { backgroundColor: Theme.colors.burgundy },
-  merchantBadge: { backgroundColor: "#2563EB" },
+  darkMarkerOutline: { borderColor: "#FFFFFF" },
+  cargoBadge: { backgroundColor: colors.burgundy },
+  merchantBadge: { backgroundColor: Theme.brand.blue },
   arrivalFlag: {
     position: "absolute",
     top: 1,
@@ -225,7 +227,7 @@ const styles = StyleSheet.create({
     width: 3,
     height: 53,
     borderRadius: 2,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Theme.brand.white,
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.45,
@@ -252,7 +254,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   checker: { width: "25%", height: "33.333%" },
-  checkerLight: { backgroundColor: "#FFFFFF" },
+  checkerLight: { backgroundColor: Theme.brand.white },
   checkerDark: { backgroundColor: "#0A0A0A" },
   tip: {
     width: 0,
@@ -264,13 +266,13 @@ const styles = StyleSheet.create({
     borderLeftColor: "transparent",
     borderRightColor: "transparent",
   },
-  pickupTip: { borderTopColor: Theme.colors.blue },
+  pickupTip: { borderTopColor: colors.blue },
   anchor: {
     width: 4,
     height: 4,
     marginTop: -2,
-    borderRadius: 2,
-    backgroundColor: "#FFFFFF",
+    borderRadius: Theme.radii.pill,
+    backgroundColor: Theme.brand.white,
   },
   flagBase: {
     position: "absolute",
@@ -279,6 +281,6 @@ const styles = StyleSheet.create({
     width: 10,
     height: 3,
     borderRadius: 2,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Theme.brand.white,
   },
 });

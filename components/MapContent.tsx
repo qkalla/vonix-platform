@@ -1,13 +1,6 @@
+import { AppText as Text, Dialog, PrimaryButton } from "@/components/ui";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Animated,
-  Alert,
-  Easing,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Animated, Easing, StyleSheet, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import {
   UserLocation,
@@ -28,7 +21,7 @@ import {
   setOrigin,
   setDestination,
 } from "@/store/vonixSlices";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useLanguage } from "@/services/language";
 import { useMapLocation } from "@/hooks/useMapLocation";
 import { selectionHaptic } from "@/services/haptics";
@@ -107,9 +100,12 @@ const MapContent = ({
   const [selectionTarget, setSelectionTarget] = useState<"origin" | "destination">("origin");
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const { location, locate } = useMapLocation();
   const cameraRef = useRef<CameraRef>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
+  const [locationNoticeVisible, setLocationNoticeVisible] = useState(false);
   const [etaOriginState, setEtaOriginState] = useState<{
     orderId: string | null;
     driverId: string | null;
@@ -843,7 +839,7 @@ const MapContent = ({
         <VonixRoute
           key={`${trackingOrderId ?? "booking"}:${booking.rematchGeneration}:${hasActiveDriver ? "active" : "inactive"}`}
           coordinates={routeCoordinates}
-          color={isApproachingPickup ? "#2563EB" : "#00A8FF"}
+          color={isApproachingPickup ? Theme.brand.blue : Theme.brand.blue}
         />
         {backendTracking.chainRoutes ? (
           <>
@@ -855,7 +851,7 @@ const MapContent = ({
             <VonixRoute
               id="chain-next-pickup"
               coordinates={backendTracking.chainRoutes.approach}
-              color="#2563EB"
+              color={Theme.brand.blue}
             />
           </>
         ) : null}
@@ -892,7 +888,7 @@ const MapContent = ({
           <Ionicons
             name="hand-left-outline"
             size={14}
-            color={Theme.colors.muted}
+            color={colors.muted}
           />
           <Text style={styles.selectionHintText}>
             {t("map.longPressToSelect")}
@@ -913,7 +909,7 @@ const MapContent = ({
             <Ionicons
               name="car-outline"
               size={15}
-              color={selectionTarget === "origin" ? "#FFFFFF" : Theme.colors.text}
+              color={selectionTarget === "origin" ? Theme.brand.white : colors.text}
             />
             <Text
               style={[
@@ -937,7 +933,7 @@ const MapContent = ({
               name="flag-outline"
               size={15}
               color={
-                selectionTarget === "destination" ? "#FFFFFF" : Theme.colors.text
+                selectionTarget === "destination" ? Theme.brand.white : colors.text
               }
             />
             <Text
@@ -1002,10 +998,7 @@ const MapContent = ({
           void (tripFocus ? Promise.resolve(tripFocus) : locate())
             .then((point) => {
               if (!point) {
-                Alert.alert(
-                  t("map.locationUnavailable"),
-                  t("map.locationPermission"),
-                );
+                setLocationNoticeVisible(true);
                 return;
               }
               cameraRef.current?.easeTo({
@@ -1017,7 +1010,7 @@ const MapContent = ({
             })
             .catch((cause: unknown) => {
               console.error("Could not center the map on device location.", cause);
-              Alert.alert(t("map.locationUnavailable"), t("map.locationPermission"));
+              setLocationNoticeVisible(true);
             });
         }}
         style={[
@@ -1025,8 +1018,16 @@ const MapContent = ({
           { bottom: Math.max(84, sheetVisibleHeight + 12) },
         ]}
       >
-        <Ionicons name="locate-outline" size={20} color={Theme.colors.text} />
+        <Ionicons name="locate-outline" size={20} color={colors.text} />
       </TouchableOpacity>
+      <Dialog
+        visible={locationNoticeVisible}
+        title={t("map.locationUnavailable")}
+        description={t("map.locationPermission")}
+        onClose={() => setLocationNoticeVisible(false)}
+      >
+        <PrimaryButton label="OK" onPress={() => setLocationNoticeVisible(false)} />
+      </Dialog>
     </View>
   );
 };
@@ -1044,6 +1045,9 @@ function distanceMeters(from: Coordinate, to: Coordinate): number {
 }
 
 function UserPulseMarker({ coordinate }: { coordinate: Coordinate }) {
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const [pulse] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const animation = Animated.loop(
@@ -1087,73 +1091,73 @@ function UserPulseMarker({ coordinate }: { coordinate: Coordinate }) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   container: { flex: 1, overflow: "hidden" },
   selectionSwitch: {
     position: "absolute",
-    top: 14,
-    left: 14,
+    top: Theme.spacing.md,
+    left: Theme.spacing.md,
     flexDirection: "row",
-    gap: 6,
-    padding: 4,
-    borderRadius: 15,
+    gap: Theme.spacing.xs,
+    padding: Theme.spacing.xs,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.surface,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
     ...Theme.card,
   },
   staleBadgeWrap: {
     position: "absolute",
-    top: 64,
+    top: 72,
     left: 0,
     right: 0,
     alignItems: "center",
   },
   selectionHint: {
     position: "absolute",
-    top: 14,
-    right: 14,
-    minHeight: 34,
+    top: Theme.spacing.md,
+    right: Theme.spacing.md,
+    minHeight: Theme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    borderRadius: 13,
+    gap: Theme.spacing.xs,
+    paddingHorizontal: Theme.spacing.sm,
+    borderRadius: Theme.radii.input,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.surface,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   selectionHintText: {
-    color: Theme.colors.muted,
-    fontSize: 9,
-    fontWeight: "700",
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
   },
   selectionButton: {
-    minHeight: 36,
+    minHeight: Theme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    borderRadius: 11,
+    gap: Theme.spacing.xs,
+    paddingHorizontal: Theme.spacing.sm,
+    borderRadius: Theme.radii.input,
   },
-  selectionButtonActive: { backgroundColor: Theme.colors.blue },
+  selectionButtonActive: { backgroundColor: colors.blue },
   selectionButtonText: {
-    color: Theme.colors.text,
-    fontSize: 11,
-    fontWeight: "700",
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
   },
-  selectionButtonTextActive: { color: "#FFFFFF" },
+  selectionButtonTextActive: { color: Theme.brand.white },
   centerButton: {
     position: "absolute",
-    right: 14,
-    width: 44,
-    height: 44,
+    right: Theme.spacing.md,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   sonarMarker: {
@@ -1174,16 +1178,16 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 20,
     borderWidth: 2,
-    borderColor: "rgba(239, 68, 68, 0.9)",
-    backgroundColor: "rgba(239, 68, 68, 0.12)",
+    borderColor: "rgba(0, 102, 255, 0.75)",
+    backgroundColor: "rgba(0, 102, 255, 0.12)",
   },
   userPulseDot: {
     width: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: "#EF4444",
+    backgroundColor: Theme.brand.blue,
     borderWidth: 2.5,
-    borderColor: "#FFFFFF",
+    borderColor: Theme.brand.white,
   },
   sonarRing: {
     position: "absolute",
@@ -1191,8 +1195,8 @@ const styles = StyleSheet.create({
     height: 76,
     borderRadius: 38,
     borderWidth: 1.5,
-    borderColor: "rgba(37, 99, 235, 0.7)",
-    backgroundColor: "rgba(37, 99, 235, 0.06)",
+    borderColor: "rgba(0, 102, 255, 0.55)",
+    backgroundColor: "rgba(0, 102, 255, 0.06)",
   },
 });
 

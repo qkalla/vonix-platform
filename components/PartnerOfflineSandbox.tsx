@@ -1,14 +1,11 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import type { PartnerRole } from "@/services/partnerOnboarding";
+import { useAppTheme } from "@/services/theme";
 
 const ROLE_TITLES: Record<PartnerRole, string> = {
   ride_driver: "Driver workspace",
@@ -24,6 +21,9 @@ export function PartnerOfflineSandbox({
 }: {
   roles: readonly PartnerRole[];
 }) {
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
       <ScreenHeader title="Partner dashboard" />
@@ -32,7 +32,7 @@ export function PartnerOfflineSandbox({
           <Ionicons
             name="briefcase-outline"
             size={28}
-            color={Theme.colors.blue}
+            color={colors.blue}
           />
         </View>
         <Text style={styles.title}>Partner menu</Text>
@@ -58,7 +58,7 @@ export function PartnerOfflineSandbox({
                           : "car-outline"
                 }
                 size={20}
-                color={Theme.colors.blue}
+                color={colors.blue}
               />
             </View>
             <View style={styles.roleDetails}>
@@ -72,55 +72,66 @@ export function PartnerOfflineSandbox({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
   content: {
     flexGrow: 1,
-    padding: 22,
+    padding: Theme.spacing.screen,
     justifyContent: "center",
-    gap: 12,
+    gap: Theme.spacing.md,
   },
   icon: {
-    width: 58,
-    height: 58,
+    width: 64,
+    height: 64,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 18,
-    backgroundColor: Theme.colors.amberSoft,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.blueTint,
   },
-  title: { color: Theme.colors.text, fontSize: 25, fontWeight: "800" },
+  title: {
+    color: colors.text,
+    fontSize: Theme.typography.heading.fontSize,
+    fontWeight: "700",
+  },
   sectionTitle: {
-    color: Theme.colors.text,
-    fontSize: 13,
-    fontWeight: "800",
-    marginTop: 4,
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+    marginTop: Theme.spacing.xs,
   },
   description: {
-    color: Theme.colors.muted,
-    fontSize: 14,
-    lineHeight: 21,
-    marginBottom: 4,
+    color: colors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+    marginBottom: Theme.spacing.xs,
   },
   roleCard: {
-    minHeight: 70,
+    minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
-    gap: 12,
-    borderRadius: 16,
+    paddingHorizontal: Theme.spacing.md,
+    gap: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   roleIcon: {
-    width: 40,
-    height: 40,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: Theme.radii.input,
+    backgroundColor: colors.blueSoft,
   },
-  roleDetails: { flex: 1, gap: 4 },
-  roleTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "700" },
-  roleNote: { color: Theme.colors.muted, fontSize: 12 },
+  roleDetails: { flex: 1, gap: Theme.spacing.xxs },
+  roleTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  roleNote: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+  },
 });

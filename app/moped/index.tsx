@@ -1,22 +1,11 @@
+import { useRouter } from "expo-router";
+import { AppText as Text, Dialog, PrimaryButton } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import type { CameraRef } from "@maplibre/maplibre-react-native";
 import * as Location from "expo-location";
-import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Image,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Image, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
@@ -26,7 +15,7 @@ import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { NavigationArrowMarker } from "@/components/map/NavigationArrowMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute } from "@/components/map/VonixRoute";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import {
   distanceToRouteMeters,
   getNavigationProgress,
@@ -148,6 +137,8 @@ export default function MopedCourierScreen() {
 function MopedCourierContent() {
   const router = useRouter();
   const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const cameraRef = useRef<CameraView>(null);
   const navigationCameraRef = useRef<CameraRef>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -183,6 +174,7 @@ function MopedCourierContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState<{ title: string; description: string } | null>(null);
   const [error, setError] = useState("");
 
   const capturedByKind = useMemo(
@@ -408,10 +400,10 @@ function MopedCourierContent() {
     try {
       await verifyDriverStorePickup(deliveryId, payload);
       setPickupScanDeliveryId(null);
-      Alert.alert(
-        "Pickup confirmed",
-        "The QR code matches this delivery. You can continue to the customer.",
-      );
+      setNotice({
+        title: "Pickup confirmed",
+        description: "The QR code matches this delivery. You can continue to the customer.",
+      });
       await refresh(true);
     } catch (cause) {
       if (cause instanceof DriverApiError) {
@@ -488,9 +480,15 @@ function MopedCourierContent() {
       });
       await refresh(true);
       if (result.status === "pending") {
-        Alert.alert("Application received", "Your moped documents were submitted for server review.");
+        setNotice({
+          title: "Application received",
+          description: "Your moped documents were submitted for server review.",
+        });
       } else if (result.status === "rejected") {
-        Alert.alert("Review needs attention", "The courier service could not approve this submission. Check the documents and contact support if needed.");
+        setNotice({
+          title: "Review needs attention",
+          description: "The courier service could not approve this submission. Check the documents and contact support if needed.",
+        });
       }
     } catch (cause) {
       console.error("Moped courier application submission failed.", cause);
@@ -949,7 +947,7 @@ function MopedCourierContent() {
             </View>
             {!pickupCameraReady && !pickupCameraError ? (
               <View pointerEvents="none" style={styles.cameraLoadingBadge}>
-                <ActivityIndicator color="#FFFFFF" size="small" />
+                <ActivityIndicator color={Theme.brand.white} size="small" />
                 <Text style={styles.cameraLoadingText}>Starting camera…</Text>
               </View>
             ) : null}
@@ -965,7 +963,7 @@ function MopedCourierContent() {
               multiline
               onChangeText={setPickupScanPayload}
               placeholder="Paste the merchant pickup code"
-              placeholderTextColor={Theme.colors.muted}
+              placeholderTextColor={colors.muted}
               style={styles.pickupCodeInput}
               value={pickupScanPayload}
             />
@@ -1021,7 +1019,7 @@ function MopedCourierContent() {
               <VonixRoute
                 id={`moped-navigation-${navigationDelivery.deliveryId}`}
                 coordinates={activeNavigationRoute.coordinates}
-                color="#2563EB"
+                color={Theme.brand.blue}
               />
             ) : null}
           </VonixMap>
@@ -1033,7 +1031,7 @@ function MopedCourierContent() {
                   navigationProgress?.nextManeuver?.type,
                 )}
                 size={29}
-                color={Theme.colors.blue}
+                color={colors.blue}
               />
             </View>
             <View style={styles.navigationGuidanceCopy}>
@@ -1108,7 +1106,7 @@ function MopedCourierContent() {
         </View>
       ) : loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={Theme.colors.blue} />
+          <ActivityIndicator size="large" color={colors.blue} />
           <Text style={styles.muted}>Checking courier and identity approval…</Text>
         </View>
       ) : captureIndex !== null ? (
@@ -1146,7 +1144,7 @@ function MopedCourierContent() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => void refresh(true)}
-              tintColor={Theme.colors.blue}
+              tintColor={colors.blue}
             />
           }
           keyboardShouldPersistTaps="handled"
@@ -1162,7 +1160,7 @@ function MopedCourierContent() {
           {!dispatchReady ? (
             <View style={styles.reviewCard}>
               <View style={styles.reviewIcon}>
-                <Ionicons name="shield-checkmark-outline" size={24} color={Theme.colors.blue} />
+                <Ionicons name="shield-checkmark-outline" size={24} color={colors.blue} />
               </View>
               <Text style={styles.cardTitle}>Approval required before dispatch</Text>
               <Text style={styles.body}>
@@ -1224,7 +1222,7 @@ function MopedCourierContent() {
                   maxLength={12}
                   onChangeText={setLicensePlate}
                   placeholder="Enter plate number"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={colors.muted}
                   style={styles.input}
                   value={licensePlate}
                 />
@@ -1239,7 +1237,7 @@ function MopedCourierContent() {
                         <Image source={{ uri: photo.uri }} style={styles.thumbnail} />
                       ) : (
                         <View style={styles.documentIcon}>
-                          <Ionicons name="document-text-outline" size={19} color={Theme.colors.blue} />
+                          <Ionicons name="document-text-outline" size={19} color={colors.blue} />
                         </View>
                       )}
                       <View style={styles.documentCopy}>
@@ -1270,7 +1268,7 @@ function MopedCourierContent() {
                 <Switch
                   accessibilityLabel="Confirm insulated delivery bag"
                   onValueChange={setInsulatedBagVerified}
-                  trackColor={{ false: Theme.colors.border, true: Theme.colors.blue }}
+                  trackColor={{ false: colors.border, true: colors.blue }}
                   value={insulatedBagVerified}
                 />
               </View>
@@ -1287,7 +1285,7 @@ function MopedCourierContent() {
 
           {dashboard?.documentsStatus === "pending" ? (
             <View style={styles.reviewCard}>
-              <Ionicons name="time-outline" size={23} color={Theme.colors.blue} />
+              <Ionicons name="time-outline" size={23} color={colors.blue} />
               <Text style={styles.cardTitle}>Moped documents under review</Text>
               <Text style={styles.body}>
                 Vonix will make dispatch available after server review is complete.
@@ -1308,7 +1306,7 @@ function MopedCourierContent() {
                     accessibilityLabel="Courier availability"
                     disabled={Boolean(busy)}
                     onValueChange={(value) => void setOnline(value)}
-                    trackColor={{ false: Theme.colors.border, true: Theme.colors.success }}
+                    trackColor={{ false: colors.border, true: colors.success }}
                     value={dashboard?.online ?? false}
                   />
                 </View>
@@ -1345,7 +1343,7 @@ function MopedCourierContent() {
               )) : null}
               {!activeDelivery && !dashboard?.offers.length ? (
                 <View style={styles.emptyCard}>
-                  <Ionicons name="bicycle-outline" size={25} color={Theme.colors.muted} />
+                  <Ionicons name="bicycle-outline" size={25} color={colors.muted} />
                   <Text style={styles.documentTitle}>
                     {dashboard?.online ? "Waiting for nearby deliveries" : "Go online to receive deliveries"}
                   </Text>
@@ -1359,6 +1357,14 @@ function MopedCourierContent() {
           ) : null}
         </ScrollView>
       )}
+      <Dialog
+        visible={notice !== null}
+        title={notice?.title ?? ""}
+        description={notice?.description}
+        onClose={() => setNotice(null)}
+      >
+        <PrimaryButton label="Okay" onPress={() => setNotice(null)} />
+      </Dialog>
     </SafeAreaView>
   );
 }
@@ -1370,6 +1376,7 @@ function StatusLine({
   label: string;
   status: VerificationStatus;
 }) {
+  const { colors, styles } = useCourierTheme();
   const approved = status === "approved";
   return (
     <View style={styles.statusLine}>
@@ -1378,7 +1385,7 @@ function StatusLine({
         <Ionicons
           name={approved ? "checkmark-circle" : "time-outline"}
           size={17}
-          color={approved ? Theme.colors.success : Theme.colors.muted}
+          color={approved ? colors.success : colors.muted}
         />
         <Text style={[styles.statusText, approved && styles.approvedText]}>
           {statusLabel(status)}
@@ -1403,6 +1410,7 @@ function DeliveryCard({
   onNavigate: () => void;
   offer?: boolean;
 }) {
+  const { styles } = useCourierTheme();
   const currentStep =
     "status" in delivery
       ? deliverySteps.find((step) => step.status === delivery.status)
@@ -1479,6 +1487,7 @@ function DeliveryCard({
 }
 
 function OfferExpiryCountdown({ expiresAt }: { expiresAt: string }) {
+  const { colors, styles } = useCourierTheme();
   const [secondsRemaining, setSecondsRemaining] = useState(0);
   useEffect(() => {
     const update = () =>
@@ -1495,7 +1504,7 @@ function OfferExpiryCountdown({ expiresAt }: { expiresAt: string }) {
       <Ionicons
         name="timer-outline"
         size={16}
-        color={secondsRemaining > 0 ? Theme.colors.amber : Theme.colors.danger}
+        color={secondsRemaining > 0 ? colors.blue : colors.danger}
       />
       <Text
         style={[
@@ -1512,9 +1521,10 @@ function OfferExpiryCountdown({ expiresAt }: { expiresAt: string }) {
 }
 
 function Metric({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) {
+  const { colors, styles } = useCourierTheme();
   return (
     <View style={styles.metric}>
-      <Ionicons name={icon} size={15} color={Theme.colors.blue} />
+      <Ionicons name={icon} size={15} color={colors.blue} />
       <Text style={styles.metricText}>{text}</Text>
     </View>
   );
@@ -1531,6 +1541,7 @@ function ActionButton({
   secondary?: boolean;
   disabled?: boolean;
 }) {
+  const { styles } = useCourierTheme();
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -1549,85 +1560,91 @@ function ActionButton({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+function useCourierTheme() {
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  return { colors, styles: createStyles(colors) };
+}
+
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
   navigationScreen: { flex: 1, position: "relative", overflow: "hidden" },
-  navigationTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
-  navigationAddress: { color: Theme.colors.muted, fontSize: 12, lineHeight: 17 },
-  navigationMetrics: { color: Theme.colors.blue, fontSize: 13, fontWeight: "800" },
+  navigationTitle: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  navigationAddress: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  navigationMetrics: { color: colors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
   navigationOfferNotice: {
-    color: Theme.colors.amber,
-    fontSize: 12,
-    fontWeight: "700",
-    lineHeight: 17,
+    color: colors.blue,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+    lineHeight: Theme.typography.bodySmall.lineHeight,
   },
   navigationGuidance: {
     position: "absolute",
-    top: 12,
-    left: 14,
-    right: 14,
-    minHeight: 76,
+    top: Theme.spacing.md,
+    left: Theme.spacing.md,
+    right: Theme.spacing.md,
+    minHeight: 84,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 20,
+    gap: Theme.spacing.md,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     elevation: 6,
   },
   navigationGuidanceIcon: {
-    width: 48,
-    height: 48,
+    width: 52,
+    height: 52,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: colors.blueSoft,
   },
-  navigationGuidanceCopy: { flex: 1, gap: 3 },
+  navigationGuidanceCopy: { flex: 1, gap: Theme.spacing.xxs },
   navigationGuidanceDistance: {
-    color: Theme.colors.text,
-    fontSize: 16,
-    fontWeight: "900",
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "700",
   },
   navigationGuidanceStreet: {
-    color: Theme.colors.muted,
-    fontSize: 12,
-    fontWeight: "700",
+    color: colors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
   },
   navigationBottomCard: {
     position: "absolute",
-    left: 14,
-    right: 14,
-    bottom: 16,
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 18,
+    left: Theme.spacing.md,
+    right: Theme.spacing.md,
+    bottom: Theme.spacing.md,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     elevation: 8,
   },
   navigationBackToDeliveries: {
-    minHeight: 36,
+    minHeight: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 1,
-    borderRadius: 11,
-    backgroundColor: Theme.colors.soft,
+    marginTop: Theme.spacing.xxs,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.soft,
   },
   navigationBackToDeliveriesText: {
-    color: Theme.colors.text,
-    fontSize: 11,
-    fontWeight: "800",
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
   },
-  content: { padding: 18, paddingBottom: 40, gap: 16 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, padding: 24 },
-  captureScreen: { flex: 1, padding: 18, gap: 14 },
-  captureHeading: { gap: 8 },
+  content: { padding: Theme.spacing.lg, paddingBottom: 40, gap: Theme.spacing.lg },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: Theme.spacing.md, padding: Theme.spacing.xl },
+  captureScreen: { flex: 1, padding: Theme.spacing.lg, gap: Theme.spacing.md },
+  captureHeading: { gap: Theme.spacing.sm },
   pickupCameraFrame: {
     height: 280,
     overflow: "hidden",
@@ -1645,7 +1662,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     width: 34,
     height: 34,
-    borderColor: "#FFFFFF",
+    borderColor: Theme.brand.white,
     borderWidth: 4,
     borderRadius: 9,
   },
@@ -1685,12 +1702,12 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(15, 23, 42, 0.78)",
   },
   cameraLoadingText: {
-    color: "#FFFFFF",
+    color: Theme.brand.white,
     fontSize: 12,
     fontWeight: "700",
   },
   scannerFallbackHint: {
-    color: Theme.colors.muted,
+    color: colors.muted,
     fontSize: 11,
     lineHeight: 16,
   },
@@ -1701,10 +1718,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 10,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: colors.border,
     borderRadius: 14,
-    color: Theme.colors.text,
-    backgroundColor: Theme.colors.white,
+    color: colors.text,
+    backgroundColor: colors.white,
     fontSize: 12,
     textAlignVertical: "top",
   },
@@ -1722,195 +1739,196 @@ const styles = StyleSheet.create({
     right: "8%",
     bottom: "22%",
     borderWidth: 2,
-    borderColor: "#FFFFFF",
+    borderColor: Theme.brand.white,
     borderRadius: 18,
   },
-  captureButtons: { flexDirection: "row", gap: 10 },
-  section: { gap: 14 },
-  title: { color: Theme.colors.text, fontSize: 22, lineHeight: 28, fontWeight: "800" },
-  cardTitle: { color: Theme.colors.text, fontSize: 16, fontWeight: "800" },
-  orderNumber: { color: Theme.colors.muted, fontSize: 10, fontWeight: "700" },
-  body: { color: Theme.colors.muted, fontSize: 13, lineHeight: 19 },
-  muted: { color: Theme.colors.muted, fontSize: 13, lineHeight: 19 },
-  eyebrow: { color: Theme.colors.blue, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
+  captureButtons: { flexDirection: "row", gap: Theme.spacing.md },
+  section: { gap: Theme.spacing.md },
+  title: { color: colors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
+  cardTitle: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  orderNumber: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
+  body: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  muted: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  eyebrow: { color: colors.blue, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600", letterSpacing: 0.4 },
   reviewCard: {
-    gap: 12,
-    padding: 17,
-    borderRadius: 20,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.lg,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
   },
   reviewIcon: {
-    width: 45,
-    height: 45,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: colors.blueSoft,
   },
   statusLine: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    minHeight: 34,
+    minHeight: Theme.touchTarget,
     borderTopWidth: 1,
-    borderTopColor: Theme.colors.border,
+    borderTopColor: colors.border,
   },
-  statusLabel: { color: Theme.colors.text, fontSize: 12, fontWeight: "700" },
+  statusLabel: { color: colors.text, fontSize: 12, fontWeight: "700" },
   statusValue: { flexDirection: "row", alignItems: "center", gap: 6 },
-  statusText: { color: Theme.colors.muted, fontSize: 12, fontWeight: "700" },
-  approvedText: { color: Theme.colors.success },
+  statusText: { color: colors.muted, fontSize: 12, fontWeight: "700" },
+  approvedText: { color: colors.success },
   fieldBlock: { gap: 9 },
-  fieldLabel: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
+  fieldLabel: { color: colors.text, fontSize: 12, fontWeight: "700" },
   categoryRow: { flexDirection: "row", gap: 9, marginBottom: 7 },
   categoryChip: {
     minWidth: 62,
-    minHeight: 42,
+    minHeight: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 13,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.white,
   },
-  categoryChipSelected: { borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blueSoft },
-  categoryText: { color: Theme.colors.muted, fontSize: 13, fontWeight: "800" },
-  categoryTextSelected: { color: Theme.colors.blue },
+  categoryChipSelected: { borderColor: colors.blue, backgroundColor: colors.blueSoft },
+  categoryText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  categoryTextSelected: { color: colors.blue },
   input: {
-    minHeight: 48,
-    paddingHorizontal: 13,
+    minHeight: 52,
+    paddingHorizontal: Theme.spacing.md,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 13,
-    color: Theme.colors.text,
-    backgroundColor: Theme.colors.white,
-    fontSize: 14,
+    borderColor: colors.border,
+    borderRadius: Theme.radii.button,
+    color: colors.text,
+    backgroundColor: colors.white,
+    fontSize: Theme.typography.bodySmall.fontSize,
   },
-  helper: { color: Theme.colors.muted, fontSize: 11 },
+  helper: { color: colors.muted, fontSize: 11 },
   documentList: {
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: colors.border,
     borderRadius: 18,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: colors.white,
   },
   documentRow: {
     minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 11,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: Theme.colors.border,
+    borderBottomColor: colors.border,
   },
-  thumbnail: { width: 44, height: 44, borderRadius: 10, backgroundColor: Theme.colors.soft },
+  thumbnail: { width: 44, height: 44, borderRadius: 10, backgroundColor: colors.soft },
   documentIcon: {
     width: 42,
     height: 42,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: colors.blueSoft,
   },
   documentCopy: { flex: 1, gap: 3 },
-  documentTitle: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  documentDetail: { color: Theme.colors.muted, fontSize: 10, lineHeight: 14 },
+  documentTitle: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  documentDetail: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight },
   smallButton: {
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: 11,
-    backgroundColor: Theme.colors.blueSoft,
+    minHeight: Theme.touchTarget,
+    justifyContent: "center",
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blueSoft,
   },
-  smallButtonText: { color: Theme.colors.blue, fontSize: 10, fontWeight: "800" },
+  smallButtonText: { color: colors.blue, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
   toggleCard: {
-    minHeight: 68,
+    minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 13,
+    gap: Theme.spacing.md,
+    paddingHorizontal: Theme.spacing.md,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.white,
   },
-  toggleCopy: { flex: 1, gap: 3 },
-  disclaimer: { color: Theme.colors.muted, fontSize: 10, lineHeight: 15 },
-  dashboardHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
-  onlineSwitch: { alignItems: "center", gap: 4 },
-  onlineLabel: { color: Theme.colors.text, fontSize: 10, fontWeight: "800" },
+  toggleCopy: { flex: 1, gap: Theme.spacing.xxs },
+  disclaimer: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight },
+  dashboardHeader: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.sm },
+  onlineSwitch: { alignItems: "center", gap: Theme.spacing.xxs },
+  onlineLabel: { color: colors.text, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
   flex: { flex: 1 },
   deliveryCard: {
-    gap: 13,
-    padding: 15,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 20,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.white,
   },
-  deliveryTopRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  deliveryTopRow: { flexDirection: "row", alignItems: "flex-start", gap: Theme.spacing.sm },
   offerExpiry: {
-    minHeight: 34,
+    minHeight: Theme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
-    paddingHorizontal: 10,
-    borderRadius: 10,
+    gap: Theme.spacing.xs,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
     backgroundColor: "rgba(245, 158, 11, 0.1)",
   },
-  offerExpiryText: { color: Theme.colors.amber, fontSize: 11, fontWeight: "800" },
-  offerExpiredText: { color: Theme.colors.danger },
-  fare: { color: Theme.colors.success, fontSize: 17, fontWeight: "900" },
-  payout: { alignItems: "flex-end", gap: 2 },
-  payoutLabel: { color: Theme.colors.muted, fontSize: 9, fontWeight: "700" },
-  metricsRow: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  capacityBlock: { gap: 7 },
-  capacityHeader: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-  capacityLabel: { color: Theme.colors.muted, fontSize: 10, fontWeight: "700" },
-  capacityValue: { color: Theme.colors.text, fontSize: 10, fontWeight: "800" },
-  capacityTrack: { height: 6, overflow: "hidden", borderRadius: 4, backgroundColor: Theme.colors.border },
-  capacityFill: { height: 6, borderRadius: 4, backgroundColor: Theme.colors.blue },
-  metric: { flexDirection: "row", alignItems: "center", gap: 5 },
-  metricText: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
-  routeInfo: { flexDirection: "row", gap: 10 },
+  offerExpiryText: { color: colors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  offerExpiredText: { color: colors.danger },
+  fare: { color: colors.success, fontSize: Theme.typography.heading.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  payout: { alignItems: "flex-end", gap: Theme.spacing.xxs },
+  payoutLabel: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
+  metricsRow: { flexDirection: "row", flexWrap: "wrap", gap: Theme.spacing.md },
+  capacityBlock: { gap: Theme.spacing.xs },
+  capacityHeader: { flexDirection: "row", justifyContent: "space-between", gap: Theme.spacing.sm },
+  capacityLabel: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
+  capacityValue: { color: colors.text, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  capacityTrack: { height: 6, overflow: "hidden", borderRadius: 4, backgroundColor: colors.border },
+  capacityFill: { height: 6, borderRadius: 4, backgroundColor: colors.blue },
+  metric: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.xxs },
+  metricText: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  routeInfo: { flexDirection: "row", gap: Theme.spacing.sm },
   routeMarker: { width: 16, alignItems: "center", paddingTop: 4 },
-  pickupDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: Theme.colors.blue },
-  routeLine: { width: 1, height: 25, backgroundColor: Theme.colors.border },
-  dropoffDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: Theme.colors.burgundy },
-  routeLabel: { color: Theme.colors.muted, fontSize: 10, fontWeight: "700" },
-  routeAddress: { color: Theme.colors.text, fontSize: 12, lineHeight: 17 },
-  dropoffLabel: { marginTop: 8 },
-  progressText: { color: Theme.colors.blue, fontSize: 11, fontWeight: "800" },
-  actionRow: { flexDirection: "row", gap: 9 },
+  pickupDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.blue },
+  routeLine: { width: 1, height: 25, backgroundColor: colors.border },
+  dropoffDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.burgundy },
+  routeLabel: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
+  routeAddress: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  dropoffLabel: { marginTop: Theme.spacing.sm },
+  progressText: { color: colors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  actionRow: { flexDirection: "row", gap: Theme.spacing.sm },
   button: {
     flex: 1,
-    minHeight: 45,
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 10,
-    borderRadius: 13,
-    backgroundColor: Theme.colors.blue,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
   },
-  buttonText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800", textAlign: "center" },
-  secondaryButton: { borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white },
-  secondaryButtonText: { color: Theme.colors.text },
+  buttonText: { color: Theme.brand.white, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600", textAlign: "center" },
+  secondaryButton: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  secondaryButtonText: { color: colors.text },
   buttonDisabled: { opacity: 0.55 },
   emptyCard: {
     alignItems: "center",
-    gap: 9,
-    padding: 24,
+    gap: Theme.spacing.sm,
+    padding: Theme.spacing.xl,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.white,
   },
-  error: { color: Theme.colors.danger, fontSize: 12, lineHeight: 18 },
+  error: { color: colors.danger, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
   errorBanner: {
-    padding: 12,
-    borderRadius: 12,
-    color: Theme.colors.danger,
-    backgroundColor: Theme.colors.dangerSoft,
-    fontSize: 12,
-    lineHeight: 18,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    color: colors.danger,
+    backgroundColor: colors.dangerSoft,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
   },
 });

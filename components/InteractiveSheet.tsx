@@ -13,14 +13,13 @@ import {
   View,
   type ScrollViewProps,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
 import { runOnJS } from "react-native-worklets";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { impactHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 
@@ -55,6 +54,8 @@ export function InteractiveSheet({
   scrollProps,
 }: Props) {
   const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const snapTranslations = useMemo(
     () =>
       visibleFractions
@@ -228,16 +229,6 @@ export function InteractiveSheet({
           },
         ]}
       />
-      <LinearGradient
-        pointerEvents="none"
-        colors={darkMode
-          ? ["rgba(37,99,235,0.14)", "rgba(37,99,235,0.03)", "rgba(37,99,235,0)"]
-          : ["rgba(37,99,235,0.10)", "rgba(37,99,235,0.02)", "rgba(37,99,235,0)"]}
-        locations={[0, 0.45, 1]}
-        start={{ x: 0.5, y: 0 }}
-        end={{ x: 0.5, y: 1 }}
-        style={styles.ambientAccent}
-      />
       <View style={styles.sheetTopBar}>
         <GestureDetector gesture={panGesture}>
           <TouchableOpacity
@@ -278,21 +269,21 @@ export function InteractiveSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   sheet: {
     position: "absolute",
     left: 0,
     right: 0,
     zIndex: 3,
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
+    borderTopLeftRadius: Theme.radii.sheet,
+    borderTopRightRadius: Theme.radii.sheet,
     borderTopWidth: 1,
-    borderColor: "rgba(59,130,246,0.24)",
+    borderColor: themeColors.border,
     backgroundColor: "transparent",
     shadowColor: Theme.card.shadowColor,
     shadowOffset: { width: 0, height: -5 },
-    shadowOpacity: 0.2,
-    shadowRadius: 24,
+    shadowOpacity: 0.12,
+    shadowRadius: 20,
     elevation: 14,
     overflow: "hidden",
   },
@@ -305,13 +296,13 @@ const styles = StyleSheet.create({
   },
   handleArea: {
     flex: 1,
-    height: 30,
+    minHeight: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
   keyboardContent: { flex: 1 },
   sheetTopBar: {
-    minHeight: 42,
+    minHeight: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -319,10 +310,10 @@ const styles = StyleSheet.create({
     width: 38,
     height: 4,
     borderRadius: 3,
-    backgroundColor: Theme.colors.border,
+    backgroundColor: themeColors.border,
   },
   content: {
-    paddingHorizontal: 18,
-    paddingBottom: 28,
+    paddingHorizontal: Theme.spacing.screen,
+    paddingBottom: Theme.spacing.xl,
   },
 });

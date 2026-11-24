@@ -1,16 +1,7 @@
+import { AppText as Text } from "@/components/ui";
 import React from "react";
 import { Ionicons } from "@expo/vector-icons";
-import {
-  ActivityIndicator,
-  Keyboard,
-  Platform,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Keyboard, Platform, ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useCurrentLocation } from "@/hooks/useCurrentLocation";
@@ -36,7 +27,7 @@ import {
   serviceTypeForFilter,
   type ServiceFilter,
 } from "./ServicePicker";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import SearchBar from "@/components/SearchBar";
 import { PinpointPanel } from "@/components/PinpointPanel";
 import { useLanguage } from "@/services/language";
@@ -82,22 +73,24 @@ const NavigateCard = ({
         surface: "#0A0A0A",
         card: "#121212",
         inset: "#171717",
-        text: "#FFFFFF",
+        text: Theme.brand.white,
         muted: "#A1A1AA",
         border: "#2A3242",
         blueSoft: "#17243A",
         avatar: "#1B2738",
       }
     : {
-        surface: "#FFFFFF",
-        card: "#FFFFFF",
+        surface: Theme.brand.white,
+        card: Theme.brand.white,
         inset: "#F8FAFC",
-        text: "#0F172A",
+        text: Theme.brand.ink,
         muted: "#475569",
         border: "#E2E8F0",
         blueSoft: "#EFF6FF",
         avatar: "#DBEAFE",
       };
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const dispatch = useDispatch<AppDispatch>();
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
@@ -255,7 +248,7 @@ const NavigateCard = ({
           </View>
           {isMatching ? (
             <View style={[styles.searchStatusCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
-              <ActivityIndicator size="small" color={darkMode ? "#60A5FA" : "#2563EB"} />
+              <ActivityIndicator size="small" color={darkMode ? Theme.brand.blueLight : Theme.brand.blue} />
               <View style={styles.searchCopy}>
                 <Text style={[styles.bookingStatus, { color: palette.text }]}>
                   {bookingState.rematchGeneration > 0
@@ -273,7 +266,7 @@ const NavigateCard = ({
             <>
               <View style={[styles.driverCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
                 <View style={[styles.driverAvatar, { backgroundColor: palette.avatar }]}>
-                  <Text style={[styles.driverInitials, { color: darkMode ? "#60A5FA" : "#2563EB" }]}>
+                  <Text style={[styles.driverInitials, { color: darkMode ? Theme.brand.blueLight : Theme.brand.blue }]}>
                     {driverInitials || "V"}
                   </Text>
                 </View>
@@ -287,8 +280,8 @@ const NavigateCard = ({
                 </View>
                 {bookingState.driver.rating !== null ? (
                   <View style={styles.driverRating}>
-                    <Ionicons name="star" size={14} color={Theme.colors.amber} />
-                    <Text style={[styles.driverRatingText, { color: darkMode ? "#60A5FA" : "#2563EB" }]}>
+                    <Ionicons name="star" size={14} color={themeColors.blue} />
+                    <Text style={[styles.driverRatingText, { color: darkMode ? Theme.brand.blueLight : Theme.brand.blue }]}>
                       {bookingState.driver.rating.toFixed(2)}
                     </Text>
                   </View>
@@ -309,7 +302,7 @@ const NavigateCard = ({
                   <Ionicons
                     name="navigate-circle-outline"
                     size={23}
-                    color={darkMode ? "#60A5FA" : "#2563EB"}
+                    color={darkMode ? Theme.brand.blueLight : Theme.brand.blue}
                   />
                   <Text style={[styles.etaHeadline, { color: palette.text }]}>
                     {t("booking.arrivingIn")} {Math.ceil(arrivalSeconds / 60)} min
@@ -341,7 +334,7 @@ const NavigateCard = ({
             </>
           ) : (
             <View style={[styles.searchStatusCard, { backgroundColor: palette.card, borderColor: palette.border }]}>
-              <ActivityIndicator size="small" color={darkMode ? "#60A5FA" : "#2563EB"} />
+              <ActivityIndicator size="small" color={darkMode ? Theme.brand.blueLight : Theme.brand.blue} />
               <Text style={[styles.bookingStatus, { color: palette.text }]}>
                 {t(statusKeys[bookingState.requestStatus ?? "matching"])}
               </Text>
@@ -419,7 +412,7 @@ const NavigateCard = ({
             style={styles.locationButton}
           >
             {locationLoading ? (
-              <ActivityIndicator size="small" color={Theme.colors.text} />
+              <ActivityIndicator size="small" color={themeColors.text} />
             ) : (
               <Text style={styles.locationButtonText}>
                 {t("booking.useCurrentLocation")}
@@ -451,7 +444,7 @@ const NavigateCard = ({
 
           {quoteStatus === "loading" && (
             <View style={styles.quoteStatus}>
-              <ActivityIndicator size="small" color={Theme.colors.text} />
+              <ActivityIndicator size="small" color={themeColors.text} />
               <Text style={styles.statusText}>{t("booking.calculatingShort")}</Text>
             </View>
           )}
@@ -491,7 +484,7 @@ const NavigateCard = ({
             ]}
           >
             {booking.isSubmitting ? (
-              <ActivityIndicator color={Theme.colors.text} />
+              <ActivityIndicator color={themeColors.text} />
             ) : (
               <Text style={styles.primaryButtonText}>
                 {t("booking.bookRide")}
@@ -519,6 +512,10 @@ function DriverAction({
   disabled?: boolean;
   hint?: string;
 }) {
+  const styles = createStyles(
+    darkMode ? Theme.palette.dark : Theme.palette.light,
+  );
+
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -544,15 +541,15 @@ function DriverAction({
                 ? "#94A3B8"
                 : "#64748B"
               : darkMode
-                ? "#60A5FA"
-                : "#2563EB"
+                ? Theme.brand.blueLight
+                : Theme.brand.blue
           }
         />
       </View>
       <Text
         style={[
           styles.actionLabel,
-          { color: darkMode ? "#FFFFFF" : "#0F172A" },
+          { color: darkMode ? Theme.brand.white : Theme.brand.ink },
           disabled && { color: darkMode ? "#94A3B8" : "#64748B" },
         ]}
       >
@@ -562,254 +559,255 @@ function DriverAction({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   card: {
     flex: 1,
-    backgroundColor: Theme.colors.background,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: themeColors.background,
+    borderTopLeftRadius: Theme.radii.sheet,
+    borderTopRightRadius: Theme.radii.sheet,
     borderTopWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: themeColors.border,
     overflow: "visible",
   },
   compactCard: {
     flex: 0,
-    borderRadius: 24,
+    borderRadius: Theme.radii.card,
     borderTopWidth: 1,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
     overflow: "hidden",
     ...Theme.card,
   },
   content: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.lg,
     paddingBottom: 100,
   },
   activeContent: {
     flex: 1,
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 18,
-    gap: 12,
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.lg,
+    paddingBottom: Theme.spacing.lg,
+    gap: Theme.spacing.md,
   },
   compactActiveContent: {
     flex: 0,
-    paddingHorizontal: 15,
-    paddingTop: 14,
-    paddingBottom: 14,
-    gap: 9,
+    paddingHorizontal: Theme.spacing.md,
+    paddingTop: Theme.spacing.md,
+    paddingBottom: Theme.spacing.md,
+    gap: Theme.spacing.sm,
   },
   activeHeadingRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
+    gap: Theme.spacing.md,
   },
-  activeHeadingCopy: { flex: 1, gap: 4 },
+  activeHeadingCopy: { flex: 1, gap: Theme.spacing.xxs },
   activeSubtitle: {
-    color: Theme.colors.muted,
-    fontSize: 13,
-    fontWeight: "600",
+    color: themeColors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "500",
   },
   heading: {
-    color: Theme.colors.text,
-    fontSize: 19,
+    color: themeColors.text,
+    fontSize: Theme.typography.section.fontSize,
+    lineHeight: Theme.typography.section.lineHeight,
     fontWeight: "700",
-    marginBottom: 4,
+    marginBottom: Theme.spacing.xs,
   },
   locationButton: {
     alignSelf: "flex-start",
-    minHeight: 34,
+    minHeight: Theme.touchTarget,
     justifyContent: "center",
     paddingHorizontal: 4,
   },
   locationButtonText: {
-    color: Theme.colors.amber,
-    fontSize: 13,
-    fontWeight: "600",
+    color: themeColors.blue,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "500",
   },
   mapHint: {
-    color: Theme.colors.muted,
-    fontSize: 12,
-    marginTop: 7,
+    color: themeColors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    marginTop: Theme.spacing.sm,
   },
   quoteStatus: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 10,
+    gap: Theme.spacing.sm,
+    marginBottom: Theme.spacing.md,
   },
   statusText: {
-    color: Theme.colors.muted,
-    fontSize: 13,
+    color: themeColors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
   },
   quoteRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 10,
+    paddingVertical: Theme.spacing.md,
     borderTopWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: themeColors.border,
   },
   quoteService: {
-    color: Theme.colors.text,
-    fontSize: 15,
+    color: themeColors.text,
+    fontSize: Theme.typography.body.fontSize,
     fontWeight: "700",
   },
   quoteDetails: {
-    color: Theme.colors.muted,
-    fontSize: 12,
+    color: themeColors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
     marginTop: 2,
   },
   fare: {
-    color: Theme.colors.text,
-    fontSize: 19,
-    fontWeight: "800",
+    color: themeColors.text,
+    fontSize: Theme.typography.heading.fontSize,
+    fontWeight: "700",
   },
   bookingPanel: {
-    padding: 10,
-    marginBottom: 8,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.white,
+    padding: Theme.spacing.md,
+    marginBottom: Theme.spacing.sm,
+    borderRadius: Theme.radii.card,
+    backgroundColor: themeColors.white,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: themeColors.border,
   },
   searchStatusCard: {
-    minHeight: 62,
+    minHeight: 72,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
+    gap: Theme.spacing.md,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
   },
-  searchCopy: { flex: 1, gap: 4 },
+  searchCopy: { flex: 1, gap: Theme.spacing.xxs },
   driverCard: {
-    minHeight: 70,
+    minHeight: 80,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    padding: 12,
-    borderRadius: 17,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
   },
   driverAvatar: {
     width: 48,
     height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 24,
+    borderRadius: Theme.radii.pill,
     backgroundColor: "#DBEAFE",
   },
   driverInitials: {
-    color: Theme.colors.blue,
-    fontSize: 16,
-    fontWeight: "800",
+    color: themeColors.blue,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "700",
   },
-  driverIdentity: { flex: 1, gap: 4 },
-  driverName: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
+  driverIdentity: { flex: 1, gap: Theme.spacing.xxs },
+  driverName: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   plateBadge: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 10,
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.soft,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.soft,
   },
   plateLabel: {
-    color: Theme.colors.muted,
-    fontSize: 11,
-    fontWeight: "600",
+    color: themeColors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
   },
   plateText: {
-    color: Theme.colors.text,
-    fontSize: 14,
-    fontWeight: "900",
+    color: themeColors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "700",
     letterSpacing: 1,
   },
   etaCard: {
-    minHeight: 54,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
-    paddingHorizontal: 13,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.blueSoft,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.blueSoft,
   },
-  etaHeadline: { color: Theme.colors.text, fontSize: 16, fontWeight: "800" },
+  etaHeadline: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   actionsRow: {
     flexDirection: "row",
     justifyContent: "space-around",
-    paddingVertical: 2,
+    paddingVertical: Theme.spacing.xxs,
   },
-  actionButton: { alignItems: "center", gap: 5, minWidth: 72 },
+  actionButton: { alignItems: "center", justifyContent: "center", gap: Theme.spacing.xs, minWidth: Theme.touchTarget, minHeight: Theme.touchTarget },
   actionButtonDisabled: { opacity: 0.55 },
   actionIcon: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 21,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: themeColors.blueSoft,
   },
-  actionLabel: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
-  actionLabelDisabled: { color: Theme.colors.muted },
+  actionLabel: { color: themeColors.text, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
+  actionLabelDisabled: { color: themeColors.muted },
   cancelButton: {
-    minHeight: 48,
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.soft,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: themeColors.border,
   },
   cancelButtonText: {
-    color: Theme.colors.danger,
-    fontSize: 14,
-    fontWeight: "800",
+    color: themeColors.danger,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
   },
   bookingStatus: {
-    color: Theme.colors.text,
+    color: themeColors.text,
     fontWeight: "700",
   },
   driverDetails: {
-    color: Theme.colors.muted,
-    fontSize: 13,
-    marginTop: 4,
+    color: themeColors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    marginTop: Theme.spacing.xs,
   },
-  driverLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  driverRating: { flexDirection: "row", alignItems: "center", gap: 3 },
-  driverRatingText: { color: Theme.colors.amber, fontSize: 11, fontWeight: "700" },
+  driverLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: Theme.spacing.sm },
+  driverRating: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.xxs },
+  driverRatingText: { color: themeColors.blue, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
   errorText: {
     color: "#B91C1C",
-    fontSize: 12,
-    marginBottom: 8,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    marginBottom: Theme.spacing.sm,
   },
   primaryButton: {
-    minHeight: 48,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 12,
-    marginTop: 5,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.amber,
+    paddingHorizontal: Theme.spacing.md,
+    marginTop: Theme.spacing.xs,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.blue,
   },
   disabledButton: {
-    backgroundColor: Theme.colors.border,
+    backgroundColor: themeColors.border,
   },
   primaryButtonText: {
-    color: Theme.colors.text,
-    fontSize: 14,
-    fontWeight: "700",
+    color: Theme.brand.white,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
     textAlign: "center",
   },
 });

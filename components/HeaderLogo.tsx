@@ -1,6 +1,7 @@
-import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
+import React from "react";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { VonixLogo } from "@/components/VonixLogo";
 import { Theme } from "@/constants/Theme";
 

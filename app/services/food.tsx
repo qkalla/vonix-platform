@@ -1,26 +1,11 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { ActiveFoodOrdersDrawer } from "@/components/ActiveFoodOrdersDrawer";
 import { useLocalSearchParams, useRouter } from "expo-router";
-// eslint-disable-next-line import/no-internal-modules
 import { usePreventRemove } from "expo-router/build/react-navigation/core/usePreventRemove";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  InteractionManager,
-  KeyboardAvoidingView,
-  Linking,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { ActivityIndicator, Image, InteractionManager, KeyboardAvoidingView, Linking, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View, type ViewStyle } from "react-native";
 import * as Location from "expo-location";
 import { useDispatch, useSelector } from "react-redux";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,7 +18,8 @@ import {
   type FoodArtworkCategory,
 } from "@/components/FoodCategoryArtwork";
 import { OrderRatingScreen } from "@/components/OrderRatingScreen";
-import { Theme } from "@/constants/Theme";
+import { useLockedPress } from "@/components/useLockedPress";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import {
   merchantCatalogCategories,
   normalizeMerchantCategory,
@@ -44,10 +30,11 @@ import {
   addSearchItemToBasket,
   fetchUnifiedSearch,
   type SearchItem,
-  type SearchMerchant,
   type UnifiedSearchResult,
 } from "@/services/search";
 import { useAppTheme } from "@/services/theme";
+import { useConnectivity } from "@/services/connectivity";
+import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 import { selectionHaptic } from "@/services/haptics";
 import { subscribeToOrderStatus } from "@/services/trackingSocket";
 import {
@@ -86,6 +73,26 @@ import {
 import { selectDestination, orderReadyForRating } from "@/store/vonixSlices";
 
 type Stage = "restaurants" | "menu" | "cart" | "checkout" | "tracking";
+const stageBackTarget: Partial<Record<Stage, Stage>> = {
+  menu: "restaurants",
+  cart: "menu",
+  checkout: "cart",
+  tracking: "restaurants",
+};
+const cuisineKeywords: Record<string, string[]> = {
+  pizza: ["pizza", "պիցցա"],
+  khachapuri: ["khachapuri"],
+  burgers: ["burger"],
+  shawarma: ["shawarma", "shaurma"],
+  kebab: ["kebab", "kabab", "qebab"],
+  chicken: ["chicken"],
+  wok: ["wok", "ramen", "noodle", "asian"],
+  steaks: ["steak", "grill", "meat"],
+  pasta: ["pasta", "spaghetti", "italian"],
+  poke: ["poke", "hawaiian"],
+  cafes: ["cafe", "coffee"],
+  bars: ["bar", "cocktail", "pub"],
+};
 type CartLine = FoodOrderLine & {
   key: string;
   item: FoodMenuItem;
@@ -223,6 +230,9 @@ export default function FoodScreen() {
   const dispatch = useDispatch();
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const { state: connectionState, retry } = useConnectivity();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const {
@@ -272,12 +282,6 @@ export default function FoodScreen() {
     ? `${deliveryPlace.location.lat}:${deliveryPlace.location.lng}:${deliveryPlace.description}`
     : null;
   const [stage, setStage] = useState<Stage>("restaurants");
-  const stageBackTarget: Partial<Record<Stage, Stage>> = {
-    menu: "restaurants",
-    cart: "menu",
-    checkout: "cart",
-    tracking: "restaurants",
-  };
   const handleStageBack = useCallback(() => {
     const target = stageBackTarget[stage];
     if (target) {
@@ -287,7 +291,7 @@ export default function FoodScreen() {
     }
     if (router.canGoBack()) router.back();
     else router.replace("/(tabs)");
-  }, [stage, router]);
+  }, [router, setStage, stage]);
   usePreventRemove(stage !== "restaurants", () => handleStageBack());
   const filter: Filter = "all";
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(
@@ -304,6 +308,7 @@ export default function FoodScreen() {
   const [unifiedSearching, setUnifiedSearching] = useState(false);
   const [addedSearchItem, setAddedSearchItem] = useState<string | null>(null);
   const [restaurants, setRestaurants] = useState<FoodRestaurant[]>([]);
+  const catalogLoadedRef = useRef(false);
   const [foodDataSource, setFoodDataSource] =
     useState<FoodDataSource>("network");
   const [restaurant, setRestaurant] = useState<FoodRestaurant | null>(null);
@@ -311,6 +316,10 @@ export default function FoodScreen() {
   const [activeMenuCategory, setActiveMenuCategory] = useState("All");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [detailItem, setDetailItem] = useState<FoodMenuItem | null>(null);
+  const pendingFoodAddRef = useRef<{
+    item: FoodMenuItem;
+    dismissDetail: boolean;
+  } | null>(null);
   const [configurations, setConfigurations] = useState<
     Record<string, Record<string, string[]>>
   >({});
@@ -331,7 +340,7 @@ export default function FoodScreen() {
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
   const [assistantVisible, setAssistantVisible] = useState(false);
-  const [assistantSessionKey, setAssistantSessionKey] = useState(0);
+  const [assistantSessionKey] = useState(0);
   const [confirmedDeliveryPinKey, setConfirmedDeliveryPinKey] = useState<string | null>(null);
   const [cashPaymentConfirmed, setCashPaymentConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -393,26 +402,12 @@ export default function FoodScreen() {
   const catalogLocation = deliveryLocation ?? gpsPoint ?? undefined;
   const consumedMerchantParam = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      !routeMerchantId ||
-      consumedMerchantParam.current === routeMerchantId ||
-      loading ||
-      restaurant
-    ) {
-      return;
-    }
-    const target = restaurants.find((item) => item.id === routeMerchantId);
-    if (!target) return;
-    consumedMerchantParam.current = routeMerchantId;
-    void openRestaurant(target);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeMerchantId, loading, restaurants, restaurant]);
-
-  useEffect(() => {
     const controller = new AbortController();
+    if (!catalogLoadedRef.current) setLoading(true);
     void getCuratedRestaurants(language, controller.signal, catalogLocation)
       .then((catalog) => {
         setRestaurants(catalog.restaurants);
+        catalogLoadedRef.current = true;
         setFoodDataSource(catalog.source);
         setError(null);
       })
@@ -427,15 +422,19 @@ export default function FoodScreen() {
     return () => controller.abort();
   }, [
     catalogLocation,
+    connectionState,
     language,
     t,
   ]);
 
   const normalizedSearch = searchQuery.trim();
+  const updateSearchQuery = (query: string) => {
+    setSearchQuery(query);
+    setUnifiedSearch(null);
+    setUnifiedSearching(query.trim().length >= 2);
+  };
   useEffect(() => {
     if (normalizedSearch.length < 2) {
-      setUnifiedSearch(null);
-      setUnifiedSearching(false);
       return;
     }
     const controller = new AbortController();
@@ -554,22 +553,7 @@ export default function FoodScreen() {
       return;
     }
     publishLiveActivity(foodOrderLiveActivityState(order));
-  }, [endLiveActivity, order, publishLiveActivity]);
-
-  const cuisineKeywords: Record<string, string[]> = {
-    pizza: ["pizza", "պիցցա"],
-    khachapuri: ["khachapuri"],
-    burgers: ["burger"],
-    shawarma: ["shawarma", "shaurma"],
-    kebab: ["kebab", "kabab", "qebab"],
-    chicken: ["chicken"],
-    wok: ["wok", "ramen", "noodle", "asian"],
-    steaks: ["steak", "grill", "meat"],
-    pasta: ["pasta", "spaghetti", "italian"],
-    poke: ["poke", "hawaiian"],
-    cafes: ["cafe", "coffee"],
-    bars: ["bar", "cocktail", "pub"],
-  };
+  }, [dispatch, endLiveActivity, order, publishLiveActivity]);
   const visibleRestaurants = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return restaurants.filter((item) => {
@@ -755,6 +739,7 @@ export default function FoodScreen() {
     orderLinesKey,
     coinRedemptionAmd,
     basketQuoteKey,
+    connectionState,
     quoteInputKey,
     quoteRevision,
     restaurant,
@@ -777,7 +762,7 @@ export default function FoodScreen() {
     return () => clearInterval(timer);
   }, [activeCheckoutQuote, cartRequiresPrescription, stage]);
 
-  const openRestaurant = async (selected: FoodRestaurant) => {
+  const openRestaurant = useCallback(async (selected: FoodRestaurant) => {
     draftRestorePending.current = true;
     menuRequest.current?.abort();
     const controller = new AbortController();
@@ -813,7 +798,28 @@ export default function FoodScreen() {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  };
+  }, [language, setStage, t]);
+
+  useEffect(() => {
+    if (
+      !routeMerchantId ||
+      consumedMerchantParam.current === routeMerchantId ||
+      loading ||
+      restaurant
+    ) {
+      return;
+    }
+    const target = restaurants.find((item) => item.id === routeMerchantId);
+    if (!target) return;
+    consumedMerchantParam.current = routeMerchantId;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) return openRestaurant(target);
+    });
+    return () => {
+      active = false;
+    };
+  }, [loading, openRestaurant, restaurant, restaurants, routeMerchantId]);
 
   const toggleOption = (
     item: FoodMenuItem,
@@ -838,7 +844,7 @@ export default function FoodScreen() {
     });
   };
 
-  const addItem = (item: FoodMenuItem) => {
+  const addItem = (item: FoodMenuItem): boolean => {
     const selection = configurations[item.id] ?? {};
     const selectedAddons: FoodOrderLine["selectedAddons"] = [];
     const addons: FoodAddon[] = [];
@@ -849,7 +855,7 @@ export default function FoodScreen() {
         optionIds.length > group.maxSelections
       ) {
         setError(`${group.label}: ${t("food.chooseOptions")}`);
-        return;
+        return false;
       }
       selectedAddons.push({ groupId: group.id, optionIds });
       addons.push(...group.options.filter((option) => optionIds.includes(option.id)));
@@ -876,6 +882,21 @@ export default function FoodScreen() {
         },
       ];
     });
+    return true;
+  };
+  const addItemPress = useLockedPress(() => {
+    const pending = pendingFoodAddRef.current;
+    if (!pending) return;
+    if (addItem(pending.item) && pending.dismissDetail) {
+      setDetailItem(null);
+    }
+  });
+  const handleAddItemPress = (
+    item: FoodMenuItem,
+    dismissDetail = false,
+  ) => {
+    pendingFoodAddRef.current = { item, dismissDetail };
+    void addItemPress.run();
   };
 
   const changeQuantity = (key: string, amount: number) => {
@@ -953,10 +974,10 @@ export default function FoodScreen() {
         // The cached quote is consumed or stale — drop it so the next submit
         // fetches a fresh quote and idempotency key.
         setCheckoutQuote(null);
-        setError(cause.message || t("food.orderFailed"));
+        setError(t("food.orderFailed"));
       } else if (cause instanceof ApiError && cause.status < 500) {
         console.warn("Food order placement rejected.", cause.code);
-        setError(cause.message || t("food.orderFailed"));
+        setError(t("food.orderFailed"));
       } else {
         console.error("Food order placement failed.", cause);
         setError(t("food.orderFailed"));
@@ -1034,7 +1055,7 @@ export default function FoodScreen() {
     setConfirmedDeliveryPinKey(null);
     setCashPaymentConfirmed(false);
     setStage("cart");
-  }, [cart, catalogLocation, language, restaurant?.id, restaurants]);
+  }, [cart, catalogLocation, language, restaurant?.id, restaurants, setStage]);
 
   useEffect(() => {
     if (
@@ -1070,16 +1091,12 @@ export default function FoodScreen() {
           .then(() => setStage("checkout"))
           .catch((cause: unknown) => {
             console.error("Could not stage the assistant basket from Home.", cause);
-            setError(
-              cause instanceof Error ? cause.message : t("food.orderFailed"),
-            );
+            setError(t("food.orderFailed"));
           })
           .finally(() => router.setParams({ assistantResult: "" }));
       } catch (cause) {
         console.error("Could not validate the assistant basket from Home.", cause);
-        setError(
-          cause instanceof Error ? cause.message : t("food.orderFailed"),
-        );
+        setError(t("food.orderFailed"));
         router.setParams({ assistantResult: "" });
       }
     });
@@ -1124,15 +1141,43 @@ export default function FoodScreen() {
       >
       {stage === "restaurants" ? (
         <>
+          {deliveryPlace?.description?.trim() ? (
+            <View style={styles.discoveryAddress}>
+              <Ionicons name="location-outline" size={16} color={colors.blue} />
+              <Text numberOfLines={1} style={styles.discoveryAddressText}>
+                {deliveryPlace.description}
+              </Text>
+            </View>
+          ) : null}
+          <View style={styles.searchBar}>
+            <Ionicons name="search" size={16} color={colors.muted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={updateSearchQuery}
+              placeholder={
+                retailCategories.length
+                  ? t("retail.search")
+                  : t("food.searchPlaceholder")
+              }
+              placeholderTextColor={colors.muted}
+              style={styles.searchInput}
+              autoCorrect={false}
+            />
+            {searchQuery ? (
+              <TouchableOpacity accessibilityRole="button" onPress={() => updateSearchQuery("")}>
+                <Ionicons name="close-circle" size={16} color={colors.muted} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
           <View style={styles.foodBanner}>
             <View style={styles.flex}>
               <Text style={styles.bannerTitle}>
                 {retailCategories.length
                   ? retailCategory
-                    ? t(`retail.${retailCategory}Subtitle`)
+                    ? t(`retail.${retailCategory}`)
                     : hub === "market"
-                      ? t("retail.chooseCategory")
-                      : t("mealsHub.pharmacyBeautySubtitle")
+                      ? t("retail.storesNearby")
+                      : t("retail.title")
                   : t("food.craving")}
               </Text>
             </View>
@@ -1191,6 +1236,35 @@ export default function FoodScreen() {
               })}
             </View>
           ) : null}
+            {(["grocery", "shop", "market", "retail"].includes(hub ?? "") ||
+              Boolean(retailCategory)) ? (
+              <ScrollView
+                horizontal
+                contentContainerStyle={styles.filterRow}
+                showsHorizontalScrollIndicator={false}
+              >
+                {[
+                  ["grocery", t("retail.grocery")],
+                  ["pharmacy", t("retail.pharmacy")],
+                  ["beauty", t("retail.beauty")],
+                  ["shop", t("retail.shop")],
+                  ["boutiques", t("retail.boutiques")],
+                ].map(([id, label]) => (
+                  <TouchableOpacity
+                    key={id}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      selectionHaptic();
+                      setCuisineFilter(null);
+                      setCategoryFilter("grocery");
+                    }}
+                    style={styles.filter}
+                  >
+                    <Text style={styles.filterText}>{label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            ) : null}
 
           {hub === "restaurants" ? (
           <View style={styles.browseSection}>
@@ -1229,7 +1303,7 @@ export default function FoodScreen() {
                       numberOfLines={1}
                       style={[
                         styles.browseLabel,
-                        { color: darkMode ? "#FFFFFF" : "#111827" },
+                        { color: darkMode ? Theme.brand.white : "#111827" },
                       ]}
                     >
                       {t(`food.category.${category.id}`)}
@@ -1245,14 +1319,14 @@ export default function FoodScreen() {
 
       {error || (stage === "checkout" && cartRequiresPrescription) ? (
         <View accessibilityRole="alert" style={styles.errorBox}>
-          <Ionicons name="alert-circle-outline" size={18} color={Theme.colors.danger} />
+          <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
           <Text style={styles.errorText}>
             {stage === "checkout" && cartRequiresPrescription
               ? t("food.prescriptionRequired")
               : error}
           </Text>
           <TouchableOpacity accessibilityRole="button" onPress={() => setError(null)}>
-            <Ionicons name="close" size={18} color={Theme.colors.text} />
+            <Ionicons name="close" size={18} color={colors.text} />
           </TouchableOpacity>
         </View>
       ) : null}
@@ -1263,29 +1337,18 @@ export default function FoodScreen() {
         </Text>
       ) : null}
 
-      {loading ? (
+      {loading ||
+      (connectionState !== "online" &&
+        ((stage === "restaurants" && restaurants.length === 0) ||
+          (stage === "menu" && menu.length === 0))) ? (
         <View style={styles.centerState}>
-          <ActivityIndicator color={Theme.colors.amber} size="large" />
-          <Text style={styles.muted}>{t("food.loading")}</Text>
+          <ServiceLoadingState
+            offline={connectionState === "offline"}
+            onRetry={() => void retry()}
+          />
         </View>
       ) : stage === "restaurants" ? (
         <>
-        <View style={styles.searchBar}>
-          <Ionicons name="search" size={16} color={Theme.colors.muted} />
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder={t("food.searchPlaceholder")}
-            placeholderTextColor={Theme.colors.muted}
-            style={styles.searchInput}
-            autoCorrect={false}
-          />
-          {searchQuery ? (
-            <TouchableOpacity accessibilityRole="button" onPress={() => setSearchQuery("")}>
-              <Ionicons name="close-circle" size={16} color={Theme.colors.muted} />
-            </TouchableOpacity>
-          ) : null}
-        </View>
         <ScrollView
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
           contentContainerStyle={styles.restaurantGrid}
@@ -1294,7 +1357,7 @@ export default function FoodScreen() {
           {normalizedSearch.length >= 2 ? (
             <View style={{ gap: 10, width: "100%" }}>
               {unifiedSearching && !unifiedSearch ? (
-                <ActivityIndicator color={Theme.colors.blue} />
+                <ActivityIndicator color={colors.blue} />
               ) : null}
               {(unifiedSearch?.merchants ?? []).map((merchant) => (
                 <TouchableOpacity
@@ -1303,12 +1366,12 @@ export default function FoodScreen() {
                   onPress={() => openSearchMerchant(merchant)}
                   style={[styles.restaurantCard, { flexDirection: "row", alignItems: "center", gap: 12 }]}
                 >
-                  <Ionicons name="storefront-outline" size={22} color={Theme.colors.blue} />
+                  <Ionicons name="storefront-outline" size={22} color={colors.blue} />
                   <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={{ color: Theme.colors.text, fontWeight: "700", fontSize: 15 }}>
+                    <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
                       {merchant.name}
                     </Text>
-                    <Text numberOfLines={1} style={{ color: Theme.colors.muted, fontSize: 12 }}>
+                    <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
                       {[
                         merchant.category.toLowerCase(),
                         merchant.open ? null : "closed",
@@ -1317,8 +1380,8 @@ export default function FoodScreen() {
                       ].filter(Boolean).join(" · ")}
                     </Text>
                   </View>
-                  <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: merchant.open ? "#0F2E1D" : Theme.colors.soft }}>
-                    <Text style={{ fontSize: 10, fontWeight: "800", color: merchant.open ? "#4ADE80" : Theme.colors.muted, textTransform: "uppercase" }}>
+                  <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: merchant.open ? colors.successSoft : colors.soft }}>
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: merchant.open ? colors.success : colors.muted, textTransform: "uppercase" }}>
                       {merchant.open ? "Open" : "Closed"}
                     </Text>
                   </View>
@@ -1331,16 +1394,16 @@ export default function FoodScreen() {
                   onPress={() => openSearchMerchant({ id: section.merchantId })}
                   style={[styles.restaurantCard, { flexDirection: "row", alignItems: "center", gap: 12 }]}
                 >
-                  <Ionicons name="grid-outline" size={20} color={Theme.colors.blue} />
+                  <Ionicons name="grid-outline" size={20} color={colors.blue} />
                   <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={{ color: Theme.colors.text, fontWeight: "700", fontSize: 15 }}>
+                    <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
                       {section.name}
                     </Text>
-                    <Text numberOfLines={1} style={{ color: Theme.colors.muted, fontSize: 12 }}>
+                    <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
                       {section.merchantName} · {section.category.toLowerCase()}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={16} color={Theme.colors.muted} />
+                  <Ionicons name="chevron-forward" size={16} color={colors.muted} />
                 </TouchableOpacity>
               ))}
               {(unifiedSearch?.items ?? []).map((item) => (
@@ -1348,24 +1411,24 @@ export default function FoodScreen() {
                   key={`i-${item.id}`}
                   style={[styles.restaurantCard, { flexDirection: "row", alignItems: "center", gap: 12 }]}
                 >
-                  <Ionicons name="fast-food-outline" size={20} color={Theme.colors.blue} />
+                  <Ionicons name="fast-food-outline" size={20} color={colors.blue} />
                   <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={{ color: Theme.colors.text, fontWeight: "700", fontSize: 15 }}>
+                    <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
                       {item.name}
                     </Text>
-                    <Text numberOfLines={1} style={{ color: Theme.colors.muted, fontSize: 12 }}>
+                    <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
                       {item.merchantName}{item.sectionName ? ` · ${item.sectionName}` : ""}
                     </Text>
-                    <Text style={{ color: Theme.colors.text, fontWeight: "800", fontSize: 14, marginTop: 2 }}>
+                    <Text style={{ color: colors.text, fontWeight: "700", fontSize: 14, marginTop: 2 }}>
                       {formatAmd(item.priceAmd)}
                     </Text>
                   </View>
                   <TouchableOpacity
                     accessibilityRole="button"
                     onPress={() => void addSearchResult(item)}
-                    style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: addedSearchItem === item.id ? "#0F2E1D" : Theme.colors.blue }}
+                    style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: addedSearchItem === item.id ? colors.success : colors.blue }}
                   >
-                    <Ionicons name={addedSearchItem === item.id ? "checkmark" : "add"} size={18} color="#FFFFFF" />
+                    <Ionicons name={addedSearchItem === item.id ? "checkmark" : "add"} size={18} color={Theme.brand.white} />
                   </TouchableOpacity>
                 </View>
               ))}
@@ -1391,7 +1454,7 @@ export default function FoodScreen() {
                 <View style={styles.restaurantHeroBadges}>
                   {item.rating > 0 ? (
                     <View style={styles.heroBadge}>
-                      <Ionicons name="star" size={11} color="#F59E0B" />
+                      <Ionicons name="star" size={11} color={colors.blue} />
                       <Text style={styles.heroBadgeText}>
                         {item.rating.toFixed(1)}
                       </Text>
@@ -1399,7 +1462,7 @@ export default function FoodScreen() {
                   ) : null}
                   {item.deliveryMinutes > 0 ? (
                     <View style={[styles.heroBadge, styles.heroBadgeEta]}>
-                      <Ionicons name="bicycle-outline" size={11} color="#FFFFFF" />
+                      <Ionicons name="bicycle-outline" size={11} color={Theme.brand.white} />
                       <Text style={[styles.heroBadgeText, styles.heroBadgeEtaText]}>
                         {item.deliveryMinutes} min
                       </Text>
@@ -1415,20 +1478,31 @@ export default function FoodScreen() {
               <View style={styles.restaurantInfo}>
                 <View style={styles.restaurantTitleRow}>
                   <Text numberOfLines={1} style={styles.restaurantName}>{item.name}</Text>
-                  <Ionicons name="chevron-forward" size={17} color={Theme.colors.muted} />
+                  <Ionicons name="chevron-forward" size={17} color={colors.muted} />
                 </View>
                 <View style={styles.storeTypeBadge}>
                   <Ionicons
                     name={item.category === "grocery" ? "basket-outline" : "restaurant-outline"}
                     size={12}
-                    color={Theme.colors.blue}
+                    color={colors.blue}
                   />
                   <Text style={styles.storeTypeText}>
                     {item.category === "grocery" ? t("food.groceries") : t("food.restaurants")}
                   </Text>
-                  <Text numberOfLines={1} style={styles.muted}>
-                    {" · "}{item.town} · {item.region === "Yerevan" ? t("food.yerevan") : t("food.regions")}
-                  </Text>
+                  {item.town?.trim() || item.region ? (
+                    <Text numberOfLines={1} style={styles.muted}>
+                      {[
+                        item.town?.trim(),
+                        item.region
+                          ? item.region === "Yerevan"
+                            ? t("food.yerevan")
+                            : t("food.regions")
+                          : undefined,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                  ) : null}
                 </View>
                 {item.distanceMeters !== undefined || item.minimumOrderAmd > 0 ? (
                   <View style={styles.restaurantMeta}>
@@ -1493,7 +1567,7 @@ export default function FoodScreen() {
                       />
                     ) : (
                       <View style={styles.menuCategoryArtworkPlaceholder}>
-                        <Ionicons name="apps-outline" size={23} color={Theme.colors.blue} />
+                        <Ionicons name="apps-outline" size={23} color={colors.blue} />
                       </View>
                     )}
                     <Text
@@ -1513,51 +1587,62 @@ export default function FoodScreen() {
             keyboardShouldPersistTaps="handled"
           >
             {visibleMenu.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                accessibilityRole="button"
-                activeOpacity={0.92}
-                onPress={() => setDetailItem(item)}
-                style={styles.menuCard}
-              >
-                <FoodPhoto uri={item.photoUrl} style={styles.menuImage} />
-                <View style={styles.menuInfo}>
-                  <View style={styles.menuHeading}>
-                    <View style={styles.flex}>
-                      <Text style={styles.menuName}>{item.name}</Text>
-                      <Text style={styles.menuDescription}>{item.description}</Text>
-                    </View>
-                    <Text style={styles.price}>{formatAmd(item.priceAmd)}</Text>
-                  </View>
-                  {item.optionGroups.map((group) => (
-                    <View key={group.id} style={styles.optionGroup}>
-                      <Text style={styles.optionTitle}>{group.label}</Text>
-                      <View style={styles.optionList}>
-                        {group.options.map((option) => {
-                          const selected = (configurations[item.id]?.[group.id] ?? []).includes(option.id);
-                          return (
-                            <TouchableOpacity
-                              key={option.id}
-                              accessibilityRole="checkbox"
-                              accessibilityState={{ checked: selected }}
-                              onPress={() => toggleOption(item, group.id, option.id, group.maxSelections)}
-                              style={[styles.option, selected && styles.optionSelected]}
-                            >
-                              <Text style={[styles.optionText, selected && styles.optionTextSelected]}>
-                                {option.label}{option.priceAmd ? ` +${formatAmd(option.priceAmd)}` : ""}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
+              <View key={item.id} style={styles.menuCard}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  activeOpacity={0.92}
+                  onPress={() => setDetailItem(item)}
+                  style={styles.menuTopRow}
+                >
+                  <View style={styles.menuInfo}>
+                    <View style={styles.menuHeading}>
+                      <View style={styles.flex}>
+                        <Text style={styles.menuName}>{item.name}</Text>
+                        <Text style={styles.menuDescription}>{item.description}</Text>
                       </View>
+                      <Text style={styles.price}>{formatAmd(item.priceAmd)}</Text>
                     </View>
-                  ))}
-                  <TouchableOpacity accessibilityRole="button" onPress={() => addItem(item)} style={styles.addButton}>
-                    <Text style={styles.addText}>{t("food.addToCart")}</Text>
-                    <Ionicons name="add" size={18} color="#FFFFFF" />
-                  </TouchableOpacity>
-                </View>
-              </TouchableOpacity>
+                  </View>
+                  {item.photoUrl || item.photoAsset ? (
+                    <FoodPhoto
+                      uri={item.photoUrl}
+                      asset={item.photoAsset}
+                      style={styles.menuImage}
+                    />
+                  ) : (
+                    <View style={styles.menuImageFallback}>
+                      <Ionicons name="fast-food-outline" size={25} color={colors.blue} />
+                    </View>
+                  )}
+                </TouchableOpacity>
+                {item.optionGroups.map((group) => (
+                  <View key={group.id} style={styles.optionGroup}>
+                    <Text style={styles.optionTitle}>{group.label}</Text>
+                    <View style={styles.optionList}>
+                      {group.options.map((option) => {
+                        const selected = (configurations[item.id]?.[group.id] ?? []).includes(option.id);
+                        return (
+                          <TouchableOpacity
+                            key={option.id}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: selected }}
+                            onPress={() => toggleOption(item, group.id, option.id, group.maxSelections)}
+                            style={[styles.option, selected && styles.optionSelected]}
+                          >
+                            <Text style={[styles.optionText, selected && styles.optionTextSelected]}>
+                              {option.label}{option.priceAmd ? ` +${formatAmd(option.priceAmd)}` : ""}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ))}
+                <TouchableOpacity accessibilityRole="button" onPress={() => handleAddItemPress(item)} style={styles.addButton}>
+                  <Text style={styles.addText}>{t("food.addToCart")}</Text>
+                  <Ionicons name="add" size={18} color={Theme.brand.white} />
+                </TouchableOpacity>
+              </View>
             ))}
             {!menu.length ? <Text style={styles.muted}>{t("food.menuEmpty")}</Text> : null}
           </ScrollView>
@@ -1629,21 +1714,49 @@ export default function FoodScreen() {
               setStage("restaurants");
             }}
           />
-        ) : <View style={styles.tracking}>
-          <View style={styles.trackingIcon}>
-            <Ionicons name="bicycle" size={36} color={Theme.colors.amber} />
+        ) : <ScrollView
+          contentContainerStyle={styles.tracking}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.trackingStatusCard}>
+            <View style={styles.trackingIcon}>
+              <Ionicons name="bicycle" size={32} color={colors.blue} />
+            </View>
+            <Text style={styles.trackingTitle}>
+              {order.trackingStage !== undefined && order.trackingStage >= 2 &&
+              order.status === "confirmed"
+                ? t(
+                    foodOrderTimelineTranslationKey(2, order.storeCategory) ??
+                      "food.timeline.toStore",
+                  )
+                : t(foodOrderStatusTranslationKey(order.status, order.storeCategory))}
+            </Text>
+            <Text style={styles.muted}>{order.restaurantName}</Text>
           </View>
-          <Text style={styles.trackingTitle}>
-            {order.trackingStage !== undefined && order.trackingStage >= 2 &&
-            order.status === "confirmed"
-              ? t(
-                  foodOrderTimelineTranslationKey(2, order.storeCategory) ??
-                    "food.timeline.toStore",
-                )
-              : t(foodOrderStatusTranslationKey(order.status, order.storeCategory))}
-          </Text>
-          <Text style={styles.muted}>{order.restaurantName}</Text>
-          <Text style={styles.addressText}>{order.deliveryAddress}</Text>
+          <View style={styles.trackingDetailsCard}>
+            <View style={styles.trackingDetailRow}>
+              <View style={styles.trackingDetailIcon}>
+                <Ionicons name="location-outline" size={18} color={colors.blue} />
+              </View>
+              <View style={styles.trackingDetailCopy}>
+                <Text style={styles.trackingDetailLabel}>{t("food.deliveryAddress")}</Text>
+                <Text style={styles.addressText}>{order.deliveryAddress}</Text>
+              </View>
+            </View>
+            <View style={styles.trackingDivider} />
+            <View style={styles.trackingDetailRow}>
+              <View style={styles.trackingDetailIcon}>
+                <Ionicons name="receipt-outline" size={18} color={colors.blue} />
+              </View>
+              <View style={styles.trackingDetailCopy}>
+                <Text style={styles.trackingDetailLabel}>{t("food.orderId")}</Text>
+                <Text style={styles.addressText}>
+                  #{order.orderNumber ?? order.id.replace(/[^0-9]/g, "").slice(-8)}
+                </Text>
+              </View>
+              <Text style={styles.total}>{formatAmd(order.totalAmd)}</Text>
+            </View>
+          </View>
           {order.courierPhone ? (
             <TouchableOpacity
               accessibilityRole="button"
@@ -1655,18 +1768,14 @@ export default function FoodScreen() {
               }}
               style={styles.callCourier}
             >
-              <Ionicons name="call-outline" size={18} color="#FFFFFF" />
+              <Ionicons name="call-outline" size={18} color={Theme.brand.white} />
               <Text style={styles.callCourierText}>{t("food.callCourier")}</Text>
             </TouchableOpacity>
           ) : null}
-          <Text style={styles.total}>{formatAmd(order.totalAmd)}</Text>
-          <Text style={styles.menuDescription}>
-            {t("food.orderId")} #{order.orderNumber ?? order.id.replace(/[^0-9]/g, "").slice(-8)}
-          </Text>
           <TouchableOpacity accessibilityRole="button" onPress={() => { setOrder(null); setStage("restaurants"); }} style={styles.placeOrder}>
             <Text style={styles.placeOrderText}>{t("food.backToFood")}</Text>
           </TouchableOpacity>
-        </View>
+        </ScrollView>
       ) : null}
       <Modal
         visible={detailItem !== null}
@@ -1751,14 +1860,11 @@ export default function FoodScreen() {
                   ))}
                   <TouchableOpacity
                     accessibilityRole="button"
-                    onPress={() => {
-                      addItem(detailItem);
-                      setDetailItem(null);
-                    }}
+                    onPress={() => handleAddItemPress(detailItem, true)}
                     style={styles.addButton}
                   >
                     <Text style={styles.addText}>{t("food.addToCart")}</Text>
-                    <Ionicons name="add" size={18} color="#FFFFFF" />
+                    <Ionicons name="add" size={18} color={Theme.brand.white} />
                   </TouchableOpacity>
                 </View>
               </ScrollView>
@@ -1793,11 +1899,18 @@ function FoodPhoto({
   asset?: number;
   style: ViewStyle;
 }) {
+  const { darkMode } = useAppTheme();
+  const iconColor = darkMode ? Theme.palette.dark.blue : Theme.palette.light.blue;
   const [unavailable, setUnavailable] = useState(false);
   return (
-    <View style={[style, styles.foodPhotoFrame]}>
+    <View
+      style={[
+        style,
+        { alignItems: "center", justifyContent: "center", overflow: "hidden" },
+      ]}
+    >
       {unavailable || (!uri?.trim() && !asset) ? (
-        <Ionicons name="restaurant-outline" size={34} color={Theme.colors.amber} />
+        <Ionicons name="restaurant-outline" size={34} color={iconColor} />
       ) : (
         <Image
           accessible={false}
@@ -1811,141 +1924,344 @@ function FoodPhoto({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
   foodPhotoFrame: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
   keyboardContainer: { flex: 1 },
-  filterRow: { flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingTop: 10 },
-  regionFilterRow: { paddingTop: 7, paddingBottom: 10 },
-  filter: { flex: 1, minHeight: 38, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: Theme.colors.surface },
-  regionFilter: { minHeight: 32 },
-  filterActive: { backgroundColor: Theme.colors.blueSoft },
-  filterText: { color: Theme.colors.muted, fontSize: 10, fontWeight: "700" },
-  filterTextActive: { color: Theme.colors.text },
-  browseSection: { gap: 8, marginTop: 10 },
+  filterRow: {
+    flexDirection: "row",
+    gap: Theme.spacing.xs,
+    paddingHorizontal: Theme.spacing.md,
+    paddingTop: Theme.spacing.sm,
+  },
+  regionFilterRow: {
+    paddingTop: Theme.spacing.xs,
+    paddingBottom: Theme.spacing.sm,
+  },
+  filter: {
+    flex: 1,
+    minHeight: Theme.touchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: Theme.radii.pill,
+    backgroundColor: colors.surface,
+  },
+  regionFilter: { minHeight: Theme.touchTarget },
+  filterActive: { backgroundColor: colors.blueSoft },
+  filterText: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  filterTextActive: { color: colors.text },
+  browseSection: { gap: Theme.spacing.xs, marginTop: Theme.spacing.sm },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginHorizontal: 14,
-    marginTop: 8,
-    paddingHorizontal: 13,
-    minHeight: 42,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.surface,
-    ...Theme.card,
-  },
-  searchInput: { flex: 1, color: Theme.colors.text, fontSize: 13, paddingVertical: 8 },
-  assistantButton: {
+    gap: Theme.spacing.xs,
+    marginHorizontal: Theme.spacing.md,
+    marginTop: Theme.spacing.xs,
+    paddingHorizontal: Theme.spacing.md,
     minHeight: 48,
+    borderRadius: Theme.radii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  searchInput: {
+    flex: 1,
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    paddingVertical: Theme.spacing.sm,
+  },
+  discoveryAddress: {
+    minHeight: 30,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginHorizontal: 16,
-    marginTop: 10,
-    paddingHorizontal: 14,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.blueSoft,
+    gap: Theme.spacing.xs,
+    marginHorizontal: Theme.spacing.md,
+    marginTop: Theme.spacing.xs,
   },
-  assistantButtonText: { flex: 1, color: Theme.colors.blue, fontSize: 12, fontWeight: "900" },
-  browseTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "800" },
-  browseRow: { gap: 9, paddingVertical: 2, paddingRight: 4 },
-  browseItem: { width: 78, alignItems: "center", gap: 4, paddingVertical: 2 },
+  discoveryAddressText: {
+    flex: 1,
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
+  },
+  assistantButton: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.sm,
+    marginHorizontal: Theme.spacing.md,
+    marginTop: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blueSoft,
+  },
+  assistantButtonText: {
+    flex: 1,
+    color: colors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  browseTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.title.fontSize,
+    fontWeight: "600",
+    letterSpacing: -0.15,
+  },
+  browseRow: {
+    gap: Theme.spacing.xs,
+    paddingVertical: Theme.spacing.xxs,
+    paddingRight: Theme.spacing.xs,
+  },
+  browseItem: {
+    width: 66,
+    minHeight: 76,
+    alignItems: "center",
+    gap: Theme.spacing.xxs,
+    paddingVertical: Theme.spacing.xxs,
+  },
   browseImage: {
-    width: 64,
-    height: 64,
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.18,
-    shadowRadius: 5,
-    elevation: 3,
+    width: 44,
+    height: 44,
   },
   browseActiveDot: {
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: colors.blue,
     marginTop: -2,
   },
-  browseLabel: { fontSize: 12, fontWeight: "600", textAlign: "center" },
-  foodBanner: { minHeight: 88, flexDirection: "row", alignItems: "center", marginHorizontal: 14, paddingLeft: 16, borderRadius: 19, backgroundColor: Theme.colors.surface, ...Theme.card },
-  bannerEyebrow: { color: Theme.colors.amber, fontSize: 10, fontWeight: "800", textTransform: "uppercase" },
-  bannerTitle: { marginTop: 4, color: Theme.colors.text, fontSize: 15, fontWeight: "900" },
+  browseLabel: {
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
+    textAlign: "center",
+  },
+  foodBanner: {
+    minHeight: 92,
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: Theme.spacing.md,
+    paddingLeft: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    ...Theme.card,
+  },
+  bannerEyebrow: {
+    color: colors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    textTransform: "uppercase",
+  },
+  bannerTitle: {
+    marginTop: Theme.spacing.xxs,
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
   foodArtworks: { flexDirection: "row", alignItems: "center", paddingRight: 5 },
   foodArtwork: { width: 64, height: 74 },
   foodArtworkOverlap: { marginLeft: -18 },
-  errorBox: { flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 16, marginVertical: 8, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: Theme.colors.danger, backgroundColor: Theme.colors.dangerSoft },
-  errorText: { flex: 1, color: Theme.colors.text, fontSize: 12, lineHeight: 17 },
-  offlineNotice: {
-    marginHorizontal: 16,
-    color: Theme.colors.amber,
-    fontSize: 11,
-    lineHeight: 16,
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.xs,
+    marginHorizontal: Theme.spacing.md,
+    marginVertical: Theme.spacing.xs,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    backgroundColor: colors.dangerSoft,
   },
-  centerState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  muted: { color: Theme.colors.muted, fontSize: 11 },
-  restaurantGrid: { paddingHorizontal: 14, paddingBottom: 30, gap: 10 },
-  restaurantCard: { overflow: "hidden", borderRadius: 18, borderCurve: "continuous", backgroundColor: Theme.colors.surface, ...Theme.card },
-  restaurantHero: { height: 132, backgroundColor: Theme.colors.soft },
+  errorText: {
+    flex: 1,
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+  },
+  offlineNotice: {
+    marginHorizontal: Theme.spacing.md,
+    color: colors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+  },
+  centerState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Theme.spacing.md,
+  },
+  muted: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize },
+  restaurantGrid: {
+    paddingHorizontal: Theme.spacing.screen,
+    paddingBottom: Theme.spacing.xl,
+    gap: Theme.spacing.md,
+  },
+  restaurantCard: { overflow: "hidden", borderRadius: Theme.radii.card, borderCurve: "continuous", backgroundColor: colors.surface },
+  restaurantHero: { height: 168, backgroundColor: colors.soft },
   restaurantImage: { width: "100%", height: "100%" },
   restaurantHeroBadges: {
     position: "absolute",
-    top: 8,
-    left: 8,
-    right: 8,
+    top: Theme.spacing.sm,
+    left: Theme.spacing.sm,
+    right: Theme.spacing.sm,
     flexDirection: "row",
     justifyContent: "space-between",
   },
   heroBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: "rgba(10,10,10,0.72)",
+    gap: Theme.spacing.xxs,
+    minHeight: Theme.touchTarget,
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: "rgba(255,255,255,0.96)",
   },
-  heroBadgeEta: { backgroundColor: Theme.colors.blue },
-  heroBadgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800" },
-  heroBadgeEtaText: { color: "#FFFFFF" },
+  heroBadgeEta: { backgroundColor: colors.blue },
+  heroBadgeText: {
+    color: Theme.brand.ink,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  heroBadgeEtaText: { color: Theme.brand.white },
   promoBadge: {
     position: "absolute",
-    top: 8,
-    right: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: Theme.colors.blue,
+    top: Theme.spacing.sm,
+    right: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: colors.blue,
   },
-  promoBadgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800" },
-  restaurantInfo: { paddingHorizontal: 13, paddingVertical: 11, gap: 4 },
-  restaurantTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  restaurantName: { flex: 1, color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
-  storeTypeBadge: { flexDirection: "row", alignItems: "center", gap: 4 },
-  storeTypeText: { color: Theme.colors.blue, fontSize: 10, fontWeight: "700" },
-  restaurantMeta: { flexDirection: "row", gap: 9, marginTop: 3 },
-  menuList: { paddingHorizontal: 14, paddingBottom: 100, gap: 12 },
-  menuCategoryRow: { gap: 10, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12 },
-  menuCategoryChip: { width: 82, minHeight: 96, alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 7, paddingVertical: 7, borderRadius: 20, backgroundColor: Theme.surfaces.glass, ...Theme.card },
-  menuCategoryChipActive: { backgroundColor: Theme.colors.blue },
-  menuCategoryArtwork: { width: 58, height: 56 },
-  menuCategoryArtworkPlaceholder: { width: 58, height: 56, alignItems: "center", justifyContent: "center" },
-  menuCategoryText: { minHeight: 26, textAlign: "center", color: Theme.colors.text, fontSize: 9, fontWeight: "800" },
-  menuCategoryTextActive: { color: "#FFFFFF" },
-  menuCard: { overflow: "hidden", borderRadius: 20, borderCurve: "continuous", backgroundColor: Theme.surfaces.elevated, ...Theme.card },
-  menuImage: { width: "100%", height: 176, backgroundColor: Theme.colors.soft },
-  menuInfo: { padding: 13, gap: 12 },
-  menuHeading: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  flex: { flex: 1, gap: 4 },
-  menuName: { color: Theme.colors.text, fontSize: 14, fontWeight: "800" },
-  menuDescription: { color: Theme.colors.muted, fontSize: 11, lineHeight: 16 },
+  promoBadgeText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  restaurantInfo: {
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    gap: Theme.spacing.xs,
+  },
+  restaurantTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.sm,
+  },
+  restaurantName: {
+    flex: 1,
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  storeTypeBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.xs,
+  },
+  storeTypeText: {
+    color: colors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  restaurantMeta: {
+    flexDirection: "row",
+    gap: Theme.spacing.sm,
+    marginTop: Theme.spacing.xs,
+  },
+  menuList: {
+    paddingHorizontal: Theme.spacing.md,
+    paddingBottom: 100,
+    gap: Theme.spacing.sm,
+  },
+  menuCategoryRow: {
+    gap: Theme.spacing.xs,
+    paddingHorizontal: Theme.spacing.md,
+    paddingTop: Theme.spacing.sm,
+    paddingBottom: Theme.spacing.md,
+  },
+  menuCategoryChip: {
+    width: 78,
+    minHeight: Theme.touchTarget * 2,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Theme.spacing.xxs,
+    paddingHorizontal: Theme.spacing.xs,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
+    ...Theme.card,
+  },
+  menuCategoryChipActive: { backgroundColor: colors.blue },
+  menuCategoryArtwork: { width: 46, height: 44 },
+  menuCategoryArtworkPlaceholder: { width: 46, height: 44, alignItems: "center", justifyContent: "center" },
+  menuCategoryText: {
+    minHeight: 24,
+    textAlign: "center",
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  menuCategoryTextActive: { color: Theme.brand.white },
+  menuCard: {
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    borderCurve: "continuous",
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    ...Theme.card,
+  },
+  menuTopRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Theme.spacing.md,
+  },
+  menuImage: {
+    width: 88,
+    height: 88,
+    borderRadius: Theme.radii.input,
+    backgroundColor: colors.soft,
+  },
+  menuImageFallback: {
+    width: 88,
+    height: 88,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: Theme.radii.input,
+    backgroundColor: colors.blueSoft,
+  },
+  menuInfo: { flex: 1, gap: Theme.spacing.sm },
+  menuHeading: {
+    flexDirection: "row",
+    gap: Theme.spacing.sm,
+    alignItems: "flex-start",
+  },
+  flex: { flex: 1, gap: Theme.spacing.xs },
+  menuName: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  menuDescription: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+  },
   detailBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.45)" },
   detailSheet: {
     maxHeight: "82%",
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: Theme.radii.sheet,
+    borderTopRightRadius: Theme.radii.sheet,
     borderCurve: "continuous",
-    backgroundColor: Theme.colors.surface,
+    backgroundColor: colors.surface,
     overflow: "hidden",
     ...Theme.card,
   },
@@ -1958,39 +2274,184 @@ const styles = StyleSheet.create({
     marginTop: 10,
     marginBottom: 4,
   },
-  detailImage: { width: "100%", height: 190, backgroundColor: Theme.colors.soft },
-  detailBody: { padding: 16, paddingBottom: 28, gap: 12 },
-  detailHeading: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  detailName: { color: Theme.colors.text, fontSize: 17, fontWeight: "800" },
-  detailDescription: { color: Theme.colors.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
-  price: { color: Theme.colors.amber, fontSize: 13, fontWeight: "900" },
-  optionGroup: { gap: 7 },
-  optionTitle: { color: Theme.colors.text, fontSize: 11, fontWeight: "800" },
-  optionList: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  option: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, backgroundColor: Theme.colors.background },
-  optionSelected: { backgroundColor: Theme.colors.blueSoft },
-  optionText: { color: Theme.colors.muted, fontSize: 10 },
-  optionTextSelected: { color: Theme.colors.text, fontWeight: "700" },
-  addButton: { position: "relative", overflow: "hidden", minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 24, borderWidth: 1, borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blue },
-  addText: { color: "#FFFFFF", fontSize: 12, fontWeight: "900" },
-  cartBar: { position: "absolute", overflow: "hidden", bottom: 12, left: 14, right: 14, minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, borderRadius: 24, borderWidth: 1, borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blue },
-  cartBarText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
-  checkout: { padding: 16, paddingBottom: 30, gap: 12 },
-  sectionTitle: { color: Theme.colors.text, fontSize: 16, fontWeight: "800" },
-  cartLine: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 15, backgroundColor: Theme.colors.surface, ...Theme.card },
-  quantity: { flexDirection: "row", alignItems: "center", gap: 9 },
-  addressCard: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 15, backgroundColor: Theme.colors.surface, ...Theme.card },
-  addressText: { flex: 1, color: Theme.colors.text, fontSize: 12, lineHeight: 17 },
-  totalRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 6 },
-  total: { color: Theme.colors.amber, fontSize: 20, fontWeight: "900" },
-  placeOrder: { position: "relative", overflow: "hidden", minHeight: 50, alignItems: "center", justifyContent: "center", borderRadius: 24, borderWidth: 1, borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blue },
-  placeOrderText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
+  detailImage: { width: "100%", height: 190, backgroundColor: colors.soft },
+  detailBody: {
+    padding: Theme.spacing.md,
+    paddingBottom: Theme.spacing.xl,
+    gap: Theme.spacing.md,
+  },
+  detailHeading: {
+    flexDirection: "row",
+    gap: Theme.spacing.md,
+    alignItems: "flex-start",
+  },
+  detailName: {
+    color: colors.text,
+    fontSize: Theme.typography.title.fontSize,
+    fontWeight: "600",
+  },
+  detailDescription: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+    marginTop: Theme.spacing.xs,
+  },
+  price: {
+    color: colors.blue,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  optionGroup: {
+    gap: Theme.spacing.xs,
+    paddingTop: Theme.spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  optionTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  optionList: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Theme.spacing.xs,
+  },
+  option: {
+    minHeight: Theme.touchTarget,
+    justifyContent: "center",
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.input,
+    backgroundColor: colors.background,
+  },
+  optionSelected: { backgroundColor: colors.blueSoft },
+  optionText: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+  },
+  optionTextSelected: { color: colors.text, fontWeight: "600" },
+  addButton: {
+    position: "relative",
+    overflow: "hidden",
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Theme.spacing.xs,
+    borderRadius: Theme.radii.button,
+    borderWidth: 1,
+    borderColor: colors.blue,
+    backgroundColor: colors.blue,
+  },
+  addText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  cartBar: {
+    position: "absolute",
+    overflow: "hidden",
+    bottom: Theme.spacing.md,
+    left: Theme.spacing.md,
+    right: Theme.spacing.md,
+    minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    borderWidth: 1,
+    borderColor: colors.blue,
+    backgroundColor: colors.blue,
+  },
+  cartBarText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+  },
+  checkout: {
+    padding: Theme.spacing.md,
+    paddingBottom: Theme.spacing.xxl,
+    gap: Theme.spacing.md,
+  },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  cartLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
+    ...Theme.card,
+  },
+  quantity: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.sm,
+  },
+  addressCard: {
+    minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.sm,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
+    ...Theme.card,
+  },
+  addressText: {
+    flex: 1,
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+  },
+  totalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: Theme.spacing.xs,
+  },
+  total: {
+    color: colors.blue,
+    fontSize: Theme.typography.section.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  placeOrder: {
+    position: "relative",
+    overflow: "hidden",
+    minHeight: 56,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: Theme.radii.button,
+    borderWidth: 1,
+    borderColor: colors.blue,
+    backgroundColor: colors.blue,
+  },
+  placeOrderText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+  },
   disabled: { opacity: 0.45 },
-  tracking: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 12 },
-  trackingIcon: { width: 76, height: 76, alignItems: "center", justifyContent: "center", borderRadius: 38, backgroundColor: Theme.colors.blueSoft, borderWidth: 1, borderColor: Theme.colors.blue },
-  trackingTitle: { color: Theme.colors.text, fontSize: 21, fontWeight: "900", textAlign: "center" },
-  callCourier: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 48, paddingHorizontal: 20, borderRadius: 16, backgroundColor: Theme.colors.blue },
-  callCourierText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
-  quoteCard: { gap: 10, padding: 13, borderRadius: 15, backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border },
+  tracking: { flexGrow: 1, justifyContent: "center", padding: 20, paddingBottom: 36, gap: 12 },
+  trackingStatusCard: { alignItems: "center", gap: 8, padding: 22, borderRadius: Theme.radii.card, backgroundColor: colors.surface, ...Theme.card },
+  trackingIcon: { width: 64, height: 64, alignItems: "center", justifyContent: "center", borderRadius: 20, backgroundColor: colors.blueSoft },
+  trackingTitle: { color: colors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700", textAlign: "center" },
+  trackingDetailsCard: { gap: 12, padding: 16, borderRadius: Theme.radii.card, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  trackingDetailRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  trackingDetailIcon: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: colors.blueSoft },
+  trackingDetailCopy: { flex: 1, gap: 3 },
+  trackingDetailLabel: { color: colors.muted, fontSize: 10, fontWeight: "600" },
+  trackingDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  callCourier: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 48, paddingHorizontal: 20, borderRadius: 16, backgroundColor: colors.blue },
+  callCourierText: { color: Theme.brand.white, fontSize: 14, fontWeight: "700" },
+  quoteCard: { gap: 10, padding: 13, borderRadius: 15, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   quoteLoading: { minHeight: 55, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
 });

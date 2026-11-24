@@ -48,4 +48,4 @@ No API keys, secrets, credentials, database URLs, or environment values belong i
 
 ## Localization & Protected Services (`services/language.tsx`)
 
-- **Arabic (`ar`) RTL & Spanish (`es`) support + ICU plurals**: `services/language.tsx` (protected) currently ships `en | ru | hy | fr` flat key lookup without plural rules or `ar` RTL / `es` dictionaries. Add `ar` (with `isRTL: true`), `es`, and pluralized keys (e.g. `1 item` vs `2 items`) in `services/language.tsx`.
+- **Plural rules in `services/language.tsx`**: `services/language.tsx` (protected) currently ships `en | ru | hy | fr` flat key lookup without ICU plural rules. Add pluralized keys (e.g. `1 item` vs `2 items`) in `services/language.tsx`. UI code handles plurals via `formatCountLabel` for the existing supported languages in the meantime.

@@ -1,15 +1,12 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { Theme } from "@/constants/Theme";
+import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { submitFoodOrderFeedback } from "@/services/vonixApi";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
+import { useLockedPress } from "@/components/useLockedPress";
 
 type Rating = 2 | 5;
 
@@ -23,6 +20,7 @@ export function OrderRatingScreen({
   onSubmitted: () => void;
 }) {
   const { t } = useLanguage();
+  const { themeColors, styles } = useRatingTheme();
   const [deliveryRating, setDeliveryRating] = useState<Rating | null>(null);
   const [merchantRating, setMerchantRating] = useState<Rating | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -46,12 +44,13 @@ export function OrderRatingScreen({
       setSubmitting(false);
     }
   };
+  const submitPress = useLockedPress(submit);
 
   return (
     <View style={styles.screen}>
       <View style={styles.hero}>
         <View style={styles.heroIcon}>
-          <Ionicons name="checkmark" size={34} color="#FFFFFF" />
+          <Ionicons name="checkmark" size={34} color={Theme.brand.white} />
         </View>
         <Text style={styles.title}>{t("food.ratingTitle")}</Text>
       </View>
@@ -78,19 +77,19 @@ export function OrderRatingScreen({
       ) : null}
       <TouchableOpacity
         accessibilityRole="button"
-        disabled={!deliveryRating || !merchantRating || submitting}
-        onPress={() => void submit()}
+        disabled={!deliveryRating || !merchantRating || submitting || submitPress.busy}
+        onPress={() => void submitPress.run()}
         style={[
           styles.submit,
-          (!deliveryRating || !merchantRating || submitting) && styles.disabled,
+          (!deliveryRating || !merchantRating || submitting || submitPress.busy) && styles.disabled,
         ]}
       >
         {submitting ? (
-          <ActivityIndicator color="#FFFFFF" />
+          <ActivityIndicator color={Theme.brand.white} />
         ) : (
           <>
             <Text style={styles.submitText}>{t("food.submitRating")}</Text>
-            <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+            <Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />
           </>
         )}
       </TouchableOpacity>
@@ -113,11 +112,12 @@ function RatingCard({
   rating: Rating | null;
   onRate: (rating: Rating) => void;
 }) {
+  const { themeColors, styles } = useRatingTheme();
   return (
     <View style={styles.ratingCard}>
       <View style={styles.ratingHeader}>
         <View style={styles.ratingIcon}>
-          <Ionicons name={icon} size={20} color={Theme.colors.blue} />
+          <Ionicons name={icon} size={20} color={themeColors.blue} />
         </View>
         <Text style={styles.question}>{title}</Text>
       </View>
@@ -131,7 +131,7 @@ function RatingCard({
           <Ionicons
             name="thumbs-down-outline"
             size={21}
-            color={rating === 2 ? Theme.colors.danger : Theme.colors.muted}
+            color={rating === 2 ? themeColors.danger : themeColors.muted}
           />
           <Text style={[styles.choiceText, rating === 2 && styles.choiceSelectedText]}>
             {negative}
@@ -146,7 +146,7 @@ function RatingCard({
           <Ionicons
             name="thumbs-up-outline"
             size={21}
-            color={rating === 5 ? Theme.colors.blue : Theme.colors.muted}
+            color={rating === 5 ? themeColors.blue : themeColors.muted}
           />
           <Text style={[styles.choiceText, rating === 5 && styles.choicePositiveText]}>
             {positive}
@@ -157,72 +157,78 @@ function RatingCard({
   );
 }
 
-const styles = StyleSheet.create({
+function useRatingTheme() {
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  return { themeColors, styles: createStyles(themeColors) };
+}
+
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   screen: {
     flex: 1,
-    gap: 13,
-    padding: 16,
-    paddingTop: 22,
-    backgroundColor: Theme.colors.background,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.lg,
+    paddingTop: Theme.spacing.xl,
+    backgroundColor: themeColors.background,
   },
-  hero: { alignItems: "center", gap: 7, paddingBottom: 4 },
+  hero: { alignItems: "center", gap: Theme.spacing.xs, paddingBottom: Theme.spacing.xs },
   heroIcon: {
-    width: 62,
-    height: 62,
+    width: 68,
+    height: 68,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 22,
-    backgroundColor: Theme.colors.blue,
+    borderRadius: Theme.radii.card,
+    backgroundColor: themeColors.blue,
   },
-  title: { color: Theme.colors.text, fontSize: 21, fontWeight: "900" },
+  title: { color: themeColors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
   ratingCard: {
-    gap: 13,
-    padding: 14,
-    borderRadius: 18,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.surface,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.surface,
   },
-  ratingHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
+  ratingHeader: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.sm },
   ratingIcon: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: themeColors.blueSoft,
   },
-  question: { flex: 1, color: Theme.colors.text, fontSize: 13, fontWeight: "900" },
-  ratingChoices: { flexDirection: "row", gap: 9 },
+  question: { flex: 1, color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  ratingChoices: { flexDirection: "row", gap: Theme.spacing.sm },
   choice: {
     flex: 1,
-    minHeight: 53,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
-    paddingHorizontal: 6,
-    borderRadius: 14,
+    gap: Theme.spacing.xs,
+    paddingHorizontal: Theme.spacing.xs,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.background,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.background,
   },
-  choiceSelected: { borderColor: Theme.colors.danger, backgroundColor: Theme.colors.dangerSoft },
-  choicePositive: { borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blueSoft },
-  choiceText: { color: Theme.colors.muted, fontSize: 10, fontWeight: "800" },
-  choiceSelectedText: { color: Theme.colors.danger },
-  choicePositiveText: { color: Theme.colors.blue },
-  error: { color: Theme.colors.danger, fontSize: 11, lineHeight: 16 },
+  choiceSelected: { borderColor: themeColors.danger, backgroundColor: themeColors.dangerSoft },
+  choicePositive: { borderColor: themeColors.blue, backgroundColor: themeColors.blueSoft },
+  choiceText: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  choiceSelectedText: { color: themeColors.danger },
+  choicePositiveText: { color: themeColors.blue },
+  error: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
   submit: {
-    minHeight: 51,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: Theme.spacing.sm,
     marginTop: "auto",
-    borderRadius: 16,
-    backgroundColor: Theme.colors.blue,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.blue,
   },
-  submitText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
+  submitText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   disabled: { opacity: 0.45 },
 });

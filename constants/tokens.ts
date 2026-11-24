@@ -10,9 +10,9 @@ const LIGHT_INK = "#0F172A";
 export const LightPalette = {
   background: PURE_WHITE,
   surface: PURE_WHITE,
-  surfaceMuted: "#F4F6FA",
+  surfaceMuted: "#F3F6FA",
   white: PURE_WHITE,
-  soft: "#F4F6FA",
+  soft: "#F3F6FA",
   text: LIGHT_INK,
   textMuted: "#4E5D73",
   textSubtle: "#59687D",

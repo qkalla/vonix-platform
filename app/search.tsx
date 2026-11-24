@@ -1,18 +1,9 @@
+import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
-import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Image,
-  Keyboard,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, Image, Keyboard, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { Theme } from "@/constants/Theme";
@@ -160,9 +151,9 @@ export default function UnifiedSearchScreen() {
     bg: darkMode ? "#0A0A0A" : Theme.colors.background,
     surface: darkMode ? "#16181D" : Theme.colors.white,
     border: darkMode ? "#2A2E36" : Theme.colors.border,
-    text: darkMode ? "#FFFFFF" : Theme.colors.text,
+    text: darkMode ? Theme.brand.white : Theme.colors.text,
     muted: darkMode ? "#9CA3AF" : Theme.colors.muted,
-    accent: "#0066FF",
+    accent: Theme.brand.blue,
   };
 
   const renderRow = ({ item }: { item: Row }) => {
@@ -285,7 +276,7 @@ export default function UnifiedSearchScreen() {
           <Ionicons
             name={added ? "checkmark" : "add"}
             size={18}
-            color="#FFFFFF"
+            color={Theme.brand.white}
           />
         </TouchableOpacity>
       </View>
@@ -362,42 +353,77 @@ export default function UnifiedSearchScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  searchWrap: { paddingHorizontal: 16, paddingBottom: 8 },
+  searchWrap: {
+    paddingHorizontal: Theme.spacing.screen,
+    paddingBottom: Theme.spacing.xs,
+  },
   inputRow: {
-    minHeight: 48,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 14,
-    borderRadius: 14,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.input,
     borderWidth: 1,
   },
-  input: { flex: 1, fontSize: 15, fontWeight: "600", paddingVertical: 10 },
-  list: { paddingHorizontal: 16, paddingBottom: 32, gap: 10 },
+  input: {
+    flex: 1,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "500",
+    paddingVertical: Theme.spacing.sm,
+  },
+  list: {
+    paddingHorizontal: Theme.spacing.screen,
+    paddingBottom: Theme.spacing.xl,
+    gap: Theme.spacing.sm,
+  },
   card: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 10,
-    borderRadius: 16,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.sm,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
   },
-  thumb: { width: 52, height: 52, borderRadius: 12 },
+  thumb: { width: 56, height: 56, borderRadius: Theme.radii.inner },
   thumbFallback: { alignItems: "center", justifyContent: "center" },
-  cardBody: { flex: 1, gap: 2 },
-  cardTitle: { fontSize: 15, fontWeight: "700" },
-  cardSubtitle: { fontSize: 12, fontWeight: "500" },
-  price: { fontSize: 14, fontWeight: "800", marginTop: 2 },
-  statusPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-  statusText: { fontSize: 10, fontWeight: "800", textTransform: "uppercase" },
+  cardBody: { flex: 1, gap: Theme.spacing.xxs },
+  cardTitle: { fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  cardSubtitle: { fontSize: Theme.typography.metadata.fontSize, fontWeight: "400" },
+  price: {
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "700",
+    marginTop: Theme.spacing.xxs,
+    fontVariant: ["tabular-nums"],
+  },
+  statusPill: {
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.pill,
+  },
+  statusText: {
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    textTransform: "uppercase",
+  },
   addButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
+    borderRadius: Theme.radii.pill,
     alignItems: "center",
     justifyContent: "center",
   },
-  hintWrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 32 },
-  hint: { fontSize: 14, fontWeight: "500", textAlign: "center" },
-  loader: { marginTop: 24 },
+  hintWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.xl,
+  },
+  hint: {
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "500",
+    textAlign: "center",
+  },
+  loader: { marginTop: Theme.spacing.lg },
 });

@@ -1,12 +1,12 @@
-import {
-  DarkTheme,
-  DefaultTheme,
-  Stack,
-  ThemeProvider,
-  useRouter,
-} from "expo-router";
+import { Theme } from "@/constants/Theme";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useFonts } from "expo-font";
+import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
+import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
+import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
+import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
 import "react-native-reanimated";
 import "react-native-get-random-values";
 
@@ -46,27 +46,42 @@ export default function RootLayout() {
 function StartupFlow() {
   const [startupComplete, setStartupComplete] = useState(false);
   const { appearanceLoaded } = useAppTheme();
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
   const completeStartup = useCallback(() => setStartupComplete(true), []);
 
   useEffect(() => {
     const failsafe = setTimeout(() => {
+      if (!fontsLoaded && !fontError) {
+        console.error("Inter font loading exceeded three seconds; continuing with the system font.");
+      }
+      if (!appearanceLoaded) {
+        console.warn("Appearance loading exceeded three seconds; continuing with the system theme.");
+      }
       console.warn("Startup exceeded three seconds; opening Vonix without waiting for optional initialization.");
       hideNativeSplash();
       setStartupComplete(true);
     }, STARTUP_FAILSAFE_MS);
 
     return () => clearTimeout(failsafe);
-  }, []);
+  }, [appearanceLoaded, fontError, fontsLoaded]);
 
   useEffect(() => {
-    if (appearanceLoaded) {
+    if (fontError) {
+      console.error("Could not load Vonix Inter fonts; continuing with the system font.", fontError);
+    }
+    if (appearanceLoaded && (fontsLoaded || fontError)) {
       hideNativeSplash();
       void registerTripPushToken();
     }
-  }, [appearanceLoaded]);
+  }, [appearanceLoaded, fontError, fontsLoaded]);
 
   if (startupComplete) return <ThemedNavigation />;
-  if (!appearanceLoaded) return null;
+  if (!appearanceLoaded || (!fontsLoaded && !fontError)) return null;
   return <AnimatedSplash onComplete={completeStartup} />;
 }
 
@@ -86,12 +101,18 @@ function ThemedNavigation() {
       ...base,
       colors: {
         ...base.colors,
-        primary: darkMode ? "#60A5FA" : "#2563EB",
-        background: darkMode ? "#0A0A0A" : "#F7F7F7",
-        card: darkMode ? "#151515" : "#FFFFFF",
-        text: darkMode ? "#FFFFFF" : "#0F172A",
-        border: darkMode ? "#2A3242" : "#E2E8F0",
+        primary: darkMode ? "#4C91FF" : Theme.brand.blue,
+        background: darkMode ? Theme.brand.ink : Theme.brand.white,
+        card: darkMode ? "#202630" : Theme.brand.white,
+        text: darkMode ? "#F5F7FA" : Theme.brand.ink,
+        border: darkMode ? "#343D49" : "#E6ECF3",
         notification: darkMode ? "#C35B6C" : "#8E2638",
+      },
+      fonts: {
+        regular: { fontFamily: "Inter_400Regular", fontWeight: "400" as const },
+        medium: { fontFamily: "Inter_500Medium", fontWeight: "500" as const },
+        bold: { fontFamily: "Inter_700Bold", fontWeight: "700" as const },
+        heavy: { fontFamily: "Inter_700Bold", fontWeight: "700" as const },
       },
     };
   }, [darkMode]);

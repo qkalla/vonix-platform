@@ -1,22 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Keyboard,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme } from "@/constants/Theme";
-import { ModalAtmosphere } from "@/components/ModalAtmosphere";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { TurnstileChallenge } from "@/components/TurnstileChallenge";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { APP_VARIANT } from "@/services/appVariant";
@@ -26,34 +13,52 @@ import {
   verifyWhatsAppOtp,
   type WhatsAppOtpAppSource,
 } from "@/services/whatsappOtp";
+import { useAppTheme } from "@/services/theme";
+import { useLanguage } from "@/services/language";
+import { selectionHaptic } from "@/services/haptics";
+import { AppText as Text, BottomSheet, OTPInput, PrimaryButton, SecondaryButton, Toast } from "@/components/ui";
 
 const COUNTRIES = [
-  { name: "Armenia", flag: "🇦🇲", dialCode: "+374" },
-  { name: "United States", flag: "🇺🇸", dialCode: "+1" },
-  { name: "Russia", flag: "🇷🇺", dialCode: "+7" },
-  { name: "Georgia", flag: "🇬🇪", dialCode: "+995" },
-  { name: "United Arab Emirates", flag: "🇦🇪", dialCode: "+971" },
-  { name: "United Kingdom", flag: "🇬🇧", dialCode: "+44" },
-  { name: "France", flag: "🇫🇷", dialCode: "+33" },
+  { name: "Armenia", dialCode: "+374", flag: "🇦🇲" },
+  { name: "United States", dialCode: "+1", flag: "🇺🇸" },
+  { name: "Russia", dialCode: "+7", flag: "🇷🇺" },
+  { name: "Georgia", dialCode: "+995", flag: "🇬🇪" },
+  { name: "United Arab Emirates", dialCode: "+971", flag: "🇦🇪" },
+  { name: "United Kingdom", dialCode: "+44", flag: "🇬🇧" },
+  { name: "France", dialCode: "+33", flag: "🇫🇷" },
 ] as const;
 
 const appSource: WhatsAppOtpAppSource =
   APP_VARIANT === "business" ? "business" : "vonix";
 const CODE_LENGTH = 6;
 
-export default function WhatsAppOtpScreen() {
+export default function PhoneAuthScreen() {
   const router = useRouter();
+  const { darkMode } = useAppTheme();
+  const { t } = useLanguage();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const [country, setCountry] = useState<(typeof COUNTRIES)[number]>(COUNTRIES[0]);
   const [countryPickerOpen, setCountryPickerOpen] = useState(false);
+  const [countryQuery, setCountryQuery] = useState("");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const turnstileTokenRef = useRef<string | null>(null);
+  const actionInFlightRef = useRef(false);
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
-  const [toast, setToast] = useState("");
-  const otpInputs = useRef<(TextInput | null)[]>([]);
+  const [toast, setToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const filteredCountries = useMemo(() => {
+    const query = countryQuery.trim().toLocaleLowerCase();
+    if (!query) return COUNTRIES;
+    return COUNTRIES.filter(
+      (option) =>
+        option.name.toLocaleLowerCase().includes(query) ||
+        option.dialCode.includes(query),
+    );
+  }, [countryQuery]);
 
   useEffect(
     () => () => {
@@ -68,10 +73,10 @@ export default function WhatsAppOtpScreen() {
     return () => clearTimeout(timer);
   }, [countdown]);
 
-  const showToast = (message: string) => {
-    setToast(message);
+  const showToast = (message: string, tone: "success" | "danger" = "success") => {
+    setToast({ message, tone });
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(""), 3800);
+    toastTimer.current = setTimeout(() => setToast(null), 3800);
   };
 
   const fullPhone = () => {
@@ -80,26 +85,28 @@ export default function WhatsAppOtpScreen() {
   };
 
   const requestOtp = async (resend = false) => {
-    if (loading || (resend && countdown > 0)) return;
+    if (actionInFlightRef.current || (resend && countdown > 0)) return;
+    actionInFlightRef.current = true;
     setLoading(true);
     try {
       await sendWhatsAppOtp(fullPhone(), appSource, turnstileTokenRef.current ?? undefined);
       setStep("code");
       setCode("");
       setCountdown(60);
-      showToast("Your WhatsApp verification code is on its way.");
-      setTimeout(() => otpInputs.current[0]?.focus(), 150);
-    } catch (error) {
-      showToast(
-        error instanceof Error ? error.message : "Could not send the WhatsApp code.",
-      );
+      showToast(t("auth.codeSent"));
+      selectionHaptic();
+    } catch {
+      console.warn("Could not request phone verification.");
+      showToast(t("auth.codeSendFailed"), "danger");
     } finally {
+      actionInFlightRef.current = false;
       setLoading(false);
     }
   };
 
   const submitCode = async (value: string) => {
-    if (loading || value.length !== CODE_LENGTH) return;
+    if (actionInFlightRef.current || value.length !== CODE_LENGTH) return;
+    actionInFlightRef.current = true;
     Keyboard.dismiss();
     setLoading(true);
     try {
@@ -107,47 +114,32 @@ export default function WhatsAppOtpScreen() {
       router.replace(
         session.appSource === "business" ? "/driver" : "/(tabs)",
       );
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Could not verify the WhatsApp code.",
-      );
+    } catch {
+      console.warn("Could not verify phone verification code.");
+      showToast(t("auth.codeInvalid"), "danger");
       setCode("");
-      otpInputs.current[0]?.focus();
     } finally {
+      actionInFlightRef.current = false;
       setLoading(false);
     }
   };
 
-  const updateCode = (index: number, entered: string) => {
-    const digits = entered.replace(/\D/gu, "");
-    const next = code.split("");
-    if (digits.length > 1) {
-      digits
-        .slice(0, CODE_LENGTH - index)
-        .split("")
-        .forEach((digit, offset) => {
-          next[index + offset] = digit;
-        });
-    } else {
-      next[index] = digits;
+  const handleCodeComplete = (value: string) => {
+    if (value.length === CODE_LENGTH) {
+      void submitCode(value);
     }
-    const updated = next.join("").slice(0, CODE_LENGTH);
-    setCode(updated);
+  };
 
-    if (digits.length > 1 && updated.length === CODE_LENGTH) {
-      void submitCode(updated);
-    } else if (digits && index < CODE_LENGTH - 1) {
-      otpInputs.current[index + 1]?.focus();
-    } else if (digits && updated.length === CODE_LENGTH) {
-      void submitCode(updated);
-    }
+  const handleChangeNumber = () => {
+    selectionHaptic();
+    setStep("phone");
+    setCode("");
+    setCountdown(0);
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScreenHeader title="WhatsApp verification" />
+      <ScreenHeader title={t("auth.phoneTitle")} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -156,26 +148,26 @@ export default function WhatsAppOtpScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.brandMark}>
-            <Ionicons name="logo-whatsapp" size={30} color="#FFFFFF" />
-          </View>
           <Text style={styles.title}>
-            {step === "phone" ? "Verify your phone" : "Enter your code"}
+            {step === "phone" ? t("auth.enterPhoneNumber") : t("auth.enterCode")}
           </Text>
           <Text style={styles.subtitle}>
             {step === "phone"
-              ? "We’ll send a one-time sign-in code to your WhatsApp."
-              : `Enter the six-digit code sent to ${country.dialCode}${phone.replace(/\D/gu, "")}.`}
+              ? t("auth.phoneHelp")
+              : t("auth.codeHelp").replace("{phone}", `${country.dialCode}${phone.replace(/\D/gu, "")}`)}
           </Text>
 
           {step === "phone" ? (
             <View style={styles.card}>
-              <Text style={styles.fieldLabel}>PHONE NUMBER</Text>
+              <Text style={styles.fieldLabel}>{t("auth.phoneNumber")}</Text>
               <View style={styles.phoneRow}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Country code ${country.name}, ${country.dialCode}`}
-                  onPress={() => setCountryPickerOpen(true)}
+                  accessibilityLabel={`${t("auth.countryCode")} ${country.name}, ${country.dialCode}`}
+                  onPress={() => {
+                    setCountryQuery("");
+                    setCountryPickerOpen(true);
+                  }}
                   style={styles.countryButton}
                 >
                   <Text style={styles.flag}>{country.flag}</Text>
@@ -183,164 +175,88 @@ export default function WhatsAppOtpScreen() {
                   <Ionicons
                     name="chevron-down"
                     size={16}
-                    color={Theme.colors.muted}
+                    color={colors.textMuted}
                   />
                 </Pressable>
                 <TextInput
-                  accessibilityLabel="Phone number"
+                  accessibilityLabel={t("auth.phoneNumber")}
                   autoComplete="tel-national"
                   keyboardType="phone-pad"
                   maxLength={18}
                   onChangeText={(value) => setPhone(value.replace(/[^\d\s()-]/gu, ""))}
-                  placeholder="Phone number"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholder={t("auth.phonePlaceholder")}
+                  placeholderTextColor={colors.textMuted}
                   returnKeyType="done"
                   style={styles.phoneInput}
                   value={phone}
                 />
               </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={loading}
+              <PrimaryButton
+                fullWidth
+                loading={loading}
+                label={t("auth.sendCode")}
                 onPress={() => void requestOtp()}
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  (pressed || loading) && styles.buttonPressed,
-                ]}
-              >
-                {loading ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <>
-                    <Ionicons name="logo-whatsapp" size={19} color="#FFFFFF" />
-                    <Text style={styles.primaryButtonText}>
-                      Send OTP via WhatsApp
-                    </Text>
-                  </>
-                )}
-              </Pressable>
+                icon={<Ionicons name="paper-plane-outline" size={18} color={Theme.brand.white} />}
+              />
             </View>
           ) : (
             <View style={styles.card}>
-              <Text style={styles.fieldLabel}>6-DIGIT CODE</Text>
-              <View style={styles.otpRow}>
-                {Array.from({ length: CODE_LENGTH }, (_, index) => (
-                  <TextInput
-                    key={index}
-                    ref={(input) => {
-                      otpInputs.current[index] = input;
-                    }}
-                    accessibilityLabel={`Verification digit ${index + 1}`}
-                    autoComplete={index === 0 ? "one-time-code" : "off"}
-                    keyboardType="number-pad"
-                    maxLength={index === 0 ? CODE_LENGTH : 1}
-                    onChangeText={(value) => updateCode(index, value)}
-                    onKeyPress={({ nativeEvent }) => {
-                      if (
-                        nativeEvent.key === "Backspace" &&
-                        !code[index] &&
-                        index > 0
-                      ) {
-                        otpInputs.current[index - 1]?.focus();
-                      }
-                    }}
-                    selectTextOnFocus
-                    style={styles.otpInput}
-                    value={code[index] ?? ""}
-                  />
-                ))}
-              </View>
-              <Pressable
-                accessibilityRole="button"
+              <Text style={styles.fieldLabel}>{t("auth.verificationCode")}</Text>
+              <OTPInput
+                value={code}
+                onChangeText={setCode}
+                onComplete={handleCodeComplete}
+                length={CODE_LENGTH}
+                autoFocus
                 disabled={loading}
+              />
+              <PrimaryButton
+                fullWidth
+                loading={loading}
+                label={t("auth.verifyAndContinue")}
                 onPress={() => void submitCode(code)}
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  (pressed || loading) && styles.buttonPressed,
-                ]}
-              >
-                {loading ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.primaryButtonText}>Verify and continue</Text>
-                )}
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
+              />
+              <SecondaryButton
+                fullWidth
                 disabled={loading || countdown > 0}
+                label={countdown > 0 ? t("auth.resendIn").replace("{seconds}", String(countdown).padStart(2, "0")) : t("auth.resendCode")}
                 onPress={() => void requestOtp(true)}
-                style={styles.resendButton}
-              >
-                <Text
-                  style={[
-                    styles.resendText,
-                    (loading || countdown > 0) && styles.disabledText,
-                  ]}
-                >
-                  {countdown > 0
-                    ? `Resend code in 00:${String(countdown).padStart(2, "0")}`
-                    : "Resend OTP via WhatsApp"}
-                </Text>
-              </Pressable>
+              />
               <Pressable
                 accessibilityRole="button"
-                onPress={() => {
-                  setStep("phone");
-                  setCode("");
-                  setCountdown(0);
-                }}
+                onPress={handleChangeNumber}
                 style={styles.changeNumberButton}
               >
-                <Text style={styles.changeNumberText}>Change phone number</Text>
+                <Text style={styles.changeNumberText}>{t("auth.changeNumber")}</Text>
               </Pressable>
             </View>
           )}
-          <Text style={styles.footnote}>
-            Never share your one-time code with anyone.
-          </Text>
+
+          <Text style={styles.footnote}>{t("auth.codeSecurityNote")}</Text>
         </ScrollView>
       </KeyboardAvoidingView>
 
       {toast ? (
-        <View
-          accessibilityLiveRegion="polite"
-          accessibilityRole="alert"
-          style={styles.toast}
-        >
-          <Ionicons
-            name={toast.includes("on its way") ? "checkmark-circle" : "alert-circle"}
-            size={18}
-            color="#FFFFFF"
-          />
-          <Text style={styles.toastText}>{toast}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss notification"
-            hitSlop={8}
-            onPress={() => setToast("")}
-          >
-            <Ionicons name="close" size={18} color="#FFFFFF" />
-          </Pressable>
+        <View accessibilityLiveRegion="polite" style={styles.toastContainer}>
+          <Toast message={toast.message} tone={toast.tone} />
         </View>
       ) : null}
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setCountryPickerOpen(false)}
-        transparent
+      <BottomSheet
         visible={countryPickerOpen}
+        title={t("auth.selectCountry")}
+        onClose={() => setCountryPickerOpen(false)}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close country picker"
-          onPress={() => setCountryPickerOpen(false)}
-          style={styles.modalBackdrop}
-        >
-          <ModalAtmosphere />
-          <Pressable onPress={(event) => event.stopPropagation()} style={styles.countrySheet}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>Select country code</Text>
-            {COUNTRIES.map((option) => (
+        <ScrollView>
+            <TextInput
+              accessibilityLabel={t("auth.searchCountries")}
+              onChangeText={setCountryQuery}
+              placeholder={t("auth.searchCountriesPlaceholder")}
+              placeholderTextColor={colors.textMuted}
+              style={styles.countrySearch}
+              value={countryQuery}
+            />
+            {filteredCountries.map((option) => (
               <Pressable
                 key={option.dialCode + option.name}
                 accessibilityRole="button"
@@ -357,179 +273,121 @@ export default function WhatsAppOtpScreen() {
                   <Ionicons
                     name="checkmark"
                     size={18}
-                    color={Theme.colors.blue}
+                    color={colors.primary}
                   />
                 ) : null}
               </Pressable>
             ))}
-          </Pressable>
-        </Pressable>
-      </Modal>
-          <TurnstileChallenge onToken={(t) => { turnstileTokenRef.current = t; }} />
+            {!filteredCountries.length ? (
+              <Text style={styles.countryEmpty}>{t("auth.noCountriesFound")}</Text>
+            ) : null}
+        </ScrollView>
+      </BottomSheet>
+      <TurnstileChallenge onToken={(t) => { turnstileTokenRef.current = t; }} />
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   content: {
     flexGrow: 1,
-    paddingHorizontal: 22,
-    paddingTop: 32,
-    paddingBottom: 36,
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    paddingBottom: 32,
     alignItems: "stretch",
   },
-  brandMark: {
-    width: 58,
-    height: 58,
-    borderRadius: 19,
-    backgroundColor: "#25D366",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 22,
+  title: {
+    color: colors.text,
+    fontSize: 28,
+    fontWeight: "600",
+    letterSpacing: -0.5,
+    marginBottom: 8,
   },
-  title: { color: Theme.colors.text, fontSize: 28, fontWeight: "800" },
   subtitle: {
-    color: Theme.colors.muted,
-    fontSize: 15,
-    lineHeight: 22,
-    marginTop: 8,
-    marginBottom: 26,
+    color: colors.textMuted,
+    fontSize: 16,
+    lineHeight: 23,
+    marginBottom: 24,
   },
   card: {
-    padding: 18,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.surfaces.glass,
-    ...Theme.card,
+    gap: 16,
   },
   fieldLabel: {
-    color: Theme.colors.muted,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1,
-    marginBottom: 10,
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: "500",
   },
   phoneRow: {
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 14,
-    backgroundColor: Theme.colors.background,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
     paddingHorizontal: 12,
-    marginBottom: 18,
   },
   countryButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 8,
     paddingRight: 12,
     borderRightWidth: 1,
-    borderRightColor: Theme.colors.border,
+    borderRightColor: colors.border,
+    minWidth: 80,
   },
-  flag: { fontSize: 20 },
-  dialCode: { color: Theme.colors.text, fontSize: 15, fontWeight: "700" },
+  flag: { fontSize: 22 },
+  dialCode: { color: colors.text, fontSize: 16, fontWeight: "600" },
   phoneInput: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: 14,
     paddingLeft: 12,
-    color: Theme.colors.text,
+    color: colors.text,
     fontSize: 16,
   },
-  primaryButton: {
-    minHeight: 54,
-    paddingHorizontal: 16,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.blue,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 9,
-  },
-  buttonPressed: { opacity: 0.8 },
-  primaryButtonText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
-  otpRow: { flexDirection: "row", justifyContent: "space-between", gap: 7 },
-  otpInput: {
-    flex: 1,
-    minWidth: 0,
-    height: 54,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.background,
-    color: Theme.colors.text,
-    fontSize: 22,
-    fontWeight: "800",
-    textAlign: "center",
-  },
-  resendButton: { alignItems: "center", paddingVertical: 17 },
-  resendText: { color: Theme.colors.blue, fontSize: 14, fontWeight: "700" },
-  disabledText: { color: Theme.colors.muted },
-  changeNumberButton: { alignItems: "center", paddingVertical: 3 },
-  changeNumberText: { color: Theme.colors.muted, fontSize: 14, fontWeight: "600" },
+  changeNumberButton: { alignItems: "center", paddingVertical: 8 },
+  changeNumberText: { color: colors.primary, fontSize: 14, fontWeight: "600" },
   footnote: {
-    color: Theme.colors.muted,
+    color: colors.textMuted,
     fontSize: 13,
     textAlign: "center",
-    marginTop: 22,
+    marginTop: 24,
   },
-  toast: {
+  toastContainer: {
     position: "absolute",
-    left: 18,
-    right: 18,
+    left: 16,
+    right: 16,
     bottom: 24,
-    paddingVertical: 13,
-    paddingHorizontal: 15,
-    borderRadius: 14,
-    backgroundColor: "#0F172A",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    elevation: 8,
-  },
-  toastText: { flex: 1, color: "#FFFFFF", fontSize: 14, fontWeight: "600" },
-  modalBackdrop: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "transparent",
-  },
-  countrySheet: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 28,
-    borderTopLeftRadius: 25,
-    borderTopRightRadius: 25,
-    backgroundColor: Theme.surfaces.glass,
-    borderTopWidth: 1,
-    borderColor: "rgba(59,130,246,0.28)",
-  },
-  sheetHandle: {
-    alignSelf: "center",
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Theme.colors.muted,
-    opacity: 0.35,
-    marginBottom: 18,
-  },
-  sheetTitle: {
-    color: Theme.colors.text,
-    fontSize: 18,
-    fontWeight: "800",
-    marginBottom: 12,
   },
   countryOption: {
-    minHeight: 50,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Theme.colors.border,
+    borderBottomColor: colors.divider,
+    paddingHorizontal: 4,
   },
-  countryName: { flex: 1, color: Theme.colors.text, fontSize: 15 },
-  countryDial: { color: Theme.colors.muted, fontSize: 14, fontWeight: "700" },
+  countryName: { flex: 1, color: colors.text, fontSize: 16 },
+  countryDial: { color: colors.textMuted, fontSize: 14, fontWeight: "600" },
+  countrySearch: {
+    minHeight: 48,
+    marginBottom: 8,
+    marginHorizontal: 4,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    color: colors.text,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    fontSize: 16,
+  },
+  countryEmpty: {
+    paddingVertical: 16,
+    paddingHorizontal: 4,
+    color: colors.textMuted,
+    textAlign: "center",
+  },
 });

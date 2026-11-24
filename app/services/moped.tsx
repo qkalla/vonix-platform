@@ -1,18 +1,11 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
-import {
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import { DeliveryVehicleArtwork } from "@/components/DeliveryVehicleArtwork";
 import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import { ServiceBookingScreen } from "@/components/ServiceBookingScreen";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import type { DeliveryBookingDetails } from "@/services/vonixApi";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
@@ -34,6 +27,8 @@ const packageOptions: {
 export default function MopedScreen() {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const [packageType, setPackageType] = useState<PackageType>("envelope");
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("+374");
@@ -69,7 +64,7 @@ export default function MopedScreen() {
           <View style={styles.heroCopy}>
             <Text style={styles.heroTitle}>{t("delivery.mopedTitle")}</Text>
             <View style={styles.badge}>
-              <Ionicons name="flash" size={13} color={Theme.colors.amber} />
+              <Ionicons name="flash" size={13} color={colors.blue} />
               <Text style={styles.badgeText}>{t("delivery.mopedBadge")}</Text>
             </View>
           </View>
@@ -101,7 +96,7 @@ export default function MopedScreen() {
                     <Ionicons
                       name={option.icon}
                       size={20}
-                      color={selected ? Theme.colors.blue : Theme.colors.muted}
+                      color={selected ? colors.blue : colors.muted}
                     />
                   </View>
                   <Text numberOfLines={1} style={styles.optionTitle}>
@@ -135,7 +130,7 @@ export default function MopedScreen() {
             autoCapitalize="words"
             onChangeText={setRecipientName}
             placeholder={t("delivery.recipientName")}
-            placeholderTextColor={Theme.colors.muted}
+            placeholderTextColor={colors.muted}
             style={[styles.input, darkMode && styles.darkFrame]}
             value={recipientName}
           />
@@ -144,7 +139,7 @@ export default function MopedScreen() {
             autoComplete="tel"
             onChangeText={setRecipientPhone}
             placeholder="+374 XXXXXXXXX"
-            placeholderTextColor={Theme.colors.muted}
+            placeholderTextColor={colors.muted}
             style={[styles.input, darkMode && styles.darkFrame]}
             value={recipientPhone}
           />
@@ -152,7 +147,7 @@ export default function MopedScreen() {
             accessibilityLabel={t("delivery.apartment")}
             onChangeText={setApartment}
             placeholder={t("delivery.apartment")}
-            placeholderTextColor={Theme.colors.muted}
+            placeholderTextColor={colors.muted}
             style={[styles.input, darkMode && styles.darkFrame]}
             value={apartment}
           />
@@ -164,7 +159,7 @@ export default function MopedScreen() {
             <Switch
               accessibilityLabel={t("delivery.doorToDoor")}
               onValueChange={setDoorToDoor}
-              trackColor={{ false: Theme.colors.border, true: Theme.colors.blue }}
+              trackColor={{ false: colors.border, true: colors.blue }}
               value={doorToDoor}
             />
           </View>
@@ -177,92 +172,128 @@ export default function MopedScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   hero: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 13,
-    marginBottom: 12,
-    borderRadius: 20,
-    backgroundColor: Theme.surfaces.elevated,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 7 },
-    shadowOpacity: 0.18,
-    shadowRadius: 16,
-    elevation: 3,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    marginBottom: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
+    ...Theme.card,
   },
   artwork: { width: 112, height: 92, backgroundColor: "transparent" },
-  heroCopy: { flex: 1, gap: 8 },
-  heroTitle: { color: Theme.colors.text, fontSize: 17, fontWeight: "800" },
+  heroCopy: { flex: 1, gap: Theme.spacing.xs },
+  heroTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.title.fontSize,
+    fontWeight: "600",
+  },
   badge: {
     alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.amberSoft,
+    gap: Theme.spacing.xs,
+    minHeight: Theme.touchTarget,
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.input,
+    backgroundColor: colors.blueTint,
   },
-  badgeText: { color: Theme.colors.text, fontSize: 10, fontWeight: "700", flexShrink: 1 },
-  section: { gap: 9, marginBottom: 12 },
-  sectionTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "800", marginTop: 5 },
-  packageTierRow: { gap: 9, paddingVertical: 3, paddingHorizontal: 1 },
+  badgeText: {
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  section: { gap: Theme.spacing.sm, marginBottom: Theme.spacing.md },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+    marginTop: Theme.spacing.xs,
+  },
+  packageTierRow: {
+    gap: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xxs,
+    paddingHorizontal: Theme.spacing.xxs,
+  },
   packageTier: {
-    width: 154,
+    width: 164,
     minHeight: 130,
     alignItems: "flex-start",
     justifyContent: "center",
-    gap: 4,
-    padding: 11,
-    borderRadius: 18,
+    gap: Theme.spacing.xs,
+    padding: Theme.spacing.sm,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.surfaces.elevated,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   packageTierSelected: {
     borderWidth: 1,
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.blueSoft,
+    borderColor: colors.blue,
+    backgroundColor: colors.blueSoft,
   },
   darkFrame: {
     borderWidth: 0,
     borderColor: "transparent",
   },
   optionIcon: {
-    width: 39,
-    height: 39,
-    marginBottom: 3,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
+    marginBottom: Theme.spacing.xxs,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.input,
+    backgroundColor: colors.soft,
   },
-  optionTitle: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  optionDetail: { color: Theme.colors.muted, fontSize: 10, lineHeight: 14 },
-  optionCopy: { flex: 1, gap: 3 },
-  optionEta: { color: Theme.colors.muted, fontSize: 10, fontWeight: "700" },
-  optionFare: { color: Theme.colors.text, fontSize: 12, fontWeight: "900" },
+  optionTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  optionDetail: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.metadata.lineHeight,
+  },
+  optionCopy: { flex: 1, gap: Theme.spacing.xxs },
+  optionEta: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  optionFare: {
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   input: {
-    minHeight: 46,
-    paddingHorizontal: 13,
+    minHeight: 52,
+    paddingHorizontal: Theme.spacing.md,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 12,
-    color: Theme.colors.text,
-    backgroundColor: Theme.surfaces.elevated,
-    fontSize: 13,
+    borderColor: colors.border,
+    borderRadius: Theme.radii.input,
+    color: colors.text,
+    backgroundColor: colors.surface,
+    fontSize: Theme.typography.bodySmall.fontSize,
   },
   doorCard: {
-    minHeight: 64,
+    minHeight: 68,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
-    borderRadius: 15,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.surfaces.elevated,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
-  helper: { color: Theme.colors.danger, fontSize: 11, lineHeight: 15 },
+  helper: {
+    color: colors.danger,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+  },
 });

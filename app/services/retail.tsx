@@ -1,23 +1,18 @@
+import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { ActiveFoodOrdersDrawer } from "@/components/ActiveFoodOrdersDrawer";
-import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Image, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 import { StatusBar } from "expo-status-bar";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme } from "@/constants/Theme";
+import { SectionIntroTransition } from "@/components/SectionIntroTransition";
+import { sectionArtwork } from "@/constants/sectionArtwork";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 import { selectionHaptic } from "@/services/haptics";
 import {
   getCuratedRestaurants,
@@ -51,6 +46,9 @@ type RetailCategory = (typeof retailCategories)[number]["id"];
 
 export default function RetailServiceScreen() {
   const { language, t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const router = useRouter();
   const deliveryPlace = useSelector(selectDestination);
   const deliveryLocation = deliveryPlace?.location;
@@ -126,8 +124,13 @@ export default function RetailServiceScreen() {
   };
 
   return (
+    <SectionIntroTransition
+      section="retail"
+      title={t("retail.title")}
+      artwork={sectionArtwork.retail}
+    >
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
-      <StatusBar style="auto" />
+      <StatusBar style={darkMode ? "light" : "dark"} />
       <ScreenHeader
         title={t("retail.title")}
         buttonMode="back"
@@ -142,19 +145,13 @@ export default function RetailServiceScreen() {
           contentContainerStyle={styles.featureRow}
           showsHorizontalScrollIndicator={false}
         >
-          {retailCategories.map((category, index) => (
+          {retailCategories.map((category) => (
             <TouchableOpacity
               key={category.id}
               accessibilityRole="button"
+              activeOpacity={0.92}
               onPress={() => openCatalog(category.id)}
-              style={[
-                styles.featureCard,
-                index === 0
-                  ? styles.featureBlue
-                  : index === 1
-                    ? styles.featureGreen
-                    : styles.featureViolet,
-              ]}
+              style={styles.featureCard}
             >
               <Text numberOfLines={2} style={styles.featureTitle}>
                 {t(`retail.${category.id}`)}
@@ -175,14 +172,14 @@ export default function RetailServiceScreen() {
         </ScrollView>
 
         <View style={styles.searchBox}>
-          <Ionicons name="search-outline" size={20} color={Theme.colors.muted} />
+          <Ionicons name="search-outline" size={20} color={colors.muted} />
           <TextInput
             accessibilityLabel={t("retail.search")}
             autoCapitalize="none"
             autoCorrect={false}
             onChangeText={setQuery}
             placeholder={t("retail.search")}
-            placeholderTextColor={Theme.colors.muted}
+            placeholderTextColor={colors.muted}
             returnKeyType="search"
             style={styles.searchInput}
             value={query}
@@ -193,7 +190,7 @@ export default function RetailServiceScreen() {
               accessibilityRole="button"
               onPress={() => setQuery("")}
             >
-              <Ionicons name="close-circle" size={19} color={Theme.colors.muted} />
+              <Ionicons name="close-circle" size={19} color={colors.muted} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -210,11 +207,11 @@ export default function RetailServiceScreen() {
 
         {loading ? (
           <View style={styles.stateBox}>
-            <ActivityIndicator color={Theme.colors.blue} />
+            <ActivityIndicator color={colors.blue} />
           </View>
         ) : loadFailed ? (
           <View style={styles.emptyState}>
-            <Ionicons name="cloud-offline-outline" size={24} color={Theme.colors.muted} />
+            <Ionicons name="cloud-offline-outline" size={24} color={colors.muted} />
             <Text style={styles.emptyText}>{t("retail.catalogUnavailable")}</Text>
           </View>
         ) : filteredStores.length ? (
@@ -229,7 +226,7 @@ export default function RetailServiceScreen() {
           </ScrollView>
         ) : (
           <View style={styles.emptyState}>
-            <Ionicons name="storefront-outline" size={24} color={Theme.colors.muted} />
+            <Ionicons name="storefront-outline" size={24} color={colors.muted} />
             <Text style={styles.emptyText}>
               {query.trim() ? t("retail.noSearchResults") : t("retail.noPartners")}
             </Text>
@@ -275,6 +272,7 @@ export default function RetailServiceScreen() {
       </ScrollView>
       <ActiveFoodOrdersDrawer mode="store" />
     </SafeAreaView>
+    </SectionIntroTransition>
   );
 }
 
@@ -285,13 +283,33 @@ function StoreCard({
   store: FoodRestaurant;
   onPress: (store: FoodRestaurant) => void;
 }) {
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const category = retailCategories.find(
     (item) => item.id === store.retailCategory,
   );
   const [imageUnavailable, setImageUnavailable] = useState(false);
+  const location = [store.town, store.region]
+    .map((value) => value?.trim())
+    .filter(Boolean)
+    .join(" · ");
+  const deliveryDetails = [
+    store.distanceMeters !== undefined
+      ? store.distanceMeters < 1000
+        ? `${Math.round(store.distanceMeters)} m`
+        : `${(store.distanceMeters / 1000).toFixed(1)} km`
+      : null,
+    Number.isFinite(store.deliveryMinutes)
+      ? `${store.deliveryMinutes} min`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <TouchableOpacity
       accessibilityRole="button"
+      activeOpacity={0.92}
       onPress={() => onPress(store)}
       style={styles.storeCard}
     >
@@ -301,7 +319,7 @@ function StoreCard({
             <Ionicons
               name={category?.icon ?? "storefront-outline"}
               size={32}
-              color={Theme.colors.blue}
+              color={colors.blue}
             />
           ) : (
             <Image
@@ -315,134 +333,144 @@ function StoreCard({
           <Ionicons
             name={category?.icon ?? "storefront-outline"}
             size={32}
-            color={Theme.colors.blue}
+            color={colors.blue}
           />
         )}
       </View>
       <Text numberOfLines={1} style={styles.storeName}>
         {store.name}
       </Text>
-      <Text numberOfLines={1} style={styles.storeMeta}>
-        {store.town} · {store.region}
-      </Text>
-      {store.distanceMeters !== undefined ? (
+      {location ? (
         <Text numberOfLines={1} style={styles.storeMeta}>
-          {store.distanceMeters < 1000
-            ? `${Math.round(store.distanceMeters)} m`
-            : `${(store.distanceMeters / 1000).toFixed(1)} km`} ·{" "}
-          {store.deliveryMinutes} min
+          {location}
+        </Text>
+      ) : null}
+      {deliveryDetails ? (
+        <Text numberOfLines={1} style={styles.storeMeta}>
+          {deliveryDetails}
         </Text>
       ) : null}
     </TouchableOpacity>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { paddingBottom: 28, gap: 20 },
-  featureRow: { gap: 10, paddingHorizontal: 16, paddingTop: 8 },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { paddingBottom: Theme.spacing.lg, gap: Theme.spacing.md },
+  featureRow: {
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.screen,
+    paddingTop: Theme.spacing.sm,
+  },
   featureCard: {
-    width: 235,
-    minHeight: 142,
+    width: 244,
+    minHeight: 148,
     overflow: "hidden",
     justifyContent: "center",
-    padding: 16,
-    borderRadius: 21,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderCurve: "continuous",
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    ...Theme.card,
   },
-  featureBlue: { backgroundColor: "#1687F8" },
-  featureGreen: { backgroundColor: "#16A784" },
-  featureViolet: { backgroundColor: "#7752C8" },
   featureEyebrow: {
-    color: "#FFFFFF",
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 1.1,
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.6,
     textTransform: "uppercase",
     opacity: 0.85,
   },
   featureTitle: {
-    width: "68%",
-    marginTop: 9,
-    color: "#FFFFFF",
-    fontSize: 19,
-    lineHeight: 22,
-    fontWeight: "900",
+    width: "58%",
+    marginTop: Theme.spacing.sm,
+    color: colors.text,
+    fontSize: Theme.typography.section.fontSize,
+    lineHeight: Theme.typography.section.lineHeight,
+    fontWeight: "600",
   },
   featureSubtitle: {
-    width: "68%",
-    marginTop: 5,
-    color: "#FFFFFF",
-    fontSize: 10,
-    lineHeight: 14,
-    opacity: 0.88,
+    width: "58%",
+    marginTop: Theme.spacing.xs,
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.metadata.lineHeight,
+    opacity: 1,
   },
   featureIcon: {
     position: "absolute",
-    right: 15,
-    bottom: 17,
-    width: 54,
-    height: 54,
+    right: Theme.spacing.sm,
+    top: Theme.spacing.sm,
+    width: 98,
+    height: 112,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.2)",
   },
   searchBox: {
     minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginHorizontal: 16,
-    paddingHorizontal: 15,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.surface,
+    gap: Theme.spacing.sm,
+    marginHorizontal: Theme.spacing.screen,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
     ...Theme.card,
   },
   searchInput: {
     flex: 1,
-    paddingVertical: 12,
-    color: Theme.colors.text,
-    fontSize: 14,
+    paddingVertical: Theme.spacing.sm,
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
   },
-  featureImage: { width: 50, height: 50 },
+  featureImage: { width: 92, height: 104 },
   sectionHeading: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginHorizontal: 16,
+    marginHorizontal: Theme.spacing.screen,
   },
-  sectionTitle: { color: Theme.colors.text, fontSize: 17, fontWeight: "900" },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.title.fontSize,
+    fontWeight: "600",
+  },
   seeAll: {
-    color: Theme.colors.blue,
-    fontSize: 10,
-    fontWeight: "800",
+    color: colors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
   },
-  storeRow: { gap: 11, paddingHorizontal: 16 },
-  storeCard: { width: 152 },
+  storeRow: { gap: Theme.spacing.md, paddingHorizontal: Theme.spacing.screen },
+  storeCard: { width: 168 },
   storeImage: {
-    width: 152,
-    height: 112,
+    width: 168,
+    height: 124,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 17,
-    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
     ...Theme.card,
   },
   storeName: {
-    marginTop: 7,
-    color: Theme.colors.text,
-    fontSize: 13,
-    fontWeight: "800",
+    marginTop: Theme.spacing.sm,
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
   },
-  storeMeta: { marginTop: 3, color: Theme.colors.muted, fontSize: 10 },
-  categoryStores: { gap: 10 },
+  storeMeta: {
+    marginTop: Theme.spacing.xxs,
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+  },
+  categoryStores: { gap: Theme.spacing.sm },
   categoryEmptyText: {
-    marginHorizontal: 16,
-    color: Theme.colors.muted,
-    fontSize: 11,
-    lineHeight: 16,
+    marginHorizontal: Theme.spacing.screen,
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
   },
   stateBox: {
     height: 118,
@@ -453,16 +481,16 @@ const styles = StyleSheet.create({
     minHeight: 94,
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    marginHorizontal: 16,
-    padding: 16,
-    borderRadius: 17,
-    backgroundColor: Theme.colors.surface,
+    gap: Theme.spacing.sm,
+    marginHorizontal: Theme.spacing.screen,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
   },
   emptyText: {
-    color: Theme.colors.muted,
-    fontSize: 11,
-    lineHeight: 16,
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
     textAlign: "center",
   },
 });

@@ -1,23 +1,14 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { Link, Redirect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { VonixLogo } from "@/components/VonixLogo";
 import { MobilityArtwork } from "@/components/MobilityArtwork";
 import { PhoneNumberInput } from "@/components/PhoneNumberInput";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
@@ -27,6 +18,7 @@ import {
   type DriverService,
 } from "@/services/driverApi";
 import { isValidE164Phone, requireE164Phone } from "@/services/phoneNumber";
+import { useAppTheme } from "@/services/theme";
 
 const offers: {
   service: DriverService;
@@ -38,6 +30,9 @@ const offers: {
 
 export default function Landing() {
   const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const insets = useSafeAreaInsets();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("+374");
@@ -99,7 +94,7 @@ export default function Landing() {
               <Link href="/(tabs)" asChild>
                 <TouchableOpacity style={styles.navAction}>
                   <Text style={styles.navActionText}>{t("landing.openApp")}</Text>
-                  <Ionicons name="arrow-forward" size={15} color={Theme.colors.text} />
+                  <Ionicons name="arrow-forward" size={15} color={colors.text} />
                 </TouchableOpacity>
               </Link>
             }
@@ -120,11 +115,11 @@ export default function Landing() {
             <Link href="/(tabs)" asChild>
               <TouchableOpacity style={styles.primaryAction}>
                 <Text style={styles.primaryActionText}>{t("landing.explore")}</Text>
-                <Ionicons name="arrow-forward" size={18} color={Theme.colors.text} />
+                <Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />
               </TouchableOpacity>
             </Link>
             <View style={styles.trustRow}>
-              <Ionicons name="location-outline" size={15} color={Theme.colors.amber} />
+              <Ionicons name="location-outline" size={15} color={colors.blue} />
               <Text style={styles.trustText}>
                 {t("landing.trust")}
               </Text>
@@ -166,7 +161,7 @@ export default function Landing() {
                   <Ionicons
                     name="arrow-forward"
                     size={17}
-                    color={Theme.colors.muted}
+                    color={colors.muted}
                   />
                 </TouchableOpacity>
               </Link>
@@ -189,7 +184,7 @@ export default function Landing() {
                   <Ionicons
                     name="checkmark-circle"
                     size={24}
-                    color={Theme.colors.success}
+                    color={colors.success}
                   />
                   <View style={styles.successCopy}>
                     <Text style={styles.successTitle}>
@@ -209,7 +204,7 @@ export default function Landing() {
                     autoComplete="name"
                     onChangeText={setName}
                     placeholder={t("landing.fullName")}
-                    placeholderTextColor={Theme.colors.muted}
+                    placeholderTextColor={colors.muted}
                     style={styles.input}
                     value={name}
                   />
@@ -219,7 +214,7 @@ export default function Landing() {
                     autoComplete="tel"
                     onChangeText={setPhone}
                     placeholder="+374 XXXXXXXXX"
-                    placeholderTextColor={Theme.colors.muted}
+                    placeholderTextColor={colors.muted}
                     style={styles.input}
                     value={phone}
                   />
@@ -263,7 +258,7 @@ export default function Landing() {
                     style={[styles.submitButton, busy && styles.busyButton]}
                   >
                     {busy ? (
-                      <ActivityIndicator color={Theme.colors.text} />
+                      <ActivityIndicator color={Theme.brand.white} />
                     ) : (
                       <>
                         <Text style={styles.submitText}>
@@ -272,7 +267,7 @@ export default function Landing() {
                         <Ionicons
                           name="arrow-forward"
                           size={17}
-                          color={Theme.colors.text}
+                          color={Theme.brand.white}
                         />
                       </>
                     )}
@@ -297,12 +292,12 @@ export default function Landing() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   flex: { flex: 1 },
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { paddingHorizontal: 22, paddingBottom: 44 },
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { paddingHorizontal: Theme.spacing.screen, paddingBottom: 52 },
   nav: {
-    minHeight: 58,
+    minHeight: 64,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -310,99 +305,99 @@ const styles = StyleSheet.create({
   navAction: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 16,
+    gap: Theme.spacing.xs,
+    minHeight: Theme.touchTarget,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
   },
-  navActionText: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
-  hero: { paddingTop: 42, paddingBottom: 52 },
+  navActionText: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  hero: { paddingTop: 40, paddingBottom: Theme.spacing.xxl },
   locationPill: {
     alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 20,
+    gap: Theme.spacing.xs,
+    minHeight: Theme.touchTarget,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.pill,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
   },
   liveDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: Theme.colors.success,
-    shadowColor: Theme.colors.success,
+    backgroundColor: colors.success,
+    shadowColor: colors.success,
     shadowOpacity: 0.8,
     shadowRadius: 6,
   },
   locationText: {
-    color: Theme.colors.muted,
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 1.4,
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.4,
   },
   heroTitle: {
-    marginTop: 25,
-    color: Theme.colors.text,
-    fontSize: 54,
-    lineHeight: 58,
-    fontWeight: "900",
-    letterSpacing: -2.4,
+    marginTop: Theme.spacing.lg,
+    color: colors.text,
+    fontSize: 42,
+    lineHeight: 48,
+    fontWeight: "700",
+    letterSpacing: -1.6,
   },
-  heroAccent: { color: Theme.colors.blue },
+  heroAccent: { color: colors.blue },
   heroDescription: {
     maxWidth: 390,
-    marginTop: 16,
-    color: Theme.colors.muted,
-    fontSize: 15,
-    lineHeight: 24,
+    marginTop: Theme.spacing.md,
+    color: colors.muted,
+    fontSize: Theme.typography.body.fontSize,
+    lineHeight: Theme.typography.body.lineHeight,
   },
   primaryAction: {
-    minHeight: 54,
+    minHeight: 56,
     alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
-    gap: 28,
-    paddingHorizontal: 20,
-    marginTop: 26,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.amber,
+    gap: Theme.spacing.xl,
+    paddingHorizontal: Theme.spacing.lg,
+    marginTop: Theme.spacing.lg,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
   },
-  primaryActionText: { color: Theme.colors.text, fontSize: 13, fontWeight: "800" },
-  trustRow: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 20 },
-  trustText: { color: Theme.colors.muted, fontSize: 11 },
-  sectionHeading: { marginBottom: 16 },
+  primaryActionText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  trustRow: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.xs, marginTop: Theme.spacing.lg },
+  trustText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
+  sectionHeading: { marginBottom: Theme.spacing.lg },
   eyebrow: {
-    color: Theme.colors.blue,
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 1.8,
+    color: colors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.4,
   },
   sectionTitle: {
     marginTop: 8,
-    color: Theme.colors.text,
-    fontSize: 26,
-    lineHeight: 32,
-    fontWeight: "800",
+    color: colors.text,
+    fontSize: Theme.typography.heading.fontSize,
+    lineHeight: Theme.typography.heading.lineHeight,
+    fontWeight: "700",
     letterSpacing: -0.7,
   },
-  offerList: { gap: 10 },
+  offerList: { gap: Theme.spacing.md },
   offerCard: {
-    minHeight: 86,
+    minHeight: 92,
     flexDirection: "row",
     alignItems: "center",
-    gap: 13,
-    padding: 15,
-    borderRadius: 24,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   offerIcon: {
@@ -410,108 +405,108 @@ const styles = StyleSheet.create({
     height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 17,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.soft,
   },
-  offerIconBlue: { backgroundColor: Theme.colors.blueSoft },
+  offerIconBlue: { backgroundColor: colors.blueSoft },
   offerCopy: { flex: 1 },
-  offerTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "800" },
+  offerTitle: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   driverSection: {
-    marginTop: 48,
-    padding: 18,
-    borderRadius: 28,
+    marginTop: Theme.spacing.xxl,
+    padding: Theme.spacing.lg,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
-  driverIntro: { marginBottom: 20 },
+  driverIntro: { marginBottom: Theme.spacing.lg },
   driverDescription: {
-    marginTop: 10,
-    color: Theme.colors.muted,
-    fontSize: 12,
-    lineHeight: 19,
+    marginTop: Theme.spacing.sm,
+    color: colors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
   },
-  form: { gap: 9 },
+  form: { gap: Theme.spacing.sm },
   fieldLabel: {
-    marginTop: 7,
-    color: Theme.colors.muted,
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 1.2,
+    marginTop: Theme.spacing.sm,
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.4,
   },
   input: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    borderRadius: 15,
+    minHeight: 52,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
-    color: Theme.colors.text,
-    fontSize: 13,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
   },
-  serviceChoices: { gap: 7, marginTop: 2 },
+  serviceChoices: { gap: Theme.spacing.xs, marginTop: Theme.spacing.xxs },
   serviceChoice: {
-    minHeight: 42,
+    minHeight: Theme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
-    paddingHorizontal: 11,
-    borderRadius: 14,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
   },
   serviceChoiceSelected: {
-    borderColor: Theme.colors.amber,
-    backgroundColor: Theme.colors.amberSoft,
+    borderColor: colors.blue,
+    backgroundColor: colors.blueTint,
   },
-  serviceChoiceText: { color: Theme.colors.muted, fontSize: 11, fontWeight: "600" },
-  serviceChoiceTextSelected: { color: Theme.colors.text },
-  error: { color: Theme.colors.danger, fontSize: 11, lineHeight: 16 },
+  serviceChoiceText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
+  serviceChoiceTextSelected: { color: colors.text },
+  error: { color: colors.danger, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
   submitButton: {
-    minHeight: 50,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 15,
-    marginTop: 4,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.amber,
+    paddingHorizontal: Theme.spacing.md,
+    marginTop: Theme.spacing.xs,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
   },
   busyButton: { opacity: 0.7 },
-  submitText: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  privacyNote: { color: Theme.colors.muted, fontSize: 10, lineHeight: 15 },
+  submitText: { color: Theme.brand.white, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  privacyNote: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight },
   successCard: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: 10,
-    padding: 14,
-    borderRadius: 18,
+    gap: Theme.spacing.sm,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.background,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
   },
   successCopy: { flex: 1 },
-  successTitle: { color: Theme.colors.text, fontSize: 13, fontWeight: "800" },
+  successTitle: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
   successDescription: {
-    marginTop: 4,
-    color: Theme.colors.muted,
-    fontSize: 11,
-    lineHeight: 16,
+    marginTop: Theme.spacing.xs,
+    color: colors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
   },
   signInLink: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
-    minHeight: 48,
+    gap: Theme.spacing.xxs,
+    minHeight: Theme.touchTarget,
   },
-  signInText: { color: Theme.colors.text, fontSize: 11, fontWeight: "600" },
+  signInText: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
   footer: {
     alignItems: "center",
-    gap: 11,
-    paddingTop: 34,
+    gap: Theme.spacing.md,
+    paddingTop: Theme.spacing.xxl,
   },
-  footerCopy: { color: Theme.colors.muted, fontSize: 10 },
+  footerCopy: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize },
 });

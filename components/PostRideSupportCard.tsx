@@ -1,10 +1,12 @@
+import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Theme } from "@/constants/Theme";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { selectionHaptic } from "@/services/haptics";
+import { useAppTheme } from "@/services/theme";
 import type { TripHistoryItem } from "@/type";
 
 const EXPIRY_MS = 2 * 60 * 60 * 1000; // 2 hours post-ride
@@ -18,6 +20,9 @@ function expiryKey(requestId: string) {
     persists dismissal per request, deep-links into /support with order context. */
 export function PostRideSupportCard({ trips }: { trips: TripHistoryItem[] }) {
   const router = useRouter();
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
 
@@ -69,7 +74,7 @@ export function PostRideSupportCard({ trips }: { trips: TripHistoryItem[] }) {
   return (
     <View style={styles.card}>
       <View style={styles.iconWrap}>
-        <Ionicons name="chatbubble-ellipses-outline" size={18} color="#0066FF" />
+        <Ionicons name="chatbubble-ellipses-outline" size={18} color={colors.blue} />
       </View>
       <View style={styles.copy}>
         <Text style={styles.title}>We noticed your ride had an issue. Need help?</Text>
@@ -92,42 +97,44 @@ export function PostRideSupportCard({ trips }: { trips: TripHistoryItem[] }) {
         hitSlop={8}
         style={styles.dismissBtn}
       >
-        <Ionicons name="close" size={16} color={Theme.colors.muted} />
+        <Ionicons name="close" size={16} color={colors.muted} />
       </TouchableOpacity>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   card: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginHorizontal: 18,
-    marginBottom: 10,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: "#111111",
+    gap: Theme.spacing.sm,
+    marginHorizontal: Theme.spacing.lg,
+    marginBottom: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: "#222222",
+    borderColor: colors.border,
   },
   iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: "#0A1F3D",
+    width: 44,
+    height: 44,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: colors.blueSoft,
     alignItems: "center",
     justifyContent: "center",
   },
   copy: { flex: 1 },
-  title: { fontSize: 13, fontWeight: "600", color: "#FFFFFF" },
-  sub: { fontSize: 11, color: "#999999", marginTop: 2 },
+  title: { fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight, fontWeight: "600", color: colors.text },
+  sub: { fontSize: Theme.typography.metadata.fontSize, color: colors.muted, marginTop: Theme.spacing.xxs },
   helpBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 9,
-    backgroundColor: "#0066FF",
+    minHeight: Theme.touchTarget,
+    paddingHorizontal: Theme.spacing.md,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
   },
-  helpBtnText: { fontSize: 12, fontWeight: "700", color: "#FFFFFF" },
-  dismissBtn: { padding: 4 },
+  helpBtnText: { fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600", color: Theme.brand.white },
+  dismissBtn: { width: Theme.touchTarget, height: Theme.touchTarget, alignItems: "center", justifyContent: "center" },
 });

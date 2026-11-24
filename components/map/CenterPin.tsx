@@ -6,7 +6,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useAppTheme } from "@/services/theme";
 
 export const CENTER_PIN_HEIGHT = 62;
 
@@ -17,32 +18,36 @@ export const CENTER_PIN_HEIGHT = 62;
  */
 export function CenterPin({
   top,
-  accent = Theme.colors.amber,
+  accent,
   style,
 }: {
   top: number;
   accent?: ColorValue;
   style?: StyleProp<ViewStyle>;
 }) {
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
+  const pinAccent = accent ?? colors.blue;
   return (
     <View
       pointerEvents="none"
       style={[styles.wrap, { top: top - CENTER_PIN_HEIGHT }, style]}
     >
       <View style={styles.badge}>
-        <View style={[styles.badgeRing, { borderColor: accent }]}>
-          <View style={[styles.badgeDot, { backgroundColor: accent }]} />
+        <View style={[styles.badgeRing, { borderColor: pinAccent }]}>
+        <View style={[styles.badgeDot, { backgroundColor: pinAccent }]} />
         </View>
       </View>
       <View style={styles.tip}>
-        <View style={[styles.tipTriangle, { borderTopColor: accent }]} />
+        <View style={[styles.tipTriangle, { borderTopColor: pinAccent }]} />
       </View>
       <View style={styles.shadow} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   wrap: {
     position: "absolute",
     left: 0,
@@ -50,29 +55,29 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   badge: {
-    width: 46,
-    height: 46,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 23,
-    backgroundColor: "#0A0A0A",
+    borderRadius: Theme.radii.pill,
+    backgroundColor: colors.background,
     borderWidth: 2,
-    borderColor: "#2A3242",
+    borderColor: colors.border,
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.2,
     shadowRadius: 10,
     elevation: 10,
   },
   badgeRing: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: Theme.radii.pill,
     borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeDot: { width: 10, height: 10, borderRadius: 5 },
+  badgeDot: { width: 10, height: 10, borderRadius: Theme.radii.pill },
   tip: { marginTop: -3, alignItems: "center" },
   tipTriangle: {
     width: 0,

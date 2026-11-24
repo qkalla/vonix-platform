@@ -1,17 +1,13 @@
+import { AppText as Text } from "@/components/ui";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { OrderTrackingCard } from "@/components/OrderTrackingCard";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 import {
   getFoodOrder,
   type FoodOrder,
@@ -32,6 +28,9 @@ export default function OrderTrackingScreen() {
   const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const router = useRouter();
   const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const [order, setOrder] = useState<FoodOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +126,7 @@ export default function OrderTrackingScreen() {
   if (loading && !order) {
     return (
       <SafeAreaView style={styles.center} edges={["top", "bottom"]}>
-        <ActivityIndicator color={Theme.colors.blue} size="large" />
+        <ActivityIndicator color={colors.blue} size="large" />
       </SafeAreaView>
     );
   }
@@ -138,7 +137,7 @@ export default function OrderTrackingScreen() {
         <Ionicons
           name="receipt-outline"
           size={40}
-          color={Theme.colors.muted}
+          color={colors.muted}
         />
         <Text style={styles.errorText}>
           {error ?? t("food.orderTracking")}
@@ -172,27 +171,32 @@ export default function OrderTrackingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 14,
-    padding: 24,
-    backgroundColor: Theme.colors.background,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.xl,
+    backgroundColor: colors.background,
   },
   errorText: {
-    color: Theme.colors.muted,
-    fontSize: 14,
+    color: colors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
     textAlign: "center",
   },
   backButton: {
-    marginTop: 6,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 999,
-    backgroundColor: Theme.colors.blue,
+    minHeight: 52,
+    marginTop: Theme.spacing.xs,
+    paddingHorizontal: Theme.spacing.lg,
+    paddingVertical: Theme.spacing.sm,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: colors.blue,
   },
-  backButtonText: { color: "#FFFFFF", fontWeight: "800", fontSize: 14 },
+  backButtonText: {
+    color: Theme.brand.white,
+    fontWeight: "600",
+    fontSize: Theme.typography.bodySmall.fontSize,
+  },
 });

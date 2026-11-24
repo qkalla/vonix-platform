@@ -379,6 +379,7 @@ export async function requestRouteQuote(
   else signal.addEventListener("abort", forwardAbort, { once: true });
   let quote: unknown;
   try {
+    await ensureCustomerSession();
     quote = await api.post<unknown>("/routes/quote", {
       service,
       origin: origin.location,

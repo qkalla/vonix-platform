@@ -1,5 +1,6 @@
+import { AppText as Text } from "@/components/ui";
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Theme } from "@/constants/Theme";
 
 type VonixLogoProps = {
@@ -88,8 +89,8 @@ const styles = StyleSheet.create({
   core: {
     position: "absolute",
     borderRadius: 99,
-    backgroundColor: Theme.colors.amber,
-    shadowColor: Theme.colors.amber,
+    backgroundColor: Theme.colors.blue,
+    shadowColor: Theme.colors.blue,
     shadowOpacity: 0.9,
     shadowRadius: 7,
     elevation: 6,

@@ -1,21 +1,12 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { ActivityIndicator, Image, ScrollView, StyleSheet, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import {
@@ -45,7 +36,7 @@ import {
   type AvailableVehicleOption,
   type CustomerOrderSummary,
 } from "@/services/vonixApi";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
@@ -87,20 +78,6 @@ const serviceTiles = [
 ] as const;
 type HomeServiceTile = (typeof serviceTiles)[number]["id"];
 
-const serviceTilePalettes: Record<HomeServiceTile, readonly [string, string]> = {
-  ride: ["#DBEAFE", "#EFF6FF"],
-  express: ["#CCFBF1", "#F0FDFA"],
-  meals: ["#DBEAFE", "#EFF6FF"],
-  markets: ["#EDE9FE", "#F5F3FF"],
-  freight: ["#BFDBFE", "#EFF6FF"],
-};
-const darkServiceTilePalettes: Record<HomeServiceTile, readonly [string, string]> = {
-  ride: ["#172554", "#0F172A"],
-  express: ["#134E4A", "#0F172A"],
-  meals: ["#1E3A8A", "#0F172A"],
-  markets: ["#4C1D95", "#18181B"],
-  freight: ["#1D4ED8", "#0F172A"],
-};
 
 const statusKey = (status: RequestStatus, service: ServiceType) => {
   if (status === "matching") return "status.matching";
@@ -135,6 +112,8 @@ const HomeScreen = () => {
   const insets = useSafeAreaInsets();
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const dispatch = useDispatch<AppDispatch>();
   const router = useRouter();
   const origin = useSelector(selectOrigin);
@@ -456,7 +435,7 @@ const HomeScreen = () => {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
-      <StatusBar style="auto" />
+      <StatusBar style={darkMode ? "light" : "dark"} />
         <View
           style={[
             styles.mapHeader,
@@ -482,7 +461,7 @@ const HomeScreen = () => {
               <Ionicons
                 name="person-circle-outline"
                 size={27}
-                color={Theme.colors.text}
+                color={colors.text}
               />
             </TouchableOpacity>
         </View>
@@ -495,7 +474,7 @@ const HomeScreen = () => {
         <CampaignBanner audience="CLIENT" />
         {bookingState.completedRequestId ? (
           <View style={styles.ratingBanner}>
-            <Ionicons name="star" size={16} color="#F59E0B" />
+            <Ionicons name="star" size={16} color={colors.warning} />
             <Text style={styles.ratingBannerText} numberOfLines={1}>
               {t("rating.bannerTitle")}
             </Text>
@@ -505,7 +484,7 @@ const HomeScreen = () => {
               onPress={() => dispatch(dismissCompletedRideRating())}
               hitSlop={8}
             >
-              <Ionicons name="close" size={16} color={Theme.colors.muted} />
+              <Ionicons name="close" size={16} color={colors.muted} />
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
@@ -539,13 +518,13 @@ const HomeScreen = () => {
             }
             style={[styles.homeSearchButton, styles.searchAction]}
           >
-            <Ionicons name="search-outline" size={20} color={Theme.colors.muted} />
+            <Ionicons name="search-outline" size={20} color={colors.muted} />
             <Text numberOfLines={1} style={styles.homeSearchText}>
               {origin && destination
                 ? destination.description
                 : origin?.description ?? t("home.whereTo")}
             </Text>
-            <Ionicons name="arrow-forward" size={18} color={Theme.colors.text} />
+            <Ionicons name="arrow-forward" size={18} color={colors.text} />
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityLabel={t("home.currentLocation")}
@@ -555,9 +534,9 @@ const HomeScreen = () => {
             style={styles.currentLocationButton}
           >
             {locating ? (
-              <ActivityIndicator color={Theme.colors.blue} size="small" />
+              <ActivityIndicator color={colors.blue} size="small" />
             ) : (
-              <Ionicons name="navigate-outline" size={19} color={Theme.colors.blue} />
+              <Ionicons name="navigate-outline" size={19} color={colors.blue} />
             )}
           </TouchableOpacity>
         </View>
@@ -596,15 +575,6 @@ const HomeScreen = () => {
                     tile.id === "freight" && styles.serviceTileFreight,
                   ]}
                 >
-                  <LinearGradient
-                    colors={
-                      darkMode
-                        ? darkServiceTilePalettes[tile.id]
-                        : serviceTilePalettes[tile.id]
-                    }
-                    pointerEvents="none"
-                    style={styles.serviceTileGradient}
-                  />
                   <View style={styles.serviceTileCopy}>
                     <Text style={styles.serviceTileTitle}>
                       {t(tile.titleKey)}
@@ -680,7 +650,7 @@ const HomeScreen = () => {
                                   : "car-outline"
                       }
                       size={20}
-                      color={Theme.colors.text}
+                      color={colors.text}
                     />
                   </View>
                   <View style={styles.suggestionCopy}>
@@ -726,7 +696,7 @@ const HomeScreen = () => {
                         : "time-outline"
                     }
                     size={20}
-                    color={Theme.colors.text}
+                    color={colors.text}
                   />
                 </View>
                 <View style={styles.suggestionCopy}>
@@ -751,7 +721,7 @@ const HomeScreen = () => {
                   }
                   style={styles.suggestionDismiss}
                 >
-                  <Ionicons name="close" size={16} color={Theme.colors.muted} />
+                  <Ionicons name="close" size={16} color={colors.muted} />
                 </TouchableOpacity>
               </View>
             ))}
@@ -779,7 +749,7 @@ const HomeScreen = () => {
                           : "location-outline"
                     }
                     size={19}
-                    color={Theme.colors.text}
+                    color={colors.text}
                   />
                 </View>
                 <View style={styles.savedPlaceCopy}>
@@ -790,7 +760,7 @@ const HomeScreen = () => {
                     {place.place.description}
                   </Text>
                 </View>
-                <Ionicons name="chevron-forward" size={16} color={Theme.colors.muted} />
+                <Ionicons name="chevron-forward" size={16} color={colors.muted} />
               </TouchableOpacity>
             ))}
           </View>
@@ -813,7 +783,7 @@ const HomeScreen = () => {
 
             {quoteStatus === "loading" ? (
               <View style={styles.fareCard}>
-                <ActivityIndicator color={Theme.colors.amber} size="small" />
+                <ActivityIndicator color={colors.blue} size="small" />
                 <Text style={styles.fareStatus}>{t("home.calculating")}</Text>
               </View>
             ) : quote ? (
@@ -858,14 +828,14 @@ const HomeScreen = () => {
                 <Ionicons
                   name="arrow-forward"
                   size={18}
-                  color={Theme.colors.muted}
+                  color={colors.muted}
                 />
               </View>
             )}
 
             {activeMode !== "ride" && vehicleSearchStatus === "loading" ? (
               <View style={styles.vehicleSearchState}>
-                <ActivityIndicator color={Theme.colors.amber} size="small" />
+                <ActivityIndicator color={colors.blue} size="small" />
                 <Text style={styles.vehicleSearchText}>
                   {t("home.loadingDrivers")}
                 </Text>
@@ -993,7 +963,7 @@ const HomeScreen = () => {
             >
               <MetallicFrame radius={28} />
               {booking.isSubmitting ? (
-                <ActivityIndicator color={Theme.colors.text} />
+                <ActivityIndicator color={Theme.brand.white} />
               ) : (
                 <>
                   <Text style={styles.primaryButtonText}>
@@ -1008,7 +978,7 @@ const HomeScreen = () => {
                   <Ionicons
                     name={bookingState.requestId ? "close" : "arrow-forward"}
                     size={18}
-                    color={Theme.colors.text}
+                    color={Theme.brand.white}
                   />
                 </>
               )}
@@ -1029,9 +999,9 @@ const HomeScreen = () => {
         }}
         style={[styles.assistantFab, { bottom: insets.bottom + 18 }]}
       >
-        <Ionicons name="chatbubble-ellipses" size={24} color="#FFFFFF" />
+        <Ionicons name="chatbubble-ellipses" size={24} color={Theme.brand.white} />
         <View style={styles.assistantSparkle}>
-          <Ionicons name="chatbubble-ellipses-outline" size={11} color="#FFFFFF" />
+          <Ionicons name="chatbubble-ellipses-outline" size={11} color={Theme.brand.white} />
         </View>
       </TouchableOpacity>
       <AIAssistantSheet
@@ -1057,7 +1027,7 @@ const HomeScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   ratingBanner: {
     flexDirection: "row",
     alignItems: "center",
@@ -1067,12 +1037,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 16,
-    backgroundColor: Theme.colors.surface,
+    backgroundColor: colors.surface,
     ...Theme.card,
   },
   ratingBannerText: {
     flex: 1,
-    color: Theme.colors.text,
+    color: colors.text,
     fontSize: 13,
     fontWeight: "700",
   },
@@ -1080,14 +1050,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 12,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: colors.blue,
   },
   ratingBannerCtaText: {
-    color: "#FFFFFF",
+    color: Theme.brand.white,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "700",
   },
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+  screen: { flex: 1, backgroundColor: colors.background },
   homeContent: { paddingHorizontal: 18, paddingBottom: 36, gap: 12 },
   assistantFab: {
     position: "absolute",
@@ -1097,8 +1067,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
-    backgroundColor: "#1E40AF",
-    shadowColor: "#0F172A",
+    backgroundColor: colors.blue,
+    shadowColor: Theme.brand.ink,
     shadowOffset: { width: 0, height: 5 },
     shadowOpacity: 0.22,
     shadowRadius: 12,
@@ -1113,14 +1083,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 9,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: colors.blue,
   },
   mapHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 18,
-    paddingVertical: 8,
+    paddingHorizontal: Theme.spacing.lg,
+    paddingVertical: Theme.spacing.sm,
   },
   brandPill: {
     height: 48,
@@ -1129,8 +1099,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 17,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
     shadowOpacity: 0.04,
     elevation: 2,
@@ -1142,8 +1112,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   searchPanel: {
@@ -1160,11 +1130,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 11,
     paddingHorizontal: 14,
-    borderRadius: 20,
+    borderRadius: Theme.radii.card,
     borderCurve: "continuous",
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   searchAction: {
@@ -1178,7 +1148,7 @@ const styles = StyleSheet.create({
   },
   homeSearchText: {
     flex: 1,
-    color: Theme.colors.text,
+    color: colors.text,
     fontSize: 13,
     fontWeight: "600",
   },
@@ -1187,10 +1157,10 @@ const styles = StyleSheet.create({
     height: 56,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
+    borderRadius: Theme.radii.input,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   sheetHeading: {
@@ -1201,13 +1171,14 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   sheetTitle: {
-    color: Theme.colors.text,
-    fontSize: 25,
-    fontWeight: "800",
+    color: colors.text,
+    fontSize: Theme.typography.display.fontSize,
+    lineHeight: Theme.typography.display.lineHeight,
+    fontWeight: "700",
     marginTop: 2,
   },
-  servicesSection: { gap: 9, marginBottom: 2 },
-  sectionTitle: { color: Theme.colors.text, fontSize: 16, fontWeight: "800" },
+  servicesSection: { gap: Theme.spacing.sm, marginBottom: Theme.spacing.xxs },
+  sectionTitle: { color: colors.text, fontSize: Theme.typography.title.fontSize, lineHeight: Theme.typography.title.lineHeight, fontWeight: "700" },
   savedPlacesSection: { gap: 8, marginTop: 4 },
   savedPlaceCard: {
     minHeight: 62,
@@ -1217,8 +1188,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
   },
   savedPlaceIcon: {
     width: 38,
@@ -1226,65 +1197,65 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 10,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: colors.soft,
   },
   savedPlaceCopy: { flex: 1 },
-  savedPlaceTitle: { color: Theme.colors.text, fontSize: 12, fontWeight: "700" },
-  savedPlaceAddress: { marginTop: 3, color: Theme.colors.muted, fontSize: 10 },
+  savedPlaceTitle: { color: colors.text, fontSize: 12, fontWeight: "700" },
+  savedPlaceAddress: { marginTop: 3, color: colors.muted, fontSize: 10 },
   serviceGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
-    rowGap: 10,
+    rowGap: Theme.spacing.sm,
   },
   serviceTile: {
     position: "relative",
     overflow: "hidden",
-    minHeight: 142,
+    minHeight: 140,
     justifyContent: "flex-start",
-    paddingLeft: 12,
-    paddingRight: 8,
-    paddingTop: 12,
-    borderRadius: 24,
+    paddingHorizontal: Theme.spacing.md,
+    paddingTop: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderCurve: "continuous",
-    borderWidth: 0,
-    backgroundColor: Theme.colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
-    shadowOpacity: 0.11,
-    shadowRadius: 18,
-    elevation: 4,
+    shadowOpacity: 0.045,
+    shadowRadius: 12,
+    elevation: 2,
   },
   serviceTileGradient: {
     ...StyleSheet.absoluteFill,
     borderRadius: 24,
   },
-  serviceTileRide: { borderBottomWidth: 3, borderBottomColor: "#2563EB" },
-  serviceTileExpress: { borderBottomWidth: 3, borderBottomColor: "#0F9F8F" },
-  serviceTileMeals: { borderBottomWidth: 3, borderBottomColor: "#EA580C" },
-  serviceTileMarkets: { borderBottomWidth: 3, borderBottomColor: "#7C3AED" },
-  serviceTileFreight: { borderBottomWidth: 3, borderBottomColor: "#CA8A04" },
+  serviceTileRide: { borderBottomWidth: 2, borderBottomColor: colors.blue },
+  serviceTileExpress: { borderBottomWidth: 2, borderBottomColor: colors.success },
+  serviceTileMeals: { borderBottomWidth: 2, borderBottomColor: colors.warning },
+  serviceTileMarkets: { borderBottomWidth: 2, borderBottomColor: colors.blueLight },
+  serviceTileFreight: { borderBottomWidth: 2, borderBottomColor: colors.bluePressed },
   serviceTileActive: {
-    borderWidth: 0,
-    backgroundColor: "transparent",
+    borderColor: colors.blue,
+    backgroundColor: colors.blueSoft,
   },
-  serviceTileCopy: { width: "76%", gap: 4, zIndex: 1 },
+  serviceTileCopy: { width: "82%", gap: Theme.spacing.xxs, zIndex: 1 },
   serviceTileTitle: {
     flexShrink: 1,
-    color: Theme.colors.text,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: "800",
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    lineHeight: Theme.typography.body.lineHeight,
+    fontWeight: "600",
   },
   serviceTileImage: {
     position: "absolute",
-    right: 1,
-    bottom: 2,
-    width: 94,
-    height: 76,
+    right: Theme.spacing.xs,
+    bottom: Theme.spacing.xs,
+    width: 112,
+    height: 94,
     overflow: "hidden",
   },
   suggestionsSection: { gap: 8, marginBottom: 6 },
-  suggestionsTitle: { color: Theme.colors.text, fontSize: 16, fontWeight: "800" },
+  suggestionsTitle: { color: colors.text, fontSize: 16, fontWeight: "700" },
   suggestionsRow: {
     flexGrow: 1,
     gap: 7,
@@ -1301,8 +1272,8 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     borderCurve: "continuous",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   suggestionMain: {
@@ -1322,7 +1293,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: colors.soft,
   },
   suggestionIcon: {
     width: 38,
@@ -1330,15 +1301,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: colors.blueSoft,
   },
   suggestionCopy: { flex: 1, gap: 4 },
   suggestionText: {
-    color: Theme.colors.text,
+    color: colors.text,
     fontSize: 11,
     fontWeight: "700",
   },
-  suggestionAddress: { color: Theme.colors.muted, fontSize: 9 },
+  suggestionAddress: { color: colors.muted, fontSize: 9 },
   fareCard: {
     minHeight: 60,
     flexDirection: "row",
@@ -1351,22 +1322,22 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderCurve: "continuous",
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   fareCopy: { flex: 1 },
   fareLabel: {
-    color: Theme.colors.muted,
+    color: colors.muted,
     fontSize: 9,
-    fontWeight: "800",
+    fontWeight: "700",
     letterSpacing: 1.1,
   },
-  fareMeta: { color: Theme.colors.muted, fontSize: 11, marginTop: 4 },
-  fareStatus: { flex: 1, color: Theme.colors.muted, fontSize: 12 },
-  fareAmount: { color: Theme.colors.text, fontSize: 20, fontWeight: "800" },
+  fareMeta: { color: colors.muted, fontSize: 11, marginTop: 4 },
+  fareStatus: { flex: 1, color: colors.muted, fontSize: 12 },
+  fareAmount: { color: colors.text, fontSize: 20, fontWeight: "700" },
   subtleMessage: {
-    color: Theme.colors.muted,
+    color: colors.muted,
     fontSize: 11,
     lineHeight: 16,
     marginBottom: 8,
@@ -1381,10 +1352,10 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: Theme.colors.success,
+    backgroundColor: colors.success,
   },
   activeBookingText: {
-    color: Theme.colors.text,
+    color: colors.text,
     fontSize: 12,
     fontWeight: "700",
   },
@@ -1396,16 +1367,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   vehicleSearchText: {
-    color: Theme.colors.muted,
+    color: colors.muted,
     fontSize: 11,
     fontWeight: "600",
   },
   vehicleFeed: { gap: 9, marginBottom: 12 },
   vehicleCarousel: { gap: 10, paddingVertical: 4, paddingRight: 4 },
   vehicleFeedTitle: {
-    color: Theme.colors.text,
+    color: colors.text,
     fontSize: 14,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   noVehicles: {
     minHeight: 54,
@@ -1415,40 +1386,41 @@ const styles = StyleSheet.create({
     padding: 13,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
   },
   noVehiclesImage: { width: 50, height: 50 },
   noVehiclesText: {
     flex: 1,
-    color: Theme.colors.muted,
+    color: colors.muted,
     fontSize: 11,
     lineHeight: 16,
   },
   primaryButton: {
     position: "relative",
     overflow: "hidden",
-    minHeight: 50,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
+    paddingHorizontal: Theme.spacing.lg,
     marginTop: 2,
-    borderRadius: 28,
-    backgroundColor: Theme.colors.amberLight,
+    borderRadius: Theme.radii.button,
+    backgroundColor: Theme.brand.blue,
     borderWidth: 0,
     borderColor: "transparent",
   },
-  primaryButtonDisabled: { backgroundColor: Theme.colors.border },
+  primaryButtonDisabled: { backgroundColor: colors.border },
   primaryButtonText: {
-    color: Theme.colors.text,
-    fontSize: 13,
-    fontWeight: "900",
+    color: Theme.brand.white,
+    fontSize: Theme.typography.body.fontSize,
+    lineHeight: Theme.typography.body.lineHeight,
+    fontWeight: "700",
   },
   routeError: {
     padding: 9,
     borderRadius: 12,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: colors.white,
   },
 });
 

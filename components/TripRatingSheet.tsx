@@ -1,18 +1,17 @@
+import {
+  AppText as Text,
+  PrimaryButton,
+  SecondaryButton,
+  TextField,
+} from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Modal, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { submitRideReview } from "@/services/vonixApi";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 
 const QUICK_TAGS = [
   "rating.tagFriendly",
@@ -33,6 +32,7 @@ export function TripRatingSheet({
   onDismiss: () => void;
 }) {
   const { t } = useLanguage();
+  const { themeColors, styles } = useTripRatingTheme();
   const [rating, setRating] = useState(initialRating ?? 5);
   const [tipChoice, setTipChoice] = useState<"none" | "100" | "200" | "custom">("none");
   const [customTip, setCustomTip] = useState("");
@@ -69,8 +69,8 @@ export function TripRatingSheet({
         ...(comment.trim() ? { comment: comment.trim() } : {}),
       });
       onDismiss();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("rating.submitError"));
+    } catch {
+      setError(t("rating.submitError"));
     } finally {
       setBusy(false);
     }
@@ -94,7 +94,7 @@ export function TripRatingSheet({
       <SafeAreaView edges={["top", "bottom"]} style={styles.safeArea}>
         <View style={styles.header}>
           <View style={styles.heroIcon}>
-            <Ionicons name="checkmark" size={24} color="#FFFFFF" />
+            <Ionicons name="checkmark" size={24} color={Theme.brand.white} />
           </View>
           <Text style={styles.title}>{t("rating.title")}</Text>
         </View>
@@ -112,7 +112,7 @@ export function TripRatingSheet({
               <Ionicons
                 name={star <= rating ? "star" : "star-outline"}
                 size={37}
-                color={star <= rating ? Theme.colors.amber : Theme.search.muted}
+                color={star <= rating ? themeColors.blue : themeColors.muted}
               />
             </TouchableOpacity>
           ))}
@@ -147,12 +147,11 @@ export function TripRatingSheet({
           })}
         </View>
         {tipChoice === "custom" ? (
-          <TextInput
+          <TextField
             accessibilityLabel={t("rating.customTip")}
             keyboardType="number-pad"
             onChangeText={(value) => setCustomTip(value.replace(/\D/g, ""))}
             placeholder={t("rating.customTipHint")}
-            placeholderTextColor={Theme.search.muted}
             style={styles.input}
             value={customTip}
           />
@@ -177,12 +176,11 @@ export function TripRatingSheet({
             );
           })}
         </View>
-        <TextInput
+        <TextField
           accessibilityLabel={t("rating.comment")}
           maxLength={800}
           onChangeText={setComment}
           placeholder={t("rating.comment")}
-          placeholderTextColor={Theme.search.muted}
           style={[styles.input, styles.comment]}
           value={comment}
         />
@@ -192,119 +190,116 @@ export function TripRatingSheet({
           </Text>
         ) : null}
         <View style={styles.actions}>
-          <TouchableOpacity
-            accessibilityRole="button"
-            disabled={busy}
+          <SecondaryButton
+            label={t("rating.later")}
             onPress={onDismiss}
             style={styles.later}
-          >
-            <Text style={styles.laterText}>{t("rating.later")}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityState={{ busy, disabled: busy }}
+            textStyle={styles.laterText}
             disabled={busy}
+          />
+          <PrimaryButton
+            label={t("rating.submit")}
             onPress={() => void submit()}
+            loading={busy}
+            disabled={!requestId}
             style={styles.submit}
-          >
-            {busy ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.submitText}>{t("rating.submit")}</Text>
-            )}
-          </TouchableOpacity>
+            textStyle={styles.submitText}
+          />
         </View>
       </SafeAreaView>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({
+function useTripRatingTheme() {
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  return { themeColors, styles: createStyles(themeColors) };
+}
+
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   safeArea: {
     flex: 1,
-    gap: 14,
-    padding: 20,
-    backgroundColor: Theme.search.background,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.screen,
+    backgroundColor: themeColors.background,
     borderTopWidth: 1,
     borderColor: "rgba(59,130,246,0.28)",
   },
-  header: { alignItems: "center", gap: 7, paddingTop: 10 },
+  header: { alignItems: "center", gap: Theme.spacing.xs, paddingTop: Theme.spacing.md },
   heroIcon: {
-    width: 52,
-    height: 52,
+    width: 56,
+    height: 56,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 26,
     backgroundColor: "#16A34A",
   },
-  title: { color: Theme.search.text, fontSize: 22, fontWeight: "900" },
-  ratingRow: { flexDirection: "row", justifyContent: "center", gap: 9, paddingVertical: 4 },
-  star: { padding: 3 },
+  title: { color: themeColors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
+  ratingRow: { flexDirection: "row", justifyContent: "center", gap: Theme.spacing.sm, paddingVertical: Theme.spacing.xs },
+  star: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   section: {
-    color: Theme.search.text,
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.7,
-    marginTop: 2,
+    color: themeColors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0,
+    marginTop: Theme.spacing.xxs,
   },
-  tipRow: { flexDirection: "row", gap: 7 },
+  tipRow: { flexDirection: "row", gap: Theme.spacing.xs },
   tipChoice: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: Theme.search.border,
-    borderRadius: 13,
-    backgroundColor: Theme.search.surface,
+    borderColor: themeColors.border,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.surface,
   },
   tipChoiceSelected: {
-    borderColor: Theme.search.accent,
-    backgroundColor: Theme.search.accentSoft,
+    borderColor: themeColors.blue,
+    backgroundColor: themeColors.blueSoft,
   },
-  tipText: { color: Theme.search.text, fontSize: 11, fontWeight: "800" },
-  tipTextSelected: { color: Theme.search.accent },
-  tagRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  tipText: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
+  tipTextSelected: { color: themeColors.blue },
+  tagRow: { flexDirection: "row", flexWrap: "wrap", gap: Theme.spacing.xs },
   tag: {
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    minHeight: 44,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.xs,
     borderWidth: 1,
-    borderColor: Theme.search.border,
-    borderRadius: 20,
-    backgroundColor: Theme.search.surface,
+    borderColor: themeColors.border,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: themeColors.surface,
   },
-  tagSelected: { borderColor: Theme.search.accent, backgroundColor: Theme.search.accentSoft },
-  tagText: { color: Theme.search.text, fontSize: 11, fontWeight: "700" },
-  tagTextSelected: { color: Theme.search.accent },
+  tagSelected: { borderColor: themeColors.blue, backgroundColor: themeColors.blueSoft },
+  tagText: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
+  tagTextSelected: { color: themeColors.blue },
   input: {
-    minHeight: 45,
-    paddingHorizontal: 12,
+    minHeight: 52,
+    paddingHorizontal: Theme.spacing.md,
     borderWidth: 1,
-    borderColor: Theme.search.border,
-    borderRadius: 13,
-    backgroundColor: Theme.search.surface,
-    color: Theme.search.text,
-    fontSize: 12,
+    borderColor: themeColors.border,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.surface,
+    color: themeColors.text,
+    fontSize: Theme.typography.body.fontSize,
   },
-  comment: { minHeight: 65, paddingTop: 12, textAlignVertical: "top" },
-  error: { color: Theme.search.danger, fontSize: 12 },
-  actions: { flexDirection: "row", gap: 10, marginTop: "auto" },
+  comment: { minHeight: 84, paddingTop: 12, textAlignVertical: "top" },
+  error: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize },
+  actions: { flexDirection: "row", gap: Theme.spacing.sm, marginTop: "auto" },
   later: {
-    minHeight: 50,
+    minHeight: 56,
     flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 15,
-    backgroundColor: Theme.search.surface,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.surface,
   },
-  laterText: { color: Theme.search.text, fontSize: 13, fontWeight: "800" },
+  laterText: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   submit: {
-    minHeight: 50,
+    minHeight: 56,
     flex: 1.4,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 15,
-    backgroundColor: Theme.search.accent,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.blue,
   },
-  submitText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
+  submitText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
 });

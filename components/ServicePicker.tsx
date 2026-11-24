@@ -1,21 +1,14 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, type ReactNode } from "react";
-import {
-  Image,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
+import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
 import type { ServiceType } from "@/type";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { RideVehicleArtwork } from "@/components/RideVehicleArtwork";
@@ -149,6 +142,8 @@ function RideTariffCard({
   onSelect: () => void;
 }) {
   const { t } = useLanguage();
+  const themeColors = isDark ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const vehicleType: RideVehicleType =
     service.id === "select"
       ? "electro"
@@ -170,17 +165,6 @@ function RideTariffCard({
           active && isDark && { borderColor: "transparent" },
         ]}
       >
-        {active ? (
-          <LinearGradient
-            colors={
-              isDark
-                ? ["rgba(37,99,235,0.26)", "rgba(30,64,175,0.08)"]
-                : ["rgba(37,99,235,0.12)", "rgba(96,165,250,0.03)"]
-            }
-            pointerEvents="none"
-            style={styles.tariffGradient}
-          />
-        ) : null}
         <View style={styles.tariffArtwork}>
           <RideVehicleArtwork
             type={vehicleType}
@@ -200,7 +184,7 @@ function RideTariffCard({
           numberOfLines={1}
           style={[
             styles.tariffName,
-            isDark && { color: Theme.search.text },
+            isDark && { color: themeColors.text },
           ]}
         >
           {t(`service.${service.id === "select" ? "electro" : service.id}`)}
@@ -211,7 +195,7 @@ function RideTariffCard({
               numberOfLines={1}
               style={[
                 styles.tariffRegularFare,
-                isDark && { color: Theme.search.muted },
+                isDark && { color: themeColors.muted },
               ]}
             >
               {amd(fareAmd + fareDiscountAmd)}
@@ -221,9 +205,9 @@ function RideTariffCard({
             numberOfLines={1}
             style={[
               styles.tariffFare,
-              active && { color: Theme.colors.blue },
-              isDark && active && { color: Theme.search.accent },
-              isDark && !active && { color: Theme.search.text },
+              active && { color: themeColors.blue },
+              isDark && active && { color: themeColors.blue },
+              isDark && !active && { color: themeColors.text },
             ]}
           >
             {fareAmd === undefined ? "—" : amd(fareAmd)}
@@ -240,12 +224,12 @@ function RideTariffCard({
               <Ionicons
                 name="pricetag-outline"
                 size={9}
-                color={isDark ? Theme.search.muted : Theme.colors.muted}
+                color={isDark ? themeColors.muted : themeColors.muted}
               />
               <Text
                 style={[
                   styles.tariffDiscountText,
-                  isDark && { color: Theme.search.muted },
+                  isDark && { color: themeColors.muted },
                 ]}
               >
                 −{amd(fareDiscountAmd)}
@@ -281,6 +265,9 @@ export function ServicePicker({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const isDark = forceDark || darkMode;
+  const themeColors = isDark ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const availableServices =
     category === "ride"
       ? services.filter((service) =>
@@ -356,23 +343,12 @@ export function ServicePicker({
                     backgroundColor: "transparent",
                     borderColor: "transparent",
                     borderWidth: 0,
-                    shadowColor: Theme.search.accent,
+                    shadowColor: themeColors.blue,
                     shadowOpacity: 0.2,
                   },
                 active && styles.pillActiveShadow,
               ]}
             >
-            {active ? (
-              <LinearGradient
-                colors={
-                  darkMode || forceDark
-                    ? ["rgba(37,99,235,0.28)", "rgba(30,64,175,0.10)"]
-                    : ["rgba(37,99,235,0.12)", "rgba(96,165,250,0.03)"]
-                }
-                pointerEvents="none"
-                style={styles.activeGradient}
-              />
-            ) : null}
             {!active && category !== "ride" ? <MetallicFrame radius={18} /> : null}
             <View
               style={[
@@ -434,7 +410,7 @@ export function ServicePicker({
                 numberOfLines={1}
                 style={[
                   styles.title,
-                  isDark && { color: Theme.search.text },
+                  isDark && { color: themeColors.text },
                   active && styles.titleActive,
                 ]}
               >
@@ -446,7 +422,7 @@ export function ServicePicker({
                       numberOfLines={1}
                       style={[
                         styles.rideEta,
-                        isDark && { color: Theme.search.text },
+                        isDark && { color: themeColors.text },
                       ]}
                     >
                       {etaMinutes === undefined
@@ -461,7 +437,7 @@ export function ServicePicker({
                 {fareAmd !== undefined && fareDiscountAmd > 0 ? (
                   <Text
                     numberOfLines={1}
-                    style={[styles.rideRegularFare, isDark && { color: Theme.search.muted }]}
+                    style={[styles.rideRegularFare, isDark && { color: themeColors.muted }]}
                   >
                     {new Intl.NumberFormat("hy-AM", {
                       style: "currency",
@@ -472,7 +448,7 @@ export function ServicePicker({
                 ) : null}
                 <Text
                   numberOfLines={1}
-                  style={[styles.rideFare, isDark && { color: Theme.search.text }]}
+                  style={[styles.rideFare, isDark && { color: themeColors.text }]}
                 >
                   {fareAmd === undefined
                     ? "—"
@@ -498,9 +474,9 @@ export function ServicePicker({
                     <Ionicons
                       name="pricetag-outline"
                       size={9}
-                      color={isDark ? Theme.search.muted : Theme.colors.muted}
+                      color={isDark ? themeColors.muted : themeColors.muted}
                     />
-                    <Text style={[styles.rideDiscountText, isDark && { color: Theme.search.muted }]}>
+                    <Text style={[styles.rideDiscountText, isDark && { color: themeColors.muted }]}>
                       −{new Intl.NumberFormat("hy-AM", {
                         style: "currency",
                         currency: "AMD",
@@ -519,7 +495,7 @@ export function ServicePicker({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   tariffCard: {
     position: "relative",
     overflow: "visible",
@@ -530,16 +506,16 @@ const styles = StyleSheet.create({
     paddingBottom: 7,
     borderRadius: 16,
     borderWidth: 1.5,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
     ...Theme.card,
     shadowOpacity: 0.05,
     elevation: 1,
   },
   tariffCardActive: {
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.blueSoft,
-    shadowColor: Theme.colors.blue,
+    borderColor: themeColors.blue,
+    backgroundColor: themeColors.blueSoft,
+    shadowColor: themeColors.blue,
     shadowOpacity: 0.16,
     shadowRadius: 12,
     elevation: 3,
@@ -566,18 +542,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 7,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: themeColors.blue,
   },
   tariffEtaText: {
-    color: "#FFFFFF",
-    fontSize: 8,
-    fontWeight: "800",
+    color: Theme.brand.white,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
   tariffName: {
-    color: Theme.colors.text,
-    fontSize: 10,
-    fontWeight: "800",
+    color: themeColors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
     textAlign: "center",
   },
   tariffPriceRow: {
@@ -587,14 +563,14 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   tariffFare: {
-    color: Theme.colors.text,
-    fontSize: 11,
-    fontWeight: "900",
+    color: themeColors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   tariffRegularFare: {
-    color: Theme.colors.muted,
-    fontSize: 8,
+    color: themeColors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
     textDecorationLine: "line-through",
@@ -606,28 +582,28 @@ const styles = StyleSheet.create({
     maxWidth: 58,
   },
   tariffDiscountText: {
-    color: Theme.colors.muted,
-    fontSize: 7,
-    fontWeight: "700",
+    color: themeColors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
   },
   row: {
-    gap: 7,
+    gap: Theme.spacing.xs,
     paddingHorizontal: 1,
     paddingVertical: 4,
   },
   pill: {
     position: "relative",
     overflow: "hidden",
-    minHeight: 78,
-    minWidth: 182,
+    minHeight: 84,
+    minWidth: 200,
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
-    paddingHorizontal: 11,
-    borderRadius: 24,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
     ...Theme.card,
     shadowOpacity: 0.055,
     elevation: 1,
@@ -637,40 +613,40 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   ridePill: {
-    width: 194,
-    minWidth: 194,
-    maxWidth: 194,
-    height: 64,
-    minHeight: 64,
-    maxHeight: 64,
+    width: 200,
+    minWidth: 200,
+    maxWidth: 200,
+    height: 72,
+    minHeight: 72,
+    maxHeight: 72,
     flexGrow: 0,
     flexShrink: 0,
     gap: 6,
     paddingHorizontal: 8,
-    borderRadius: 20,
+    borderRadius: Theme.radii.card,
   },
   pillActive: {
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.blueSoft,
+    borderColor: themeColors.blue,
+    backgroundColor: themeColors.blueSoft,
     borderWidth: 1.5,
   },
   pillActiveShadow: {
-    shadowColor: Theme.colors.blue,
+    shadowColor: themeColors.blue,
     shadowOpacity: 0.18,
     shadowRadius: 12,
     elevation: 4,
   },
   iconWrap: {
     position: "relative",
-    width: 58,
-    height: 58,
+    width: 60,
+    height: 60,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 15,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: themeColors.soft,
   },
-  rideIconWrap: { width: 38, height: 38, borderRadius: 12 },
+  rideIconWrap: { width: 42, height: 42, borderRadius: Theme.radii.inner },
   transparentRideIconWrap: {
     overflow: "visible",
     borderRadius: 0,
@@ -685,13 +661,13 @@ const styles = StyleSheet.create({
   rideIconImage: {
     position: "relative",
     overflow: "visible",
-    width: 54,
-    height: 54,
+    width: 58,
+    height: 58,
   },
-  iconWrapActive: { backgroundColor: Theme.colors.amberSoft },
+  iconWrapActive: { backgroundColor: themeColors.blueTint },
   copy: { flex: 1, minWidth: 0 },
-  title: { color: Theme.colors.text, fontSize: 10, fontWeight: "800" },
-  titleActive: { color: Theme.colors.text },
+  title: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  titleActive: { color: themeColors.text },
   ridePrice: {
     minWidth: 48,
     alignItems: "flex-end",
@@ -707,19 +683,19 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   rideEta: {
-    color: Theme.colors.blue,
-    fontSize: 9,
-    fontWeight: "800",
+    color: themeColors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
   },
   rideFare: {
-    color: Theme.colors.text,
-    fontSize: 10,
-    fontWeight: "900",
+    color: themeColors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   rideRegularFare: {
-    color: Theme.colors.muted,
-    fontSize: 8,
+    color: themeColors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
     textDecorationLine: "line-through",
@@ -732,9 +708,9 @@ const styles = StyleSheet.create({
     maxWidth: 90,
   },
   rideDiscountText: {
-    color: Theme.colors.muted,
-    fontSize: 8,
-    fontWeight: "700",
+    color: themeColors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
     textAlign: "right",
   },
 });

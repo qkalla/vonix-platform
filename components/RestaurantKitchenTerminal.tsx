@@ -1,27 +1,23 @@
+import { useRouter } from "expo-router";
+import {
+  AppText as Text,
+  DangerButton,
+  Dialog,
+  PrimaryButton as SharedPrimaryButton,
+  SecondaryButton,
+} from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { setAudioModeAsync } from "expo-audio";
-import { useRouter } from "expo-router";
 import QRCode from "react-native-qrcode-svg";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import type { CameraRef } from "@maplibre/maplibre-react-native";
 import { Marker } from "@maplibre/maplibre-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PartnerAccessGate } from "@/components/PartnerAccessGate";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { VonixMap } from "@/components/map/VonixMap";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import {
   fetchKitchenDashboard,
   cancelRestaurantOrder,
@@ -49,10 +45,21 @@ const amd = (value: number) => `${new Intl.NumberFormat("hy-AM").format(value)} 
 export function RestaurantKitchenTerminal() {
   const router = useRouter();
   const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const [dashboard, setDashboard] = useState<KitchenDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyOrderId, setBusyOrderId] = useState("");
+  const [availabilityBusy, setAvailabilityBusy] = useState(false);
+  const orderMutationInFlight = useRef(false);
+  const availabilityInFlight = useRef(false);
+  const [dialog, setDialog] = useState<{
+    title: string;
+    description: string;
+    confirmLabel?: string;
+    onConfirm?: () => void;
+  } | null>(null);
   const pollInProgress = useRef(false);
   const [error, setError] = useState("");
   const [prepMinutes, setPrepMinutes] = useState<Record<string, number>>({});
@@ -82,7 +89,7 @@ export function RestaurantKitchenTerminal() {
       setError("");
     } catch (cause) {
       console.error("Could not load restaurant kitchen orders.", cause);
-      setError(cause instanceof Error ? cause.message : "Could not load the kitchen terminal.");
+      setError("Could not load orders. Please try again.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -113,7 +120,7 @@ export function RestaurantKitchenTerminal() {
       } catch (cause) {
         if (!active) return;
         console.error("Restaurant kitchen polling failed.", cause);
-        setError(cause instanceof Error ? cause.message : "Could not refresh kitchen orders.");
+        setError("Could not refresh orders. Please try again.");
       } finally {
         pollInProgress.current = false;
         if (active) setLoading(false);
@@ -145,13 +152,19 @@ export function RestaurantKitchenTerminal() {
   }, [dashboard?.orders, load, playOrderChime]);
 
   const changeAvailability = async (online: boolean) => {
+    if (availabilityInFlight.current) return;
+    availabilityInFlight.current = true;
+    setAvailabilityBusy(true);
     try {
       const actual = await setRestaurantOnline(online);
       setDashboard((current) => current ? { ...current, online: actual } : current);
       setError("");
     } catch (cause) {
       console.error("Restaurant availability update failed.", cause);
-      setError(cause instanceof Error ? cause.message : "Could not change order availability.");
+      setError("Could not change order availability. Please try again.");
+    } finally {
+      availabilityInFlight.current = false;
+      setAvailabilityBusy(false);
     }
   };
 
@@ -159,6 +172,8 @@ export function RestaurantKitchenTerminal() {
     order: KitchenOrder,
     action: "accept" | "preparing" | "ready" | "dispatch",
   ) => {
+    if (orderMutationInFlight.current) return;
+    orderMutationInFlight.current = true;
     setBusyOrderId(order.id);
     setError("");
     try {
@@ -175,14 +190,17 @@ export function RestaurantKitchenTerminal() {
         await load(true);
       } else {
         console.error("Could not update restaurant order status.", cause);
-        setError(cause instanceof Error ? cause.message : "Could not update this order.");
+        setError("Could not update this order. Please try again.");
       }
     } finally {
+      orderMutationInFlight.current = false;
       setBusyOrderId("");
     }
   };
 
   const controlOrder = async (order: KitchenOrder, action: "hold" | "resume") => {
+    if (orderMutationInFlight.current) return;
+    orderMutationInFlight.current = true;
     setBusyOrderId(order.id);
     setError("");
     try {
@@ -195,9 +213,10 @@ export function RestaurantKitchenTerminal() {
         await load(true);
       } else {
         console.error("Could not change the merchant order hold state.", cause);
-        setError(cause instanceof Error ? cause.message : "Could not update this order.");
+        setError("Could not update this order. Please try again.");
       }
     } finally {
+      orderMutationInFlight.current = false;
       setBusyOrderId("");
     }
   };
@@ -210,6 +229,8 @@ export function RestaurantKitchenTerminal() {
       notes: string;
     },
   ) => {
+    if (orderMutationInFlight.current) return;
+    orderMutationInFlight.current = true;
     setBusyOrderId(order.id);
     setError("");
     try {
@@ -222,79 +243,78 @@ export function RestaurantKitchenTerminal() {
         await load(true);
       } else {
         console.error("Could not edit the merchant order.", cause);
-        setError(cause instanceof Error ? cause.message : "Could not edit this order.");
+        setError("Could not edit this order. Please try again.");
       }
     } finally {
+      orderMutationInFlight.current = false;
       setBusyOrderId("");
     }
   };
 
   const markItemOutOfStock = async (order: KitchenOrder, itemId: string) => {
+    if (orderMutationInFlight.current) return;
+    orderMutationInFlight.current = true;
     setBusyOrderId(order.id);
     setError("");
     try {
       const adjustment = await markRestaurantItemOutOfStock(order.id, itemId);
       await load(true);
       if (adjustment.refundStatus === "PENDING_PROVIDER") {
-        Alert.alert(
-          "Partial refund queued",
-          `${amd(adjustment.refundAmd)} requires the configured payment provider to process the refund.`,
-        );
+        setDialog({
+          title: "Refund requested",
+          description: `A refund of ${amd(adjustment.refundAmd)} has been queued for processing.`,
+        });
       }
     } catch (cause) {
       if (cause instanceof RestaurantServiceError && cause.statusCode === 409) {
         await load(true);
       } else {
         console.error("Could not mark the restaurant item out of stock.", cause);
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Could not update this order item.",
-        );
+        setError("Could not update this order item. Please try again.");
       }
     } finally {
+      orderMutationInFlight.current = false;
+      setBusyOrderId("");
+    }
+  };
+
+  const confirmCancelOrder = async (order: KitchenOrder) => {
+    if (orderMutationInFlight.current) return;
+    orderMutationInFlight.current = true;
+    setBusyOrderId(order.id);
+    setError("");
+    try {
+      await cancelRestaurantOrder(order.id);
+      setDashboard((current) => current
+        ? {
+            ...current,
+            orders: current.orders.filter((item) => item.id !== order.id),
+          }
+        : current);
+    } catch (cause) {
+      console.error("Merchant could not cancel the order.", cause);
+      setError("Could not cancel this order. Please try again.");
+    } finally {
+      orderMutationInFlight.current = false;
       setBusyOrderId("");
     }
   };
 
   const cancelOrder = (order: KitchenOrder) => {
-    Alert.alert(
-      "Cancel this order?",
-      "The customer and assigned courier will be notified. This cannot be undone.",
-      [
-        { text: "Keep order", style: "cancel" },
-        {
-          text: "Cancel order",
-          style: "destructive",
-          onPress: () => {
-            setBusyOrderId(order.id);
-            setError("");
-            void cancelRestaurantOrder(order.id)
-              .then(() => {
-                setDashboard((current) => current
-                  ? {
-                      ...current,
-                      orders: current.orders.filter((item) => item.id !== order.id),
-                    }
-                  : current);
-              })
-              .catch((cause: unknown) => {
-                console.error("Merchant could not cancel the order.", cause);
-                setError(
-                  cause instanceof Error
-                    ? cause.message
-                    : "Could not cancel this order.",
-                );
-              })
-              .finally(() => setBusyOrderId(""));
-          },
-        },
-      ],
-    );
+    setDialog({
+      title: "Cancel this order?",
+      description: "The customer and assigned courier will be notified. This cannot be undone.",
+      confirmLabel: "Cancel order",
+      onConfirm: () => {
+        setDialog(null);
+        void confirmCancelOrder(order);
+      },
+    });
   };
 
   const handover = async () => {
-    if (!handoverOrder) return;
+    if (!handoverOrder || orderMutationInFlight.current) return;
+    orderMutationInFlight.current = true;
     setBusyOrderId(handoverOrder);
     setError("");
     try {
@@ -306,8 +326,9 @@ export function RestaurantKitchenTerminal() {
       setHandoverCode("");
     } catch (cause) {
       console.error("Courier handover verification failed.", cause);
-      setError(cause instanceof Error ? cause.message : "Could not verify the courier handover.");
+      setError("Could not verify the courier handover. Check the code and try again.");
     } finally {
+      orderMutationInFlight.current = false;
       setBusyOrderId("");
     }
   };
@@ -318,7 +339,7 @@ export function RestaurantKitchenTerminal() {
       router.replace("/driver");
     } catch (cause) {
       console.error("Restaurant sign-out failed.", cause);
-      setError(cause instanceof Error ? cause.message : "Could not sign out.");
+      setError("Could not sign out. Please try again.");
     }
   };
 
@@ -334,7 +355,7 @@ export function RestaurantKitchenTerminal() {
               onPress={() => void signOut()}
               style={styles.iconButton}
             >
-              <Ionicons name="log-out-outline" size={20} color={Theme.colors.text} />
+              <Ionicons name="log-out-outline" size={20} color={themeColors.text} />
             </TouchableOpacity>
           }
         />
@@ -344,7 +365,7 @@ export function RestaurantKitchenTerminal() {
         >
           {loading ? (
             <View style={styles.loading}>
-              <ActivityIndicator size="large" color="#00A8FF" />
+              <ActivityIndicator size="large" color={Theme.brand.blue} />
             </View>
           ) : null}
           {dashboard ? (
@@ -359,7 +380,8 @@ export function RestaurantKitchenTerminal() {
                 <Switch
                   value={dashboard.online}
                   onValueChange={(value) => void changeAvailability(value)}
-                  trackColor={{ false: "#3A3A3A", true: "#00A8FF" }}
+                  disabled={availabilityBusy}
+                  trackColor={{ false: themeColors.border, true: Theme.brand.blue }}
                   accessibilityLabel="Accept restaurant orders"
                 />
               </View>
@@ -372,18 +394,20 @@ export function RestaurantKitchenTerminal() {
                 <View style={styles.toolbarActions}>
                   <TouchableOpacity
                     accessibilityRole="button"
+                    accessibilityLabel="Open business details"
                     onPress={() => router.push("/restaurant/business-onboarding")}
                     style={styles.menuButton}
                   >
-                    <Ionicons name="document-text-outline" size={16} color="#00A8FF" />
+                    <Ionicons name="document-text-outline" size={16} color={Theme.brand.blue} />
                     <Text style={styles.menuButtonText}>Business</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     accessibilityRole="button"
+                    accessibilityLabel="Manage restaurant menu"
                     onPress={() => router.push("/restaurant-manager")}
                     style={styles.menuButton}
                   >
-                    <Ionicons name="restaurant-outline" size={16} color="#00A8FF" />
+                    <Ionicons name="restaurant-outline" size={16} color={Theme.brand.blue} />
                     <Text style={styles.menuButtonText}>Menu</Text>
                   </TouchableOpacity>
                 </View>
@@ -422,7 +446,7 @@ export function RestaurantKitchenTerminal() {
             </>
           ) : !loading ? (
             <View style={styles.empty}>
-              <Ionicons name="cloud-offline-outline" size={28} color={Theme.colors.danger} />
+              <Ionicons name="cloud-offline-outline" size={28} color={themeColors.danger} />
               <Text style={styles.title}>Kitchen service unavailable</Text>
               <Text accessibilityRole="alert" style={styles.muted}>{error}</Text>
               <PrimaryButton label="Retry" busy={false} onPress={() => void load()} />
@@ -460,6 +484,31 @@ export function RestaurantKitchenTerminal() {
             </View>
           </View>
         ) : null}
+        <Dialog
+          visible={dialog !== null}
+          title={dialog?.title ?? ""}
+          description={dialog?.description}
+          onClose={() => setDialog(null)}
+        >
+          <View style={{ flexDirection: "row", gap: Theme.spacing.sm, marginTop: Theme.spacing.md }}>
+            {dialog?.onConfirm ? (
+              <>
+                <SecondaryButton
+                  label="Keep order"
+                  onPress={() => setDialog(null)}
+                  style={{ flex: 1 }}
+                />
+                <DangerButton
+                  label={dialog.confirmLabel ?? "Confirm"}
+                  onPress={dialog.onConfirm}
+                  style={{ flex: 1 }}
+                />
+              </>
+            ) : (
+              <SharedPrimaryButton label="Okay" onPress={() => setDialog(null)} />
+            )}
+          </View>
+        </Dialog>
       </SafeAreaView>
     </PartnerAccessGate>
   );
@@ -500,12 +549,15 @@ function OrderCard({
   onHandover: () => void;
   darkMode: boolean;
 }) {
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const [editing, setEditing] = useState(false);
   const [draftQuantities, setDraftQuantities] = useState<Record<string, number>>({});
   const [draftNotes, setDraftNotes] = useState("");
   const [availableItems, setAvailableItems] = useState<MenuItem[]>([]);
   const [draftAdditions, setDraftAdditions] = useState<Record<string, number>>({});
   const [loadingCatalog, setLoadingCatalog] = useState(false);
+  const [editNotice, setEditNotice] = useState<string | null>(null);
   const title: Record<KitchenOrder["status"], string> = {
     incoming: "New order",
     preparing: "In preparation",
@@ -516,7 +568,7 @@ function OrderCard({
   const beginEditing = async () => {
     const linesWithIds = order.lines.filter((line): line is typeof line & { id: string } => Boolean(line.id));
     if (linesWithIds.length !== order.lines.length || linesWithIds.length === 0) {
-      Alert.alert("Edit order", "This order cannot be edited because its item details are unavailable.");
+      setEditNotice("This order cannot be edited because its item details are unavailable.");
       return;
     }
     setLoadingCatalog(true);
@@ -527,7 +579,7 @@ function OrderCard({
       ));
     } catch (cause) {
       console.error("Could not load products for merchant order editing.", cause);
-      Alert.alert("Edit order", cause instanceof Error ? cause.message : "Could not load the product catalog.");
+      setEditNotice("Could not load the product catalog. Please try again.");
       return;
     } finally {
       setLoadingCatalog(false);
@@ -542,7 +594,7 @@ function OrderCard({
       line.id ? [{ itemId: line.id, quantity: draftQuantities[line.id] ?? line.quantity }] : [],
     );
     if (items.length !== order.lines.length) {
-      Alert.alert("Edit order", "This order cannot be edited because its item details are unavailable.");
+      setEditNotice("This order cannot be edited because its item details are unavailable.");
       return;
     }
     onEdit({
@@ -597,11 +649,11 @@ function OrderCard({
           <Text style={styles.muted}>Order {order.id.slice(-6)} · {new Date(order.createdAt).toLocaleTimeString()}</Text>
         </View>
         <Text style={styles.price}>{amd(order.totalAmd)}</Text>
-        <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={18} color={Theme.colors.muted} />
+        <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={18} color={themeColors.muted} />
       </TouchableOpacity>
       {order.isOnHold ? (
         <View style={[styles.holdNotice, darkMode && styles.holdNoticeDark]}>
-          <Ionicons name="pause-circle-outline" size={16} color="#2563EB" />
+          <Ionicons name="pause-circle-outline" size={16} color={Theme.brand.blue} />
           <Text style={styles.dispatchNote}>Your organization paused this order. Do not prepare or dispatch it.</Text>
         </View>
       ) : null}
@@ -625,7 +677,7 @@ function OrderCard({
                   }))}
                   style={styles.quantityButton}
                 >
-                  <Ionicons name={quantity <= 1 ? "trash-outline" : "remove"} size={16} color="#00A8FF" />
+                  <Ionicons name={quantity <= 1 ? "trash-outline" : "remove"} size={16} color={Theme.brand.blue} />
                 </TouchableOpacity>
                 <Text style={styles.lineText}>{quantity}</Text>
                 <TouchableOpacity
@@ -638,13 +690,13 @@ function OrderCard({
                   }))}
                   style={styles.quantityButton}
                 >
-                  <Ionicons name="add" size={16} color="#00A8FF" />
+                  <Ionicons name="add" size={16} color={Theme.brand.blue} />
                 </TouchableOpacity>
               </View>
             );
           })}
           <Text style={styles.controlLabel}>Add products from your catalog</Text>
-          {loadingCatalog ? <ActivityIndicator color="#00A8FF" /> : null}
+          {loadingCatalog ? <ActivityIndicator color={Theme.brand.blue} /> : null}
           {availableItems
             .filter((item) => !order.lines.some((line) => line.catalogItemId === item.id))
             .map((item) => {
@@ -665,7 +717,7 @@ function OrderCard({
                     }))}
                     style={styles.quantityButton}
                   >
-                    <Ionicons name="remove" size={16} color="#00A8FF" />
+                    <Ionicons name="remove" size={16} color={Theme.brand.blue} />
                   </TouchableOpacity>
                   <Text style={styles.lineText}>{quantity}</Text>
                   <TouchableOpacity
@@ -678,7 +730,7 @@ function OrderCard({
                     }))}
                     style={styles.quantityButton}
                   >
-                    <Ionicons name="add" size={16} color="#00A8FF" />
+                    <Ionicons name="add" size={16} color={Theme.brand.blue} />
                   </TouchableOpacity>
                 </View>
               );
@@ -777,7 +829,7 @@ function OrderCard({
             <Ionicons
               name={order.isOnHold ? "play-circle-outline" : "pause-circle-outline"}
               size={17}
-              color="#00A8FF"
+              color={Theme.brand.blue}
             />
             <Text style={styles.merchantControlText}>{order.isOnHold ? "Resume order" : "Pause order"}</Text>
           </TouchableOpacity>
@@ -790,7 +842,7 @@ function OrderCard({
           onPress={() => void beginEditing()}
           style={styles.merchantControlButton}
         >
-          <Ionicons name="create-outline" size={17} color="#00A8FF" />
+          <Ionicons name="create-outline" size={17} color={Theme.brand.blue} />
           <Text style={styles.merchantControlText}>Edit order</Text>
         </TouchableOpacity>
       ) : null}
@@ -805,7 +857,7 @@ function OrderCard({
         </TouchableOpacity>
       ) : null}
       <View style={styles.addressRow}>
-        <Ionicons name="location-outline" size={15} color="#00A8FF" />
+        <Ionicons name="location-outline" size={15} color={Theme.brand.blue} />
         <Text style={styles.muted}>{order.deliveryAddress}</Text>
       </View>
       {order.courierAssigned ? (
@@ -819,6 +871,7 @@ function OrderCard({
               <TouchableOpacity
                 key={minutes}
                 accessibilityRole="radio"
+                accessibilityLabel={`${minutes} minute preparation time`}
                 accessibilityState={{ selected: prepMinutes === minutes }}
                 onPress={() => onPrepMinutes(minutes)}
                 style={[styles.prepChoice, prepMinutes === minutes && styles.prepActive]}
@@ -878,10 +931,18 @@ function OrderCard({
       ) : null}
       {order.status === "picked_up" ? (
         <View style={styles.completedRow}>
-          <Ionicons name="checkmark-circle" size={18} color="#00A8FF" />
+          <Ionicons name="checkmark-circle" size={18} color={Theme.brand.blue} />
           <Text style={styles.dispatchNote}>Courier collected this order.</Text>
         </View>
       ) : null}
+      <Dialog
+        visible={editNotice !== null}
+        title="Edit order"
+        description={editNotice ?? undefined}
+        onClose={() => setEditNotice(null)}
+      >
+        <SharedPrimaryButton label="Okay" onPress={() => setEditNotice(null)} />
+      </Dialog>
     </View>
   );
 }
@@ -893,6 +954,7 @@ function CourierTracking({
   order: KitchenOrder;
   darkMode: boolean;
 }) {
+  const styles = createStyles(darkMode ? Theme.palette.dark : Theme.palette.light);
   const cameraRef = useRef<CameraRef>(null);
   const [mapReady, setMapReady] = useState(false);
   const courier = order.courierPosition;
@@ -956,7 +1018,7 @@ function CourierTracking({
                     darkMode && styles.darkMapMarkerOutline,
                   ]}
                 >
-                  <Ionicons name="restaurant" size={15} color="#FFFFFF" />
+                  <Ionicons name="restaurant" size={15} color={Theme.brand.white} />
                 </View>
               </Marker>
             ) : null}
@@ -971,7 +1033,7 @@ function CourierTracking({
                   darkMode && styles.darkMapMarkerOutline,
                 ]}
               >
-                <Ionicons name="bicycle" size={17} color="#FFFFFF" />
+                <Ionicons name="bicycle" size={17} color={Theme.brand.white} />
               </View>
             </Marker>
           </VonixMap>
@@ -991,6 +1053,8 @@ function CourierTracking({
 }
 
 function PickupQrCard({ payload }: { payload: string }) {
+  const { darkMode } = useAppTheme();
+  const styles = createStyles(darkMode ? Theme.palette.dark : Theme.palette.light);
   return (
     <View style={styles.pickupQrCard}>
       <Text style={styles.pickupQrTitle}>Courier pickup verification</Text>
@@ -1002,6 +1066,8 @@ function PickupQrCard({ payload }: { payload: string }) {
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
+  const { darkMode } = useAppTheme();
+  const styles = createStyles(darkMode ? Theme.palette.dark : Theme.palette.light);
   return (
     <View style={styles.metric}>
       <Text style={styles.metricLabel}>{label}</Text>
@@ -1021,15 +1087,18 @@ function PrimaryButton({
   disabled?: boolean;
   onPress: () => void;
 }) {
+  const { darkMode } = useAppTheme();
+  const styles = createStyles(darkMode ? Theme.palette.dark : Theme.palette.light);
   return (
     <TouchableOpacity
       accessibilityRole="button"
+      accessibilityLabel={label}
       activeOpacity={0.82}
       disabled={busy || disabled}
       onPress={onPress}
       style={[styles.primaryButton, disabled && styles.disabledButton]}
     >
-      {busy ? <ActivityIndicator color="#071018" /> : <Text style={styles.primaryText}>{label}</Text>}
+      {busy ? <ActivityIndicator color={Theme.brand.white} /> : <Text style={styles.primaryText}>{label}</Text>}
     </TouchableOpacity>
   );
 }
@@ -1038,96 +1107,96 @@ export default function RestaurantKitchenRoute() {
   return <RestaurantKitchenTerminal />;
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { gap: 14, padding: 16, paddingBottom: 40 },
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
+  content: { gap: Theme.spacing.md, padding: Theme.spacing.lg, paddingBottom: 40 },
   loading: { minHeight: 120, alignItems: "center", justifyContent: "center" },
   availability: {
-    minHeight: 78, flexDirection: "row", alignItems: "center", padding: 15,
-    borderRadius: 22, borderCurve: "continuous", borderWidth: 1, borderColor: Theme.surfaces.glassBorder, backgroundColor: Theme.surfaces.glass, ...Theme.card,
+    minHeight: 92, flexDirection: "row", alignItems: "center", gap: Theme.spacing.md, padding: Theme.spacing.lg,
+    borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface,
   },
-  copy: { flex: 1, gap: 5 },
-  title: { color: Theme.colors.text, fontSize: 16, fontWeight: "800" },
-  muted: { color: Theme.colors.muted, fontSize: 12, lineHeight: 17 },
-  metrics: { flexDirection: "row", gap: 10 },
-  metric: { flex: 1, gap: 8, padding: 15, borderRadius: 22, borderCurve: "continuous", backgroundColor: Theme.surfaces.glass, borderWidth: 1, borderColor: Theme.surfaces.glassBorder, ...Theme.card },
-  metricLabel: { color: "#8D98A8", fontSize: 9, fontWeight: "800", letterSpacing: 0.8 },
-  metricValue: { color: Theme.colors.text, fontSize: 19, fontWeight: "800" },
-  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 },
-  toolbarActions: { flexDirection: "row", gap: 7 },
-  sectionTitle: { color: Theme.colors.text, fontSize: 20, fontWeight: "800" },
-  menuButton: { flexDirection: "row", alignItems: "center", gap: 6, padding: 10, borderRadius: 15, backgroundColor: Theme.colors.blueSoft },
-  menuButtonText: { color: Theme.colors.blue, fontSize: 11, fontWeight: "800" },
-  empty: { alignItems: "center", gap: 10, padding: 24, borderRadius: 22, backgroundColor: Theme.surfaces.glass, ...Theme.card },
-  order: { gap: 12, padding: 15, borderRadius: 22, borderCurve: "continuous", borderWidth: 1, borderColor: Theme.surfaces.glassBorder, backgroundColor: Theme.surfaces.glass, ...Theme.card },
-  pickupQrCard: { alignItems: "center", gap: 10, padding: 16, borderRadius: 18, backgroundColor: "#FFFFFF" },
-  pickupQrTitle: { color: "#0F172A", fontSize: 16, fontWeight: "800" },
-  pickupQrSubtitle: { color: "#475569", fontSize: 12, lineHeight: 17, textAlign: "center" },
-  pickupCodeText: { color: "#475569", fontSize: 10, lineHeight: 15, textAlign: "center" },
-  orderHeader: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
-  price: { color: Theme.colors.amber, fontSize: 16, fontWeight: "900" },
-  line: { gap: 3, paddingVertical: 3 },
+  copy: { flex: 1, gap: Theme.spacing.xs },
+  title: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, lineHeight: Theme.typography.body.lineHeight, fontWeight: "700" },
+  muted: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  metrics: { flexDirection: "row", gap: Theme.spacing.sm },
+  metric: { flex: 1, gap: Theme.spacing.sm, padding: Theme.spacing.md, borderRadius: Theme.radii.inner, backgroundColor: themeColors.surface, borderWidth: 1, borderColor: themeColors.border },
+  metricLabel: { color: themeColors.muted, fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight, fontWeight: "700", letterSpacing: 0.4 },
+  metricValue: { color: themeColors.text, fontSize: Theme.typography.title.fontSize, lineHeight: Theme.typography.title.lineHeight, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: Theme.spacing.xs },
+  toolbarActions: { flexDirection: "row", gap: Theme.spacing.xs },
+  sectionTitle: { color: themeColors.text, fontSize: Theme.typography.section.fontSize, lineHeight: Theme.typography.section.lineHeight, fontWeight: "700" },
+  menuButton: { minHeight: Theme.touchTarget, flexDirection: "row", alignItems: "center", gap: Theme.spacing.xs, paddingHorizontal: Theme.spacing.md, borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
+  menuButtonText: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  empty: { alignItems: "center", gap: Theme.spacing.sm, padding: Theme.spacing.xl, borderRadius: Theme.radii.inner, backgroundColor: themeColors.surface, borderWidth: 1, borderColor: themeColors.border },
+  order: { gap: Theme.spacing.md, padding: Theme.spacing.lg, borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
+  pickupQrCard: { alignItems: "center", gap: Theme.spacing.sm, padding: Theme.spacing.lg, borderRadius: Theme.radii.inner, backgroundColor: Theme.brand.white },
+  pickupQrTitle: { color: Theme.brand.ink, fontSize: Theme.typography.body.fontSize, fontWeight: "700" },
+  pickupQrSubtitle: { color: Theme.brand.ink, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight, textAlign: "center" },
+  pickupCodeText: { color: Theme.brand.ink, fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight, textAlign: "center" },
+  orderHeader: { minHeight: Theme.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  price: { color: themeColors.blue, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  line: { gap: Theme.spacing.xxs, paddingVertical: Theme.spacing.xxs },
   itemLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   merchantOrderControls: { flexDirection: "row", gap: 10, paddingVertical: 4 },
-  merchantControlButton: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.blueSoft },
-  merchantControlText: { color: Theme.colors.blue, fontSize: 11, fontWeight: "800" },
-  editOrderCard: { gap: 10, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.background },
+  merchantControlButton: { minHeight: Theme.touchTarget, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
+  merchantControlText: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  editOrderCard: { gap: Theme.spacing.sm, padding: Theme.spacing.md, borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.background },
   editItemRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  quantityButton: { width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 10, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white },
-  editNotesInput: { minHeight: 60, padding: 10, borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, color: Theme.colors.text, textAlignVertical: "top" },
+  quantityButton: { width: Theme.touchTarget, height: Theme.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
+  editNotesInput: { minHeight: 60, padding: 10, borderWidth: 1, borderColor: themeColors.border, borderRadius: Theme.radii.small, color: themeColors.text, textAlignVertical: "top" },
   editActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  editCancelButton: { minHeight: 48, flex: 1, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 16 },
-  editCancelText: { color: Theme.colors.muted, fontSize: 12, fontWeight: "800" },
-  receiptSummary: { gap: 7, padding: 12, borderRadius: 14, backgroundColor: Theme.colors.blueSoft },
-  receiptSummaryTitle: { color: Theme.colors.text, fontSize: 12, fontWeight: "900" },
-  receiptSummaryRow: { color: Theme.colors.muted, fontSize: 11 },
-  receiptSummaryTotal: { color: Theme.colors.text, fontSize: 13, fontWeight: "900" },
+  editCancelButton: { minHeight: Theme.touchTarget, flex: 1, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: themeColors.border, borderRadius: Theme.radii.small },
+  editCancelText: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  receiptSummary: { gap: Theme.spacing.xs, padding: Theme.spacing.md, borderRadius: Theme.radii.small, backgroundColor: themeColors.background, borderWidth: 1, borderColor: themeColors.border },
+  receiptSummaryTitle: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  receiptSummaryRow: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize },
+  receiptSummaryTotal: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
   receiptRow: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-  refundNotice: { color: "#2563EB", fontSize: 11, lineHeight: 16 },
-  lineText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
-  unavailableLine: { color: "#8491A2", textDecorationLine: "line-through" },
-  unavailableLabel: { color: "#F87171", fontSize: 9, fontWeight: "900" },
-  outOfStockButton: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 9, borderWidth: 1, borderColor: "#F87171" },
-  outOfStockText: { color: "#F87171", fontSize: 9, fontWeight: "800" },
-  request: { color: "#F2C46D", fontSize: 11, lineHeight: 16 },
+  refundNotice: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  lineText: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight, fontWeight: "600" },
+  unavailableLine: { color: themeColors.subtle, textDecorationLine: "line-through" },
+  unavailableLabel: { color: themeColors.danger, fontSize: Theme.typography.metadata.fontSize, fontWeight: "700" },
+  outOfStockButton: { minHeight: Theme.touchTarget, justifyContent: "center", paddingHorizontal: 10, borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.danger },
+  outOfStockText: { color: themeColors.danger, fontSize: Theme.typography.metadata.fontSize, fontWeight: "700" },
+  request: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
   addressRow: { flexDirection: "row", alignItems: "flex-start", gap: 7, paddingTop: 4 },
-  controlLabel: { color: Theme.colors.muted, fontSize: 11, fontWeight: "700" },
+  controlLabel: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
   prepTimes: { flexDirection: "row", gap: 7 },
-  prepChoice: { flex: 1, minHeight: 38, alignItems: "center", justifyContent: "center", borderRadius: 13, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white },
-  prepActive: { backgroundColor: Theme.colors.blueSoft, borderColor: Theme.colors.blue },
-  prepText: { color: Theme.colors.muted, fontSize: 11, fontWeight: "700" },
-  prepTextActive: { color: "#00A8FF" },
-  primaryButton: { minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: 18, backgroundColor: "#00A8FF" },
+  prepChoice: { flex: 1, minHeight: Theme.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
+  prepActive: { backgroundColor: themeColors.blueSoft, borderColor: themeColors.blue },
+  prepText: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  prepTextActive: { color: Theme.brand.blue },
+  primaryButton: { minHeight: 52, alignItems: "center", justifyContent: "center", borderRadius: Theme.radii.button, backgroundColor: Theme.brand.blue },
   disabledButton: { opacity: 0.45 },
-  primaryText: { color: "#071018", fontSize: 13, fontWeight: "900" },
-  dispatchNote: { color: "#9BA8B8", fontSize: 11, lineHeight: 17 },
-  holdNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 10, backgroundColor: "#EFF6FF" },
-  holdNoticeDark: { backgroundColor: "#17243A" },
-  trackingSection: { gap: 8 },
+  primaryText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  dispatchNote: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  holdNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: Theme.spacing.sm, borderRadius: Theme.radii.small, backgroundColor: themeColors.blueSoft },
+  holdNoticeDark: { backgroundColor: themeColors.blueSoft },
+  trackingSection: { gap: Theme.spacing.sm },
   courierInfo: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  courierTitle: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
-  courierEta: { color: "#00A8FF", fontSize: 12, fontWeight: "800" },
-  locationUpdated: { color: "#9BA8B8", fontSize: 10 },
-  mapFrame: { height: 185, overflow: "hidden", borderRadius: 22, borderWidth: 1, borderColor: "#292929" },
-  mapMarker: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: "#00A8FF", borderWidth: 2, borderColor: "#FFFFFF" },
-  pickupMapMarker: { width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: "#2563EB", borderWidth: 2, borderColor: "#FFFFFF" },
-  darkMapMarkerOutline: { borderColor: "#2A3242" },
+  courierTitle: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  courierEta: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  locationUpdated: { color: themeColors.muted, fontSize: Theme.typography.metadata.fontSize },
+  mapFrame: { height: 185, overflow: "hidden", borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border },
+  mapMarker: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: Theme.brand.blue, borderWidth: 2, borderColor: Theme.brand.white },
+  pickupMapMarker: { width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: Theme.brand.blue, borderWidth: 2, borderColor: Theme.brand.white },
+  darkMapMarkerOutline: { borderColor: themeColors.border },
   completedRow: { flexDirection: "row", alignItems: "center", gap: 7 },
   merchantCancelButton: {
-    minHeight: 40,
+    minHeight: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
+    borderRadius: Theme.radii.small,
     borderWidth: 1,
-    borderColor: "#7F1D1D",
-    backgroundColor: "rgba(127,29,29,0.12)",
+    borderColor: themeColors.danger,
+    backgroundColor: themeColors.dangerSoft,
   },
-  merchantCancelText: { color: "#FCA5A5", fontSize: 12, fontWeight: "800" },
-  error: { color: Theme.colors.danger, fontSize: 12, lineHeight: 18 },
-  iconButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 15, borderWidth: 1, borderColor: "#333333" },
-  modalOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", padding: 22, backgroundColor: "rgba(15,23,42,0.14)" },
-  handoverModal: { width: "100%", gap: 13, padding: 20, borderRadius: 22, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.surfaces.elevated },
-  codeInput: { height: 54, borderRadius: 15, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.background, color: Theme.colors.text, textAlign: "center", fontSize: 22, letterSpacing: 8 },
-  cancelButton: { minHeight: 42, alignItems: "center", justifyContent: "center" },
-  cancelText: { color: Theme.colors.muted, fontSize: 12, fontWeight: "700" },
+  merchantCancelText: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  error: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  iconButton: { width: Theme.touchTarget, height: Theme.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border },
+  modalOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", padding: 22, backgroundColor: themeColors.overlay },
+  handoverModal: { width: "100%", gap: Theme.spacing.md, padding: Theme.spacing.lg, borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
+  codeInput: { height: 54, borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.background, color: themeColors.text, textAlign: "center", fontSize: 22, letterSpacing: 8 },
+  cancelButton: { minHeight: Theme.touchTarget, alignItems: "center", justifyContent: "center" },
+  cancelText: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
 });

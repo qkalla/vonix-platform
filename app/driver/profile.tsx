@@ -1,11 +1,11 @@
-import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import {
   fetchDriverDashboard,
   getDriverAccessToken,
@@ -43,6 +43,8 @@ function DriverProfileContent() {
   const router = useRouter();
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const [dashboard, setDashboard] = useState<DriverDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -209,7 +211,7 @@ function DriverProfileContent() {
           onPress={() => void returnToDashboard()}
           style={styles.back}
         >
-          <Ionicons name="arrow-back" size={20} color={Theme.colors.text} />
+          <Ionicons name="arrow-back" size={20} color={colors.text} />
         </TouchableOpacity>
         <View style={styles.headerCopy}>
           <Text style={styles.headerTitle}>{t("driver.profile")}</Text>
@@ -217,17 +219,12 @@ function DriverProfileContent() {
       </View>
       {loading ? (
         <View style={styles.loading}>
-          <ActivityIndicator color={Theme.colors.blue} />
+          <ActivityIndicator color={colors.blue} />
         </View>
       ) : dashboard ? (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.identityCard}>
-            <LinearGradient
-              colors={["#0066FF", "#0B0B0F"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.avatar}
-            >
+            <View style={[styles.avatar, { backgroundColor: Theme.brand.blue }]}>
               <Text style={styles.avatarInitials}>
                 {dashboard.driver.name
                   .trim()
@@ -236,13 +233,13 @@ function DriverProfileContent() {
                   .map((part) => part[0]?.toUpperCase())
                   .join("") || "V"}
               </Text>
-            </LinearGradient>
+            </View>
             <Text style={styles.name}>{dashboard.driver.name}</Text>
             <Text style={styles.vehicle}>{dashboard.driver.vehicle}</Text>
             {dashboard.driver.rating !== undefined &&
             dashboard.driver.rating !== null ? (
               <View style={styles.rating}>
-                <Ionicons name="star" size={15} color={Theme.colors.amber} />
+                <Ionicons name="star" size={15} color={colors.blue} />
                 <Text style={styles.ratingText}>{dashboard.driver.rating.toFixed(1)}</Text>
               </View>
             ) : null}
@@ -284,7 +281,7 @@ function DriverProfileContent() {
                 value={registrationInput}
                 onChangeText={setRegistrationInput}
                 placeholder={t("driver.vehicleRegistrationPlate")}
-                placeholderTextColor={Theme.colors.muted}
+                placeholderTextColor={colors.muted}
                 autoCapitalize="characters"
                 style={styles.registrationInput}
               />
@@ -293,14 +290,14 @@ function DriverProfileContent() {
                   value={makeInput}
                   onChangeText={setMakeInput}
                   placeholder="Make (e.g. Toyota)"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={colors.muted}
                   style={[styles.registrationInput, styles.vehicleDetailInput]}
                 />
                 <TextInput
                   value={modelInput}
                   onChangeText={setModelInput}
                   placeholder="Model (e.g. Camry)"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={colors.muted}
                   style={[styles.registrationInput, styles.vehicleDetailInput]}
                 />
               </View>
@@ -309,7 +306,7 @@ function DriverProfileContent() {
                   value={yearInput}
                   onChangeText={setYearInput}
                   placeholder="Year (e.g. 2022)"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={colors.muted}
                   keyboardType="number-pad"
                   maxLength={4}
                   style={[styles.registrationInput, styles.vehicleDetailInput]}
@@ -318,7 +315,7 @@ function DriverProfileContent() {
                   value={colorInput}
                   onChangeText={setColorInput}
                   placeholder="Color (e.g. white)"
-                  placeholderTextColor={Theme.colors.muted}
+                  placeholderTextColor={colors.muted}
                   style={[styles.registrationInput, styles.vehicleDetailInput]}
                 />
               </View>
@@ -341,7 +338,7 @@ function DriverProfileContent() {
                 ]}
               >
                 {tierSaving ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
+                  <ActivityIndicator color={Theme.brand.white} size="small" />
                 ) : (
                   <Text style={styles.saveVehicleButtonText}>{t("driver.saveVehicle")}</Text>
                 )}
@@ -384,7 +381,7 @@ function DriverProfileContent() {
                 ))}
               </View>
               {tierSaving ? (
-                <ActivityIndicator color={Theme.colors.blue} />
+                <ActivityIndicator color={colors.blue} />
               ) : null}
               {error ? <Text accessibilityRole="alert" style={styles.tierError}>{error}</Text> : null}
             </View>
@@ -406,7 +403,7 @@ function DriverProfileContent() {
           </View>
           <NavigationVoiceSettings />
           <TouchableOpacity onPress={() => void signOut()} style={styles.signOut}>
-            <Ionicons name="log-out-outline" size={18} color={Theme.colors.danger} />
+            <Ionicons name="log-out-outline" size={18} color={colors.danger} />
             <Text style={styles.signOutText}>{t("account.signOut")}</Text>
           </TouchableOpacity>
         </ScrollView>
@@ -422,122 +419,193 @@ function DriverProfileContent() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
   header: {
-    minHeight: 60,
+    minHeight: 64,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    paddingHorizontal: 15,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
   },
   back: {
-    width: 40,
-    height: 40,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 13,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.white,
   },
-  headerCopy: { gap: 3 },
-  headerTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
-  loading: { flex: 1, alignItems: "center", justifyContent: "center", padding: 22 },
-  content: { gap: 12, padding: 16 },
+  headerCopy: { gap: Theme.spacing.xxs },
+  headerTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  loading: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: Theme.spacing.lg,
+  },
+  content: { gap: Theme.spacing.md, padding: Theme.spacing.md },
   identityCard: {
     alignItems: "center",
-    padding: 22,
-    borderRadius: 22,
+    padding: Theme.spacing.xl,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
   },
   avatar: {
-    width: 62,
-    height: 62,
+    width: 68,
+    height: 68,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
+    borderRadius: Theme.radii.card,
     borderCurve: "continuous",
     overflow: "hidden",
   },
-  avatarInitials: { color: "#FFFFFF", fontSize: 22, fontWeight: "900" },
-  name: { color: Theme.colors.text, fontSize: 20, fontWeight: "800", marginTop: 13 },
-  vehicle: { color: Theme.colors.muted, fontSize: 13, marginTop: 4 },
-  rating: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 9 },
-  ratingText: { color: Theme.colors.text, fontSize: 13, fontWeight: "800" },
-  tierCard: {
-    gap: 10,
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+  avatarInitials: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.section.fontSize,
+    fontWeight: "700",
   },
-  tierDescription: { color: Theme.colors.muted, fontSize: 12, lineHeight: 17 },
-  tierOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tierOption: {
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+  name: {
+    color: colors.text,
+    fontSize: Theme.typography.section.fontSize,
+    fontWeight: "700",
+    marginTop: Theme.spacing.md,
+  },
+  vehicle: {
+    color: colors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    marginTop: Theme.spacing.xs,
+  },
+  rating: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.xs,
+    marginTop: Theme.spacing.sm,
+  },
+  ratingText: {
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+  },
+  tierCard: {
+    gap: Theme.spacing.sm,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  tierDescription: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+  },
+  tierOptions: { flexDirection: "row", flexWrap: "wrap", gap: Theme.spacing.xs },
+  tierOption: {
+    minHeight: Theme.touchTarget,
+    justifyContent: "center",
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.xs,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: Theme.radii.input,
+    backgroundColor: colors.white,
   },
   tierOptionSelected: {
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.blueSoft,
+    borderColor: colors.blue,
+    backgroundColor: colors.blueSoft,
   },
-  tierOptionText: { color: Theme.colors.text, fontSize: 12, fontWeight: "700" },
-  tierOptionTextSelected: { color: Theme.colors.blue },
-  tierError: { color: Theme.colors.danger, fontSize: 12 },
-  registrationInput: {
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: Theme.colors.text,
-    fontSize: 13,
+  tierOptionText: {
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
     fontWeight: "600",
-    backgroundColor: Theme.colors.background,
   },
-  vehicleDetailsRow: { flexDirection: "row", gap: 8 },
+  tierOptionTextSelected: { color: colors.blue },
+  tierError: {
+    color: colors.danger,
+    fontSize: Theme.typography.metadata.fontSize,
+  },
+  registrationInput: {
+    minHeight: 52,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: Theme.radii.input,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    color: colors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "500",
+    backgroundColor: colors.background,
+  },
+  vehicleDetailsRow: { flexDirection: "row", gap: Theme.spacing.xs },
   vehicleDetailInput: { flex: 1 },
   saveVehicleButton: {
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 44,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.blue,
+    minHeight: 52,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
   },
   saveVehicleButtonDisabled: { opacity: 0.45 },
-  saveVehicleButtonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
-  sectionTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800", marginTop: 4 },
+  saveVehicleButtonText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+  },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "600",
+    marginTop: Theme.spacing.xs,
+  },
   statCard: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    minHeight: 61,
-    paddingHorizontal: 14,
-    borderRadius: 16,
+    minHeight: 64,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
   },
-  statLabel: { color: Theme.colors.muted, fontSize: 12, fontWeight: "600" },
-  statValue: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
+  statLabel: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
+  },
+  statValue: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   signOut: {
-    minHeight: 48,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    marginTop: 8,
-    borderRadius: 14,
-    backgroundColor: Theme.colors.dangerSoft,
+    gap: Theme.spacing.xs,
+    marginTop: Theme.spacing.sm,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.dangerSoft,
   },
-  signOutText: { color: Theme.colors.danger, fontSize: 13, fontWeight: "800" },
-  error: { color: Theme.colors.danger, fontSize: 13, textAlign: "center" },
+  signOutText: {
+    color: colors.danger,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+  },
+  error: {
+    color: colors.danger,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    textAlign: "center",
+  },
 });

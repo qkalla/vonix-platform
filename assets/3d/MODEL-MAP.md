@@ -20,9 +20,16 @@ but are not decoded at runtime by the native map/card components.
 | Moped Express | `f96b6fdc-5c1b-402e-8e24-21344eee8158.psd` | `delivery_moped.png` |
 | Food discovery | `japanese_ramen.glb` | `food_ramen.png` |
 | Pizza food artwork | `pizza.glb` | `food_pizza.png` |
+| Food section entry | Local Vonix pizza courier character, `Unknown-5.jpeg` | `Unknown-5-cutout.png` |
+| Groceries / retail section entry | Local Vonix shopping courier, `vnxfood.jpeg` | `vnxfood-cutout.png` (transparent, locally background-removed) |
+| Ride section entry | Local Vonix ride character car, `carvnx.jpeg` | `carvnx-cutout.png` (transparent, locally background-removed) |
+| Moped section entry | Local Vonix moped courier character, `Unknown-2.jpeg` | `Unknown-2-cutout.png` |
+| Cargo vehicle card | `ford_transit_connect_lwb.glb` | `cargo_transit.png` |
+| Cargo section entry | Local Vonix parcel-courier illustration, `cargocarton.jpeg` | `cargocarton-cutout.png` (transparent, locally background-removed) |
 
 Moped uses the supplied PSD because the directory contains no scooter GLB. Its
-checkerboard preview was removed to produce the transparent card render.
+checkerboard preview was removed to produce the transparent card render, and
+the remaining white-matted edge colors were decontaminated for clean compositing.
 Moped selection and tracking therefore use the scooter render; no car model is
 substituted for a scooter. The coffee-cup GLB's current render is not suitable
 for the coffee artwork, so that category continues to use its existing Three.js

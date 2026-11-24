@@ -1,6 +1,8 @@
+import { Theme } from "@/constants/Theme";
+import { AppText as Text } from "@/components/ui";
 import { Animated as MapLibreAnimated } from "@maplibre/maplibre-react-native";
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, Easing, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, StyleSheet, View } from "react-native";
 import { MapPin } from "@/components/MapPin";
 import {
   ModelPreviewArtwork,
@@ -223,7 +225,7 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
               style={[
                 styles.etaBadge,
                 {
-                  backgroundColor: darkMode ? "#121212" : "#FFFFFF",
+                  backgroundColor: darkMode ? "#121212" : Theme.brand.white,
                   borderColor: darkMode ? "#2A3242" : "#DBEAFE",
                 },
               ]}
@@ -231,7 +233,7 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
               <Text
                 style={[
                   styles.etaText,
-                  { color: darkMode ? "#FFFFFF" : "#0F172A" },
+                  { color: darkMode ? Theme.brand.white : Theme.brand.ink },
                 ]}
               >
                 {etaLabel}
@@ -282,7 +284,7 @@ const styles = StyleSheet.create({
   mopedArtwork: {
     width: 48,
     height: 48,
-    shadowColor: "#0F172A",
+    shadowColor: Theme.brand.ink,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.35,
     shadowRadius: 4,
@@ -302,9 +304,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 6,
     borderWidth: 0.8,
-    borderColor: "#1D4ED8",
-    backgroundColor: "#2563EB",
-    shadowColor: "#0F172A",
+    borderColor: Theme.brand.bluePressed,
+    backgroundColor: Theme.brand.blue,
+    shadowColor: Theme.brand.ink,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.3,
     shadowRadius: 2.5,
@@ -316,7 +318,7 @@ const styles = StyleSheet.create({
   },
   tierBusinessBody: {
     borderColor: "#64748B",
-    backgroundColor: "#0F172A",
+    backgroundColor: Theme.brand.ink,
   },
   executiveBody: {
     position: "absolute",
@@ -328,7 +330,7 @@ const styles = StyleSheet.create({
     borderWidth: 0.8,
     borderColor: "#475569",
     backgroundColor: "#1E293B",
-    shadowColor: "#0F172A",
+    shadowColor: Theme.brand.ink,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.35,
     shadowRadius: 2.5,
@@ -342,8 +344,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: "#1D4ED8",
-    backgroundColor: "#2563EB",
+    borderColor: Theme.brand.bluePressed,
+    backgroundColor: Theme.brand.blue,
   },
   cargoBody: {
     position: "absolute",
@@ -353,7 +355,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 3,
     borderWidth: 1,
-    borderColor: "#0F172A",
+    borderColor: Theme.brand.ink,
     backgroundColor: "#475569",
   },
   frontWindow: {
@@ -381,7 +383,7 @@ const styles = StyleSheet.create({
     width: 5,
     height: 2.5,
     borderRadius: 2,
-    backgroundColor: "#0F172A",
+    backgroundColor: Theme.brand.ink,
   },
   leftFrontWheel: { top: 1, right: 5 },
   rightFrontWheel: { bottom: 1, right: 5 },
@@ -410,7 +412,7 @@ const styles = StyleSheet.create({
     transform: [{ translateX: -17 }],
   },
   etaText: {
-    color: "#0F172A",
+    color: Theme.brand.ink,
     fontSize: 9,
     fontWeight: "800",
   },

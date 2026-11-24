@@ -210,7 +210,11 @@ function parseDeliveryFields(
 }
 
 function parseDelivery(value: unknown): CourierDelivery {
-  const delivery = object(value, "delivery");
+  const envelope = object(value, "delivery");
+  const delivery =
+    "delivery" in envelope
+      ? object(envelope.delivery, "delivery")
+      : envelope;
   if (
     typeof delivery.status !== "string" ||
     !deliveryProgression.includes(delivery.status as CourierDeliveryStatus)

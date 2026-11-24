@@ -1,20 +1,9 @@
-import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
+import { AppText as Text, BottomSheet } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme } from "@/constants/Theme";
-import { ModalAtmosphere } from "@/components/ModalAtmosphere";
+import { ActivityIndicator, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import {
   APP_LANGUAGES,
@@ -47,6 +36,8 @@ const statusLabels: Record<PartnerProfileSnapshot["verificationStatus"], string>
 export function PartnerProfileMenuButton() {
   const router = useRouter();
   const { appearance, darkMode, setAppearance } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const { language, setLanguage, t } = useLanguage();
   const [profile, setProfile] = useState<PartnerProfileSnapshot | null>(null);
   const [visible, setVisible] = useState(false);
@@ -114,41 +105,19 @@ export function PartnerProfileMenuButton() {
         }}
         style={styles.iconButton}
       >
-        <Ionicons name="person-circle-outline" size={24} color={Theme.colors.text} />
+        <Ionicons name="person-circle-outline" size={24} color={themeColors.text} />
       </TouchableOpacity>
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setVisible(false)}
-        transparent
+      <BottomSheet
         visible={visible}
+        title={t("account.settings")}
+        onClose={() => setVisible(false)}
       >
-        <View style={styles.scrim}>
-          <ModalAtmosphere />
-          <SafeAreaView edges={["bottom"]} style={styles.sheet}>
-            <View style={styles.sheetHeader}>
-              <View style={styles.headingCopy}>
-                <Text style={styles.title}>{t("account.settings")}</Text>
-              </View>
-              <TouchableOpacity
-                accessibilityLabel={t("nav.close")}
-                accessibilityRole="button"
-                onPress={() => setVisible(false)}
-                style={styles.closeButton}
-              >
-                <Ionicons name="close" size={21} color={Theme.colors.text} />
-              </TouchableOpacity>
-            </View>
             <ScrollView
               contentContainerStyle={styles.content}
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.profileCard}>
-                <LinearGradient
-                  colors={["#0066FF", "#0B0B0F"]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.avatar}
-                >
+                <View style={[styles.avatar, { backgroundColor: Theme.brand.blue }]}>
                   <Text style={styles.avatarInitials}>
                     {(profile ? roleLabels[profile.role] : "Vonix")
                       .trim()
@@ -157,7 +126,7 @@ export function PartnerProfileMenuButton() {
                       .map((part) => part[0]?.toUpperCase())
                       .join("") || "V"}
                   </Text>
-                </LinearGradient>
+                </View>
                 <View style={styles.profileCopy}>
                   <Text style={styles.profileTitle}>
                     {roleLabels[profile.role]}
@@ -178,7 +147,7 @@ export function PartnerProfileMenuButton() {
                     <Ionicons
                       name={darkMode ? "moon-outline" : "sunny-outline"}
                       size={19}
-                      color={Theme.colors.blue}
+                      color={themeColors.blue}
                     />
                   </View>
                   <Text style={styles.settingLabel}>{t("account.darkMode")}</Text>
@@ -187,10 +156,10 @@ export function PartnerProfileMenuButton() {
                     onValueChange={(enabled) =>
                       void setAppearance(enabled ? "dark" : "light")
                     }
-                    thumbColor="#FFFFFF"
+                    thumbColor={Theme.brand.white}
                     trackColor={{
-                      false: Theme.colors.border,
-                      true: Theme.colors.blue,
+                      false: themeColors.border,
+                      true: themeColors.blue,
                     }}
                     value={appearance === "dark"}
                   />
@@ -223,7 +192,7 @@ export function PartnerProfileMenuButton() {
                         <Ionicons
                           name="checkmark"
                           size={17}
-                          color={Theme.colors.blue}
+                          color={themeColors.blue}
                         />
                       ) : null}
                     </TouchableOpacity>
@@ -243,36 +212,34 @@ export function PartnerProfileMenuButton() {
                 style={styles.logoutButton}
               >
                 {loading ? (
-                  <ActivityIndicator color={Theme.colors.danger} />
+                  <ActivityIndicator color={themeColors.danger} />
                 ) : (
                   <>
                     <Ionicons
                       name="log-out-outline"
                       size={19}
-                      color={Theme.colors.danger}
+                      color={themeColors.danger}
                     />
                     <Text style={styles.logoutLabel}>{t("account.signOut")}</Text>
                   </>
                 )}
               </TouchableOpacity>
             </ScrollView>
-          </SafeAreaView>
-        </View>
-      </Modal>
+      </BottomSheet>
     </>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   iconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
+    borderRadius: Theme.radii.button,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
   },
   scrim: {
     flex: 1,
@@ -281,113 +248,113 @@ const styles = StyleSheet.create({
   },
   sheet: {
     maxHeight: "88%",
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    backgroundColor: Theme.colors.white,
+    borderTopLeftRadius: Theme.radii.sheet,
+    borderTopRightRadius: Theme.radii.sheet,
+    backgroundColor: themeColors.white,
     borderTopWidth: 1,
-    borderColor: "rgba(59,130,246,0.28)",
+    borderColor: themeColors.border,
     shadowColor: "#020617",
     shadowOffset: { width: 0, height: -8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 22,
+    shadowOpacity: 0.14,
+    shadowRadius: 20,
     elevation: 18,
-    paddingTop: 16,
+    paddingTop: Theme.spacing.md,
   },
   sheetHeader: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingBottom: 15,
+    paddingHorizontal: Theme.spacing.screen,
+    paddingBottom: Theme.spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Theme.colors.border,
+    borderBottomColor: themeColors.border,
   },
   headingCopy: { flex: 1, gap: 4 },
   eyebrow: {
-    color: Theme.colors.blue,
-    fontSize: 10,
-    fontWeight: "900",
-    letterSpacing: 1.2,
+    color: themeColors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.4,
   },
-  title: { color: Theme.colors.text, fontSize: 19, fontWeight: "800" },
+  title: { color: themeColors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
   closeButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
+    borderRadius: Theme.radii.button,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Theme.colors.background,
+    backgroundColor: themeColors.background,
   },
-  content: { padding: 20, paddingBottom: 30, gap: 18 },
+  content: { padding: Theme.spacing.screen, paddingBottom: 40, gap: Theme.spacing.lg },
   profileCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 13,
-    padding: 15,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.background,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: themeColors.background,
   },
   avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
+    width: 52,
+    height: 52,
+    borderRadius: Theme.radii.inner,
     borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
   },
-  avatarInitials: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" },
-  profileCopy: { flex: 1, gap: 3 },
-  profileTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
-  detail: { color: Theme.colors.muted, fontSize: 11 },
-  status: { color: Theme.colors.blue, fontSize: 12, fontWeight: "700" },
-  section: { gap: 10 },
-  sectionTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "800" },
+  avatarInitials: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "700" },
+  profileCopy: { flex: 1, gap: Theme.spacing.xxs },
+  profileTitle: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  detail: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize },
+  status: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  section: { gap: Theme.spacing.sm },
+  sectionTitle: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
   settingRow: {
-    minHeight: 55,
+    minHeight: 64,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    paddingHorizontal: 12,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.background,
+    gap: Theme.spacing.md,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: themeColors.background,
   },
   settingIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
+    width: 40,
+    height: 40,
+    borderRadius: Theme.radii.inner,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Theme.colors.white,
+    backgroundColor: themeColors.white,
   },
-  settingLabel: { flex: 1, color: Theme.colors.text, fontSize: 13, fontWeight: "700" },
-  languageList: { gap: 7 },
+  settingLabel: { flex: 1, color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  languageList: { gap: Theme.spacing.xs },
   languageOption: {
-    minHeight: 45,
+    minHeight: Theme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 13,
-    borderRadius: 13,
-    backgroundColor: Theme.colors.background,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.background,
   },
   languageOptionSelected: {
     borderWidth: 1,
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.blueSoft,
+    borderColor: themeColors.blue,
+    backgroundColor: themeColors.blueSoft,
   },
-  languageLabel: { color: Theme.colors.text, fontSize: 13, fontWeight: "600" },
-  languageLabelSelected: { color: Theme.colors.blue, fontWeight: "800" },
-  error: { color: Theme.colors.danger, fontSize: 12, lineHeight: 18 },
+  languageLabel: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
+  languageLabelSelected: { color: themeColors.blue, fontWeight: "700" },
+  error: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
   logoutButton: {
-    minHeight: 49,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    borderRadius: 15,
+    gap: Theme.spacing.sm,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.danger,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.danger,
+    backgroundColor: themeColors.white,
   },
-  logoutLabel: { color: Theme.colors.danger, fontSize: 14, fontWeight: "800" },
+  logoutLabel: { color: themeColors.danger, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
 });

@@ -1,21 +1,14 @@
+import { AppText as Text, Dialog, PrimaryButton } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef } from "react";
-import {
-  Alert,
-  type NativeSyntheticEvent,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { type NativeSyntheticEvent, StyleSheet, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import {
   type CameraRef,
   UserLocation,
   type ViewStateChangeEvent,
 } from "@maplibre/maplibre-react-native";
 import { useSelector } from "react-redux";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { useMapLocation } from "@/hooks/useMapLocation";
@@ -107,12 +100,17 @@ export function RideMap({
 }: Props) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const colors = darkMode || forceDarkMap
+    ? Theme.palette.dark
+    : Theme.palette.light;
+  const styles = createStyles(colors);
   const { height: windowHeight } = useWindowDimensions();
   const topMapPadding = showMetrics ? 168 : 110;
   const bottomMapPadding = Math.max(90, bottomPadding + 20);
   const { location, locate } = useMapLocation();
   const cameraRef = useRef<CameraRef>(null);
   const [mapLoaded, setMapLoaded] = React.useState(false);
+  const [locationNoticeVisible, setLocationNoticeVisible] = React.useState(false);
   const lastViewportKey = useRef("");
   const centeredOnDevice = useRef(false);
   const origin = useSelector(selectOrigin);
@@ -533,15 +531,15 @@ export function RideMap({
           style={[
             styles.fitButton,
             forceDarkMap && {
-              backgroundColor: Theme.search.surface,
-              borderColor: Theme.search.border,
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
             },
           ]}
         >
           <Ionicons
             name="git-branch-outline"
             size={19}
-            color={forceDarkMap ? Theme.search.text : Theme.colors.text}
+            color={forceDarkMap ? colors.text : colors.text}
           />
         </TouchableOpacity>
       ) : null}
@@ -559,10 +557,7 @@ export function RideMap({
           void (tripFocus ? Promise.resolve(tripFocus) : locate())
             .then((point) => {
               if (!point) {
-                Alert.alert(
-                  t("map.locationUnavailable"),
-                  t("map.locationPermission"),
-                );
+                setLocationNoticeVisible(true);
                 return;
               }
               cameraRef.current?.easeTo({
@@ -574,21 +569,21 @@ export function RideMap({
             })
             .catch((cause: unknown) => {
               console.error("Could not center the map on device location.", cause);
-              Alert.alert(t("map.locationUnavailable"), t("map.locationPermission"));
+              setLocationNoticeVisible(true);
             });
         }}
         style={[
           styles.centerButton,
           forceDarkMap && {
-            backgroundColor: Theme.search.surface,
-            borderColor: Theme.search.border,
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
           },
         ]}
       >
         <Ionicons
           name="locate-outline"
           size={20}
-          color={forceDarkMap ? Theme.search.text : Theme.colors.text}
+          color={forceDarkMap ? colors.text : colors.text}
         />
       </TouchableOpacity>
       {liveTrip && liveTracking.driverLocationStale ? (
@@ -602,8 +597,8 @@ export function RideMap({
           style={[
             styles.metrics,
             forceDarkMap && {
-              backgroundColor: Theme.search.surface,
-              borderColor: Theme.search.border,
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
             },
           ]}
         >
@@ -611,7 +606,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricValue,
-                forceDarkMap && { color: Theme.search.text },
+                forceDarkMap && { color: colors.text },
               ]}
             >
               {liveTrip && driverRoute
@@ -624,18 +619,26 @@ export function RideMap({
             <Text
               style={[
                 styles.metricLabel,
-                forceDarkMap && { color: Theme.search.muted },
+                forceDarkMap && { color: colors.muted },
               ]}
             >
               {t("map.distance")}
             </Text>
+            <Dialog
+              visible={locationNoticeVisible}
+              title={t("map.locationUnavailable")}
+              description={t("map.locationPermission")}
+              onClose={() => setLocationNoticeVisible(false)}
+            >
+              <PrimaryButton label="OK" onPress={() => setLocationNoticeVisible(false)} />
+            </Dialog>
           </View>
           <View style={styles.metricDivider} />
           <View style={styles.metric}>
             <Text
               style={[
                 styles.metricValue,
-                forceDarkMap && { color: Theme.search.text },
+                forceDarkMap && { color: colors.text },
               ]}
             >
               {liveTrip && driverRoute
@@ -651,7 +654,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricLabel,
-                forceDarkMap && { color: Theme.search.muted },
+                forceDarkMap && { color: colors.muted },
               ]}
             >
               {liveTrip
@@ -666,7 +669,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricValue,
-                forceDarkMap && { color: Theme.search.text },
+                forceDarkMap && { color: colors.text },
               ]}
             >
               {quote ? `${quote.estimatedFare ? "≈ " : ""}${amd(quote.fareAmd)}` : "—"}
@@ -674,7 +677,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricLabel,
-                forceDarkMap && { color: Theme.search.muted },
+                forceDarkMap && { color: colors.muted },
               ]}
             >
               {t("map.liveFare")}
@@ -686,92 +689,109 @@ export function RideMap({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   container: { flex: 1, overflow: "hidden" },
   centerButton: {
     position: "absolute",
-    right: 14,
-    bottom: 18,
-    width: 42,
-    height: 42,
+    right: Theme.spacing.md,
+    bottom: Theme.spacing.lg,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
     borderColor: "transparent",
-    backgroundColor: Theme.colors.white,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
   fitButton: {
     position: "absolute",
-    right: 14,
-    top: 18,
-    width: 42,
-    height: 42,
+    right: Theme.spacing.md,
+    top: Theme.spacing.lg,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
     borderColor: "transparent",
-    backgroundColor: Theme.colors.white,
+    backgroundColor: colors.white,
     ...Theme.card,
   },
-  pinGroup: { alignItems: "center", gap: 4 },
+  pinGroup: { alignItems: "center", gap: Theme.spacing.xxs },
   pin: {
     width: 32,
     height: 32,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 16,
+    borderRadius: Theme.radii.pill,
     borderWidth: 2,
-    borderColor: Theme.colors.border,
-    shadowColor: "#0F172A",
+    borderColor: colors.border,
+    shadowColor: Theme.brand.ink,
     shadowOpacity: 0.2,
     shadowRadius: 5,
     elevation: 4,
   },
-  pickupPin: { backgroundColor: Theme.colors.blue },
-  destinationPin: { backgroundColor: Theme.colors.amber },
+  pickupPin: { backgroundColor: colors.blue },
+  destinationPin: { backgroundColor: colors.blue },
   callout: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 10,
-    backgroundColor: Theme.colors.white,
-    shadowColor: "#0F172A",
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xs,
+    borderRadius: Theme.radii.small,
+    backgroundColor: colors.white,
+    shadowColor: Theme.brand.ink,
     shadowOpacity: 0.14,
     shadowRadius: 5,
     elevation: 3,
   },
-  calloutText: { color: Theme.colors.text, fontSize: 9, fontWeight: "800" },
-  calloutDetail: { color: Theme.colors.text, fontSize: 12, lineHeight: 19 },
+  calloutText: {
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  calloutDetail: {
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
+  },
   staleBadgeWrap: {
     position: "absolute",
-    top: 64,
+    top: 72,
     left: 0,
     right: 0,
     alignItems: "center",
   },
   metrics: {
     position: "absolute",
-    top: 92,
-    left: 14,
-    right: 14,
+    top: 100,
+    left: Theme.spacing.md,
+    right: Theme.spacing.md,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-around",
-    paddingVertical: 10,
-    borderRadius: 17,
+    paddingVertical: Theme.spacing.sm,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.surface,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
     ...Theme.card,
   },
-  metric: { alignItems: "center", gap: 2 },
-  metricValue: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  metricLabel: { color: Theme.colors.muted, fontSize: 9, fontWeight: "600" },
+  metric: { alignItems: "center", gap: Theme.spacing.xxs },
+  metricValue: {
+    color: colors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  metricLabel: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
+  },
   metricDivider: {
     width: StyleSheet.hairlineWidth,
-    height: 28,
-    backgroundColor: Theme.colors.border,
+    height: 32,
+    backgroundColor: colors.border,
   },
 });

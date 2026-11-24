@@ -1,3 +1,4 @@
+import { Theme } from "@/constants/Theme";
 import { Animated as MapLibreAnimated } from "@maplibre/maplibre-react-native";
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
@@ -87,14 +88,14 @@ export function NavigationArrowMarker({
           <Svg width={42} height={48} viewBox="0 0 42 48">
             <Path
               d="M21 2 38 43 21 34 4 43 21 2Z"
-              fill="#EF4444"
-              stroke="#FFFFFF"
+              fill={Theme.brand.blue}
+              stroke={Theme.brand.white}
               strokeWidth={4}
               strokeLinejoin="round"
             />
             <Path
               d="M21 10 32 36 21 30 10 36 21 10Z"
-              fill="#DC2626"
+              fill="#005AE0"
             />
           </Svg>
         </Animated.View>
@@ -119,7 +120,7 @@ const styles = StyleSheet.create({
     height: 48,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0F172A",
+    shadowColor: Theme.brand.ink,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 3,

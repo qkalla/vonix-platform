@@ -1,18 +1,16 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { VonixMap } from "@/components/map/VonixMap";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useLanguage } from "@/services/language";
+import { selectionHaptic } from "@/services/haptics";
+import { ServiceLoadingState } from "@/components/ServiceLoadingState";
+import { useConnectivity } from "@/services/connectivity";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLockedPress } from "@/components/useLockedPress";
 import type {
   FoodCheckoutQuote,
   FoodMenuItem,
@@ -67,6 +65,10 @@ export function CheckoutScreen({
   placing: boolean;
 }) {
   const { t } = useLanguage();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
+  const insets = useSafeAreaInsets();
+  const { state: connectionState, retry } = useConnectivity();
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [cutlery, setCutlery] = useState(true);
   const [allergies, setAllergies] = useState("");
@@ -86,14 +88,19 @@ export function CheckoutScreen({
   ]
     .filter(Boolean)
     .join(". ");
+  const placeOrderPress = useLockedPress(async () => {
+    selectionHaptic();
+    onPlaceOrder(specialInstructions);
+  });
 
   return (
-    <ScrollView
-      automaticallyAdjustKeyboardInsets
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={styles.screen}>
+      <ScrollView
+        automaticallyAdjustKeyboardInsets
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityState={{ expanded: summaryExpanded }}
@@ -101,7 +108,7 @@ export function CheckoutScreen({
         style={[styles.summaryHeader, darkMode && styles.darkPanel]}
       >
         <View style={styles.summaryIcon}>
-          <Ionicons name="receipt-outline" size={19} color={Theme.colors.blue} />
+          <Ionicons name="receipt-outline" size={19} color={colors.blue} />
         </View>
         <View style={styles.summaryCopy}>
           <Text style={styles.cardTitle}>{t("food.yourOrder")}</Text>
@@ -112,7 +119,7 @@ export function CheckoutScreen({
         <Ionicons
           name={summaryExpanded ? "chevron-up" : "chevron-down"}
           size={18}
-          color={Theme.colors.muted}
+          color={colors.muted}
         />
       </TouchableOpacity>
       {summaryExpanded ? (
@@ -140,7 +147,7 @@ export function CheckoutScreen({
       <View style={[styles.card, darkMode && styles.darkPanel]}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionIcon}>
-            <Ionicons name="options-outline" size={17} color={Theme.colors.blue} />
+            <Ionicons name="options-outline" size={17} color={colors.blue} />
           </View>
           <Text style={styles.cardTitle}>{t("food.orderOptions")}</Text>
         </View>
@@ -162,7 +169,7 @@ export function CheckoutScreen({
           maxLength={500}
           onChangeText={setAllergies}
           placeholder={t("food.allergiesPlaceholder")}
-          placeholderTextColor={Theme.colors.muted}
+          placeholderTextColor={colors.muted}
           returnKeyType="done"
           style={[styles.allergyInput, darkMode && styles.darkInput]}
           value={allergies}
@@ -172,7 +179,7 @@ export function CheckoutScreen({
       <View style={[styles.card, darkMode && styles.darkPanel]}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionIcon}>
-            <Ionicons name="location-outline" size={17} color={Theme.colors.blue} />
+            <Ionicons name="location-outline" size={17} color={colors.blue} />
           </View>
           <Text style={styles.cardTitle}>{t("food.deliveryAddress")}</Text>
         </View>
@@ -200,11 +207,11 @@ export function CheckoutScreen({
                   </VonixMap>
                 </View>
                 <View style={styles.mapPinBadge}>
-                  <Ionicons name="location" size={16} color="#FFFFFF" />
+                  <Ionicons name="location" size={16} color={Theme.brand.white} />
                 </View>
               </>
             ) : (
-              <Ionicons name="map-outline" size={25} color={Theme.colors.blue} />
+              <Ionicons name="map-outline" size={25} color={colors.blue} />
             )}
           </View>
           <View style={styles.addressCopy}>
@@ -212,7 +219,7 @@ export function CheckoutScreen({
               {deliveryPlace?.description ?? t("food.chooseAddress")}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={Theme.colors.muted} />
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </TouchableOpacity>
         {deliveryPlace ? (
           <TouchableOpacity
@@ -224,7 +231,7 @@ export function CheckoutScreen({
             <Ionicons
               name={deliveryPinConfirmed ? "checkmark-circle" : "ellipse-outline"}
               size={20}
-              color={deliveryPinConfirmed ? Theme.colors.blue : Theme.colors.muted}
+              color={deliveryPinConfirmed ? colors.blue : colors.muted}
             />
             <Text style={styles.confirmText}>
               {deliveryPinConfirmed ? t("food.pinConfirmed") : t("food.confirmPin")}
@@ -236,7 +243,7 @@ export function CheckoutScreen({
       <View style={[styles.card, darkMode && styles.darkPanel]}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionIcon}>
-            <Ionicons name="wallet-outline" size={17} color={Theme.colors.blue} />
+            <Ionicons name="wallet-outline" size={17} color={colors.blue} />
           </View>
           <Text style={styles.cardTitle}>{t("food.paymentMethod")}</Text>
         </View>
@@ -255,7 +262,7 @@ export function CheckoutScreen({
             <Ionicons
               name="cash-outline"
               size={19}
-              color={paymentConfirmed ? Theme.colors.blue : Theme.colors.muted}
+              color={paymentConfirmed ? colors.blue : colors.muted}
             />
             <View style={styles.paymentTextWrap}>
               <Text style={styles.paymentText}>{t("food.cashOnDelivery")}</Text>
@@ -264,7 +271,7 @@ export function CheckoutScreen({
               </Text>
             </View>
             {paymentConfirmed ? (
-              <Ionicons name="checkmark-circle" size={18} color={Theme.colors.blue} />
+              <Ionicons name="checkmark-circle" size={18} color={colors.blue} />
             ) : null}
           </TouchableOpacity>
           <View
@@ -276,7 +283,7 @@ export function CheckoutScreen({
               darkMode && styles.darkPaymentDisabled,
             ]}
           >
-            <Ionicons name="card-outline" size={18} color={Theme.colors.muted} />
+            <Ionicons name="card-outline" size={18} color={colors.muted} />
             <View style={styles.paymentTextWrap}>
               <Text style={[styles.paymentText, styles.mutedText]}>{t("food.onlinePayment")}</Text>
               <Text style={styles.unavailable}>{t("account.paymentUnavailable")}</Text>
@@ -309,15 +316,16 @@ export function CheckoutScreen({
 
       <View style={[styles.receiptCard, darkMode && styles.darkPanel]}>
         <Text style={styles.cardTitle}>{t("food.receipt")}</Text>
-        {quoteLoading ? (
-          <View style={styles.loadingRow}>
-            <ActivityIndicator color={Theme.colors.blue} />
-            <Text style={styles.cardSubtitle}>{t("food.quoteLoading")}</Text>
-          </View>
+        {quoteLoading || (connectionState !== "online" && !quote) ? (
+          <ServiceLoadingState
+            compact
+            offline={connectionState === "offline"}
+            onRetry={() => void retry()}
+          />
         ) : quote ? (
           <>
-            <ReceiptRow label={t("food.itemsSubtotal")} value={formatAmd(quote.itemSubtotalAmd)} />
-            <ReceiptRow label={t("food.deliveryFee")} value={formatAmd(quote.deliveryFeeAmd)} />
+            <ReceiptRow styles={styles} label={t("food.itemsSubtotal")} value={formatAmd(quote.itemSubtotalAmd)} />
+            <ReceiptRow styles={styles} label={t("food.deliveryFee")} value={formatAmd(quote.deliveryFeeAmd)} />
             <Text style={styles.cardSubtitle}>
               {t("food.deliveryDistance").replace(
                 "{distance}",
@@ -326,21 +334,24 @@ export function CheckoutScreen({
                   : `${(quote.deliveryDistanceMeters / 1_000).toFixed(2)} km`,
               )}
             </Text>
-            <ReceiptRow label={t("food.serviceFee")} value={formatAmd(quote.serviceFeeAmd)} />
+            <ReceiptRow styles={styles} label={t("food.serviceFee")} value={formatAmd(quote.serviceFeeAmd)} />
             {quote.welcomeDiscountAmd > 0 ? (
               <ReceiptRow
+                styles={styles}
                 label={t("promo.welcomeDiscount")}
                 value={`−${formatAmd(quote.welcomeDiscountAmd)}`}
               />
             ) : null}
             {quote.coinRedemptionAmd > 0 ? (
               <ReceiptRow
+                styles={styles}
                 label={t("food.vonixCoins")}
                 value={`−${formatAmd(quote.coinRedemptionAmd)}`}
               />
             ) : null}
             <View style={styles.receiptDivider} />
             <ReceiptRow
+              styles={styles}
               bold
               label={t("food.orderTotal")}
               value={formatAmd(quote.totalAmd)}
@@ -352,7 +363,7 @@ export function CheckoutScreen({
             onPress={onRefreshQuote}
             style={styles.refreshQuote}
           >
-            <Ionicons name="refresh" size={17} color={Theme.colors.blue} />
+            <Ionicons name="refresh" size={17} color={colors.blue} />
             <Text style={styles.refreshText}>{t("food.refreshQuote")}</Text>
           </TouchableOpacity>
         ) : (
@@ -360,22 +371,36 @@ export function CheckoutScreen({
         )}
       </View>
 
-      <TouchableOpacity
-        accessibilityRole="button"
-        disabled={!canSubmit}
-        onPress={() => onPlaceOrder(specialInstructions)}
-        style={[styles.submitButton, !canSubmit && styles.disabled]}
+      </ScrollView>
+      <View
+        style={[
+          styles.footer,
+          { paddingBottom: Math.max(insets.bottom, Theme.spacing.md) },
+        ]}
       >
-        {placing ? (
-          <ActivityIndicator color="#FFFFFF" />
-        ) : (
-          <>
-            <Text style={styles.submitText}>{t("food.placeOrder")}</Text>
-            <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-          </>
-        )}
-      </TouchableOpacity>
-    </ScrollView>
+        <View style={styles.footerTotal}>
+          <Text style={styles.footerLabel}>{t("food.orderTotal")}</Text>
+          <Text style={styles.footerAmount}>
+            {quote ? formatAmd(quote.totalAmd) : "—"}
+          </Text>
+        </View>
+        <TouchableOpacity
+          accessibilityRole="button"
+          disabled={!canSubmit || placeOrderPress.busy}
+          onPress={() => void placeOrderPress.run()}
+          style={[styles.submitButton, (!canSubmit || placeOrderPress.busy) && styles.disabled]}
+        >
+          {placing ? (
+            <ActivityIndicator color={Theme.brand.white} />
+          ) : (
+            <>
+              <Text style={styles.submitText}>{t("food.placeOrder")}</Text>
+              <Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+    </View>
   );
 }
 
@@ -383,10 +408,12 @@ function ReceiptRow({
   label,
   value,
   bold = false,
+  styles,
 }: {
   label: string;
   value: string;
   bold?: boolean;
+  styles: ReturnType<typeof createStyles>;
 }) {
   return (
     <View style={styles.receiptRow}>
@@ -396,23 +423,24 @@ function ReceiptRow({
   );
 }
 
-const styles = StyleSheet.create({
-  content: { gap: 12, padding: 14, paddingBottom: 30 },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { gap: Theme.spacing.md, padding: Theme.spacing.md, paddingBottom: 24 },
   summaryHeader: {
-    minHeight: 67,
+    minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    padding: 13,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.surface,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: colors.border,
   },
   darkPanel: {
-    backgroundColor: "#151515",
-    borderWidth: 0,
-    borderColor: "transparent",
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   summaryIcon: {
     width: 38,
@@ -420,35 +448,35 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: colors.blueSoft,
   },
   summaryCopy: { flex: 1, gap: 4 },
   card: {
-    gap: 12,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.surface,
+    gap: Theme.spacing.md,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: colors.border,
   },
-  cardTitle: { color: Theme.colors.text, fontSize: 13, fontWeight: "900" },
-  cardSubtitle: { color: Theme.colors.muted, fontSize: 10, lineHeight: 15 },
+  cardTitle: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  cardSubtitle: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
   summaryLines: {
-    gap: 10,
-    paddingHorizontal: 13,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
     paddingBottom: 5,
   },
   lineRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  lineName: { flex: 1, color: Theme.colors.text, fontSize: 10, lineHeight: 15 },
-  linePrice: { color: Theme.colors.text, fontSize: 10, fontWeight: "800" },
+  lineName: { flex: 1, color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  linePrice: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: 9 },
   sectionIcon: {
-    width: 32,
-    height: 32,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 11,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: colors.blueSoft,
   },
   optionRow: {
     flexDirection: "row",
@@ -457,37 +485,37 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   optionCopy: { flex: 1, gap: 3 },
-  optionTitle: { color: Theme.colors.text, fontSize: 11, fontWeight: "800" },
+  optionTitle: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
   switchTrack: {
     width: 42,
     height: 25,
     justifyContent: "center",
     padding: 3,
     borderRadius: 13,
-    backgroundColor: Theme.colors.border,
+    backgroundColor: colors.border,
   },
-  switchTrackOn: { backgroundColor: Theme.colors.blue },
+  switchTrackOn: { backgroundColor: colors.blue },
   switchThumb: {
     width: 19,
     height: 19,
     borderRadius: 10,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Theme.brand.white,
   },
   switchThumbOn: { alignSelf: "flex-end" },
   allergyInput: {
-    minHeight: 43,
-    paddingHorizontal: 11,
-    borderRadius: 12,
+    minHeight: 52,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.background,
-    color: Theme.colors.text,
-    fontSize: 11,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
   },
   darkInput: {
-    backgroundColor: "#0A0A0A",
-    borderWidth: 0,
-    borderColor: "transparent",
+    backgroundColor: colors.background,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   addressCard: {
     flexDirection: "row",
@@ -495,13 +523,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   addressPreview: {
-    width: 65,
-    height: 58,
+    width: 72,
+    height: 64,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: colors.blueSoft,
   },
   mapPinBadge: {
     width: 27,
@@ -509,64 +537,64 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: colors.blue,
   },
   addressCopy: { flex: 1, gap: 4 },
-  addressTitle: { color: Theme.colors.text, fontSize: 11, fontWeight: "800" },
+  addressTitle: { color: colors.text, fontSize: 11, fontWeight: "700" },
   confirmRow: {
-    minHeight: 38,
+    minHeight: Theme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     paddingHorizontal: 2,
   },
-  confirmText: { color: Theme.colors.text, fontSize: 11, fontWeight: "800" },
-  paymentRow: { gap: 8 },
+  confirmText: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  paymentRow: { gap: Theme.spacing.sm },
   paymentOption: {
-    minHeight: 47,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
-    paddingHorizontal: 11,
-    borderRadius: 13,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: colors.border,
   },
   darkPaymentOption: {
-    backgroundColor: "#111111",
-    borderWidth: 0,
-    borderColor: "transparent",
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   paymentSelected: {
     borderWidth: 1,
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.blueSoft,
+    borderColor: colors.blue,
+    backgroundColor: colors.blueSoft,
   },
   darkPaymentSelected: {
-    borderWidth: 1,
-    borderColor: "#2563EB",
-    backgroundColor: "#111B2B",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.blue,
+    backgroundColor: colors.blueSoft,
   },
   paymentDisabled: { opacity: 0.62 },
   darkPaymentDisabled: {
-    borderColor: Theme.colors.border,
+    borderColor: colors.border,
   },
-  paymentText: { flex: 1, color: Theme.colors.text, fontSize: 11, fontWeight: "800" },
+  paymentText: { flex: 1, color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
   paymentTextWrap: { flex: 1, gap: 2 },
-  mutedText: { color: Theme.colors.muted },
-  unavailable: { color: Theme.colors.muted, fontSize: 9 },
+  mutedText: { color: colors.muted },
+  unavailable: { color: colors.muted, fontSize: 9 },
   receiptCard: {
     gap: 11,
     padding: 15,
     borderRadius: 18,
-    backgroundColor: Theme.colors.surface,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: colors.border,
   },
   coinOption: {
     alignItems: "center",
-    backgroundColor: Theme.colors.surface,
-    borderColor: Theme.colors.border,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
     borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
@@ -574,23 +602,45 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   coinCopy: { flex: 1, gap: 4, paddingRight: 12 },
-  loadingRow: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 9 },
   receiptRow: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
-  receiptLabel: { color: Theme.colors.muted, fontSize: 11 },
-  receiptValue: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
-  receiptDivider: { height: 1, backgroundColor: Theme.colors.border },
-  totalText: { color: Theme.colors.text, fontSize: 13, fontWeight: "900" },
+  receiptLabel: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
+  receiptValue: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  receiptDivider: { height: 1, backgroundColor: colors.border },
+  totalText: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   refreshQuote: { flexDirection: "row", alignItems: "center", gap: 7 },
-  refreshText: { color: Theme.colors.blue, fontSize: 11, fontWeight: "800" },
+  refreshText: { color: colors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  footer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Theme.spacing.md,
+    paddingHorizontal: Theme.spacing.md,
+    paddingTop: Theme.spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    backgroundColor: colors.background,
+  },
+  footerTotal: { flex: 1, gap: 2 },
+  footerLabel: {
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  footerAmount: {
+    color: colors.text,
+    fontSize: Theme.typography.body.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   submitButton: {
+    flex: 1.15,
     minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 9,
-    borderRadius: 17,
-    backgroundColor: Theme.colors.blue,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
   },
-  submitText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
+  submitText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
   disabled: { opacity: 0.45 },
 });

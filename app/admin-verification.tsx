@@ -1,21 +1,16 @@
+import {
+  AppText as Text,
+  Dialog,
+  PrimaryButton,
+} from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, ApiError } from "@/services/api";
+import { api } from "@/services/api";
 import { useAppTheme } from "@/services/theme";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 
 type QueueDocument = {
   type: string;
@@ -43,10 +38,12 @@ const documentLabel = (type: string) =>
 
 export default function AdminVerificationScreen() {
   const { darkMode } = useAppTheme();
-  const background = darkMode ? "#0A0A0A" : Theme.colors.background;
-  const card = darkMode ? "#141414" : Theme.colors.surface;
-  const foreground = darkMode ? "#FFFFFF" : Theme.colors.text;
-  const muted = darkMode ? "#999999" : Theme.colors.muted;
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
+  const background = colors.background;
+  const card = colors.surface;
+  const foreground = colors.text;
+  const muted = colors.muted;
 
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [reviewer, setReviewer] = useState<Reviewer | null>(null);
@@ -56,6 +53,7 @@ export default function AdminVerificationScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [dialogMessage, setDialogMessage] = useState<{ title: string; description: string } | null>(null);
 
   const reviewerId = useCallback(
     () => reviewer?.accountId ?? reviewer?.id ?? "",
@@ -73,12 +71,8 @@ export default function AdminVerificationScreen() {
       setQueue(queueData.queue);
       setReviewer(meData.user);
       setError(null);
-    } catch (cause) {
-      setError(
-        cause instanceof ApiError
-          ? cause.message
-          : "Could not load the verification queue.",
-      );
+    } catch {
+      setError("Could not load the verification queue.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -101,16 +95,16 @@ export default function AdminVerificationScreen() {
         setQueue((current) =>
           current.filter((item) => item.applicationId !== entry.applicationId),
         );
-      } catch (cause) {
-        Alert.alert(
-          "Approval failed",
-          cause instanceof ApiError ? cause.message : "Try again.",
-        );
+      } catch {
+        setDialogMessage({
+          title: "Approval failed",
+          description: "The application could not be approved. Try again.",
+        });
       } finally {
         setBusyId(null);
       }
     },
-    [busyId, reviewerId],
+    [busyId, reviewerId, setDialogMessage],
   );
 
   const reject = useCallback(
@@ -118,7 +112,10 @@ export default function AdminVerificationScreen() {
       if (!entry.accountId || busyId) return;
       const reason = rejectReason.trim();
       if (reason.length < 3) {
-        Alert.alert("Reason required", "Describe why this application is rejected.");
+        setDialogMessage({
+          title: "Reason required",
+          description: "Describe why this application is rejected.",
+        });
         return;
       }
       setBusyId(entry.applicationId);
@@ -133,22 +130,22 @@ export default function AdminVerificationScreen() {
         );
         setRejectingId(null);
         setRejectReason("");
-      } catch (cause) {
-        Alert.alert(
-          "Rejection failed",
-          cause instanceof ApiError ? cause.message : "Try again.",
-        );
+      } catch {
+        setDialogMessage({
+          title: "Rejection failed",
+          description: "The application could not be rejected. Try again.",
+        });
       } finally {
         setBusyId(null);
       }
     },
-    [busyId, rejectReason, reviewerId],
+    [busyId, rejectReason, reviewerId, setDialogMessage],
   );
 
   if (loading) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: background }]}>
-        <ActivityIndicator color="#0066FF" size="large" />
+        <ActivityIndicator color={colors.blue} size="large" />
         <Text style={[styles.loadingText, { color: muted }]}>Loading review queue…</Text>
       </SafeAreaView>
     );
@@ -161,7 +158,7 @@ export default function AdminVerificationScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            tintColor="#0066FF"
+            tintColor={colors.blue}
             onRefresh={() => {
               setRefreshing(true);
               void load(true);
@@ -180,7 +177,7 @@ export default function AdminVerificationScreen() {
               onPress={() => router.push("/admin-dispatch")}
               style={[styles.iconButton, { backgroundColor: card }]}
             >
-              <Ionicons name="map" size={20} color="#0066FF" />
+              <Ionicons name="map" size={20} color={colors.blue} />
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
@@ -191,7 +188,7 @@ export default function AdminVerificationScreen() {
               }}
               style={[styles.iconButton, { backgroundColor: card }]}
             >
-              <Ionicons name="refresh" size={20} color="#0066FF" />
+              <Ionicons name="refresh" size={20} color={colors.blue} />
             </TouchableOpacity>
           </View>
         </View>
@@ -204,7 +201,7 @@ export default function AdminVerificationScreen() {
 
         {queue.length === 0 && !error ? (
           <View style={[styles.card, { backgroundColor: card }]}>
-            <Ionicons name="checkmark-done-circle" size={40} color="#0066FF" />
+            <Ionicons name="checkmark-done-circle" size={40} color={colors.blue} />
             <Text style={[styles.emptyTitle, { color: foreground }]}>Queue is clear</Text>
             <Text style={[styles.muted, { color: muted }]}>
               In-office verification requests from drivers and merchants will appear here.
@@ -218,7 +215,7 @@ export default function AdminVerificationScreen() {
                   <Ionicons
                     name={entry.kind === "driver" ? "car" : "storefront"}
                     size={13}
-                    color="#FFFFFF"
+                    color={Theme.brand.white}
                   />
                   <Text style={styles.badgeText}>
                     {entry.kind === "driver" ? "DRIVER" : "MERCHANT"}
@@ -268,7 +265,7 @@ export default function AdminVerificationScreen() {
                     onChangeText={setRejectReason}
                     style={[
                       styles.input,
-                      { color: foreground, borderColor: Theme.colors.border },
+                      { color: foreground, borderColor: colors.border },
                     ]}
                   />
                   <View style={styles.actionRow}>
@@ -298,10 +295,10 @@ export default function AdminVerificationScreen() {
                     accessibilityRole="button"
                     disabled={busyId === entry.applicationId}
                     onPress={() => approve(entry)}
-                    style={[styles.approveButton, { backgroundColor: "#0066FF" }]}
+                    style={[styles.approveButton, { backgroundColor: Theme.brand.blue }]}
                   >
                     {busyId === entry.applicationId ? (
-                      <ActivityIndicator color="#FFFFFF" size="small" />
+                      <ActivityIndicator color={Theme.brand.white} size="small" />
                     ) : (
                       <Text style={styles.actionText}>Approve & verify</Text>
                     )}
@@ -320,76 +317,169 @@ export default function AdminVerificationScreen() {
           ))
         )}
       </ScrollView>
+      <Dialog
+        visible={dialogMessage !== null}
+        title={dialogMessage?.title ?? ""}
+        description={dialogMessage?.description}
+        onClose={() => setDialogMessage(null)}
+      >
+        <PrimaryButton label="Okay" onPress={() => setDialogMessage(null)} />
+      </Dialog>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   safeArea: { flex: 1 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  loadingText: { fontSize: 14 },
-  content: { padding: 20, paddingBottom: 48, gap: 14 },
-  header: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
-  headerActions: { flexDirection: "row", gap: 8 },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Theme.spacing.md,
+  },
+  loadingText: { fontSize: Theme.typography.bodySmall.fontSize },
+  content: {
+    padding: Theme.spacing.screen,
+    paddingBottom: Theme.spacing.xxl,
+    gap: Theme.spacing.md,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+  },
+  headerActions: { flexDirection: "row", gap: Theme.spacing.xs },
   iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
+    borderRadius: Theme.radii.button,
     alignItems: "center",
     justifyContent: "center",
   },
-  eyebrow: { color: "#0066FF", fontSize: 12, fontWeight: "700", letterSpacing: 1.4 },
-  title: { fontSize: 26, fontWeight: "800", marginTop: 4 },
-  card: { borderRadius: 12, padding: 16, gap: 8 },
+  eyebrow: {
+    color: Theme.brand.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    letterSpacing: 1,
+  },
+  title: {
+    fontSize: Theme.typography.heading.fontSize,
+    lineHeight: Theme.typography.heading.lineHeight,
+    fontWeight: "700",
+    marginTop: Theme.spacing.xs,
+  },
+  card: {
+    borderRadius: Theme.radii.card,
+    padding: Theme.spacing.md,
+    gap: Theme.spacing.sm,
+  },
   cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   badge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    backgroundColor: "#0066FF",
-    borderRadius: 9999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    gap: Theme.spacing.xs,
+    backgroundColor: Theme.brand.blue,
+    borderRadius: Theme.radii.pill,
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xs,
   },
-  badgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800", letterSpacing: 0.6 },
-  statusPill: { fontSize: 12, fontWeight: "600" },
-  entryName: { fontSize: 17, fontWeight: "700" },
-  muted: { fontSize: 13 },
-  docRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
-  docChip: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
-  docChipText: { fontSize: 11, fontWeight: "600" },
-  actionRow: { flexDirection: "row", gap: 10, marginTop: 8 },
+  badgeText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.4,
+  },
+  statusPill: {
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
+  },
+  entryName: {
+    fontSize: Theme.typography.title.fontSize,
+    fontWeight: "600",
+  },
+  muted: { fontSize: Theme.typography.bodySmall.fontSize },
+  docRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Theme.spacing.xs,
+    marginTop: Theme.spacing.xs,
+  },
+  docChip: {
+    minHeight: Theme.touchTarget,
+    justifyContent: "center",
+    borderRadius: Theme.radii.small,
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: Theme.spacing.xs,
+  },
+  docChipText: {
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "500",
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: Theme.spacing.sm,
+    marginTop: Theme.spacing.sm,
+  },
   approveButton: {
     flex: 1,
-    borderRadius: 12,
-    paddingVertical: 12,
+    minHeight: 52,
+    borderRadius: Theme.radii.button,
+    paddingVertical: Theme.spacing.sm,
     alignItems: "center",
     justifyContent: "center",
   },
   rejectOutline: {
     flex: 1,
-    borderRadius: 12,
+    minHeight: 52,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    paddingVertical: 12,
+    paddingVertical: Theme.spacing.sm,
     alignItems: "center",
     justifyContent: "center",
   },
-  rejectBox: { gap: 8, marginTop: 8 },
-  rejectButton: { flex: 1, borderRadius: 12, paddingVertical: 12, alignItems: "center" },
-  neutralButton: { flex: 1, borderRadius: 12, paddingVertical: 12, alignItems: "center" },
-  actionText: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
+  rejectBox: { gap: Theme.spacing.xs, marginTop: Theme.spacing.xs },
+  rejectButton: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: Theme.radii.button,
+    paddingVertical: Theme.spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  neutralButton: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: Theme.radii.button,
+    paddingVertical: Theme.spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  actionText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+  },
   input: {
+    minHeight: 52,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14,
+    borderRadius: Theme.radii.input,
+    paddingHorizontal: Theme.spacing.md,
+    paddingVertical: Theme.spacing.sm,
+    fontSize: Theme.typography.bodySmall.fontSize,
   },
   errorBanner: {
-    backgroundColor: "rgba(185,28,28,0.15)",
-    borderRadius: 12,
-    padding: 12,
+    backgroundColor: colors.dangerSoft,
+    borderRadius: Theme.radii.input,
+    padding: Theme.spacing.md,
   },
-  errorText: { color: "#F87171", fontSize: 13, fontWeight: "600" },
-  emptyTitle: { fontSize: 17, fontWeight: "700", marginTop: 8 },
+  errorText: {
+    color: colors.danger,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+  },
+  emptyTitle: {
+    fontSize: Theme.typography.title.fontSize,
+    fontWeight: "600",
+    marginTop: Theme.spacing.xs,
+  },
 });

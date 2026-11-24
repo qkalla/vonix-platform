@@ -13,6 +13,7 @@ import React, {
   useState,
   type ReactNode,
 } from "react";
+import { Theme } from "@/constants/Theme";
 
 const APPEARANCE_KEY = "vonix.app.appearance";
 const APPEARANCE_LOAD_TIMEOUT_MS = 1_500;
@@ -89,7 +90,7 @@ export function AppThemeProvider({ children }: { children: ReactNode }) {
       <View
         style={{
           flex: 1,
-          backgroundColor: darkMode ? "#0A0A0A" : "#F8F9FA",
+          backgroundColor: Theme.colors.background,
         }}
       >
         {children}

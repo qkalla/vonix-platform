@@ -1,14 +1,19 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Theme } from "@/constants/Theme";
+import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { clearPartnerSession } from "@/services/partnerOnboarding";
 import { isBusinessDemoMode } from "@/services/businessDemo";
 import { useConnectivity } from "@/services/connectivity";
+import { useAppTheme } from "@/services/theme";
 
 export function BusinessDemoBanner() {
   const router = useRouter();
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const { state: connectionState } = useConnectivity();
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,7 +61,7 @@ export function BusinessDemoBanner() {
   return (
     <View style={styles.container}>
       <View style={styles.icon}>
-        <Ionicons name="business-outline" size={16} color={Theme.colors.blue} />
+        <Ionicons name="business-outline" size={16} color={themeColors.blue} />
       </View>
       <View style={styles.copy}>
         <Text style={styles.title}>
@@ -77,7 +82,7 @@ export function BusinessDemoBanner() {
           style={styles.exit}
         >
           {busy ? (
-            <ActivityIndicator size="small" color={Theme.colors.blue} />
+            <ActivityIndicator size="small" color={themeColors.blue} />
           ) : (
             <Text style={styles.exitText}>Exit</Text>
           )}
@@ -87,7 +92,7 @@ export function BusinessDemoBanner() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   container: {
     minHeight: 58,
     flexDirection: "row",
@@ -95,9 +100,9 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 15,
     paddingVertical: 8,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: themeColors.blueSoft,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Theme.colors.border,
+    borderBottomColor: themeColors.border,
   },
   icon: {
     width: 32,
@@ -105,18 +110,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 10,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: themeColors.white,
   },
   copy: { flex: 1, gap: 2 },
-  title: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  subtitle: { color: Theme.colors.muted, fontSize: 10, lineHeight: 14 },
+  title: { color: themeColors.text, fontSize: 12, fontWeight: "700" },
+  subtitle: { color: themeColors.muted, fontSize: 10, lineHeight: 14 },
   exit: {
     minWidth: 50,
     minHeight: 34,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 10,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: themeColors.white,
   },
-  exitText: { color: Theme.colors.blue, fontSize: 12, fontWeight: "800" },
+  exitText: { color: themeColors.blue, fontSize: 12, fontWeight: "700" },
 });

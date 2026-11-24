@@ -1,17 +1,17 @@
-import { Ionicons } from "@expo/vector-icons";
-import React, { useMemo, useState } from "react";
 import {
-  Image,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { Theme } from "@/constants/Theme";
+  AppText as Text,
+  PrimaryButton,
+  QuantityStepper,
+} from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
+import React, { useMemo, useRef, useState } from "react";
+import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
+import { selectionHaptic } from "@/services/haptics";
 import type { FoodAddon, FoodMenuItem, FoodOrderLine } from "@/services/foodOrders";
+import { useLockedPress } from "@/components/useLockedPress";
 
 export type CartScreenLine = FoodOrderLine & {
   key: string;
@@ -37,7 +37,21 @@ export function CartScreen({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const [addingItemId, setAddingItemId] = useState<string | null>(null);
+  const selectedRecommendation = useRef<FoodMenuItem | null>(null);
+  const addRecommendationPress = useLockedPress(() => {
+    const item = selectedRecommendation.current;
+    if (!item) return;
+    setAddingItemId(item.id);
+    onAddRecommendation(item);
+    setAddingItemId(null);
+  });
+  const continuePress = useLockedPress(() => {
+    selectionHaptic();
+    onContinue();
+  });
   const recommendations = useMemo(() => {
     const cartIds = new Set(lines.map((line) => line.menuItemId));
     return menu
@@ -57,7 +71,6 @@ export function CartScreen({
     0,
   );
   const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0);
-
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -81,7 +94,7 @@ export function CartScreen({
                   style={StyleSheet.absoluteFill}
                 />
               ) : (
-                <Ionicons name="restaurant-outline" size={22} color={Theme.colors.blue} />
+                <Ionicons name="restaurant-outline" size={22} color={colors.blue} />
               )}
             </View>
             <View style={styles.itemCopy}>
@@ -99,23 +112,15 @@ export function CartScreen({
               </Text>
             </View>
             <View style={styles.stepper}>
-              <TouchableOpacity
-                accessibilityLabel={t("food.decreaseQuantity")}
-                accessibilityRole="button"
-                onPress={() => onChangeQuantity(line.key, -1)}
-                style={styles.stepperButton}
-              >
-                <Ionicons name="remove" size={17} color={Theme.colors.text} />
-              </TouchableOpacity>
-              <Text style={styles.quantity}>{line.quantity}</Text>
-              <TouchableOpacity
-                accessibilityLabel={t("food.increaseQuantity")}
-                accessibilityRole="button"
-                onPress={() => onChangeQuantity(line.key, 1)}
-                style={[styles.stepperButton, styles.stepperAdd]}
-              >
-                <Ionicons name="add" size={17} color="#FFFFFF" />
-              </TouchableOpacity>
+              <QuantityStepper
+                value={line.quantity}
+                decreaseLabel={t("food.decreaseQuantity")}
+                increaseLabel={t("food.increaseQuantity")}
+                onChange={(nextQuantity) =>
+                  onChangeQuantity(line.key, nextQuantity - line.quantity)
+                }
+                minimum={0}
+              />
             </View>
           </View>
         ))}
@@ -141,20 +146,19 @@ export function CartScreen({
                         style={StyleSheet.absoluteFill}
                       />
                     ) : (
-                      <Ionicons name="fast-food-outline" size={25} color={Theme.colors.blue} />
+                      <Ionicons name="fast-food-outline" size={25} color={colors.blue} />
                     )}
                     <TouchableOpacity
                       accessibilityLabel={`${t("food.addToCart")}: ${item.name}`}
                       accessibilityRole="button"
                       disabled={addingItemId === item.id}
                       onPress={() => {
-                        setAddingItemId(item.id);
-                        onAddRecommendation(item);
-                        setAddingItemId(null);
+                        selectedRecommendation.current = item;
+                        void addRecommendationPress.run();
                       }}
                       style={styles.quickAdd}
                     >
-                      <Ionicons name="add" size={18} color="#FFFFFF" />
+                      <Ionicons name="add" size={18} color={Theme.brand.white} />
                     </TouchableOpacity>
                   </View>
                   <Text numberOfLines={2} style={styles.recommendationName}>{item.name}</Text>
@@ -167,26 +171,36 @@ export function CartScreen({
       </ScrollView>
       <View style={styles.footer}>
         <View style={styles.footerSubtotal}>
-          <Text style={styles.footerLabel}>{t("food.itemsSubtotal")}</Text>
+          <View style={styles.footerLabelGroup}>
+            <Text style={styles.footerLabel}>{t("food.itemsSubtotal")}</Text>
+            <View
+              accessibilityLabel={t("food.cartItemCount").replace(
+                "{count}",
+                String(itemCount),
+              )}
+              style={styles.itemCountBadge}
+            >
+              <Text style={styles.itemCountText}>{itemCount}</Text>
+            </View>
+          </View>
           <Text style={styles.footerAmount}>{formatAmd(subtotal)}</Text>
         </View>
-        <TouchableOpacity
-          accessibilityRole="button"
-          disabled={!lines.length}
-          onPress={onContinue}
-          style={[styles.continueButton, !lines.length && styles.disabled]}
-        >
-          <Text style={styles.continueText}>{t("food.continueCheckout")}</Text>
-          <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-        </TouchableOpacity>
+        <PrimaryButton
+          label={t("food.continueCheckout")}
+          disabled={!lines.length || continuePress.busy}
+          onPress={() => void continuePress.run()}
+          icon={<Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />}
+          style={styles.continueButton}
+          textStyle={styles.continueText}
+        />
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { gap: 12, padding: 15, paddingBottom: 18 },
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { gap: Theme.spacing.md, padding: Theme.spacing.lg, paddingBottom: 28 },
   titleRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -194,110 +208,109 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   titleCopy: { gap: 4 },
-  title: { color: Theme.colors.text, fontSize: 20, fontWeight: "900" },
-  subtotal: { color: Theme.colors.text, fontSize: 14, fontWeight: "900" },
+  title: {
+    color: colors.text,
+    fontSize: Theme.typography.heading.fontSize,
+    lineHeight: Theme.typography.heading.lineHeight,
+    fontWeight: "700",
+  },
+  subtotal: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   cartCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    padding: 10,
-    borderRadius: 17,
-    backgroundColor: Theme.colors.surface,
+    gap: Theme.spacing.sm,
+    padding: Theme.spacing.md,
+    borderRadius: Theme.radii.card,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: colors.border,
   },
   darkCartCard: {
-    backgroundColor: "#111111",
-    borderWidth: 0,
-    borderColor: "transparent",
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   thumbnail: {
-    width: 66,
-    height: 66,
+    width: 76,
+    height: 76,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: colors.soft,
   },
   itemCopy: { flex: 1, gap: 4 },
-  itemName: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  addons: { color: Theme.colors.muted, fontSize: 10, lineHeight: 14 },
-  itemPrice: { color: Theme.colors.blue, fontSize: 11, fontWeight: "900" },
+  itemName: { color: colors.text, fontSize: Theme.typography.body.fontSize, lineHeight: Theme.typography.body.lineHeight, fontWeight: "600" },
+  addons: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  itemPrice: { color: colors.blue, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   stepper: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    padding: 4,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.soft,
-  },
-  stepperButton: {
-    width: 29,
-    height: 29,
-    alignItems: "center",
     justifyContent: "center",
-    borderRadius: 10,
-    backgroundColor: Theme.colors.surface,
   },
-  stepperAdd: { backgroundColor: Theme.colors.blue },
-  quantity: {
-    minWidth: 17,
-    color: Theme.colors.text,
-    fontSize: 12,
-    fontWeight: "900",
-    textAlign: "center",
-  },
-  recommendationSection: { gap: 11, marginTop: 9 },
-  sectionHeading: { gap: 4 },
-  sectionTitle: { color: Theme.colors.text, fontSize: 16, fontWeight: "900" },
-  sectionHint: { color: Theme.colors.muted, fontSize: 10 },
-  recommendationRow: { gap: 10, paddingRight: 2 },
-  recommendationCard: { width: 136, gap: 5 },
+  recommendationSection: { gap: Theme.spacing.md, marginTop: Theme.spacing.sm },
+  sectionHeading: { gap: Theme.spacing.xxs },
+  sectionTitle: { color: colors.text, fontSize: Theme.typography.heading.fontSize, fontWeight: "700" },
+  sectionHint: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  recommendationRow: { gap: Theme.spacing.sm, paddingRight: Theme.spacing.xxs },
+  recommendationCard: { width: 152, gap: Theme.spacing.xs },
   recommendationImage: {
     position: "relative",
-    width: 136,
-    height: 106,
+    width: 152,
+    height: 116,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.inner,
+    backgroundColor: colors.soft,
   },
   quickAdd: {
     position: "absolute",
-    right: 7,
-    bottom: 7,
-    width: 32,
-    height: 32,
+    right: Theme.spacing.xs,
+    bottom: Theme.spacing.xs,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
-    backgroundColor: Theme.colors.blue,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
   },
-  recommendationName: { color: Theme.colors.text, fontSize: 11, fontWeight: "800" },
-  recommendationPrice: { color: Theme.colors.muted, fontSize: 10 },
+  recommendationName: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight, fontWeight: "600" },
+  recommendationPrice: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontVariant: ["tabular-nums"] },
   footer: {
-    gap: 10,
-    paddingHorizontal: 15,
-    paddingTop: 10,
-    paddingBottom: 10,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.lg,
+    paddingTop: Theme.spacing.md,
+    paddingBottom: 12,
     borderTopWidth: 1,
-    borderTopColor: Theme.colors.border,
-    backgroundColor: Theme.colors.background,
+    borderTopColor: colors.border,
+    backgroundColor: colors.background,
   },
   footerSubtotal: { flexDirection: "row", justifyContent: "space-between" },
-  footerLabel: { color: Theme.colors.muted, fontSize: 11 },
-  footerAmount: { color: Theme.colors.text, fontSize: 12, fontWeight: "900" },
+  footerLabel: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
+  footerAmount: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   continueButton: {
-    minHeight: 50,
+    minHeight: 56,
+    borderRadius: Theme.radii.button,
+    backgroundColor: colors.blue,
+  },
+  footerLabelGroup: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.blue,
+    gap: Theme.spacing.xs,
   },
-  continueText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
-  disabled: { opacity: 0.45 },
+  itemCountBadge: {
+    minWidth: 22,
+    height: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: colors.blue,
+  },
+  itemCountText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  continueText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
 });

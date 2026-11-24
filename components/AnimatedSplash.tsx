@@ -1,15 +1,9 @@
+import { AppText as Text } from "@/components/ui";
 import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Animated,
-  Easing,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Animated, Easing, StyleSheet, View } from "react-native";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 
 export function AnimatedSplash({
   onComplete,
@@ -17,6 +11,8 @@ export function AnimatedSplash({
   onComplete: () => void;
 }) {
   const { darkMode } = useAppTheme();
+  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(colors);
   const [opacityProgress] = useState(() => new Animated.Value(0));
   const [scaleProgress] = useState(() => new Animated.Value(0.84));
 
@@ -68,7 +64,11 @@ export function AnimatedSplash({
       <View
         style={[
           styles.screen,
-          { backgroundColor: darkMode ? "#0A0A0A" : "#F8F9FA" },
+          {
+            backgroundColor: darkMode
+              ? Theme.brand.ink
+              : colors.background,
+          },
         ]}
         accessibilityRole="progressbar"
         accessibilityLabel="Loading Vonix"
@@ -89,7 +89,7 @@ export function AnimatedSplash({
           ]}
         />
         <ActivityIndicator
-          color={Theme.colors.blue}
+          color={colors.blue}
           size="small"
           style={styles.indicator}
         />
@@ -125,7 +125,7 @@ export function AnimatedSplash({
         <Text style={styles.businessTitle}>VONIX BUSINESS</Text>
         <Text style={styles.businessSubtitle}>PARTNER OPERATIONS</Text>
         <ActivityIndicator
-          color={Theme.colors.blue}
+          color={colors.blue}
           size="small"
           style={styles.businessIndicator}
         />
@@ -135,7 +135,7 @@ export function AnimatedSplash({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemePalette) => StyleSheet.create({
   screen: {
     flex: 1,
     alignItems: "center",
@@ -150,39 +150,39 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Theme.colors.background,
+    backgroundColor: colors.background,
   },
   businessBrand: {
     alignItems: "center",
-    gap: 8,
+    gap: Theme.spacing.sm,
   },
   businessLogo: {
     width: 210,
     height: 210,
-    borderRadius: 28,
-    backgroundColor: "#FFFFFF",
+    borderRadius: Theme.radii.sheet,
+    backgroundColor: Theme.brand.white,
   },
   businessTitle: {
-    color: Theme.colors.text,
-    fontSize: 18,
-    fontWeight: "900",
+    color: colors.text,
+    fontSize: Theme.typography.title.fontSize,
+    fontWeight: "700",
     letterSpacing: 1.5,
   },
   businessSubtitle: {
-    color: Theme.colors.muted,
-    fontSize: 9,
-    fontWeight: "800",
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "700",
     letterSpacing: 2,
   },
   indicator: {
-    marginTop: 20,
+    marginTop: Theme.spacing.lg,
   },
   businessIndicator: {
-    marginTop: 14,
+    marginTop: Theme.spacing.md,
   },
   loadingLabel: {
-    color: Theme.colors.muted,
-    fontSize: 11,
+    color: colors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
     fontWeight: "600",
     letterSpacing: 0.4,
   },

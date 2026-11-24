@@ -1,20 +1,11 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
-import {
-  Animated,
-  Modal,
-  PanResponder,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-} from "react-native";
-import { Theme } from "@/constants/Theme";
+import { Animated, Modal, PanResponder, Pressable, ScrollView, StyleSheet, TouchableOpacity, View, useWindowDimensions } from "react-native";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import { ModalAtmosphere } from "@/components/ModalAtmosphere";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 import type { VonixPlace } from "@/type";
 
 type Props = {
@@ -44,6 +35,9 @@ function StopRow({
   onReorder: (to: number) => void;
 }) {
   const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const translateY = useState(() => new Animated.Value(0))[0];
   const responder = useMemo(
     () =>
@@ -105,7 +99,7 @@ function StopRow({
         {...responder.panHandlers}
         style={styles.dragHandle}
       >
-        <Ionicons name="reorder-three-outline" size={22} color={Theme.colors.muted} />
+        <Ionicons name="reorder-three-outline" size={22} color={themeColors.muted} />
       </View>
       <TouchableOpacity
         accessibilityLabel={t("booking.removeStop")}
@@ -131,6 +125,9 @@ export function RouteStopsSheet({
   onReorder,
 }: Props) {
   const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const { height } = useWindowDimensions();
 
   return (
@@ -157,7 +154,7 @@ export function RouteStopsSheet({
               onPress={onClose}
               style={styles.closeButton}
             >
-              <Ionicons name="close" size={20} color={Theme.colors.text} />
+              <Ionicons name="close" size={20} color={themeColors.text} />
             </TouchableOpacity>
           </View>
           <ScrollView
@@ -198,93 +195,108 @@ export function RouteStopsSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   modalRoot: { flex: 1, justifyContent: "flex-end" },
   scrim: {
     ...StyleSheet.absoluteFill,
     backgroundColor: "transparent",
   },
   sheet: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 20,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    backgroundColor: Theme.colors.white,
+    paddingHorizontal: Theme.spacing.screen,
+    paddingTop: Theme.spacing.md,
+    paddingBottom: Theme.spacing.lg,
+    borderTopLeftRadius: Theme.radii.sheet,
+    borderTopRightRadius: Theme.radii.sheet,
+    backgroundColor: themeColors.white,
     borderTopWidth: 1,
-    borderColor: "rgba(59,130,246,0.28)",
-    shadowColor: "#020617",
+    borderColor: themeColors.border,
+    shadowColor: Theme.brand.ink,
     shadowOffset: { width: 0, height: -8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 22,
+    shadowOpacity: 0.14,
+    shadowRadius: 20,
     elevation: 18,
   },
   handle: {
     width: 38,
     height: 4,
     alignSelf: "center",
-    marginBottom: 15,
+    marginBottom: Theme.spacing.md,
     borderRadius: 3,
-    backgroundColor: "#CBD5E1",
+    backgroundColor: themeColors.border,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 14,
+    marginBottom: Theme.spacing.md,
   },
-  title: { color: Theme.colors.text, fontSize: 19, fontWeight: "800" },
+  title: {
+    color: themeColors.text,
+    fontSize: Theme.typography.section.fontSize,
+    fontWeight: "700",
+  },
   closeButton: {
-    width: 38,
-    height: 38,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 19,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: Theme.radii.pill,
+    backgroundColor: themeColors.soft,
   },
-  list: { gap: 9, paddingBottom: 10 },
+  list: { gap: Theme.spacing.sm, paddingBottom: Theme.spacing.sm },
   row: {
-    minHeight: 56,
+    minHeight: 64,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 10,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.sm,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    borderRadius: Theme.radii.card,
+    backgroundColor: themeColors.white,
   },
   indexBadge: {
-    width: 28,
-    height: 28,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: "#DBEAFE",
+    borderRadius: Theme.radii.pill,
+    backgroundColor: themeColors.blueSoft,
   },
-  indexText: { color: Theme.colors.blue, fontSize: 12, fontWeight: "900" },
-  stopCopy: { flex: 1, justifyContent: "center", gap: 2 },
-  stopTitle: { color: Theme.colors.text, fontSize: 11, fontWeight: "800" },
-  stopAddress: { color: Theme.colors.muted, fontSize: 11 },
+  indexText: {
+    color: themeColors.blue,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  stopCopy: { flex: 1, justifyContent: "center", gap: Theme.spacing.xxs },
+  stopTitle: {
+    color: themeColors.text,
+    fontSize: Theme.typography.metadata.fontSize,
+    fontWeight: "600",
+  },
+  stopAddress: {
+    color: themeColors.muted,
+    fontSize: Theme.typography.metadata.fontSize,
+  },
   dragHandle: {
-    width: 36,
-    height: 44,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
   removeButton: {
-    width: 34,
-    height: 38,
+    width: Theme.touchTarget,
+    height: Theme.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 11,
-    backgroundColor: Theme.colors.dangerSoft,
+    borderRadius: Theme.radii.input,
+    backgroundColor: themeColors.dangerSoft,
   },
   emptyText: {
-    paddingVertical: 26,
-    color: Theme.colors.muted,
-    fontSize: 13,
-    lineHeight: 19,
+    paddingVertical: Theme.spacing.xl,
+    color: themeColors.muted,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    lineHeight: Theme.typography.bodySmall.lineHeight,
     textAlign: "center",
   },
   addButton: {
@@ -292,11 +304,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
-    marginTop: 12,
-    borderRadius: 16,
-    backgroundColor: "#FACC15",
+    gap: Theme.spacing.xs,
+    marginTop: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    backgroundColor: Theme.brand.blue,
   },
-  addButtonText: { color: "#111827", fontSize: 14, fontWeight: "900" },
+  addButtonText: {
+    color: Theme.brand.white,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+  },
   disabled: { opacity: 0.5 },
 });

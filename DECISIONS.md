@@ -37,9 +37,9 @@ Decisions made autonomously during the `ui-redesign` effort (so work proceeds cl
    - `BottomSheet` supports swipe-to-dismiss via drag handle gesture (`GestureDetector` + `Reanimated` or `PanResponder`), 24px top radius, content-sized up to 90% max height, keyboard avoidance, and bottom safe-area insets.
    - `Dialog` renders centered with radius `20` and standard two-button (`secondaryAction` + `primaryAction`) layout with `useLockedPress`.
 
-7. **i18n, RTL & protected `services/language.tsx`**:
-   - `services/language.tsx` is protected and currently defines `en | ru | hy | fr`.
-   - UI components use `writingDirection: "auto"`, `I18nManager.isRTL` / directional icon mirroring (`arrow-back` / `chevron-forward`), and a UI-layer localization/plural helper (`components/ui/format.ts`) for currency, plurals, and RTL layout readiness. Full native Arabic (`ar`) RTL and Spanish (`es`) dictionary support inside `services/language.tsx` is logged in `BACKEND_NEEDS.md` because `services/` is protected.
+7. **i18n, plurals & protected `services/language.tsx`**:
+   - `services/language.tsx` is protected and supports the 4 app languages: `en | ru | hy | fr`. Arabic and Spanish are website-only and out of mobile app scope.
+   - UI components use `components/ui/i18n.ts` and `components/ui/format.ts` (`formatCountLabel` / `formatCurrencyAMD`) for clean pluralization across the supported languages without editing protected `services/language.tsx`.
 
 8. **Connectivity / Offline banner**:
    - `services/connectivity.tsx` is protected. Its visual styling and any UI-layer `"Back online"` toast integration will be handled in the UI layer (`Layout` / `ToastProvider` in `components/ui/`) without altering connectivity probe logic in `services/connectivity.tsx`.

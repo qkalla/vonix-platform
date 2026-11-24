@@ -38,19 +38,54 @@ export function resolveDeviceLocalhost(
   return endpoint.toString().replace(/\/+$/, "");
 }
 
+export function resolveReleaseEndpoint(
+  configured: string | undefined,
+  productionDefault: string,
+  secureProtocol: "https:" | "wss:",
+  service: string,
+): string {
+  if (!configured) return productionDefault;
+  let endpoint: URL;
+  try {
+    endpoint = new URL(configured);
+  } catch {
+    return configured;
+  }
+  if (endpoint.protocol === secureProtocol) return configured;
+  console.warn(
+    `Ignoring the non-secure ${service} endpoint in a Release build; using the configured production endpoint.`,
+  );
+  return productionDefault;
+}
+
 const expoHostUri = Constants.expoConfig?.hostUri;
 const configuredApiBase =
   process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, "") ||
   (__DEV__ ? "http://localhost:4000" : "");
 const PRODUCTION_API_BASE = "https://vonix-platform.onrender.com";
+const configuredWsBase = process.env.EXPO_PUBLIC_WS_BASE_URL?.trim();
+const PRODUCTION_WS_BASE = "wss://vonix-platform.onrender.com";
 export const API_BASE_URL = resolveDeviceLocalhost(
-  configuredApiBase || (__DEV__ ? "" : PRODUCTION_API_BASE),
+  __DEV__
+    ? configuredApiBase
+    : resolveReleaseEndpoint(
+        configuredApiBase,
+        PRODUCTION_API_BASE,
+        "https:",
+        "API",
+      ),
   expoHostUri,
   __DEV__,
 ).replace(/\/v1$/i, "");
 export const WS_BASE_URL = resolveDeviceLocalhost(
-  process.env.EXPO_PUBLIC_WS_BASE_URL?.trim() ||
-    (__DEV__ ? "ws://localhost:4000" : "wss://vonix-platform.onrender.com"),
+  __DEV__
+    ? configuredWsBase || "ws://localhost:4000"
+    : resolveReleaseEndpoint(
+        configuredWsBase,
+        PRODUCTION_WS_BASE,
+        "wss:",
+        "WebSocket",
+      ),
   expoHostUri,
   __DEV__,
 );

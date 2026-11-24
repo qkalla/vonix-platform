@@ -1,3 +1,4 @@
+import { Theme } from "@/constants/Theme";
 import { api } from "@/services/api";
 import type { Coordinate } from "@/type";
 import type { RouteSegment } from "@/components/map/VonixRoute";
@@ -64,14 +65,14 @@ export function sampleRouteCoordinates(
 }
 
 function conditionColor(point: RouteConditionPoint | undefined): string {
-  if (!point) return "#2563EB"; // Vonix blue — no data fallback
+  if (!point) return Theme.brand.blue; // Vonix blue — no data fallback
   if (point.traffic === "heavy" || point.weather === "snow") return "#EF4444";
   if (point.traffic === "moderate" || point.weather === "heavy_rain") {
     return "#F59E0B";
   }
   if (point.traffic === "none" && point.weather === "clear") return "#22C55E";
   if (point.speedRatio !== null && point.speedRatio < 0.8) return "#F59E0B";
-  return "#2563EB";
+  return Theme.brand.blue;
 }
 
 /**
@@ -136,7 +137,7 @@ export function segmentsFromColors(
   const segments: RouteSegment[] = [];
   let current: RouteSegment | null = null;
   for (let i = 0; i < coordinates.length; i += 1) {
-    const color = colors[i] ?? "#2563EB";
+    const color = colors[i] ?? Theme.brand.blue;
     if (current && current.color === color) {
       current.coordinates.push(coordinates[i]);
     } else {

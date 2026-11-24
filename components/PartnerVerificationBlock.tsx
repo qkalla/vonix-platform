@@ -1,18 +1,14 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme } from "@/constants/Theme";
+import { Theme, type ThemePalette } from "@/constants/Theme";
 import type { PartnerRole } from "@/services/partnerOnboarding";
 import { useConnectivity } from "@/services/connectivity";
+import { useAppTheme } from "@/services/theme";
 
 type Props = {
   role?: PartnerRole | null;
@@ -28,6 +24,9 @@ export function PartnerVerificationBlock({
   offline = false,
 }: Props) {
   const router = useRouter();
+  const { darkMode } = useAppTheme();
+  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const styles = createStyles(themeColors);
   const { retry } = useConnectivity();
   const [retrying, setRetrying] = useState(false);
 
@@ -58,7 +57,7 @@ export function PartnerVerificationBlock({
           <Ionicons
             name="lock-closed-outline"
             size={28}
-            color={Theme.colors.blue}
+            color={themeColors.blue}
           />
         </View>
         <Text style={styles.title}>
@@ -84,9 +83,9 @@ export function PartnerVerificationBlock({
             style={styles.primaryButton}
           >
             {retrying ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={Theme.brand.white} />
             ) : (
-              <Ionicons name="refresh-outline" size={19} color="#FFFFFF" />
+              <Ionicons name="refresh-outline" size={19} color={Theme.brand.white} />
             )}
             <Text style={styles.primaryLabel}>
               {retrying ? "Reconnecting…" : "Retry connection"}
@@ -99,7 +98,7 @@ export function PartnerVerificationBlock({
               onPress={() => openPathway("online")}
               style={styles.primaryButton}
             >
-              <Ionicons name="scan-outline" size={19} color="#FFFFFF" />
+              <Ionicons name="scan-outline" size={19} color={Theme.brand.white} />
               <Text style={styles.primaryLabel}>
                 Start Instant In-App Verification
               </Text>
@@ -112,7 +111,7 @@ export function PartnerVerificationBlock({
               <Ionicons
                 name="business-outline"
                 size={19}
-                color={Theme.colors.blue}
+                color={themeColors.blue}
               />
               <Text style={styles.secondaryLabel}>
                 View In-Office Verification Guide & Account ID
@@ -125,68 +124,68 @@ export function PartnerVerificationBlock({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
   content: {
     flex: 1,
     justifyContent: "center",
-    padding: 22,
-    gap: 16,
+    padding: Theme.spacing.screen,
+    gap: Theme.spacing.lg,
   },
   icon: {
-    width: 60,
-    height: 60,
+    width: 68,
+    height: 68,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 19,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: Theme.radii.card,
+    backgroundColor: themeColors.blueSoft,
   },
-  title: { color: Theme.colors.text, fontSize: 24, fontWeight: "900" },
+  title: { color: themeColors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
   message: {
-    padding: 16,
+    padding: Theme.spacing.lg,
     overflow: "hidden",
-    borderRadius: 17,
+    borderRadius: Theme.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.amber,
-    backgroundColor: Theme.colors.amberSoft,
-    color: Theme.colors.text,
-    fontSize: 14,
-    fontWeight: "700",
-    lineHeight: 21,
+    borderColor: themeColors.blue,
+    backgroundColor: themeColors.blueTint,
+    color: themeColors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
+    lineHeight: Theme.typography.bodySmall.lineHeight,
   },
   primaryButton: {
-    minHeight: 54,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 9,
-    paddingHorizontal: 13,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.blue,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
+    backgroundColor: themeColors.blue,
   },
   primaryLabel: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "800",
+    color: Theme.brand.white,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
     textAlign: "center",
   },
   secondaryButton: {
-    minHeight: 54,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 9,
-    paddingHorizontal: 13,
-    borderRadius: 16,
+    gap: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.md,
+    borderRadius: Theme.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.white,
   },
   secondaryLabel: {
     flexShrink: 1,
-    color: Theme.colors.text,
-    fontSize: 12,
-    fontWeight: "800",
+    color: themeColors.text,
+    fontSize: Theme.typography.bodySmall.fontSize,
+    fontWeight: "600",
     textAlign: "center",
   },
 });

@@ -19,3 +19,11 @@ on dev clients built before the module was added. Always probe at runtime via
 Reference implementations: `services/navigationVoice.ts` (expo-speech),
 `services/haptics.ts` (expo-haptics). Core-required modules (secure-store,
 location, file-system, constants) may keep static imports.
+
+## Vonix engineering rules
+
+Before changing the app, read [PROJECT_RULES.md](./PROJECT_RULES.md),
+[SECURITY_CHECKLIST.md](./SECURITY_CHECKLIST.md), and
+[SPEED_RULES.md](./SPEED_RULES.md). Preserve their brand, truthful-data,
+security, performance, and release requirements. Do not edit the protected
+native identity files or alter backend API contracts for frontend work.

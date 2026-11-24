@@ -981,7 +981,7 @@ export function FoodCategoryArtwork({
             color={
               category === "retail" || category === "pharmacy"
                 ? Theme.colors.blue
-                : Theme.colors.amber
+                : Theme.colors.blue
             }
           />
         )
