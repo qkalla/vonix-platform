@@ -89,7 +89,7 @@ An item is ticked `[x]` ONLY after it has been redesigned to match the Phase spe
 
 ### Partner Auth & Onboarding
 - [ ] `app/landing.tsx` — partner landing / role entry
-- [ ] `components/PartnerOnboarding.tsx` — role selection (Driver, Moped, Cargo, Restaurant, Shop), step progress, document upload cards (empty/uploaded/in review/rejected), payout details
+- [x] `components/PartnerOnboarding.tsx` — role selection (Driver, Moped, Cargo, Restaurant, Shop), step progress, document upload cards (empty/uploaded/in review/rejected), payout details
 - [ ] `components/RestaurantBusinessOnboarding.tsx` — merchant onboarding forms
 - [ ] `app/verification.tsx` & `components/IdentityVerification.tsx` — verification flow
 - [ ] `components/PartnerVerificationBlock.tsx` & `components/PartnerAccessGate.tsx` — approval status & access gate

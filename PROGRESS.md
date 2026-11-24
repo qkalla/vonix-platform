@@ -9,7 +9,7 @@ Branch: `ui-redesign` (base: `main` at `c21498d`).
 - [x] **Phase 2 (Customer Auth)**: Welcome screen (`app/welcome.tsx`), Phone/OTP screen (`app/whatsapp-otp.tsx` - removed WhatsApp branding, renamed to "Enter your phone number"), Email auth screens (`app/auth/email.tsx` - sign in, register, forgot password, verification, inline validation, show/hide password), i18n keys for all 4 supported languages. Email auth hidden behind adapter (backend not ready - recorded in `BACKEND_NEEDS.md`).
 
 ## Remaining
-- [ ] **Phase 2 (Partner Auth)**: `app/landing.tsx`, `components/PartnerOnboarding.tsx`, `components/RestaurantBusinessOnboarding.tsx`, `app/verification.tsx`, `components/IdentityVerification.tsx`, `components/PartnerVerificationBlock.tsx`, `components/PartnerAccessGate.tsx`
+- [ ] **Phase 2 (Partner Auth)**: `app/landing.tsx`, `components/RestaurantBusinessOnboarding.tsx`, `app/verification.tsx`, `components/IdentityVerification.tsx`, `components/PartnerVerificationBlock.tsx`, `components/PartnerAccessGate.tsx`
 - [ ] **Phase 3**: Customer Home & BottomNav
 - [ ] **Phase 4**: Food, Shop, Pharmacy, Beauty, Cart, Checkout, Order tracking, Orders tab
 - [ ] **Phase 5**: Ride, Moped, Cargo, Map styles, Real ETA engine + unit tests (Addendum A, B, C)
