@@ -1,0 +1,50 @@
+# Vonix Backend Needs
+
+Items discovered during the UI redesign that require backend endpoints, payload fields, or protected service updates. No backend or protected `services/` files are modified in `ui-redesign`; features without backend support remain hidden behind thin adapters and never fake data or success.
+
+No API keys, secrets, credentials, database URLs, or environment values belong in this document.
+
+## Authentication & Account
+
+- **Apple Sign-In endpoint**: `POST /auth/apple` accepting `{ identityToken: string, authorizationCode?: string, fullName?: { givenName?: string, familyName?: string }, appSource: "vonix" | "business" }` and returning `{ accessToken: string, refreshToken?: string, account: AccountSummary }`.
+- **Google Sign-In endpoint**: `POST /auth/google` accepting `{ idToken: string, appSource: "vonix" | "business" }` and returning `{ accessToken: string, refreshToken?: string, account: AccountSummary }`.
+- **Email/password & email verification endpoints**:
+  - `POST /auth/email/register` (`{ name: string, email: string, password: string, acceptedTerms: boolean }`)
+  - `POST /auth/email/login` (`{ email: string, password: string }`)
+  - `POST /auth/email/forgot-password` (`{ email: string }`)
+  - `POST /auth/email/verify` (`{ email: string, code: string }`)
+- **Linked sign-in methods & security**: `GET /account/security` returning `{ methods: { provider: "phone" | "email" | "apple" | "google", verified: boolean, maskedIdentifier?: string }[] }` and `DELETE /account` returning `{ deleted: boolean }` for server-confirmed account deletion.
+- **Stable public account ID & rating**: Ensure `AccountSummary` includes `{ publicId: string, rating?: number, ratingCount?: number }` so Profile header displays a real copyable Vonix ID and passenger rating.
+- **Trusted contacts sync & trip-share preferences**: `GET /account/trusted-contacts`, `POST /account/trusted-contacts` (`{ name: string, phoneNumber: string, isEmergency?: boolean }`), `DELETE /account/trusted-contacts/:id`, and `PATCH /account/safety-settings` (`{ autoShareTrips: boolean }`). Currently local-only unless backed by server endpoints.
+- **Favorites & invite/referral**: `GET /account/favorites`, `POST /account/favorites`, `DELETE /account/favorites/:id`, and `GET /account/referral` (`{ code: string, shareUrl: string, rewardAmountAmd?: number }`).
+
+## Payments & Idempotency
+
+- **Payment method linking & tokenized cards**: `GET /payments/methods`, `POST /payments/methods/intent`, `DELETE /payments/methods/:id`, `PATCH /payments/methods/:id/default` returning `{ id: string, brand: string, last4: string, expMonth: number, expYear: number, isDefault: boolean }`.
+- **Idempotency keys**: Support `Idempotency-Key` header on:
+  - `POST /orders` (food / shop / pharmacy / beauty checkout)
+  - `POST /rides` / booking confirmation & cancellation
+  - `POST /payments/*` & courier/driver tipping
+  - Partner offer accept/decline and rating submission
+- **Atomic dispatch & order claims**: Server-side transactional/conditional lock guarantees so ride/order offers can only be claimed once.
+
+## Mobility (Ride, Moped, Cargo)
+
+- **Real per-vehicle-class pickup ETA**: Booking/vehicle-availability response should include `etaMinutes: number | null` per vehicle class (`start`, `comfort`, `comfort_plus`, `multi_place`, `electro`, `business`, `moped`, `cargo_*`) rather than a single shared or omitted value.
+- **Ride options pricing & support**: Explicit server support/pricing fields for `childSeat`, `pet`, `luggage`, `passengerCount`, `splitFare`, `scheduledPickupAt`, and `surgeMultiplier` + `surgeReason`.
+- **Raise fare / priority boost during search**: `POST /rides/:id/raise-fare` (`{ deltaAmd: number }`) if passenger price adjustment is supported.
+- **In-trip stop changes**: `PATCH /rides/:id/stops` (`{ stops: CoordinatePlace[] }`) for adding or modifying stops during an active trip.
+- **Cargo proof-of-delivery & helpers**: Support `helpersCount`, `floor`, `hasElevator`, `cargoPhotos[]`, pickup/dropoff contact phone fields, and `proofOfDelivery` (`{ photoUrl?: string, signedAt?: string, note?: string }`).
+
+## Food, Shop, Pharmacy, Beauty
+
+- **Item substitution preference**: Per-cart-item `substitutionPreference: "replace_similar" | "remove" | "contact_me"` in `POST /orders`.
+- **Delivery vs. Pickup mode & store hours**: `supportsPickup: boolean`, `openingHours` structured schedule, and `freeDeliveryThresholdAmd?: number` on store detail.
+- **Courier tipping & post-delivery tip**: `tipAmd?: number` on order checkout and `POST /orders/:id/tip` post-delivery.
+- **Pharmacy prescription upload**: `requiresPrescription: boolean`, `ageRestricted?: boolean`, and `POST /orders/prescriptions` returning `{ prescriptionId: string, status: "uploaded" | "verified" | "rejected" }`.
+- **Beauty service booking**: Dedicated slot availability `GET /merchants/:id/slots` and booking endpoint if time-slot service appointments (not just product delivery) are offered.
+- **Structured fees & minimum order**: Explicit `serviceFeeAmd`, `smallOrderFeeAmd`, `minimumOrderAmd`, and real `upsellItems[]` per store.
+
+## Localization & Protected Services (`services/language.tsx`)
+
+- **Arabic (`ar`) RTL & Spanish (`es`) support + ICU plurals**: `services/language.tsx` (protected) currently ships `en | ru | hy | fr` flat key lookup without plural rules or `ar` RTL / `es` dictionaries. Add `ar` (with `isRTL: true`), `es`, and pluralized keys (e.g. `1 item` vs `2 items`) in `services/language.tsx`.
