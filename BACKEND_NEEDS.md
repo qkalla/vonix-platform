@@ -13,7 +13,8 @@ No API keys, secrets, credentials, database URLs, or environment values belong i
   - `POST /auth/email/login` (`{ email: string, password: string }`)
   - `POST /auth/email/forgot-password` (`{ email: string }`)
   - `POST /auth/email/verify` (`{ email: string, code: string }`)
-- **Linked sign-in methods & security**: `GET /account/security` returning `{ methods: { provider: "phone" | "email" | "apple" | "google", verified: boolean, maskedIdentifier?: string }[] }` and `DELETE /account` returning `{ deleted: boolean }` for server-confirmed account deletion.
+- **Linked sign-in methods & security**: `GET /account/security` returning `{ methods: { provider: "phone" | "email" | "apple" | "google", verified: boolean, maskedIdentifier?: string }[] }`, `POST /account/password` for password change, `GET /account/sessions` & `DELETE /account/sessions` for active devices / log out of all devices, and `DELETE /account` returning `{ deleted: boolean }` for server-confirmed account deletion.
+- **Promo code redemption**: `POST /loyalty/promo-codes/redeem` (`{ code: string }`) returning `{ applied: boolean, discountAmd?: number, message?: string }`.
 - **Stable public account ID & rating**: Ensure `AccountSummary` includes `{ publicId: string, rating?: number, ratingCount?: number }` so Profile header displays a real copyable Vonix ID and passenger rating.
 - **Trusted contacts sync & trip-share preferences**: `GET /account/trusted-contacts`, `POST /account/trusted-contacts` (`{ name: string, phoneNumber: string, isEmergency?: boolean }`), `DELETE /account/trusted-contacts/:id`, and `PATCH /account/safety-settings` (`{ autoShareTrips: boolean }`). Currently local-only unless backed by server endpoints.
 - **Favorites & invite/referral**: `GET /account/favorites`, `POST /account/favorites`, `DELETE /account/favorites/:id`, and `GET /account/referral` (`{ code: string, shareUrl: string, rewardAmountAmd?: number }`).

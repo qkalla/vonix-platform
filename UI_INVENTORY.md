@@ -59,14 +59,23 @@ An item is ticked `[x]` ONLY after it has been redesigned to match the Phase spe
 
 ## Phase 1 — Account & Personal Area (Customer)
 
-- [ ] `app/(tabs)/account.tsx` — logged-out compact header + grouped rows; logged-in profile header, quick actions, grouped rows with dividers, log out, delete account dialog (no Slide to main menu, no Passenger profile card, no sync banner)
-- [ ] `app/(tabs)/profile.tsx` — profile route alignment
-- [ ] Profile edit full-screen form (avatar edit, sentence-case labels, sticky Save button)
-- [ ] `app/settings.tsx` — Settings root & subpages (notifications, privacy, permissions, security, legal, about, delete account) with TopBar, plain rows, aligned switches
-- [ ] Language picker — searchable list, checkmark on selected, instant apply, RTL support
-- [ ] Appearance picker — 3 radio rows (Light / Dark / System), instant apply & persisted
-- [ ] Trusted contacts & safety subflow — list rows, add contact sheet, share-trip settings, emergency contact
-- [ ] `app/support.tsx` — Help, FAQ, support contact states
+- [x] `app/(tabs)/account.tsx` — logged-out compact header + grouped rows; logged-in profile header, quick actions, grouped rows with dividers, log out, delete account dialog (no Slide to main menu, no Passenger profile card, no sync banner)
+- [x] `app/(tabs)/profile.tsx` — profile route alignment (`export { default } from "./account"`)
+- [x] `app/account/_layout.tsx` — swipe-back Stack layout for all account subpages
+- [x] `app/account/profile.tsx` — full-screen profile edit form (avatar edit, sentence-case labels, sticky Save button)
+- [x] `app/settings.tsx` — Settings root with TopBar, plain rows, aligned switches, Business partner support
+- [x] `app/account/language.tsx` — searchable Language picker, checkmark on selected, instant apply
+- [x] `app/account/appearance.tsx` — Appearance picker (3 radio rows: Light / Dark / System, instant apply & persisted)
+- [x] `app/account/places.tsx` — Saved places (list rows, Home/Work/Other, add/edit sheet, map pick link, delete dialog)
+- [x] `app/account/payments.tsx` — Payment methods (Cash / Vonix Business radio rows, honest card-linking note)
+- [x] `app/account/wallet.tsx` — Wallet balance (`formatCurrencyAMD`) & promo code availability
+- [x] `app/account/favorites.tsx` & `app/account/invite.tsx` — Favorites empty state & Invite share flow
+- [x] `app/account/notifications.tsx` — Notification preferences with aligned switches
+- [x] `app/account/safety.tsx` — Trusted contacts (list, add sheet, delete dialog), trip-share switch, Emergency 112 dialog
+- [x] `app/account/security.tsx` — Security & sign-in status rows
+- [x] `app/account/help.tsx`, `app/account/legal.tsx`, `app/account/about.tsx`, `app/account/delete.tsx` — FAQ/Help, Legal tabs, About with protected `<VonixLogo />`, Delete account flow
+- [x] `app/support.tsx` — Support chat aligned with `TopBar`, `useTokens()`, `IconButton`, `RatingStars`, `BottomSheet`
+- [x] Deleted unused legacy components `components/GlassCard.tsx` and `components/PremiumIconBadge.tsx`
 
 ---
 
