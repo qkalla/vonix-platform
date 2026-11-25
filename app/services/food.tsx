@@ -19,7 +19,7 @@ import {
 } from "@/components/FoodCategoryArtwork";
 import { OrderRatingScreen } from "@/components/OrderRatingScreen";
 import { useLockedPress } from "@/components/useLockedPress";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import {
   merchantCatalogCategories,
   normalizeMerchantCategory,
@@ -231,8 +231,8 @@ export default function FoodScreen() {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const { state: connectionState, retry } = useConnectivity();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const {
@@ -1143,14 +1143,14 @@ export default function FoodScreen() {
         <>
           {deliveryPlace?.description?.trim() ? (
             <View style={styles.discoveryAddress}>
-              <Ionicons name="location-outline" size={16} color={colors.blue} />
+              <Ionicons name="location-outline" size={16} color={tokens.colors.blue} />
               <Text numberOfLines={1} style={styles.discoveryAddressText}>
                 {deliveryPlace.description}
               </Text>
             </View>
           ) : null}
           <View style={styles.searchBar}>
-            <Ionicons name="search" size={16} color={colors.muted} />
+            <Ionicons name="search" size={16} color={tokens.colors.muted} />
             <TextInput
               value={searchQuery}
               onChangeText={updateSearchQuery}
@@ -1159,13 +1159,13 @@ export default function FoodScreen() {
                   ? t("retail.search")
                   : t("food.searchPlaceholder")
               }
-              placeholderTextColor={colors.muted}
+              placeholderTextColor={tokens.colors.muted}
               style={styles.searchInput}
               autoCorrect={false}
             />
             {searchQuery ? (
               <TouchableOpacity accessibilityRole="button" onPress={() => updateSearchQuery("")}>
-                <Ionicons name="close-circle" size={16} color={colors.muted} />
+                <Ionicons name="close-circle" size={16} color={tokens.colors.muted} />
               </TouchableOpacity>
             ) : null}
           </View>
@@ -1303,7 +1303,7 @@ export default function FoodScreen() {
                       numberOfLines={1}
                       style={[
                         styles.browseLabel,
-                        { color: darkMode ? Theme.brand.white : "#111827" },
+                        { color: darkMode ? tokens.colors.onPrimary : "#111827" },
                       ]}
                     >
                       {t(`food.category.${category.id}`)}
@@ -1319,14 +1319,14 @@ export default function FoodScreen() {
 
       {error || (stage === "checkout" && cartRequiresPrescription) ? (
         <View accessibilityRole="alert" style={styles.errorBox}>
-          <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
+          <Ionicons name="alert-circle-outline" size={18} color={tokens.colors.danger} />
           <Text style={styles.errorText}>
             {stage === "checkout" && cartRequiresPrescription
               ? t("food.prescriptionRequired")
               : error}
           </Text>
           <TouchableOpacity accessibilityRole="button" onPress={() => setError(null)}>
-            <Ionicons name="close" size={18} color={colors.text} />
+            <Ionicons name="close" size={18} color={tokens.colors.text} />
           </TouchableOpacity>
         </View>
       ) : null}
@@ -1357,7 +1357,7 @@ export default function FoodScreen() {
           {normalizedSearch.length >= 2 ? (
             <View style={{ gap: 10, width: "100%" }}>
               {unifiedSearching && !unifiedSearch ? (
-                <ActivityIndicator color={colors.blue} />
+                <ActivityIndicator color={tokens.colors.blue} />
               ) : null}
               {(unifiedSearch?.merchants ?? []).map((merchant) => (
                 <TouchableOpacity
@@ -1366,12 +1366,12 @@ export default function FoodScreen() {
                   onPress={() => openSearchMerchant(merchant)}
                   style={[styles.restaurantCard, { flexDirection: "row", alignItems: "center", gap: 12 }]}
                 >
-                  <Ionicons name="storefront-outline" size={22} color={colors.blue} />
+                  <Ionicons name="storefront-outline" size={22} color={tokens.colors.blue} />
                   <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
+                    <Text numberOfLines={1} style={{ color: tokens.colors.text, fontWeight: "700", fontSize: 15 }}>
                       {merchant.name}
                     </Text>
-                    <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
+                    <Text numberOfLines={1} style={{ color: tokens.colors.muted, fontSize: 12 }}>
                       {[
                         merchant.category.toLowerCase(),
                         merchant.open ? null : "closed",
@@ -1380,8 +1380,8 @@ export default function FoodScreen() {
                       ].filter(Boolean).join(" · ")}
                     </Text>
                   </View>
-                  <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: merchant.open ? colors.successSoft : colors.soft }}>
-                    <Text style={{ fontSize: 10, fontWeight: "700", color: merchant.open ? colors.success : colors.muted, textTransform: "uppercase" }}>
+                  <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: merchant.open ? tokens.colors.successSoft : tokens.colors.soft }}>
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: merchant.open ? tokens.colors.success : tokens.colors.muted, textTransform: "uppercase" }}>
                       {merchant.open ? "Open" : "Closed"}
                     </Text>
                   </View>
@@ -1394,16 +1394,16 @@ export default function FoodScreen() {
                   onPress={() => openSearchMerchant({ id: section.merchantId })}
                   style={[styles.restaurantCard, { flexDirection: "row", alignItems: "center", gap: 12 }]}
                 >
-                  <Ionicons name="grid-outline" size={20} color={colors.blue} />
+                  <Ionicons name="grid-outline" size={20} color={tokens.colors.blue} />
                   <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
+                    <Text numberOfLines={1} style={{ color: tokens.colors.text, fontWeight: "700", fontSize: 15 }}>
                       {section.name}
                     </Text>
-                    <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
+                    <Text numberOfLines={1} style={{ color: tokens.colors.muted, fontSize: 12 }}>
                       {section.merchantName} · {section.category.toLowerCase()}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+                  <Ionicons name="chevron-forward" size={16} color={tokens.colors.muted} />
                 </TouchableOpacity>
               ))}
               {(unifiedSearch?.items ?? []).map((item) => (
@@ -1411,24 +1411,24 @@ export default function FoodScreen() {
                   key={`i-${item.id}`}
                   style={[styles.restaurantCard, { flexDirection: "row", alignItems: "center", gap: 12 }]}
                 >
-                  <Ionicons name="fast-food-outline" size={20} color={colors.blue} />
+                  <Ionicons name="fast-food-outline" size={20} color={tokens.colors.blue} />
                   <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
+                    <Text numberOfLines={1} style={{ color: tokens.colors.text, fontWeight: "700", fontSize: 15 }}>
                       {item.name}
                     </Text>
-                    <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
+                    <Text numberOfLines={1} style={{ color: tokens.colors.muted, fontSize: 12 }}>
                       {item.merchantName}{item.sectionName ? ` · ${item.sectionName}` : ""}
                     </Text>
-                    <Text style={{ color: colors.text, fontWeight: "700", fontSize: 14, marginTop: 2 }}>
+                    <Text style={{ color: tokens.colors.text, fontWeight: "700", fontSize: 14, marginTop: 2 }}>
                       {formatAmd(item.priceAmd)}
                     </Text>
                   </View>
                   <TouchableOpacity
                     accessibilityRole="button"
                     onPress={() => void addSearchResult(item)}
-                    style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: addedSearchItem === item.id ? colors.success : colors.blue }}
+                    style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: addedSearchItem === item.id ? tokens.colors.success : tokens.colors.blue }}
                   >
-                    <Ionicons name={addedSearchItem === item.id ? "checkmark" : "add"} size={18} color={Theme.brand.white} />
+                    <Ionicons name={addedSearchItem === item.id ? "checkmark" : "add"} size={18} color={tokens.colors.onPrimary} />
                   </TouchableOpacity>
                 </View>
               ))}
@@ -1454,7 +1454,7 @@ export default function FoodScreen() {
                 <View style={styles.restaurantHeroBadges}>
                   {item.rating > 0 ? (
                     <View style={styles.heroBadge}>
-                      <Ionicons name="star" size={11} color={colors.blue} />
+                      <Ionicons name="star" size={11} color={tokens.colors.blue} />
                       <Text style={styles.heroBadgeText}>
                         {item.rating.toFixed(1)}
                       </Text>
@@ -1462,7 +1462,7 @@ export default function FoodScreen() {
                   ) : null}
                   {item.deliveryMinutes > 0 ? (
                     <View style={[styles.heroBadge, styles.heroBadgeEta]}>
-                      <Ionicons name="bicycle-outline" size={11} color={Theme.brand.white} />
+                      <Ionicons name="bicycle-outline" size={11} color={tokens.colors.onPrimary} />
                       <Text style={[styles.heroBadgeText, styles.heroBadgeEtaText]}>
                         {item.deliveryMinutes} min
                       </Text>
@@ -1478,13 +1478,13 @@ export default function FoodScreen() {
               <View style={styles.restaurantInfo}>
                 <View style={styles.restaurantTitleRow}>
                   <Text numberOfLines={1} style={styles.restaurantName}>{item.name}</Text>
-                  <Ionicons name="chevron-forward" size={17} color={colors.muted} />
+                  <Ionicons name="chevron-forward" size={17} color={tokens.colors.muted} />
                 </View>
                 <View style={styles.storeTypeBadge}>
                   <Ionicons
                     name={item.category === "grocery" ? "basket-outline" : "restaurant-outline"}
                     size={12}
-                    color={colors.blue}
+                    color={tokens.colors.blue}
                   />
                   <Text style={styles.storeTypeText}>
                     {item.category === "grocery" ? t("food.groceries") : t("food.restaurants")}
@@ -1567,7 +1567,7 @@ export default function FoodScreen() {
                       />
                     ) : (
                       <View style={styles.menuCategoryArtworkPlaceholder}>
-                        <Ionicons name="apps-outline" size={23} color={colors.blue} />
+                        <Ionicons name="apps-outline" size={23} color={tokens.colors.blue} />
                       </View>
                     )}
                     <Text
@@ -1611,7 +1611,7 @@ export default function FoodScreen() {
                     />
                   ) : (
                     <View style={styles.menuImageFallback}>
-                      <Ionicons name="fast-food-outline" size={25} color={colors.blue} />
+                      <Ionicons name="fast-food-outline" size={25} color={tokens.colors.blue} />
                     </View>
                   )}
                 </TouchableOpacity>
@@ -1640,7 +1640,7 @@ export default function FoodScreen() {
                 ))}
                 <TouchableOpacity accessibilityRole="button" onPress={() => handleAddItemPress(item)} style={styles.addButton}>
                   <Text style={styles.addText}>{t("food.addToCart")}</Text>
-                  <Ionicons name="add" size={18} color={Theme.brand.white} />
+                  <Ionicons name="add" size={18} color={tokens.colors.onPrimary} />
                 </TouchableOpacity>
               </View>
             ))}
@@ -1720,7 +1720,7 @@ export default function FoodScreen() {
         >
           <View style={styles.trackingStatusCard}>
             <View style={styles.trackingIcon}>
-              <Ionicons name="bicycle" size={32} color={colors.blue} />
+              <Ionicons name="bicycle" size={32} color={tokens.colors.blue} />
             </View>
             <Text style={styles.trackingTitle}>
               {order.trackingStage !== undefined && order.trackingStage >= 2 &&
@@ -1736,7 +1736,7 @@ export default function FoodScreen() {
           <View style={styles.trackingDetailsCard}>
             <View style={styles.trackingDetailRow}>
               <View style={styles.trackingDetailIcon}>
-                <Ionicons name="location-outline" size={18} color={colors.blue} />
+                <Ionicons name="location-outline" size={18} color={tokens.colors.blue} />
               </View>
               <View style={styles.trackingDetailCopy}>
                 <Text style={styles.trackingDetailLabel}>{t("food.deliveryAddress")}</Text>
@@ -1746,7 +1746,7 @@ export default function FoodScreen() {
             <View style={styles.trackingDivider} />
             <View style={styles.trackingDetailRow}>
               <View style={styles.trackingDetailIcon}>
-                <Ionicons name="receipt-outline" size={18} color={colors.blue} />
+                <Ionicons name="receipt-outline" size={18} color={tokens.colors.blue} />
               </View>
               <View style={styles.trackingDetailCopy}>
                 <Text style={styles.trackingDetailLabel}>{t("food.orderId")}</Text>
@@ -1768,7 +1768,7 @@ export default function FoodScreen() {
               }}
               style={styles.callCourier}
             >
-              <Ionicons name="call-outline" size={18} color={Theme.brand.white} />
+              <Ionicons name="call-outline" size={18} color={tokens.colors.onPrimary} />
               <Text style={styles.callCourierText}>{t("food.callCourier")}</Text>
             </TouchableOpacity>
           ) : null}
@@ -1864,7 +1864,7 @@ export default function FoodScreen() {
                     style={styles.addButton}
                   >
                     <Text style={styles.addText}>{t("food.addToCart")}</Text>
-                    <Ionicons name="add" size={18} color={Theme.brand.white} />
+                    <Ionicons name="add" size={18} color={tokens.colors.onPrimary} />
                   </TouchableOpacity>
                 </View>
               </ScrollView>
@@ -1900,7 +1900,7 @@ function FoodPhoto({
   style: ViewStyle;
 }) {
   const { darkMode } = useAppTheme();
-  const iconColor = darkMode ? Theme.palette.dark.blue : Theme.palette.light.blue;
+  const iconColor = tokens.colors.blue;
   const [unavailable, setUnavailable] = useState(false);
   return (
     <View
@@ -1924,104 +1924,104 @@ function FoodPhoto({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   foodPhotoFrame: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
   keyboardContainer: { flex: 1 },
   filterRow: {
     flexDirection: "row",
-    gap: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.md,
-    paddingTop: Theme.spacing.sm,
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.sm,
   },
   regionFilterRow: {
-    paddingTop: Theme.spacing.xs,
-    paddingBottom: Theme.spacing.sm,
+    paddingTop: tokens.spacing.xs,
+    paddingBottom: tokens.spacing.sm,
   },
   filter: {
     flex: 1,
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.surface,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.surface,
   },
-  regionFilter: { minHeight: Theme.touchTarget },
-  filterActive: { backgroundColor: colors.blueSoft },
+  regionFilter: { minHeight: tokens.sizes.touchTarget },
+  filterActive: { backgroundColor: tokens.colors.blueSoft },
   filterText: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
-  filterTextActive: { color: colors.text },
-  browseSection: { gap: Theme.spacing.xs, marginTop: Theme.spacing.sm },
+  filterTextActive: { color: tokens.colors.text },
+  browseSection: { gap: tokens.spacing.xs, marginTop: tokens.spacing.sm },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    marginHorizontal: Theme.spacing.md,
-    marginTop: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.md,
+    gap: tokens.spacing.xs,
+    marginHorizontal: tokens.spacing.md,
+    marginTop: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
     minHeight: 48,
-    borderRadius: Theme.radii.card,
+    borderRadius: tokens.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   searchInput: {
     flex: 1,
-    color: colors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
-    paddingVertical: Theme.spacing.sm,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    paddingVertical: tokens.spacing.sm,
   },
   discoveryAddress: {
     minHeight: 30,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    marginHorizontal: Theme.spacing.md,
-    marginTop: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
+    marginHorizontal: tokens.spacing.md,
+    marginTop: tokens.spacing.xs,
   },
   discoveryAddressText: {
     flex: 1,
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
   assistantButton: {
     minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    marginHorizontal: Theme.spacing.md,
-    marginTop: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blueSoft,
+    gap: tokens.spacing.sm,
+    marginHorizontal: tokens.spacing.md,
+    marginTop: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blueSoft,
   },
   assistantButtonText: {
     flex: 1,
-    color: colors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   browseTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.title.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
     fontWeight: "600",
     letterSpacing: -0.15,
   },
   browseRow: {
-    gap: Theme.spacing.xs,
-    paddingVertical: Theme.spacing.xxs,
-    paddingRight: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
+    paddingVertical: tokens.spacing.xxs,
+    paddingRight: tokens.spacing.xs,
   },
   browseItem: {
     width: 66,
     minHeight: 76,
     alignItems: "center",
-    gap: Theme.spacing.xxs,
-    paddingVertical: Theme.spacing.xxs,
+    gap: tokens.spacing.xxs,
+    paddingVertical: tokens.spacing.xxs,
   },
   browseImage: {
     width: 44,
@@ -2031,11 +2031,11 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
     marginTop: -2,
   },
   browseLabel: {
-    fontSize: Theme.typography.metadata.fontSize,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
     textAlign: "center",
   },
@@ -2043,24 +2043,24 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     minHeight: 92,
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: Theme.spacing.md,
-    paddingLeft: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
+    marginHorizontal: tokens.spacing.md,
+    paddingLeft: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   bannerEyebrow: {
-    color: colors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     textTransform: "uppercase",
   },
   bannerTitle: {
-    marginTop: Theme.spacing.xxs,
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    marginTop: tokens.spacing.xxs,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   foodArtworks: { flexDirection: "row", alignItems: "center", paddingRight: 5 },
@@ -2069,201 +2069,201 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   errorBox: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    marginHorizontal: Theme.spacing.md,
-    marginVertical: Theme.spacing.xs,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.xs,
+    marginHorizontal: tokens.spacing.md,
+    marginVertical: tokens.spacing.xs,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: colors.danger,
-    backgroundColor: colors.dangerSoft,
+    borderColor: tokens.colors.danger,
+    backgroundColor: tokens.colors.dangerSoft,
   },
   errorText: {
     flex: 1,
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
   },
   offlineNotice: {
-    marginHorizontal: Theme.spacing.md,
-    color: colors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    marginHorizontal: tokens.spacing.md,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
   },
   centerState: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.md,
+    gap: tokens.spacing.md,
   },
-  muted: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize },
+  muted: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
   restaurantGrid: {
-    paddingHorizontal: Theme.spacing.screen,
-    paddingBottom: Theme.spacing.xl,
-    gap: Theme.spacing.md,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingBottom: tokens.spacing.xl,
+    gap: tokens.spacing.md,
   },
-  restaurantCard: { overflow: "hidden", borderRadius: Theme.radii.card, borderCurve: "continuous", backgroundColor: colors.surface },
-  restaurantHero: { height: 168, backgroundColor: colors.soft },
+  restaurantCard: { overflow: "hidden", borderRadius: tokens.radii.card, borderCurve: "continuous", backgroundColor: tokens.colors.surface },
+  restaurantHero: { height: 168, backgroundColor: tokens.colors.soft },
   restaurantImage: { width: "100%", height: "100%" },
   restaurantHeroBadges: {
     position: "absolute",
-    top: Theme.spacing.sm,
-    left: Theme.spacing.sm,
-    right: Theme.spacing.sm,
+    top: tokens.spacing.sm,
+    left: tokens.spacing.sm,
+    right: tokens.spacing.sm,
     flexDirection: "row",
     justifyContent: "space-between",
   },
   heroBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xxs,
-    minHeight: Theme.touchTarget,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.pill,
+    gap: tokens.spacing.xxs,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
     backgroundColor: "rgba(255,255,255,0.96)",
   },
-  heroBadgeEta: { backgroundColor: colors.blue },
+  heroBadgeEta: { backgroundColor: tokens.colors.blue },
   heroBadgeText: {
-    color: Theme.brand.ink,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
-  heroBadgeEtaText: { color: Theme.brand.white },
+  heroBadgeEtaText: { color: tokens.colors.onPrimary },
   promoBadge: {
     position: "absolute",
-    top: Theme.spacing.sm,
-    right: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.blue,
+    top: tokens.spacing.sm,
+    right: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.blue,
   },
   promoBadgeText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   restaurantInfo: {
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.sm,
-    gap: Theme.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    gap: tokens.spacing.xs,
   },
   restaurantTitleRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   restaurantName: {
     flex: 1,
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   storeTypeBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
   },
   storeTypeText: {
-    color: colors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   restaurantMeta: {
     flexDirection: "row",
-    gap: Theme.spacing.sm,
-    marginTop: Theme.spacing.xs,
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.xs,
   },
   menuList: {
-    paddingHorizontal: Theme.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
     paddingBottom: 100,
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   menuCategoryRow: {
-    gap: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.md,
-    paddingTop: Theme.spacing.sm,
-    paddingBottom: Theme.spacing.md,
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.sm,
+    paddingBottom: tokens.spacing.md,
   },
   menuCategoryChip: {
     width: 78,
-    minHeight: Theme.touchTarget * 2,
+    minHeight: tokens.sizes.touchTarget * 2,
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.xxs,
-    paddingHorizontal: Theme.spacing.xs,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    gap: tokens.spacing.xxs,
+    paddingHorizontal: tokens.spacing.xs,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
-  menuCategoryChipActive: { backgroundColor: colors.blue },
+  menuCategoryChipActive: { backgroundColor: tokens.colors.blue },
   menuCategoryArtwork: { width: 46, height: 44 },
   menuCategoryArtworkPlaceholder: { width: 46, height: 44, alignItems: "center", justifyContent: "center" },
   menuCategoryText: {
     minHeight: 24,
     textAlign: "center",
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
-  menuCategoryTextActive: { color: Theme.brand.white },
+  menuCategoryTextActive: { color: tokens.colors.onPrimary },
   menuCard: {
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderCurve: "continuous",
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   menuTopRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: Theme.spacing.md,
+    gap: tokens.spacing.md,
   },
   menuImage: {
     width: 88,
     height: 88,
-    borderRadius: Theme.radii.input,
-    backgroundColor: colors.soft,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.soft,
   },
   menuImageFallback: {
     width: 88,
     height: 88,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.input,
-    backgroundColor: colors.blueSoft,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  menuInfo: { flex: 1, gap: Theme.spacing.sm },
+  menuInfo: { flex: 1, gap: tokens.spacing.sm },
   menuHeading: {
     flexDirection: "row",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
     alignItems: "flex-start",
   },
-  flex: { flex: 1, gap: Theme.spacing.xs },
+  flex: { flex: 1, gap: tokens.spacing.xs },
   menuName: {
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   menuDescription: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
   },
   detailBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.45)" },
   detailSheet: {
     maxHeight: "82%",
-    borderTopLeftRadius: Theme.radii.sheet,
-    borderTopRightRadius: Theme.radii.sheet,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
     borderCurve: "continuous",
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     overflow: "hidden",
-    ...Theme.card,
+    ...tokens.shadows.floating,
   },
   detailHandle: {
     alignSelf: "center",
@@ -2274,64 +2274,64 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     marginTop: 10,
     marginBottom: 4,
   },
-  detailImage: { width: "100%", height: 190, backgroundColor: colors.soft },
+  detailImage: { width: "100%", height: 190, backgroundColor: tokens.colors.soft },
   detailBody: {
-    padding: Theme.spacing.md,
-    paddingBottom: Theme.spacing.xl,
-    gap: Theme.spacing.md,
+    padding: tokens.spacing.md,
+    paddingBottom: tokens.spacing.xl,
+    gap: tokens.spacing.md,
   },
   detailHeading: {
     flexDirection: "row",
-    gap: Theme.spacing.md,
+    gap: tokens.spacing.md,
     alignItems: "flex-start",
   },
   detailName: {
-    color: colors.text,
-    fontSize: Theme.typography.title.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
     fontWeight: "600",
   },
   detailDescription: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
-    marginTop: Theme.spacing.xs,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
+    marginTop: tokens.spacing.xs,
   },
   price: {
-    color: colors.blue,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   optionGroup: {
-    gap: Theme.spacing.xs,
-    paddingTop: Theme.spacing.md,
+    gap: tokens.spacing.xs,
+    paddingTop: tokens.spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopColor: tokens.colors.border,
   },
   optionTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   optionList: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
   },
   option: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     justifyContent: "center",
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.input,
-    backgroundColor: colors.background,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.background,
   },
-  optionSelected: { backgroundColor: colors.blueSoft },
+  optionSelected: { backgroundColor: tokens.colors.blueSoft },
   optionText: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
   },
-  optionTextSelected: { color: colors.text, fontWeight: "600" },
+  optionTextSelected: { color: tokens.colors.text, fontWeight: "600" },
   addButton: {
     position: "relative",
     overflow: "hidden",
@@ -2339,87 +2339,87 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
+    gap: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.blue,
-    backgroundColor: colors.blue,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
   addText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   cartBar: {
     position: "absolute",
     overflow: "hidden",
-    bottom: Theme.spacing.md,
-    left: Theme.spacing.md,
-    right: Theme.spacing.md,
+    bottom: tokens.spacing.md,
+    left: tokens.spacing.md,
+    right: tokens.spacing.md,
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.blue,
-    backgroundColor: colors.blue,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
   cartBarText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
   checkout: {
-    padding: Theme.spacing.md,
-    paddingBottom: Theme.spacing.xxl,
-    gap: Theme.spacing.md,
+    padding: tokens.spacing.md,
+    paddingBottom: tokens.spacing.xxl,
+    gap: tokens.spacing.md,
   },
   sectionTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   cartLine: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   quantity: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   addressCard: {
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   addressText: {
     flex: 1,
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
   },
   totalRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: Theme.spacing.xs,
+    marginTop: tokens.spacing.xs,
   },
   total: {
-    color: colors.blue,
-    fontSize: Theme.typography.section.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.sectionTitle.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
@@ -2429,29 +2429,29 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.blue,
-    backgroundColor: colors.blue,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
   placeOrderText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
   disabled: { opacity: 0.45 },
   tracking: { flexGrow: 1, justifyContent: "center", padding: 20, paddingBottom: 36, gap: 12 },
-  trackingStatusCard: { alignItems: "center", gap: 8, padding: 22, borderRadius: Theme.radii.card, backgroundColor: colors.surface, ...Theme.card },
-  trackingIcon: { width: 64, height: 64, alignItems: "center", justifyContent: "center", borderRadius: 20, backgroundColor: colors.blueSoft },
-  trackingTitle: { color: colors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700", textAlign: "center" },
-  trackingDetailsCard: { gap: 12, padding: 16, borderRadius: Theme.radii.card, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  trackingStatusCard: { alignItems: "center", gap: 8, padding: 22, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surface, ...tokens.shadows.floating },
+  trackingIcon: { width: 64, height: 64, alignItems: "center", justifyContent: "center", borderRadius: 20, backgroundColor: tokens.colors.blueSoft },
+  trackingTitle: { color: tokens.colors.text, fontSize: tokens.typography.screenTitle.fontSize, lineHeight: tokens.typography.screenTitle.lineHeight, fontWeight: "700", textAlign: "center" },
+  trackingDetailsCard: { gap: 12, padding: 16, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border },
   trackingDetailRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  trackingDetailIcon: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: colors.blueSoft },
+  trackingDetailIcon: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: tokens.colors.blueSoft },
   trackingDetailCopy: { flex: 1, gap: 3 },
-  trackingDetailLabel: { color: colors.muted, fontSize: 10, fontWeight: "600" },
-  trackingDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
-  callCourier: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 48, paddingHorizontal: 20, borderRadius: 16, backgroundColor: colors.blue },
-  callCourierText: { color: Theme.brand.white, fontSize: 14, fontWeight: "700" },
-  quoteCard: { gap: 10, padding: 13, borderRadius: 15, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  trackingDetailLabel: { color: tokens.colors.muted, fontSize: 10, fontWeight: "600" },
+  trackingDivider: { height: StyleSheet.hairlineWidth, backgroundColor: tokens.colors.border },
+  callCourier: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 48, paddingHorizontal: 20, borderRadius: 16, backgroundColor: tokens.colors.blue },
+  callCourierText: { color: tokens.colors.onPrimary, fontSize: 14, fontWeight: "700" },
+  quoteCard: { gap: 10, padding: 13, borderRadius: 15, backgroundColor: tokens.colors.surface, borderWidth: 1, borderColor: tokens.colors.border },
   quoteLoading: { minHeight: 55, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
 });

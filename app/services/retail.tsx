@@ -10,7 +10,7 @@ import { StatusBar } from "expo-status-bar";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { SectionIntroTransition } from "@/components/SectionIntroTransition";
 import { sectionArtwork } from "@/constants/sectionArtwork";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { selectionHaptic } from "@/services/haptics";
@@ -47,8 +47,8 @@ type RetailCategory = (typeof retailCategories)[number]["id"];
 export default function RetailServiceScreen() {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const router = useRouter();
   const deliveryPlace = useSelector(selectDestination);
   const deliveryLocation = deliveryPlace?.location;
@@ -172,14 +172,14 @@ export default function RetailServiceScreen() {
         </ScrollView>
 
         <View style={styles.searchBox}>
-          <Ionicons name="search-outline" size={20} color={colors.muted} />
+          <Ionicons name="search-outline" size={20} color={tokens.colors.muted} />
           <TextInput
             accessibilityLabel={t("retail.search")}
             autoCapitalize="none"
             autoCorrect={false}
             onChangeText={setQuery}
             placeholder={t("retail.search")}
-            placeholderTextColor={colors.muted}
+            placeholderTextColor={tokens.colors.muted}
             returnKeyType="search"
             style={styles.searchInput}
             value={query}
@@ -190,7 +190,7 @@ export default function RetailServiceScreen() {
               accessibilityRole="button"
               onPress={() => setQuery("")}
             >
-              <Ionicons name="close-circle" size={19} color={colors.muted} />
+              <Ionicons name="close-circle" size={19} color={tokens.colors.muted} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -207,11 +207,11 @@ export default function RetailServiceScreen() {
 
         {loading ? (
           <View style={styles.stateBox}>
-            <ActivityIndicator color={colors.blue} />
+            <ActivityIndicator color={tokens.colors.blue} />
           </View>
         ) : loadFailed ? (
           <View style={styles.emptyState}>
-            <Ionicons name="cloud-offline-outline" size={24} color={colors.muted} />
+            <Ionicons name="cloud-offline-outline" size={24} color={tokens.colors.muted} />
             <Text style={styles.emptyText}>{t("retail.catalogUnavailable")}</Text>
           </View>
         ) : filteredStores.length ? (
@@ -226,7 +226,7 @@ export default function RetailServiceScreen() {
           </ScrollView>
         ) : (
           <View style={styles.emptyState}>
-            <Ionicons name="storefront-outline" size={24} color={colors.muted} />
+            <Ionicons name="storefront-outline" size={24} color={tokens.colors.muted} />
             <Text style={styles.emptyText}>
               {query.trim() ? t("retail.noSearchResults") : t("retail.noPartners")}
             </Text>
@@ -284,8 +284,8 @@ function StoreCard({
   onPress: (store: FoodRestaurant) => void;
 }) {
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const category = retailCategories.find(
     (item) => item.id === store.retailCategory,
   );
@@ -319,7 +319,7 @@ function StoreCard({
             <Ionicons
               name={category?.icon ?? "storefront-outline"}
               size={32}
-              color={colors.blue}
+              color={tokens.colors.blue}
             />
           ) : (
             <Image
@@ -333,7 +333,7 @@ function StoreCard({
           <Ionicons
             name={category?.icon ?? "storefront-outline"}
             size={32}
-            color={colors.blue}
+            color={tokens.colors.blue}
           />
         )}
       </View>
@@ -354,30 +354,30 @@ function StoreCard({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingBottom: Theme.spacing.lg, gap: Theme.spacing.md },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
+  content: { paddingBottom: tokens.spacing.lg, gap: tokens.spacing.md },
   featureRow: {
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.screen,
-    paddingTop: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingTop: tokens.spacing.sm,
   },
   featureCard: {
     width: 244,
     minHeight: 148,
     overflow: "hidden",
     justifyContent: "center",
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderCurve: "continuous",
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   featureEyebrow: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0.6,
     textTransform: "uppercase",
@@ -385,24 +385,24 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   },
   featureTitle: {
     width: "58%",
-    marginTop: Theme.spacing.sm,
-    color: colors.text,
-    fontSize: Theme.typography.section.fontSize,
-    lineHeight: Theme.typography.section.lineHeight,
+    marginTop: tokens.spacing.sm,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    lineHeight: tokens.typography.sectionTitle.lineHeight,
     fontWeight: "600",
   },
   featureSubtitle: {
     width: "58%",
-    marginTop: Theme.spacing.xs,
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.metadata.lineHeight,
+    marginTop: tokens.spacing.xs,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.captionSmall.lineHeight,
     opacity: 1,
   },
   featureIcon: {
     position: "absolute",
-    right: Theme.spacing.sm,
-    top: Theme.spacing.sm,
+    right: tokens.spacing.sm,
+    top: tokens.spacing.sm,
     width: 98,
     height: 112,
     alignItems: "center",
@@ -412,37 +412,37 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    marginHorizontal: Theme.spacing.screen,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    gap: tokens.spacing.sm,
+    marginHorizontal: tokens.spacing.screen,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   searchInput: {
     flex: 1,
-    paddingVertical: Theme.spacing.sm,
-    color: colors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    paddingVertical: tokens.spacing.sm,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
   },
   featureImage: { width: 92, height: 104 },
   sectionHeading: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginHorizontal: Theme.spacing.screen,
+    marginHorizontal: tokens.spacing.screen,
   },
   sectionTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.title.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
     fontWeight: "600",
   },
   seeAll: {
-    color: colors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
-  storeRow: { gap: Theme.spacing.md, paddingHorizontal: Theme.spacing.screen },
+  storeRow: { gap: tokens.spacing.md, paddingHorizontal: tokens.spacing.screen },
   storeCard: { width: 168 },
   storeImage: {
     width: 168,
@@ -450,27 +450,27 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   storeName: {
-    marginTop: Theme.spacing.sm,
-    color: colors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    marginTop: tokens.spacing.sm,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
   storeMeta: {
-    marginTop: Theme.spacing.xxs,
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    marginTop: tokens.spacing.xxs,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
   },
-  categoryStores: { gap: Theme.spacing.sm },
+  categoryStores: { gap: tokens.spacing.sm },
   categoryEmptyText: {
-    marginHorizontal: Theme.spacing.screen,
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    marginHorizontal: tokens.spacing.screen,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
   },
   stateBox: {
     height: 118,
@@ -481,16 +481,16 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     minHeight: 94,
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.sm,
-    marginHorizontal: Theme.spacing.screen,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
+    gap: tokens.spacing.sm,
+    marginHorizontal: tokens.spacing.screen,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
   },
   emptyText: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
     textAlign: "center",
   },
 });

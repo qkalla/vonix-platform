@@ -7,7 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { SectionIntroTransition } from "@/components/SectionIntroTransition";
 import { sectionArtwork } from "@/constants/sectionArtwork";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
@@ -44,8 +44,8 @@ export default function MealsHubScreen() {
   const router = useRouter();
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
 
   return (
     <SectionIntroTransition
@@ -107,7 +107,7 @@ export default function MealsHubScreen() {
               <Ionicons
                 name="chevron-forward"
                 size={18}
-                color={colors.muted}
+                color={tokens.colors.muted}
               />
             </TouchableOpacity>
           ))}
@@ -118,41 +118,41 @@ export default function MealsHubScreen() {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   content: {
-    paddingHorizontal: Theme.spacing.screen,
-    paddingTop: Theme.spacing.md,
-    paddingBottom: Theme.spacing.xl,
-    gap: Theme.spacing.xs,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingTop: tokens.spacing.md,
+    paddingBottom: tokens.spacing.xl,
+    gap: tokens.spacing.xs,
   },
   eyebrow: {
-    color: colors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 1,
   },
   title: {
-    color: colors.text,
-    fontSize: Theme.typography.display.fontSize,
-    lineHeight: Theme.typography.display.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.screenTitle.fontSize,
+    lineHeight: tokens.typography.screenTitle.lineHeight,
     fontWeight: "700",
-    letterSpacing: Theme.typography.display.letterSpacing,
-    marginBottom: Theme.spacing.md,
+    letterSpacing: tokens.typography.screenTitle.letterSpacing,
+    marginBottom: tokens.spacing.md,
   },
-  list: { gap: Theme.spacing.md },
+  list: { gap: tokens.spacing.md },
   tile: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
+    gap: tokens.spacing.md,
     minHeight: 124,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderCurve: "continuous",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   tileIcon: {
     width: 100,
@@ -161,15 +161,15 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     justifyContent: "center",
   },
   tileImage: { width: 96, height: 96 },
-  tileText: { flex: 1, gap: Theme.spacing.xxs },
+  tileText: { flex: 1, gap: tokens.spacing.xxs },
   tileTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   tileSubtitle: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "400",
   },
 });
