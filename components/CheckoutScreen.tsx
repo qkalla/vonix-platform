@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { VonixMap } from "@/components/map/VonixMap";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { ServiceLoadingState } from "@/components/ServiceLoadingState";
@@ -65,8 +65,8 @@ export function CheckoutScreen({
   placing: boolean;
 }) {
   const { t } = useLanguage();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const insets = useSafeAreaInsets();
   const { state: connectionState, retry } = useConnectivity();
   const [summaryExpanded, setSummaryExpanded] = useState(false);
@@ -108,7 +108,7 @@ export function CheckoutScreen({
         style={[styles.summaryHeader, darkMode && styles.darkPanel]}
       >
         <View style={styles.summaryIcon}>
-          <Ionicons name="receipt-outline" size={19} color={colors.blue} />
+          <Ionicons name="receipt-outline" size={19} color={tokens.colors.blue} />
         </View>
         <View style={styles.summaryCopy}>
           <Text style={styles.cardTitle}>{t("food.yourOrder")}</Text>
@@ -119,7 +119,7 @@ export function CheckoutScreen({
         <Ionicons
           name={summaryExpanded ? "chevron-up" : "chevron-down"}
           size={18}
-          color={colors.muted}
+          color={tokens.colors.muted}
         />
       </TouchableOpacity>
       {summaryExpanded ? (
@@ -147,7 +147,7 @@ export function CheckoutScreen({
       <View style={[styles.card, darkMode && styles.darkPanel]}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionIcon}>
-            <Ionicons name="options-outline" size={17} color={colors.blue} />
+            <Ionicons name="options-outline" size={17} color={tokens.colors.blue} />
           </View>
           <Text style={styles.cardTitle}>{t("food.orderOptions")}</Text>
         </View>
@@ -169,7 +169,7 @@ export function CheckoutScreen({
           maxLength={500}
           onChangeText={setAllergies}
           placeholder={t("food.allergiesPlaceholder")}
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={tokens.colors.muted}
           returnKeyType="done"
           style={[styles.allergyInput, darkMode && styles.darkInput]}
           value={allergies}
@@ -179,7 +179,7 @@ export function CheckoutScreen({
       <View style={[styles.card, darkMode && styles.darkPanel]}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionIcon}>
-            <Ionicons name="location-outline" size={17} color={colors.blue} />
+            <Ionicons name="location-outline" size={17} color={tokens.colors.blue} />
           </View>
           <Text style={styles.cardTitle}>{t("food.deliveryAddress")}</Text>
         </View>
@@ -207,11 +207,11 @@ export function CheckoutScreen({
                   </VonixMap>
                 </View>
                 <View style={styles.mapPinBadge}>
-                  <Ionicons name="location" size={16} color={Theme.brand.white} />
+                  <Ionicons name="location" size={16} color={tokens.colors.onPrimary} />
                 </View>
               </>
             ) : (
-              <Ionicons name="map-outline" size={25} color={colors.blue} />
+              <Ionicons name="map-outline" size={25} color={tokens.colors.blue} />
             )}
           </View>
           <View style={styles.addressCopy}>
@@ -219,7 +219,7 @@ export function CheckoutScreen({
               {deliveryPlace?.description ?? t("food.chooseAddress")}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          <Ionicons name="chevron-forward" size={18} color={tokens.colors.muted} />
         </TouchableOpacity>
         {deliveryPlace ? (
           <TouchableOpacity
@@ -231,7 +231,7 @@ export function CheckoutScreen({
             <Ionicons
               name={deliveryPinConfirmed ? "checkmark-circle" : "ellipse-outline"}
               size={20}
-              color={deliveryPinConfirmed ? colors.blue : colors.muted}
+              color={deliveryPinConfirmed ? tokens.colors.blue : tokens.colors.muted}
             />
             <Text style={styles.confirmText}>
               {deliveryPinConfirmed ? t("food.pinConfirmed") : t("food.confirmPin")}
@@ -243,7 +243,7 @@ export function CheckoutScreen({
       <View style={[styles.card, darkMode && styles.darkPanel]}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionIcon}>
-            <Ionicons name="wallet-outline" size={17} color={colors.blue} />
+            <Ionicons name="wallet-outline" size={17} color={tokens.colors.blue} />
           </View>
           <Text style={styles.cardTitle}>{t("food.paymentMethod")}</Text>
         </View>
@@ -262,7 +262,7 @@ export function CheckoutScreen({
             <Ionicons
               name="cash-outline"
               size={19}
-              color={paymentConfirmed ? colors.blue : colors.muted}
+              color={paymentConfirmed ? tokens.colors.blue : tokens.colors.muted}
             />
             <View style={styles.paymentTextWrap}>
               <Text style={styles.paymentText}>{t("food.cashOnDelivery")}</Text>
@@ -271,7 +271,7 @@ export function CheckoutScreen({
               </Text>
             </View>
             {paymentConfirmed ? (
-              <Ionicons name="checkmark-circle" size={18} color={colors.blue} />
+              <Ionicons name="checkmark-circle" size={18} color={tokens.colors.blue} />
             ) : null}
           </TouchableOpacity>
           <View
@@ -283,7 +283,7 @@ export function CheckoutScreen({
               darkMode && styles.darkPaymentDisabled,
             ]}
           >
-            <Ionicons name="card-outline" size={18} color={colors.muted} />
+            <Ionicons name="card-outline" size={18} color={tokens.colors.muted} />
             <View style={styles.paymentTextWrap}>
               <Text style={[styles.paymentText, styles.mutedText]}>{t("food.onlinePayment")}</Text>
               <Text style={styles.unavailable}>{t("account.paymentUnavailable")}</Text>
@@ -363,7 +363,7 @@ export function CheckoutScreen({
             onPress={onRefreshQuote}
             style={styles.refreshQuote}
           >
-            <Ionicons name="refresh" size={17} color={colors.blue} />
+            <Ionicons name="refresh" size={17} color={tokens.colors.blue} />
             <Text style={styles.refreshText}>{t("food.refreshQuote")}</Text>
           </TouchableOpacity>
         ) : (
@@ -375,7 +375,7 @@ export function CheckoutScreen({
       <View
         style={[
           styles.footer,
-          { paddingBottom: Math.max(insets.bottom, Theme.spacing.md) },
+          { paddingBottom: Math.max(insets.bottom, tokens.spacing.md) },
         ]}
       >
         <View style={styles.footerTotal}>
@@ -391,11 +391,11 @@ export function CheckoutScreen({
           style={[styles.submitButton, (!canSubmit || placeOrderPress.busy) && styles.disabled]}
         >
           {placing ? (
-            <ActivityIndicator color={Theme.brand.white} />
+            <ActivityIndicator color={tokens.colors.onPrimary} />
           ) : (
             <>
               <Text style={styles.submitText}>{t("food.placeOrder")}</Text>
-              <Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />
+              <Ionicons name="arrow-forward" size={18} color={tokens.colors.onPrimary} />
             </>
           )}
         </TouchableOpacity>
@@ -423,24 +423,24 @@ function ReceiptRow({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { gap: Theme.spacing.md, padding: Theme.spacing.md, paddingBottom: 24 },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
+  content: { gap: tokens.spacing.md, padding: tokens.spacing.md, paddingBottom: 24 },
   summaryHeader: {
     minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   darkPanel: {
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   summaryIcon: {
     width: 38,
@@ -448,27 +448,27 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   summaryCopy: { flex: 1, gap: 4 },
   card: {
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
-  cardTitle: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
-  cardSubtitle: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  cardTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  cardSubtitle: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize, lineHeight: tokens.typography.bodySmall.lineHeight },
   summaryLines: {
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
     paddingBottom: 5,
   },
   lineRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  lineName: { flex: 1, color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
-  linePrice: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  lineName: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.bodySmall.fontSize, lineHeight: tokens.typography.bodySmall.lineHeight },
+  linePrice: { color: tokens.colors.text, fontSize: tokens.typography.bodySmall.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: 9 },
   sectionIcon: {
     width: 38,
@@ -476,7 +476,7 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 11,
-    backgroundColor: colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   optionRow: {
     flexDirection: "row",
@@ -485,37 +485,37 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     paddingTop: 2,
   },
   optionCopy: { flex: 1, gap: 3 },
-  optionTitle: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  optionTitle: { color: tokens.colors.text, fontSize: tokens.typography.bodySmall.fontSize, fontWeight: "600" },
   switchTrack: {
     width: 42,
     height: 25,
     justifyContent: "center",
     padding: 3,
     borderRadius: 13,
-    backgroundColor: colors.border,
+    backgroundColor: tokens.colors.border,
   },
-  switchTrackOn: { backgroundColor: colors.blue },
+  switchTrackOn: { backgroundColor: tokens.colors.blue },
   switchThumb: {
     width: 19,
     height: 19,
     borderRadius: 10,
-    backgroundColor: Theme.brand.white,
+    backgroundColor: tokens.colors.onPrimary,
   },
   switchThumbOn: { alignSelf: "flex-end" },
   allergyInput: {
     minHeight: 52,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
   },
   darkInput: {
-    backgroundColor: colors.background,
+    backgroundColor: tokens.colors.background,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   addressCard: {
     flexDirection: "row",
@@ -529,7 +529,7 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   mapPinBadge: {
     width: 27,
@@ -537,64 +537,64 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
   addressCopy: { flex: 1, gap: 4 },
-  addressTitle: { color: colors.text, fontSize: 11, fontWeight: "700" },
+  addressTitle: { color: tokens.colors.text, fontSize: 11, fontWeight: "700" },
   confirmRow: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     paddingHorizontal: 2,
   },
-  confirmText: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  paymentRow: { gap: Theme.spacing.sm },
+  confirmText: { color: tokens.colors.text, fontSize: tokens.typography.bodySmall.fontSize, fontWeight: "600" },
+  paymentRow: { gap: tokens.spacing.sm },
   paymentOption: {
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   darkPaymentOption: {
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   paymentSelected: {
     borderWidth: 1,
-    borderColor: colors.blue,
-    backgroundColor: colors.blueSoft,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blueSoft,
   },
   darkPaymentSelected: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.blue,
-    backgroundColor: colors.blueSoft,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blueSoft,
   },
   paymentDisabled: { opacity: 0.62 },
   darkPaymentDisabled: {
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
-  paymentText: { flex: 1, color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  paymentText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.bodySmall.fontSize, fontWeight: "600" },
   paymentTextWrap: { flex: 1, gap: 2 },
-  mutedText: { color: colors.muted },
-  unavailable: { color: colors.muted, fontSize: 9 },
+  mutedText: { color: tokens.colors.muted },
+  unavailable: { color: tokens.colors.muted, fontSize: 9 },
   receiptCard: {
     gap: 11,
     padding: 15,
     borderRadius: 18,
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   coinOption: {
     alignItems: "center",
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: tokens.colors.surface,
+    borderColor: tokens.colors.border,
     borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
@@ -603,31 +603,31 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   },
   coinCopy: { flex: 1, gap: 4, paddingRight: 12 },
   receiptRow: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
-  receiptLabel: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
-  receiptValue: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  receiptDivider: { height: 1, backgroundColor: colors.border },
-  totalText: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  receiptLabel: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize },
+  receiptValue: { color: tokens.colors.text, fontSize: tokens.typography.bodySmall.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  receiptDivider: { height: 1, backgroundColor: tokens.colors.border },
+  totalText: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   refreshQuote: { flexDirection: "row", alignItems: "center", gap: 7 },
-  refreshText: { color: colors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  refreshText: { color: tokens.colors.blue, fontSize: tokens.typography.bodySmall.fontSize, fontWeight: "600" },
   footer: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.md,
-    paddingTop: Theme.spacing.md,
+    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    backgroundColor: colors.background,
+    borderTopColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
   },
   footerTotal: { flex: 1, gap: 2 },
   footerLabel: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   footerAmount: {
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
@@ -638,9 +638,9 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 9,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blue,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  submitText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  submitText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   disabled: { opacity: 0.45 },
 });

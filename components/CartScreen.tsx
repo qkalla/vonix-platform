@@ -6,7 +6,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useRef, useState } from "react";
 import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { selectionHaptic } from "@/services/haptics";
@@ -37,8 +37,8 @@ export function CartScreen({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [addingItemId, setAddingItemId] = useState<string | null>(null);
   const selectedRecommendation = useRef<FoodMenuItem | null>(null);
   const addRecommendationPress = useLockedPress(() => {
@@ -94,7 +94,7 @@ export function CartScreen({
                   style={StyleSheet.absoluteFill}
                 />
               ) : (
-                <Ionicons name="restaurant-outline" size={22} color={colors.blue} />
+                <Ionicons name="restaurant-outline" size={22} color={tokens.colors.blue} />
               )}
             </View>
             <View style={styles.itemCopy}>
@@ -146,7 +146,7 @@ export function CartScreen({
                         style={StyleSheet.absoluteFill}
                       />
                     ) : (
-                      <Ionicons name="fast-food-outline" size={25} color={colors.blue} />
+                      <Ionicons name="fast-food-outline" size={25} color={tokens.colors.blue} />
                     )}
                     <TouchableOpacity
                       accessibilityLabel={`${t("food.addToCart")}: ${item.name}`}
@@ -158,7 +158,7 @@ export function CartScreen({
                       }}
                       style={styles.quickAdd}
                     >
-                      <Ionicons name="add" size={18} color={Theme.brand.white} />
+                      <Ionicons name="add" size={18} color={tokens.colors.onPrimary} />
                     </TouchableOpacity>
                   </View>
                   <Text numberOfLines={2} style={styles.recommendationName}>{item.name}</Text>
@@ -189,7 +189,7 @@ export function CartScreen({
           label={t("food.continueCheckout")}
           disabled={!lines.length || continuePress.busy}
           onPress={() => void continuePress.run()}
-          icon={<Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />}
+          icon={<Ionicons name="arrow-forward" size={18} color={tokens.colors.onPrimary} />}
           style={styles.continueButton}
           textStyle={styles.continueText}
         />
@@ -198,9 +198,9 @@ export function CartScreen({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { gap: Theme.spacing.md, padding: Theme.spacing.lg, paddingBottom: 28 },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
+  content: { gap: tokens.spacing.md, padding: tokens.spacing.lg, paddingBottom: 28 },
   titleRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -209,26 +209,26 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   },
   titleCopy: { gap: 4 },
   title: {
-    color: colors.text,
-    fontSize: Theme.typography.heading.fontSize,
-    lineHeight: Theme.typography.heading.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.screenTitle.fontSize,
+    lineHeight: tokens.typography.screenTitle.lineHeight,
     fontWeight: "700",
   },
-  subtotal: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  subtotal: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   cartCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   darkCartCard: {
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   thumbnail: {
     width: 76,
@@ -236,22 +236,22 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
   itemCopy: { flex: 1, gap: 4 },
-  itemName: { color: colors.text, fontSize: Theme.typography.body.fontSize, lineHeight: Theme.typography.body.lineHeight, fontWeight: "600" },
-  addons: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
-  itemPrice: { color: colors.blue, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  itemName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "600" },
+  addons: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize, lineHeight: tokens.typography.bodySmall.lineHeight },
+  itemPrice: { color: tokens.colors.blue, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   stepper: {
     justifyContent: "center",
   },
-  recommendationSection: { gap: Theme.spacing.md, marginTop: Theme.spacing.sm },
-  sectionHeading: { gap: Theme.spacing.xxs },
-  sectionTitle: { color: colors.text, fontSize: Theme.typography.heading.fontSize, fontWeight: "700" },
-  sectionHint: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
-  recommendationRow: { gap: Theme.spacing.sm, paddingRight: Theme.spacing.xxs },
-  recommendationCard: { width: 152, gap: Theme.spacing.xs },
+  recommendationSection: { gap: tokens.spacing.md, marginTop: tokens.spacing.sm },
+  sectionHeading: { gap: tokens.spacing.xxs },
+  sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.screenTitle.fontSize, fontWeight: "700" },
+  sectionHint: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize, lineHeight: tokens.typography.bodySmall.lineHeight },
+  recommendationRow: { gap: tokens.spacing.sm, paddingRight: tokens.spacing.xxs },
+  recommendationCard: { width: 152, gap: tokens.spacing.xs },
   recommendationImage: {
     position: "relative",
     width: 152,
@@ -259,43 +259,43 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
   quickAdd: {
     position: "absolute",
-    right: Theme.spacing.xs,
-    bottom: Theme.spacing.xs,
+    right: tokens.spacing.xs,
+    bottom: tokens.spacing.xs,
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blue,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  recommendationName: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight, fontWeight: "600" },
-  recommendationPrice: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontVariant: ["tabular-nums"] },
+  recommendationName: { color: tokens.colors.text, fontSize: tokens.typography.bodySmall.fontSize, lineHeight: tokens.typography.bodySmall.lineHeight, fontWeight: "600" },
+  recommendationPrice: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize, fontVariant: ["tabular-nums"] },
   footer: {
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.lg,
-    paddingTop: Theme.spacing.md,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingTop: tokens.spacing.md,
     paddingBottom: 12,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.background,
+    borderTopColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
   },
   footerSubtotal: { flexDirection: "row", justifyContent: "space-between" },
-  footerLabel: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
-  footerAmount: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  footerLabel: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize },
+  footerAmount: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   continueButton: {
     minHeight: 56,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blue,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
   footerLabelGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
   },
   itemCountBadge: {
     minWidth: 22,
@@ -303,14 +303,14 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 6,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.blue,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.blue,
   },
   itemCountText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  continueText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  continueText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
 });

@@ -5,7 +5,7 @@ import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-nat
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { OrderTrackingCard } from "@/components/OrderTrackingCard";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import {
@@ -29,8 +29,8 @@ export default function OrderTrackingScreen() {
   const router = useRouter();
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [order, setOrder] = useState<FoodOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +126,7 @@ export default function OrderTrackingScreen() {
   if (loading && !order) {
     return (
       <SafeAreaView style={styles.center} edges={["top", "bottom"]}>
-        <ActivityIndicator color={colors.blue} size="large" />
+        <ActivityIndicator color={tokens.colors.blue} size="large" />
       </SafeAreaView>
     );
   }
@@ -137,7 +137,7 @@ export default function OrderTrackingScreen() {
         <Ionicons
           name="receipt-outline"
           size={40}
-          color={colors.muted}
+          color={tokens.colors.muted}
         />
         <Text style={styles.errorText}>
           {error ?? t("food.orderTracking")}
@@ -171,32 +171,32 @@ export default function OrderTrackingScreen() {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.xl,
-    backgroundColor: colors.background,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.xl,
+    backgroundColor: tokens.colors.background,
   },
   errorText: {
-    color: colors.muted,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.label.fontSize,
     textAlign: "center",
   },
   backButton: {
     minHeight: 52,
-    marginTop: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.lg,
-    paddingVertical: Theme.spacing.sm,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.blue,
+    marginTop: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.blue,
   },
   backButtonText: {
-    color: Theme.brand.white,
+    color: tokens.colors.onPrimary,
     fontWeight: "600",
-    fontSize: Theme.typography.bodySmall.fontSize,
+    fontSize: tokens.typography.label.fontSize,
   },
 });

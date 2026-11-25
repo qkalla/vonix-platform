@@ -5,7 +5,7 @@ import React, { useCallback, useState } from "react";
 import { ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { MobilityArtwork } from "@/components/MobilityArtwork";
 import { useDispatch, useSelector } from "react-redux";
@@ -80,8 +80,8 @@ export default function Activity() {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const { state: connectionState, retry } = useConnectivity();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const booking = useSelector(selectBooking);
   const service = useSelector(selectService);
   const history = useSelector(selectTripHistory);
@@ -245,7 +245,7 @@ export default function Activity() {
               </View>
               {booking.driver ? (
                 <View style={styles.driverRow}>
-                  <Ionicons name="person-circle-outline" size={19} color={colors.muted} />
+                  <Ionicons name="person-circle-outline" size={19} color={tokens.colors.muted} />
                   <Text style={styles.driverText}>
                     {booking.driver.name} · {booking.driver.vehicle}
                     {booking.driver.rating === null
@@ -256,14 +256,14 @@ export default function Activity() {
               ) : null}
               <View style={styles.activeFooter}>
                 <Text style={styles.activeFooterText}>{t("activity.track")}</Text>
-                <Ionicons name="arrow-forward" size={17} color={colors.blue} />
+                <Ionicons name="arrow-forward" size={17} color={tokens.colors.blue} />
               </View>
             </TouchableOpacity>
           </Link>
         ) : (
           <View style={styles.emptyActive}>
             <View style={styles.emptyIcon}>
-              <Ionicons name="navigate-outline" size={23} color={colors.blue} />
+              <Ionicons name="navigate-outline" size={23} color={tokens.colors.blue} />
             </View>
             <Text style={styles.emptyTitle}>{t("activity.noTrips")}</Text>
             <Link href="/" asChild>
@@ -294,7 +294,7 @@ export default function Activity() {
                   <Ionicons
                     name={storeCategoryIcon(entry.storeCategory)}
                     size={24}
-                    color={colors.blue}
+                    color={tokens.colors.blue}
                   />
                 ) : (
                   <MobilityArtwork type={entry.service ?? "taxi"} size={27} />
@@ -344,7 +344,7 @@ export default function Activity() {
                   <Ionicons
                     name="document-text-outline"
                     size={15}
-                    color={colors.blue}
+                    color={tokens.colors.blue}
                   />
                   <Text style={styles.receiptActionText}>
                     {t("activity.shareReceipt")}
@@ -355,7 +355,7 @@ export default function Activity() {
           ))
         ) : (
           <View style={styles.emptyHistory}>
-            <Ionicons name="time-outline" size={19} color={colors.blue} />
+            <Ionicons name="time-outline" size={19} color={tokens.colors.blue} />
             <Text style={styles.emptyHistoryText}>
               {t("activity.completedList")}
             </Text>
@@ -369,67 +369,67 @@ export default function Activity() {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: Theme.spacing.lg, paddingTop: Theme.spacing.sm, paddingBottom: 112, gap: Theme.spacing.md },
-  header: { marginBottom: Theme.spacing.xs },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
+  content: { paddingHorizontal: tokens.spacing.lg, paddingTop: tokens.spacing.sm, paddingBottom: 112, gap: tokens.spacing.md },
+  header: { marginBottom: tokens.spacing.xs },
   eyebrow: {
-    color: colors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 1.1,
   },
   title: {
-    color: colors.text,
-    fontSize: Theme.typography.display.fontSize,
-    lineHeight: Theme.typography.display.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.screenTitle.fontSize,
+    lineHeight: tokens.typography.screenTitle.lineHeight,
     fontWeight: "700",
     marginTop: 5,
   },
   subtitle: {
-    color: colors.muted,
-    fontSize: Theme.typography.bodySmall.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.label.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
     marginTop: 5,
   },
   activeCard: {
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
-  activeHeading: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.sm },
+  activeHeading: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   serviceIcon: {
     width: 48,
     height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.blueSoft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.blueSoft,
   },
   activeTitleGroup: { flex: 1 },
-  activeService: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
-  activeStatus: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, marginTop: Theme.spacing.xxs },
+  activeService: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  activeStatus: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, marginTop: tokens.spacing.xxs },
   livePill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xxs,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.successSoft,
+    gap: tokens.spacing.xxs,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.successSoft,
   },
-  liveDot: { width: 8, height: 8, borderRadius: Theme.radii.pill, backgroundColor: colors.success },
-  liveText: { color: colors.success, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
+  liveDot: { width: 8, height: 8, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.success },
+  liveText: { color: tokens.colors.success, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
   driverRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    paddingTop: Theme.spacing.md,
+    gap: tokens.spacing.xs,
+    paddingTop: tokens.spacing.md,
   },
-  driverText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
+  driverText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
   activeFooter: {
     flexDirection: "row",
     alignItems: "center",
@@ -437,19 +437,19 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     paddingTop: 13,
     marginTop: 13,
     borderTopWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
-  activeFooterText: { color: colors.blue, fontSize: 12, fontWeight: "700" },
+  activeFooterText: { color: tokens.colors.blue, fontSize: 12, fontWeight: "700" },
   emptyActive: {
     padding: 16,
     flexDirection: "row",
     alignItems: "center",
     gap: 11,
-    borderRadius: Theme.radii.card,
+    borderRadius: tokens.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
   emptyIcon: {
     width: 42,
@@ -457,46 +457,46 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   emptyCopy: { flex: 1 },
-  emptyTitle: { color: colors.text, fontSize: 13, fontWeight: "700" },
-  emptyText: { color: colors.muted, fontSize: 11, lineHeight: 16, marginTop: 4 },
+  emptyTitle: { color: tokens.colors.text, fontSize: 13, fontWeight: "700" },
+  emptyText: { color: tokens.colors.muted, fontSize: 11, lineHeight: 16, marginTop: 4 },
   planButton: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blue,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  planButtonText: { color: Theme.brand.white, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  planButtonText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   historyHeading: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginTop: 8,
   },
-  sectionTitle: { color: colors.text, fontSize: Theme.typography.section.fontSize, fontWeight: "700" },
-  countText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
+  sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
+  countText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
   tripCard: {
     flexDirection: "row",
-    gap: Theme.spacing.sm,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
   tripIcon: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
   tripMain: { flex: 1 },
   tripTop: {
@@ -504,44 +504,44 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 5,
   },
-  tripService: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  tripService: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   tripStatus: {
-    color: colors.blue,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
     marginTop: 1,
   },
-  tripFare: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  tripLocation: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, marginTop: Theme.spacing.xxs },
-  tripDate: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, marginTop: Theme.spacing.xs },
+  tripFare: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  tripLocation: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, marginTop: tokens.spacing.xxs },
+  tripDate: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, marginTop: tokens.spacing.xs },
   receiptAction: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
     alignSelf: "flex-start",
     marginTop: 8,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.blueSoft,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  receiptActionText: { color: colors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  receiptActionText: { color: tokens.colors.blue, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   emptyHistory: {
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
     padding: 15,
-    borderRadius: Theme.radii.card,
+    borderRadius: tokens.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
-  emptyHistoryText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
+  emptyHistoryText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
   disclaimer: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.metadata.lineHeight,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.captionSmall.lineHeight,
     marginTop: 5,
   },
 });
