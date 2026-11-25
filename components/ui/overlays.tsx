@@ -4,7 +4,6 @@ import {
   Animated,
   KeyboardAvoidingView,
   Modal,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -13,6 +12,12 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import Animated, {
+  useAnimatedGestureHandler,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type DesignTokens } from "@/constants/tokens";
 import { useTokens } from "@/components/ui/useTokens";
@@ -37,54 +42,41 @@ export function BottomSheet({
   const tokens = useTokens();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createOverlayStyles(tokens), [tokens]);
-  const [dragY] = useState(() => new Animated.Value(0));
+  const dragY = useSharedValue(0);
   const { run: handleClose } = useLockedPress(onClose, 250);
+
+  const gesture = useAnimatedGestureHandler({
+    onStart: (_, context) => {
+      context.startY = dragY.value;
+    },
+    onActive: (event, context) => {
+      dragY.value = Math.max(0, context.startY + event.translationY);
+    },
+    onEnd: (event) => {
+      if (dragY.value > 80 || Math.abs(event.velocityY) > 650) {
+        dragY.value = withTiming(320, { duration: 160 }, () => {
+          onClose();
+        });
+      } else {
+        dragY.value = withSpring(0, {
+          damping: 18,
+          stiffness: 200,
+          mass: 1,
+        });
+      }
+    },
+  });
 
   useEffect(() => {
     if (visible) {
-      dragY.setValue(0);
+      dragY.value = 0;
     }
   }, [dragY, visible]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          gesture.dy > 4 && Math.abs(gesture.dy) >= Math.abs(gesture.dx),
-        onPanResponderMove: (_, gesture) => {
-          dragY.setValue(Math.max(0, gesture.dy));
-        },
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > 80 || gesture.vy > 0.65) {
-            Animated.timing(dragY, {
-              toValue: 320,
-              duration: 160,
-              useNativeDriver: true,
-            }).start(() => onClose());
-          } else {
-            Animated.spring(dragY, {
-              toValue: 0,
-              useNativeDriver: true,
-              bounciness: 0,
-            }).start();
-          }
-        },
-        onPanResponderTerminate: () => {
-          Animated.spring(dragY, {
-            toValue: 0,
-            useNativeDriver: true,
-            bounciness: 0,
-          }).start();
-        },
-      }),
-    [dragY, onClose],
-  );
 
   return (
     <Modal
       accessibilityViewIsModal
-      animationType="slide"
+      animationType="none"
       onRequestClose={onClose}
       transparent
       visible={visible}
@@ -108,7 +100,10 @@ export function BottomSheet({
             },
           ]}
         >
-          <View {...panResponder.panHandlers} style={styles.sheetDragArea}>
+          <View
+            {...Animated.createAnimatedGestureHandler(gesture) as unknown as Record<string, unknown>}
+            style={styles.sheetDragArea}
+          >
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <AppText variant="sectionTitle" weight="semibold" style={{ flex: 1 }}>
