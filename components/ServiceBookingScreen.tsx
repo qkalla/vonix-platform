@@ -35,7 +35,7 @@ import {
   type RideFareClass,
 } from "@/services/vonixApi";
 import { API_BASE_URL } from "@/config";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { ModalAtmosphere } from "@/components/ModalAtmosphere";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "@/store/store";
@@ -140,8 +140,8 @@ export function ServiceBookingScreen({
   const { darkMode } = useAppTheme();
   const { state: connectionState, retry } = useConnectivity();
   const uiDark = darkMode;
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const insets = useSafeAreaInsets();
   const [windowHeight] = useState(() => Dimensions.get("window").height);
   const [rideContentHeight, setRideContentHeight] = useState(0);
@@ -672,7 +672,7 @@ export function ServiceBookingScreen({
         style={[
           styles.backButton,
           uiDark && {
-            backgroundColor: colors.surface,
+            backgroundColor: tokens.colors.surface,
             borderWidth: 0,
             borderColor: "transparent",
           },
@@ -681,7 +681,7 @@ export function ServiceBookingScreen({
         <Ionicons
           name="arrow-back"
           size={20}
-          color={uiDark ? colors.text : colors.blue}
+          color={uiDark ? tokens.colors.text : tokens.colors.blue}
         />
       </TouchableOpacity>
       {isDeliveryBooking ? (
@@ -700,7 +700,7 @@ export function ServiceBookingScreen({
           <Ionicons
             name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
             size={18}
-            color={uiDark ? Theme.brand.white : colors.blue}
+            color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
           />
         </TouchableOpacity>
       ) : null}
@@ -761,7 +761,7 @@ export function ServiceBookingScreen({
               height: searchFocused ? undefined : activeSheetHeight,
               paddingTop: searchFocused ? insets.top + 6 : 0,
               paddingBottom: insets.bottom,
-              backgroundColor: colors.surface,
+              backgroundColor: tokens.colors.surface,
             },
             uiDark && styles.darkSheet,
           ]}
@@ -902,7 +902,7 @@ export function ServiceBookingScreen({
                 {origin?.description ?? t("booking.chooseStop")}
               </Text>
             </View>
-            <Ionicons name="search-outline" size={17} color={colors.muted} />
+            <Ionicons name="search-outline" size={17} color={tokens.colors.muted} />
           </TouchableOpacity>
           <View style={styles.routePointRow}>
             <TouchableOpacity
@@ -930,7 +930,7 @@ export function ServiceBookingScreen({
               style={styles.addStopIconButton}
               hitSlop={6}
             >
-              <Ionicons name="add" size={20} color={colors.blue} />
+              <Ionicons name="add" size={20} color={tokens.colors.blue} />
             </TouchableOpacity>
           </View>
           {stops.length ? (
@@ -951,7 +951,7 @@ export function ServiceBookingScreen({
         </View>
         {scheduledPickupAt ? (
           <View style={[styles.scheduledNotice, uiDark && { borderColor: "transparent" }]}>
-            <Ionicons name="calendar-outline" size={17} color={colors.blue} />
+            <Ionicons name="calendar-outline" size={17} color={tokens.colors.blue} />
             <Text style={styles.scheduledNoticeText}>
               {t("booking.scheduledFor")}{" "}
               {new Intl.DateTimeFormat(undefined, {
@@ -977,7 +977,7 @@ export function ServiceBookingScreen({
             <Ionicons
               name={prohibitedGoodsConfirmed ? "checkbox" : "square-outline"}
               size={22}
-              color={prohibitedGoodsConfirmed ? colors.blue : colors.muted}
+              color={prohibitedGoodsConfirmed ? tokens.colors.blue : tokens.colors.muted}
             />
             <View style={styles.prohibitedGoodsCopy}>
               <Text style={[styles.prohibitedGoodsTitle, uiDark && styles.prohibitedGoodsTextDark]}>
@@ -991,7 +991,7 @@ export function ServiceBookingScreen({
         ) : null}
         {!isRide && !deliveryOptionsContent ? (
           <View style={[styles.cargoType, uiDark && { borderColor: "transparent" }]}>
-            <Ionicons name="cube-outline" size={19} color={colors.blue} />
+            <Ionicons name="cube-outline" size={19} color={tokens.colors.blue} />
             <View style={styles.cargoCopy}>
               <Text style={styles.cargoTitle}>
                 {requestedService === "moped"
@@ -1032,7 +1032,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name="refresh-outline"
                   size={14}
-                  color={colors.blue}
+                  color={tokens.colors.blue}
                 />
                 <Text style={styles.retryText}>{t("booking.retry")}</Text>
               </TouchableOpacity>
@@ -1134,7 +1134,7 @@ export function ServiceBookingScreen({
               {
                 backgroundColor: uiDark
                   ? "rgba(10,10,10,0.96)"
-                  : Theme.brand.white,
+                  : tokens.colors.onPrimary,
               },
               uiDark && styles.darkConfirmFooter,
             ]}
@@ -1161,7 +1161,7 @@ export function ServiceBookingScreen({
               ]}
             >
               {booking.isSubmitting ? (
-                <ActivityIndicator color={colors.text} />
+                <ActivityIndicator color={tokens.colors.text} />
               ) : (
                 <>
                   <View style={styles.confirmCopy}>
@@ -1218,13 +1218,13 @@ export function ServiceBookingScreen({
               <Ionicons
                 name={paymentMethodIcons[paymentMethod]}
                 size={18}
-                color={uiDark ? Theme.brand.white : colors.blue}
+                color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
               />
               <Text
                 numberOfLines={1}
                 style={[
                   styles.paymentButtonText,
-                  uiDark && { color: Theme.brand.white },
+                  uiDark && { color: tokens.colors.onPrimary },
                 ]}
               >
                 {t(`payment.${paymentMethod}`)}
@@ -1251,7 +1251,7 @@ export function ServiceBookingScreen({
           <ModalAtmosphere />
           <View style={styles.upgradeCard}>
             <View style={styles.upgradeIcon}>
-              <Ionicons name="cube" size={25} color={Theme.brand.white} />
+              <Ionicons name="cube" size={25} color={tokens.colors.onPrimary} />
             </View>
             <Text style={[styles.upgradeTitle, uiDark && styles.prohibitedGoodsTextDark]}>
               {t("booking.cargoUpgradeTitle")}
@@ -1327,7 +1327,7 @@ export function ServiceBookingScreen({
           >
             <View style={styles.paymentSheetHandle} />
             <Text
-              style={[styles.paymentSheetTitle, uiDark && { color: Theme.brand.white }]}
+              style={[styles.paymentSheetTitle, uiDark && { color: tokens.colors.onPrimary }]}
             >
               {t("payment.selectMethod")}
             </Text>
@@ -1353,14 +1353,14 @@ export function ServiceBookingScreen({
                     name={paymentMethodIcons[method]}
                     size={20}
                     color={
-                      paymentMethod === method ? Theme.brand.white : colors.blue
+                      paymentMethod === method ? tokens.colors.onPrimary : tokens.colors.blue
                     }
                   />
                 </View>
                 <Text
                   style={[
                     styles.paymentOptionTitle,
-                    uiDark && { color: Theme.brand.white },
+                    uiDark && { color: tokens.colors.onPrimary },
                   ]}
                 >
                   {t(`payment.${method}`)}
@@ -1369,7 +1369,7 @@ export function ServiceBookingScreen({
                   <Ionicons
                     name="checkmark-circle"
                     size={22}
-                    color={colors.blue}
+                    color={tokens.colors.blue}
                   />
                 ) : null}
               </TouchableOpacity>
@@ -1383,8 +1383,8 @@ export function ServiceBookingScreen({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   overlay: {
     position: "absolute",
     top: 0,
@@ -1404,11 +1404,11 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     flex: 1,
     minHeight: 0,
     overflow: "hidden",
-    borderTopLeftRadius: Theme.radii.sheet,
-    borderTopRightRadius: Theme.radii.sheet,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   darkBookingScroll: {
     borderWidth: 0,
@@ -1422,11 +1422,11 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     zIndex: 10,
     minHeight: 0,
     overflow: "hidden",
-    borderTopLeftRadius: Theme.radii.sheet,
-    borderTopRightRadius: Theme.radii.sheet,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   darkSheet: {
     borderWidth: 0,
@@ -1445,28 +1445,28 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   activeSearch: {
     flex: 1,
     minHeight: 0,
-    paddingHorizontal: Theme.spacing.lg,
-    paddingTop: Theme.spacing.md,
-    paddingBottom: Theme.spacing.sm,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingTop: tokens.spacing.md,
+    paddingBottom: tokens.spacing.sm,
   },
   content: {
     flexGrow: 1,
-    paddingHorizontal: Theme.spacing.md,
-    paddingTop: Theme.spacing.xs,
-    paddingBottom: Theme.spacing.xs,
-    gap: Theme.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.xs,
+    paddingBottom: tokens.spacing.xs,
+    gap: tokens.spacing.sm,
     backgroundColor: "transparent",
   },
   compactRideContent: { flexGrow: 0 },
   confirmFooter: {
-    paddingHorizontal: Theme.spacing.md,
-    paddingTop: Theme.spacing.xs,
-    paddingBottom: Theme.spacing.sm,
-    borderBottomLeftRadius: Theme.radii.sheet,
-    borderBottomRightRadius: Theme.radii.sheet,
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.xs,
+    paddingBottom: tokens.spacing.sm,
+    borderBottomLeftRadius: tokens.radii.sheet,
+    borderBottomRightRadius: tokens.radii.sheet,
     borderWidth: 1,
     borderTopWidth: 0,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
     backgroundColor: "transparent",
   },
   darkConfirmFooter: {
@@ -1476,7 +1476,7 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   confirmRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   confirmMain: { flex: 7 },
   paymentButton: {
@@ -1484,18 +1484,18 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
     minHeight: 56,
-    paddingHorizontal: Theme.spacing.sm,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.soft,
+    paddingHorizontal: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.soft,
   },
   paymentButtonDark: {
-    backgroundColor: Theme.palette.dark.surface,
+    backgroundColor: tokens.colors.background,
   },
   paymentButtonText: {
-    color: colors.blue,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
   paymentOverlay: {
@@ -1504,16 +1504,16 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.55)",
   },
   paymentSheet: {
-    borderTopLeftRadius: Theme.radii.sheet,
-    borderTopRightRadius: Theme.radii.sheet,
-    backgroundColor: Theme.brand.white,
-    paddingHorizontal: Theme.spacing.lg,
-    paddingTop: Theme.spacing.md,
-    paddingBottom: Theme.spacing.xl,
-    gap: Theme.spacing.sm,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
+    backgroundColor: tokens.colors.onPrimary,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingTop: tokens.spacing.md,
+    paddingBottom: tokens.spacing.xl,
+    gap: tokens.spacing.sm,
   },
   paymentSheetDark: {
-    backgroundColor: Theme.palette.dark.surface,
+    backgroundColor: tokens.colors.background,
   },
   paymentSheetHandle: {
     alignSelf: "center",
@@ -1524,79 +1524,79 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     marginBottom: 6,
   },
   paymentSheetTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.title.fontSize,
-    lineHeight: Theme.typography.title.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
+    lineHeight: tokens.typography.cardTitle.lineHeight,
     fontWeight: "700",
     marginBottom: 4,
   },
   paymentOption: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.soft,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.soft,
   },
   paymentOptionDark: {
-    backgroundColor: Theme.palette.dark.surface,
+    backgroundColor: tokens.colors.background,
   },
   paymentOptionActive: {
     backgroundColor: "rgba(37,99,235,0.12)",
     borderWidth: 1.5,
-    borderColor: colors.blue,
+    borderColor: tokens.colors.blue,
   },
   paymentOptionIcon: {
     width: 44,
     height: 44,
-    borderRadius: Theme.radii.inner,
+    borderRadius: tokens.radii.inner,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(37,99,235,0.12)",
   },
   paymentOptionIconActive: {
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
   paymentOptionCopy: { flex: 1 },
   paymentOptionTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
   bookingHeading: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   searchHeading: { paddingHorizontal: 12, paddingTop: 4 },
   backButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   bookingTitle: {
     flex: 1,
-    color: colors.text,
+    color: tokens.colors.text,
     fontSize: 15,
     fontWeight: "700",
   },
   sheetSnapButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.soft,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.soft,
   },
   sheetSnapButtonDark: {
-    backgroundColor: Theme.palette.dark.surface,
+    backgroundColor: tokens.colors.background,
     borderWidth: 0,
   },
   sheetGrabberArea: {
@@ -1624,12 +1624,12 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     paddingTop: 2,
     borderRadius: 15,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   darkRouteCard: {
-    backgroundColor: Theme.palette.dark.surface,
+    backgroundColor: tokens.colors.background,
     borderWidth: 0,
     borderColor: "transparent",
     shadowColor: "#000000",
@@ -1643,22 +1643,22 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   },
   routePointFlex: { flex: 1, minWidth: 0 },
   addStopIconButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     backgroundColor: "rgba(37, 99, 235, 0.08)",
   },
   routePoint: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   routeRail: {
     width: 22,
-    height: Theme.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1666,17 +1666,17 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
     borderWidth: 2,
-    borderColor: colors.surface,
+    borderColor: tokens.colors.surface,
   },
   destinationDot: {
     width: 11,
     height: 11,
     borderRadius: 3,
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 2,
-    borderColor: colors.blue,
+    borderColor: tokens.colors.blue,
   },
   routeLine: {
     position: "absolute",
@@ -1685,7 +1685,7 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     width: 1,
     borderLeftWidth: 1,
     borderStyle: "dashed",
-    borderColor: colors.muted,
+    borderColor: tokens.colors.muted,
     opacity: 0.65,
   },
   stopNumber: {
@@ -1694,103 +1694,103 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 9,
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
-  stopNumberText: { color: Theme.brand.white, fontSize: 9, fontWeight: "700" },
+  stopNumberText: { color: tokens.colors.onPrimary, fontSize: 9, fontWeight: "700" },
   routePointCopy: { flex: 1, minWidth: 0, justifyContent: "center", gap: 1 },
   routePointLabel: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0.2,
     textTransform: "uppercase",
   },
-  routePointValue: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  routePointValue: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   removeStopButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
   routeActions: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
     marginTop: 0,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   addStopButton: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     paddingHorizontal: 1,
   },
-  addStopText: { color: colors.blue, fontSize: 10, fontWeight: "700" },
+  addStopText: { color: tokens.colors.blue, fontSize: 10, fontWeight: "700" },
   manageStopsButton: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     justifyContent: "center",
     paddingHorizontal: 3,
   },
   manageStopsText: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   cargoType: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   cargoCopy: { flex: 1, gap: 3 },
-  cargoTitle: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  cargoSubtitle: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight },
-  statusRow: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.sm, minHeight: Theme.touchTarget },
-  statusText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
-  offerRow: { gap: Theme.spacing.sm, paddingVertical: Theme.spacing.xs },
-  infoText: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  cargoTitle: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  cargoSubtitle: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.captionSmall.lineHeight },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, minHeight: tokens.sizes.touchTarget },
+  statusText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
+  offerRow: { gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xs },
+  infoText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
   scheduledNotice: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  scheduledNoticeText: { flex: 1, color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  errorText: { color: colors.danger, fontSize: Theme.typography.bodySmall.fontSize },
+  scheduledNoticeText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  errorText: { color: tokens.colors.danger, fontSize: tokens.typography.label.fontSize },
   routeError: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.sm,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.surface,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   retryButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xxs,
-    minHeight: Theme.touchTarget,
+    gap: tokens.spacing.xxs,
+    minHeight: tokens.sizes.touchTarget,
   },
   retryText: {
-    color: colors.blue,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
   confirm: {
@@ -1800,25 +1800,25 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.pill,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.pill,
     borderWidth: 0,
     borderColor: "transparent",
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
   confirmCopy: { flex: 1, gap: 2 },
   confirmCategory: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
   confirmDisabled: {
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  confirmText: { color: Theme.brand.white, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  confirmFare: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  confirmTextDisabled: { color: colors.muted },
+  confirmText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  confirmFare: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  confirmTextDisabled: { color: tokens.colors.muted },
   prohibitedGoodsCard: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -1826,21 +1826,21 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     padding: 12,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   prohibitedGoodsCardDark: {
-    backgroundColor: Theme.palette.dark.surface,
+    backgroundColor: tokens.colors.background,
     borderColor: "transparent",
   },
   prohibitedGoodsCopy: { flex: 1, gap: 4 },
   prohibitedGoodsTitle: {
-    color: colors.text,
+    color: tokens.colors.text,
     fontSize: 12,
     fontWeight: "700",
   },
   prohibitedGoodsDescription: {
-    color: colors.muted,
+    color: tokens.colors.muted,
     fontSize: 11,
     lineHeight: 16,
   },
@@ -1859,7 +1859,7 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     gap: 12,
     padding: 24,
     borderRadius: 24,
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
     borderColor: "rgba(59,130,246,0.3)",
     shadowColor: "#020617",
@@ -1874,16 +1874,16 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 18,
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
   upgradeTitle: {
-    color: colors.text,
+    color: tokens.colors.text,
     fontSize: 19,
     fontWeight: "700",
     textAlign: "center",
   },
   upgradeDescription: {
-    color: colors.muted,
+    color: tokens.colors.muted,
     fontSize: 13,
     lineHeight: 19,
     textAlign: "center",
@@ -1894,12 +1894,12 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
-  upgradePrimaryText: { color: Theme.brand.white, fontSize: 14, fontWeight: "700" },
+  upgradePrimaryText: { color: tokens.colors.onPrimary, fontSize: 14, fontWeight: "700" },
   upgradeSecondary: { paddingVertical: 8, paddingHorizontal: 14 },
   upgradeSecondaryText: {
-    color: colors.text,
+    color: tokens.colors.text,
     fontSize: 13,
     fontWeight: "700",
   },
