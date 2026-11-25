@@ -3,7 +3,7 @@ import { AppText as Text } from "@/components/ui";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { fetchVerificationStatus } from "@/services/biometrics";
 import {
   getPartnerAccessToken,
@@ -36,8 +36,8 @@ export function PartnerAccessGate({
 }) {
   const router = useRouter();
   const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(themeColors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const { state: connectionState } = useConnectivity();
   const [authorized, setAuthorized] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -205,7 +205,7 @@ export function PartnerAccessGate({
     <SafeAreaView style={styles.screen}>
       {checking ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={themeColors.blue} />
+          <ActivityIndicator size="large" color={tokens.colors.blue} />
           <Text style={styles.message}>Checking partner verification…</Text>
         </View>
       ) : error ? (
@@ -229,18 +229,18 @@ export function PartnerAccessGate({
   );
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: themeColors.background },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 14 },
-  title: { color: themeColors.text, fontSize: 19, fontWeight: "700", textAlign: "center" },
-  message: { color: themeColors.muted, fontSize: 13, lineHeight: 19, textAlign: "center" },
+  title: { color: tokens.colors.text, fontSize: 19, fontWeight: "700", textAlign: "center" },
+  message: { color: tokens.colors.muted, fontSize: 13, lineHeight: 19, textAlign: "center" },
   button: {
     minHeight: 46,
     paddingHorizontal: 24,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 15,
-    backgroundColor: themeColors.blue,
+    backgroundColor: tokens.colors.blue,
   },
-  buttonText: { color: Theme.brand.white, fontSize: 14, fontWeight: "700" },
+  buttonText: { color: tokens.colors.onPrimary, fontSize: 14, fontWeight: "700" },
 });

@@ -3,7 +3,7 @@ import { AppText as Text, BottomSheet } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import {
   APP_LANGUAGES,
@@ -36,8 +36,8 @@ const statusLabels: Record<PartnerProfileSnapshot["verificationStatus"], string>
 export function PartnerProfileMenuButton() {
   const router = useRouter();
   const { appearance, darkMode, setAppearance } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(themeColors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const { language, setLanguage, t } = useLanguage();
   const [profile, setProfile] = useState<PartnerProfileSnapshot | null>(null);
   const [visible, setVisible] = useState(false);
@@ -105,7 +105,7 @@ export function PartnerProfileMenuButton() {
         }}
         style={styles.iconButton}
       >
-        <Ionicons name="person-circle-outline" size={24} color={themeColors.text} />
+        <Ionicons name="person-circle-outline" size={24} color={tokens.colors.text} />
       </TouchableOpacity>
       <BottomSheet
         visible={visible}
@@ -117,7 +117,7 @@ export function PartnerProfileMenuButton() {
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.profileCard}>
-                <View style={[styles.avatar, { backgroundColor: Theme.brand.blue }]}>
+                <View style={[styles.avatar, { backgroundColor: tokens.colors.primary }]}>
                   <Text style={styles.avatarInitials}>
                     {(profile ? roleLabels[profile.role] : "Vonix")
                       .trim()
@@ -147,7 +147,7 @@ export function PartnerProfileMenuButton() {
                     <Ionicons
                       name={darkMode ? "moon-outline" : "sunny-outline"}
                       size={19}
-                      color={themeColors.blue}
+                      color={tokens.colors.blue}
                     />
                   </View>
                   <Text style={styles.settingLabel}>{t("account.darkMode")}</Text>
@@ -156,10 +156,10 @@ export function PartnerProfileMenuButton() {
                     onValueChange={(enabled) =>
                       void setAppearance(enabled ? "dark" : "light")
                     }
-                    thumbColor={Theme.brand.white}
+                    thumbColor={tokens.colors.onPrimary}
                     trackColor={{
-                      false: themeColors.border,
-                      true: themeColors.blue,
+                      false: tokens.colors.border,
+                      true: tokens.colors.blue,
                     }}
                     value={appearance === "dark"}
                   />
@@ -192,7 +192,7 @@ export function PartnerProfileMenuButton() {
                         <Ionicons
                           name="checkmark"
                           size={17}
-                          color={themeColors.blue}
+                          color={tokens.colors.blue}
                         />
                       ) : null}
                     </TouchableOpacity>
@@ -212,13 +212,13 @@ export function PartnerProfileMenuButton() {
                 style={styles.logoutButton}
               >
                 {loading ? (
-                  <ActivityIndicator color={themeColors.danger} />
+                  <ActivityIndicator color={tokens.colors.danger} />
                 ) : (
                   <>
                     <Ionicons
                       name="log-out-outline"
                       size={19}
-                      color={themeColors.danger}
+                      color={tokens.colors.danger}
                     />
                     <Text style={styles.logoutLabel}>{t("account.signOut")}</Text>
                   </>
@@ -230,16 +230,16 @@ export function PartnerProfileMenuButton() {
   );
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   iconButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
-    borderRadius: Theme.radii.button,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
+    borderRadius: tokens.radii.button,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: themeColors.border,
-    backgroundColor: themeColors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   scrim: {
     flex: 1,
@@ -248,113 +248,113 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   },
   sheet: {
     maxHeight: "88%",
-    borderTopLeftRadius: Theme.radii.sheet,
-    borderTopRightRadius: Theme.radii.sheet,
-    backgroundColor: themeColors.white,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
+    backgroundColor: tokens.colors.white,
     borderTopWidth: 1,
-    borderColor: themeColors.border,
+    borderColor: tokens.colors.border,
     shadowColor: "#020617",
     shadowOffset: { width: 0, height: -8 },
     shadowOpacity: 0.14,
     shadowRadius: 20,
     elevation: 18,
-    paddingTop: Theme.spacing.md,
+    paddingTop: tokens.spacing.md,
   },
   sheetHeader: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: Theme.spacing.screen,
-    paddingBottom: Theme.spacing.md,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingBottom: tokens.spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: themeColors.border,
+    borderBottomColor: tokens.colors.border,
   },
   headingCopy: { flex: 1, gap: 4 },
   eyebrow: {
-    color: themeColors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0.4,
   },
-  title: { color: themeColors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.screenTitle.fontSize, lineHeight: tokens.typography.screenTitle.lineHeight, fontWeight: "700" },
   closeButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
-    borderRadius: Theme.radii.button,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
+    borderRadius: tokens.radii.button,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: themeColors.background,
+    backgroundColor: tokens.colors.background,
   },
-  content: { padding: Theme.spacing.screen, paddingBottom: 40, gap: Theme.spacing.lg },
+  content: { padding: tokens.spacing.screen, paddingBottom: 40, gap: tokens.spacing.lg },
   profileCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: themeColors.background,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.background,
   },
   avatar: {
     width: 52,
     height: 52,
-    borderRadius: Theme.radii.inner,
+    borderRadius: tokens.radii.inner,
     borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
   },
-  avatarInitials: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "700" },
-  profileCopy: { flex: 1, gap: Theme.spacing.xxs },
-  profileTitle: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
-  detail: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize },
-  status: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  section: { gap: Theme.spacing.sm },
-  sectionTitle: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  avatarInitials: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  profileCopy: { flex: 1, gap: tokens.spacing.xxs },
+  profileTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  detail: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
+  status: { color: tokens.colors.blue, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  section: { gap: tokens.spacing.sm },
+  sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   settingRow: {
     minHeight: 64,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: themeColors.background,
+    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.background,
   },
   settingIcon: {
     width: 40,
     height: 40,
-    borderRadius: Theme.radii.inner,
+    borderRadius: tokens.radii.inner,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: themeColors.white,
+    backgroundColor: tokens.colors.white,
   },
-  settingLabel: { flex: 1, color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  languageList: { gap: Theme.spacing.xs },
+  settingLabel: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  languageList: { gap: tokens.spacing.xs },
   languageOption: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
-    backgroundColor: themeColors.background,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.background,
   },
   languageOptionSelected: {
     borderWidth: 1,
-    borderColor: themeColors.blue,
-    backgroundColor: themeColors.blueSoft,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  languageLabel: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
-  languageLabelSelected: { color: themeColors.blue, fontWeight: "700" },
-  error: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  languageLabel: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "500" },
+  languageLabelSelected: { color: tokens.colors.blue, fontWeight: "700" },
+  error: { color: tokens.colors.danger, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
   logoutButton: {
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.sm,
-    borderRadius: Theme.radii.button,
+    gap: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: themeColors.danger,
-    backgroundColor: themeColors.white,
+    borderColor: tokens.colors.danger,
+    backgroundColor: tokens.colors.white,
   },
-  logoutLabel: { color: themeColors.danger, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  logoutLabel: { color: tokens.colors.danger, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
 });

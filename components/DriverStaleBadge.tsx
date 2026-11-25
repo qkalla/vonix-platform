@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { useLanguage } from "@/services/language";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 
 /**
@@ -15,8 +15,8 @@ export function DriverStaleBadge({ dark = false }: { dark?: boolean }) {
   const { t } = useLanguage();
   const { darkMode: appDarkMode } = useAppTheme();
   const isDark = dark || appDarkMode;
-  const colors = isDark ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   return (
     <View
       accessibilityRole="alert"
@@ -36,7 +36,7 @@ export function DriverStaleBadge({ dark = false }: { dark?: boolean }) {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   badge: {
     flexDirection: "row",
     alignItems: "center",
@@ -46,9 +46,9 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
-  text: { color: colors.text, fontSize: 12, fontWeight: "700" },
+  text: { color: tokens.colors.text, fontSize: 12, fontWeight: "700" },
 });
