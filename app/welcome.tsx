@@ -5,7 +5,7 @@ import React, { useCallback } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { VonixLogo } from "@/components/VonixLogo";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
@@ -49,10 +49,10 @@ const AUTH_METHODS: Record<AuthMethodKey, AuthMethodConfig> = {
 export default function WelcomeScreen() {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const tokens = useTokens();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const styles = createStyles(colors);
+  const styles = createStyles(tokens);
 
   const handleMethodPress = useCallback(
     (method: AuthMethodKey) => {
@@ -118,7 +118,7 @@ export default function WelcomeScreen() {
                   style={styles.methodButton}
                 >
                   <View style={styles.methodIcon}>
-                    <Ionicons name={config.icon} size={24} color={colors.text} />
+                    <Ionicons name={config.icon} size={24} color={tokens.colors.text} />
                   </View>
                   <Text style={styles.methodLabel}>{t(config.labelKey)}</Text>
                 </Pressable>
@@ -146,7 +146,7 @@ export default function WelcomeScreen() {
                         <Ionicons
                           name={config.icon}
                           size={24}
-                          color={colors.textMuted}
+                          color={tokens.colors.textMuted}
                         />
                       </View>
                       <Text style={styles.methodLabelDisabled}>
@@ -184,9 +184,9 @@ export default function WelcomeScreen() {
   );
 }
 
-const createStyles = (colors: ThemePalette) =>
+const createStyles = (tokens: ReturnType<typeof useTokens>) =>
   StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: colors.background },
+    safeArea: { flex: 1, backgroundColor: tokens.colors.background },
     flex: { flex: 1 },
     content: {
       flexGrow: 1,
@@ -200,14 +200,14 @@ const createStyles = (colors: ThemePalette) =>
       marginBottom: 24,
     },
     title: {
-      color: colors.text,
+      color: tokens.colors.text,
       fontSize: 28,
       fontWeight: "600",
       letterSpacing: -0.5,
       textAlign: "center",
     },
     subtitle: {
-      color: colors.textMuted,
+      color: tokens.colors.textMuted,
       fontSize: 16,
       lineHeight: 23,
       marginTop: 8,
@@ -228,8 +228,8 @@ const createStyles = (colors: ThemePalette) =>
       paddingHorizontal: 20,
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surface,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
     },
     methodIcon: {
       width: 44,
@@ -237,10 +237,10 @@ const createStyles = (colors: ThemePalette) =>
       alignItems: "center",
       justifyContent: "center",
       borderRadius: 10,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: tokens.colors.primarySoft,
     },
     methodLabel: {
-      color: colors.text,
+      color: tokens.colors.text,
       fontSize: 16,
       fontWeight: "500",
     },
@@ -249,7 +249,7 @@ const createStyles = (colors: ThemePalette) =>
       marginBottom: 24,
     },
     comingSoonLabel: {
-      color: colors.textMuted,
+      color: tokens.colors.textMuted,
       fontSize: 13,
       fontWeight: "500",
       marginBottom: 12,
@@ -265,11 +265,11 @@ const createStyles = (colors: ThemePalette) =>
     },
     methodButtonDisabled: {
       opacity: 0.5,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceMuted,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surfaceMuted,
     },
     methodLabelDisabled: {
-      color: colors.textMuted,
+      color: tokens.colors.textMuted,
       fontSize: 16,
       fontWeight: "500",
     },
@@ -283,10 +283,10 @@ const createStyles = (colors: ThemePalette) =>
     divider: {
       flex: 1,
       height: 1,
-      backgroundColor: colors.divider,
+      backgroundColor: tokens.colors.divider,
     },
     dividerText: {
-      color: colors.textSubtle,
+      color: tokens.colors.textSubtle,
       fontSize: 13,
       fontWeight: "500",
       flexShrink: 0,
@@ -297,14 +297,14 @@ const createStyles = (colors: ThemePalette) =>
       marginTop: 8,
     },
     termsText: {
-      color: colors.textMuted,
+      color: tokens.colors.textMuted,
       fontSize: 13,
       lineHeight: 18,
       marginTop: 24,
       textAlign: "center",
     },
     termsLink: {
-      color: colors.primary,
+      color: tokens.colors.primary,
       fontWeight: "600",
     },
   });

@@ -10,7 +10,7 @@ import SearchBar, { type SearchTarget } from "@/components/SearchBar";
 import { VonixMap } from "@/components/map/VonixMap";
 import { CenterPin } from "@/components/map/CenterPin";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 import { useLanguage } from "@/services/language";
 import { reverseGeocode } from "@/services/locationSearch";
@@ -37,8 +37,8 @@ export default function LocationPickerScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const { t, language } = useLanguage();
   const dispatch = useDispatch<AppDispatch>();
   const { target: targetParam } = useLocalSearchParams<{ target?: string }>();
@@ -242,7 +242,7 @@ export default function LocationPickerScreen() {
             onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")}
             style={styles.backButton}
           >
-            <Ionicons name="arrow-back" size={20} color={colors.text} />
+            <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
           </TouchableOpacity>
           <View style={styles.headerCopy}>
             <Text style={styles.title}>{t("food.deliveryAddress")}</Text>
@@ -274,12 +274,12 @@ export default function LocationPickerScreen() {
             style={styles.locateButton}
           >
             {locating ? (
-              <ActivityIndicator size="small" color={colors.blue} />
+              <ActivityIndicator size="small" color={tokens.colors.blue} />
             ) : (
               <Ionicons
                 name="locate"
                 size={20}
-                color={colors.blue}
+                color={tokens.colors.blue}
               />
             )}
           </TouchableOpacity>
@@ -303,11 +303,11 @@ export default function LocationPickerScreen() {
                 <Ionicons
                   name="add-circle-outline"
                   size={16}
-                  color={colors.blue}
+                  color={tokens.colors.blue}
                 />
                 <Text
                   numberOfLines={1}
-                  style={[styles.savedChipText, { color: colors.blue }]}
+                  style={[styles.savedChipText, { color: tokens.colors.blue }]}
                 >
                   {t("account.addAddress")}
                 </Text>
@@ -322,7 +322,7 @@ export default function LocationPickerScreen() {
                   <Ionicons
                     name="bookmark"
                     size={14}
-                    color={colors.muted}
+                    color={tokens.colors.muted}
                   />
                   <View style={styles.savedChipCopy}>
                     <Text numberOfLines={1} style={styles.savedChipLabel}>
@@ -344,7 +344,7 @@ export default function LocationPickerScreen() {
                   <Ionicons
                     name="time-outline"
                     size={14}
-                    color={colors.muted}
+                    color={tokens.colors.muted}
                   />
                   <View style={styles.savedChipCopy}>
                     <Text numberOfLines={1} style={styles.savedChipLabel}>
@@ -361,9 +361,9 @@ export default function LocationPickerScreen() {
         ) : null}
         <View style={styles.pinHint}>
           {resolving ? (
-            <ActivityIndicator size="small" color={colors.blue} />
+            <ActivityIndicator size="small" color={tokens.colors.blue} />
           ) : (
-            <Ionicons name="location-outline" size={19} color={colors.blue} />
+            <Ionicons name="location-outline" size={19} color={tokens.colors.blue} />
           )}
           <Text numberOfLines={2} style={styles.pinText}>
             {resolving
@@ -378,7 +378,7 @@ export default function LocationPickerScreen() {
               accessibilityRole="button"
               onPress={() => setPin(null)}
             >
-              <Ionicons name="close-circle" size={20} color={colors.muted} />
+              <Ionicons name="close-circle" size={20} color={tokens.colors.muted} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -390,7 +390,7 @@ export default function LocationPickerScreen() {
               onPress={exitDragPin}
               style={styles.dragCancel}
             >
-              <Ionicons name="close" size={18} color={colors.text} />
+              <Ionicons name="close" size={18} color={tokens.colors.text} />
             </TouchableOpacity>
           ) : null}
           <TouchableOpacity
@@ -404,7 +404,7 @@ export default function LocationPickerScreen() {
             ]}
           >
             <Text style={styles.confirmText}>{t("locationPicker.confirm")}</Text>
-            <Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />
+            <Ionicons name="arrow-forward" size={18} color={tokens.colors.onPrimary} />
           </TouchableOpacity>
         </View>
       </View>
@@ -412,136 +412,136 @@ export default function LocationPickerScreen() {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   safeArea: { ...StyleSheet.absoluteFill, zIndex: 2 },
   topPanel: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    paddingTop: Theme.spacing.xs,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.xs,
   },
   backButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  headerCopy: { flex: 1, gap: Theme.spacing.xxs },
+  headerCopy: { flex: 1, gap: tokens.spacing.xxs },
   title: {
-    color: colors.text,
-    fontSize: Theme.typography.title.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
     fontWeight: "600",
   },
   searchRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    marginHorizontal: Theme.spacing.md,
-    marginTop: Theme.spacing.md,
+    gap: tokens.spacing.sm,
+    marginHorizontal: tokens.spacing.md,
+    marginTop: tokens.spacing.md,
   },
   searchCard: {
     flex: 1,
-    padding: Theme.spacing.xs,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
+    padding: tokens.spacing.xs,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   locateButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.card,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  savedSection: { gap: Theme.spacing.xs },
+  savedSection: { gap: tokens.spacing.xs },
   savedTitle: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     textTransform: "uppercase",
     letterSpacing: 0.6,
   },
-  savedRow: { gap: Theme.spacing.xs, paddingRight: Theme.spacing.xxs },
+  savedRow: { gap: tokens.spacing.xs, paddingRight: tokens.spacing.xxs },
   savedChip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
     maxWidth: 210,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
   },
-  savedChipCopy: { flexShrink: 1, gap: Theme.spacing.xxs },
+  savedChipCopy: { flexShrink: 1, gap: tokens.spacing.xxs },
   savedChipLabel: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   savedChipAddress: {
-    color: colors.muted,
+    color: tokens.colors.muted,
     fontSize: 10,
-    lineHeight: Theme.typography.metadata.lineHeight,
+    lineHeight: tokens.typography.captionSmall.lineHeight,
   },
-  savedChipText: { fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
+  savedChipText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
   bottomPanel: {
     position: "absolute",
     zIndex: 2,
-    left: Theme.spacing.md,
-    right: Theme.spacing.md,
+    left: tokens.spacing.md,
+    right: tokens.spacing.md,
     bottom: 0,
-    gap: Theme.spacing.sm,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.sheet,
-    backgroundColor: colors.surface,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.sheet,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
-  pinHint: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.sm },
+  pinHint: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   pinText: {
     flex: 1,
-    color: colors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
   },
-  confirmRow: { flexDirection: "row", gap: Theme.spacing.sm, alignItems: "center" },
+  confirmRow: { flexDirection: "row", gap: tokens.spacing.sm, alignItems: "center" },
   dragCancel: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.card,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   confirmButton: {
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.sm,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blue,
+    gap: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
   confirmButtonFlex: { flex: 1 },
   confirmText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
   disabled: { opacity: 0.45 },

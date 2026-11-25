@@ -8,7 +8,7 @@ import MapContent from "@/components/MapContent";
 import NavigateCard from "@/components/NavigateCard";
 import { CenterPin } from "@/components/map/CenterPin";
 import { InteractiveSheet } from "@/components/InteractiveSheet";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useMapPinpoint } from "@/hooks/useMapPinpoint";
 import {
@@ -29,8 +29,8 @@ import { useAppTheme } from "@/services/theme";
 export default function MapScreen() {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const booking = useSelector(selectBooking);
@@ -145,7 +145,7 @@ export default function MapScreen() {
             onPress={() => router.replace("/(tabs)")}
             style={styles.backButton}
           >
-            <Ionicons name="arrow-back" size={22} color={Theme.brand.white} />
+            <Ionicons name="arrow-back" size={22} color={tokens.colors.onPrimary} />
           </TouchableOpacity>
           <View style={styles.trackingTitle}>
             <Text numberOfLines={1} style={styles.trackingStatus}>
@@ -167,7 +167,7 @@ export default function MapScreen() {
             }
             style={styles.backButton}
           >
-            <Ionicons name="arrow-back" size={22} color={Theme.brand.white} />
+            <Ionicons name="arrow-back" size={22} color={tokens.colors.onPrimary} />
           </TouchableOpacity>
         </View>
       )}
@@ -215,43 +215,43 @@ export default function MapScreen() {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: tokens.colors.background,
   },
   trackingHeader: {
     position: "absolute",
-    left: Theme.spacing.screen,
-    right: Theme.spacing.screen,
+    left: tokens.spacing.screen,
+    right: tokens.spacing.screen,
     zIndex: 2,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
+    gap: tokens.spacing.md,
   },
   backButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.pill,
+    borderRadius: tokens.radii.pill,
     backgroundColor: "rgba(10, 10, 10, 0.88)",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.18)",
   },
   trackingTitle: {
     flex: 1,
-    gap: Theme.spacing.xxs,
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.sm,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.xxs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.card,
     backgroundColor: "rgba(10, 10, 10, 0.88)",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.18)",
   },
   trackingStatus: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   activeStatusFloat: {
@@ -259,9 +259,9 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     left: "4%",
     right: "4%",
     zIndex: 3,
-    borderRadius: Theme.radii.sheet,
-    backgroundColor: colors.surface,
-    shadowColor: Theme.brand.ink,
+    borderRadius: tokens.radii.sheet,
+    backgroundColor: tokens.colors.surface,
+    shadowColor: tokens.colors.shadow,
     shadowOffset: { width: 0, height: 9 },
     shadowOpacity: 0.16,
     shadowRadius: 24,

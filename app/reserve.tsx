@@ -7,7 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { MetallicFrame } from "@/components/MetallicFrame";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
@@ -34,8 +34,8 @@ export default function ReserveScreen() {
   const router = useRouter();
   const { t, language } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const now = useMemo(() => new Date(), []);
   const dates = useMemo(
     () =>
@@ -143,7 +143,7 @@ export default function ReserveScreen() {
         </View>
 
         <View style={styles.notice}>
-          <Ionicons name="information-circle-outline" size={18} color={colors.blue} />
+          <Ionicons name="information-circle-outline" size={18} color={tokens.colors.blue} />
           <Text style={styles.note}>{t("reserve.serverNotice")}</Text>
         </View>
         <TouchableOpacity
@@ -154,107 +154,107 @@ export default function ReserveScreen() {
         >
           <MetallicFrame radius={28} />
           <Text style={styles.confirmText}>{t("reserve.continue")}</Text>
-          <Ionicons name="arrow-forward" size={18} color={colors.text} />
+          <Ionicons name="arrow-forward" size={18} color={tokens.colors.text} />
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   content: {
-    gap: Theme.spacing.lg,
-    padding: Theme.spacing.screen,
-    paddingBottom: Theme.spacing.xl,
+    gap: tokens.spacing.lg,
+    padding: tokens.spacing.screen,
+    paddingBottom: tokens.spacing.xl,
   },
-  section: { gap: Theme.spacing.md },
+  section: { gap: tokens.spacing.md },
   sectionTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.title.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
     fontWeight: "600",
   },
-  dateRow: { gap: Theme.spacing.sm, paddingVertical: Theme.spacing.xxs },
+  dateRow: { gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs },
   dateOption: {
     width: 72,
     minHeight: 100,
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.xxs,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.xxs,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   dateWeekday: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   dateNumber: {
-    color: colors.text,
-    fontSize: Theme.typography.section.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   dateMonth: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
   },
-  optionActive: { backgroundColor: colors.blueSoft, borderColor: colors.blue },
-  activeText: { color: colors.text },
+  optionActive: { backgroundColor: tokens.colors.blueSoft, borderColor: tokens.colors.blue },
+  activeText: { color: tokens.colors.text },
   timeGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
   },
   timeOption: {
     width: "22%",
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   timeText: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
   notice: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: Theme.spacing.sm,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.white,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.white,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   note: {
     flex: 1,
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.label.lineHeight,
   },
   confirm: {
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
     borderWidth: 0,
     borderColor: "transparent",
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
     overflow: "hidden",
   },
   confirmText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
   disabled: { opacity: 0.45 },
