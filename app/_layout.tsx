@@ -14,7 +14,7 @@ import Layout from "@/components/Layout";
 import { AnimatedSplash } from "@/components/AnimatedSplash";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
-import { ConnectivityBanner } from "@/services/connectivity";
+import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
 import { View } from "react-native";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
@@ -120,7 +120,7 @@ function ThemedNavigation() {
   return (
     <ThemeProvider value={navigationTheme}>
       <View style={{ flex: 1 }}>
-        <ConnectivityBanner />
+        <ConnectionRecoveryBanner />
         <Stack
           screenOptions={{
             headerShown: false,
