@@ -1,5 +1,9 @@
 import { AppText as Text } from "@/components/ui";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import {
+  useTokens,
+  type ColorTokens,
+  type DesignTokens,
+} from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import React, { useEffect, useState } from "react";
@@ -24,14 +28,13 @@ function SkeletonBlock({
   style,
 }: {
   opacity: Animated.AnimatedInterpolation<number> | Animated.Value;
-  colors: ThemePalette;
+  colors: ColorTokens;
   style?: StyleProp<ViewStyle>;
 }) {
   return (
     <Animated.View
       style={[
-        styles.skeletonBlock,
-        { backgroundColor: colors.soft, opacity },
+        { backgroundColor: colors.soft, opacity, borderRadius: 9999 },
         style,
       ]}
     />
@@ -45,7 +48,8 @@ export function ServiceLoadingState({
 }: Props) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [opacity] = useState(() => new Animated.Value(0.55));
 
   useEffect(() => {
@@ -81,13 +85,13 @@ export function ServiceLoadingState({
           style={[
             styles.offlineNotice,
             {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
+              backgroundColor: tokens.colors.surface,
+              borderColor: tokens.colors.border,
             },
           ]}
         >
-          <View style={[styles.offlineDot, { backgroundColor: colors.blue }]} />
-          <Text style={[styles.offlineText, { color: colors.text }]}>
+          <View style={[styles.offlineDot, { backgroundColor: tokens.colors.blue }]} />
+          <Text style={[styles.offlineText, { color: tokens.colors.text }]}>
             {t("connectivity.offline")}
           </Text>
           {onRetry ? (
@@ -96,7 +100,7 @@ export function ServiceLoadingState({
               onPress={onRetry}
               style={styles.retry}
             >
-              <Text style={[styles.retryText, { color: colors.blue }]}>
+              <Text style={[styles.retryText, { color: tokens.colors.blue }]}>
                 {t("connectivity.retry")}
               </Text>
             </TouchableOpacity>
@@ -108,24 +112,24 @@ export function ServiceLoadingState({
           styles.skeletonCard,
           compact && styles.compactCard,
           {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
+            backgroundColor: tokens.colors.surface,
+            borderColor: tokens.colors.border,
           },
         ]}
       >
         {compact ? (
           <>
-            <SkeletonBlock opacity={opacity} colors={colors} style={styles.shortLine} />
-            <SkeletonBlock opacity={opacity} colors={colors} style={styles.longLine} />
+            <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.shortLine} />
+            <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.longLine} />
           </>
         ) : (
           <>
-            <SkeletonBlock opacity={opacity} colors={colors} style={styles.hero} />
-            <SkeletonBlock opacity={opacity} colors={colors} style={styles.titleLine} />
-            <SkeletonBlock opacity={opacity} colors={colors} style={styles.subtitleLine} />
+            <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.hero} />
+            <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.titleLine} />
+            <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.subtitleLine} />
             <View style={styles.footerRow}>
-              <SkeletonBlock opacity={opacity} colors={colors} style={styles.badge} />
-              <SkeletonBlock opacity={opacity} colors={colors} style={styles.badge} />
+              <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.badge} />
+              <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.badge} />
             </View>
           </>
         )}
@@ -136,26 +140,26 @@ export function ServiceLoadingState({
             style={[
               styles.skeletonCard,
               styles.secondaryCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.border },
             ]}
           >
-            <SkeletonBlock opacity={opacity} colors={colors} style={styles.rowIcon} />
+            <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.rowIcon} />
             <View style={styles.rowCopy}>
-              <SkeletonBlock opacity={opacity} colors={colors} style={styles.titleLine} />
-              <SkeletonBlock opacity={opacity} colors={colors} style={styles.subtitleLine} />
+              <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.titleLine} />
+              <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.subtitleLine} />
             </View>
           </View>
           <View
             style={[
               styles.skeletonCard,
               styles.secondaryCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.border },
             ]}
           >
-            <SkeletonBlock opacity={opacity} colors={colors} style={styles.rowIcon} />
+            <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.rowIcon} />
             <View style={styles.rowCopy}>
-              <SkeletonBlock opacity={opacity} colors={colors} style={styles.titleLine} />
-              <SkeletonBlock opacity={opacity} colors={colors} style={styles.subtitleLine} />
+              <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.titleLine} />
+              <SkeletonBlock opacity={opacity} colors={tokens.colors} style={styles.subtitleLine} />
             </View>
           </View>
         </>
@@ -164,47 +168,47 @@ export function ServiceLoadingState({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { gap: Theme.spacing.sm, width: "100%" },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  container: { gap: tokens.spacing.sm, width: "100%" },
   offlineNotice: {
     minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.sm,
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Theme.radii.input,
+    borderRadius: tokens.radii.input,
   },
   offlineDot: { width: 8, height: 8, borderRadius: 4 },
   offlineText: {
     flex: 1,
-    fontSize: Theme.typography.metadata.fontSize,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
-  retry: { minHeight: Theme.touchTarget, justifyContent: "center" },
-  retryText: { fontSize: Theme.typography.metadata.fontSize, fontWeight: "700" },
+  retry: { minHeight: tokens.sizes.touchTarget, justifyContent: "center" },
+  retryText: { fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   skeletonCard: {
-    gap: Theme.spacing.sm,
-    padding: Theme.spacing.md,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Theme.radii.card,
+    borderRadius: tokens.radii.card,
     overflow: "hidden",
   },
-  compactCard: { minHeight: 44, justifyContent: "center", gap: Theme.spacing.xs },
+  compactCard: { minHeight: 44, justifyContent: "center", gap: tokens.spacing.xs },
   secondaryCard: {
     minHeight: 84,
     flexDirection: "row",
     alignItems: "center",
   },
-  skeletonBlock: { borderRadius: Theme.radii.pill },
-  hero: { width: "100%", height: 112, borderRadius: Theme.radii.inner },
+  skeletonBlock: { borderRadius: tokens.radii.pill },
+  hero: { width: "100%", height: 112, borderRadius: tokens.radii.inner },
   titleLine: { width: "64%", height: 14 },
   subtitleLine: { width: "42%", height: 10 },
   shortLine: { width: "38%", height: 10 },
   longLine: { width: "72%", height: 13 },
   footerRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 2 },
-  badge: { width: 74, height: 21, borderRadius: Theme.radii.pill },
-  rowIcon: { width: 44, height: 44, borderRadius: Theme.radii.inner },
-  rowCopy: { flex: 1, gap: Theme.spacing.xs },
+  badge: { width: 74, height: 21, borderRadius: tokens.radii.pill },
+  rowIcon: { width: 44, height: 44, borderRadius: tokens.radii.inner },
+  rowCopy: { flex: 1, gap: tokens.spacing.xs },
 });

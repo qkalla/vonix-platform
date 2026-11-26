@@ -8,7 +8,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import type { AvailableVehicleOption } from "@/services/vonixApi";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import type { ServiceType } from "@/type";
 import { MobilityArtwork } from "@/components/MobilityArtwork";
 import {
@@ -72,12 +72,12 @@ export function VehicleOptionCard({
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
   const isDark = forceDark || darkMode;
-  const colors = isDark ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
-  const foreground = colors.text;
-  const muted = colors.muted;
-  const surface = colors.surface;
-  const softSurface = colors.soft;
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
+  const foreground = tokens.colors.text;
+  const muted = tokens.colors.muted;
+  const surface = tokens.colors.surface;
+  const softSurface = tokens.colors.soft;
   const [photoUnavailable, setPhotoUnavailable] = useState(false);
   const [vehiclePhotoUnavailable, setVehiclePhotoUnavailable] = useState(false);
   const rideVehicleType: RideVehicleType | undefined =
@@ -155,7 +155,7 @@ export function VehicleOptionCard({
             <Ionicons
               name="checkmark-circle"
               size={15}
-              color={colors.blue}
+              color={tokens.colors.blue}
             />
           ) : null}
           </View>
@@ -246,7 +246,7 @@ export function VehicleOptionCard({
             {option.driverName}
           </Text>
           <View style={styles.ratingLine}>
-            <Ionicons name="star" size={12} color={colors.blue} />
+            <Ionicons name="star" size={12} color={tokens.colors.blue} />
             <Text style={[styles.rating, isDark && { color: muted }]}>
               {option.smoothRidePercent}% {t("vehicle.smoothRide")}
             </Text>
@@ -297,12 +297,12 @@ export function VehicleOptionCard({
         }}
         style={[
           styles.bookButton,
-          isDark && { backgroundColor: colors.blue },
+          isDark && { backgroundColor: tokens.colors.blue },
           selected && styles.selectedButton,
           disabled && styles.disabled,
         ]}
       >
-        <Text style={[styles.bookText, isDark && { color: Theme.brand.white }]}>
+        <Text style={[styles.bookText, isDark && { color: tokens.colors.onPrimary }]}>
           {selected ? t("vehicle.selected") : t("vehicle.select")}
         </Text>
       </TouchableOpacity>
@@ -311,15 +311,15 @@ export function VehicleOptionCard({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   card: {
     width: 236,
     padding: 12,
-    borderRadius: Theme.radii.card,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
   compactCard: {
     position: "relative",
@@ -333,18 +333,18 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     gap: 0,
   },
   compactCardSelected: {
-    borderColor: colors.blue,
+    borderColor: tokens.colors.blue,
     borderWidth: 1.5,
-    backgroundColor: colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   compactSelectedGradient: {
     ...StyleSheet.absoluteFill,
     borderRadius: 24,
   },
   cardSelected: {
-    borderColor: colors.blue,
+    borderColor: tokens.colors.blue,
     borderWidth: 1.5,
-    shadowColor: colors.blue,
+    shadowColor: tokens.colors.blue,
     shadowOpacity: 0.18,
     shadowRadius: 14,
     elevation: 5,
@@ -363,24 +363,24 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     height: 42,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
   compactVehicleImage: { width: 40, height: 38 },
   compactDetails: { flex: 1, minWidth: 0, gap: 2 },
-  compactName: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  compactDriver: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize },
+  compactName: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  compactDriver: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
   compactEtaBadge: {
     alignSelf: "flex-start",
-    paddingHorizontal: Theme.spacing.xs,
+    paddingHorizontal: tokens.spacing.xs,
     paddingVertical: 3,
-    borderRadius: Theme.radii.small,
-    backgroundColor: colors.blueSoft,
+    borderRadius: tokens.radii.small,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  compactEta: { color: colors.blue, fontSize: Theme.typography.metadata.fontSize, fontWeight: "500" },
+  compactEta: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "500" },
   compactFare: {
-    color: colors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
     maxWidth: 72,
   },
@@ -390,19 +390,19 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     justifyContent: "space-between",
   },
   compactRating: { flexDirection: "row", alignItems: "center", gap: 4 },
-  compactRatingText: { color: colors.muted, fontSize: 9 },
+  compactRatingText: { color: tokens.colors.muted, fontSize: 9 },
   compactSelect: {
-    color: colors.blue,
+    color: tokens.colors.blue,
     fontSize: 10,
     fontWeight: "700",
   },
-  compactSelectActive: { color: colors.text },
+  compactSelectActive: { color: tokens.colors.text },
   vehiclePhoto: {
     width: "100%",
     height: 124,
-    marginBottom: Theme.spacing.sm,
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.soft,
+    marginBottom: tokens.spacing.sm,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
   compactVehiclePhoto: { height: 104, marginBottom: 8 },
   vehicleVisual: {
@@ -413,37 +413,37 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 12,
     borderRadius: 14,
-    backgroundColor: colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
   compactVehicleVisual: { height: 66, marginBottom: 8 },
   vehicleVisualLabel: {
     flex: 1,
-    color: colors.text,
+    color: tokens.colors.text,
     fontSize: 12,
     fontWeight: "700",
   },
   vehicleIllustration: { width: 78, height: 72 },
   header: { flexDirection: "row", alignItems: "center", gap: 10 },
-  photo: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.soft },
+  photo: { width: 44, height: 44, borderRadius: 22, backgroundColor: tokens.colors.soft },
   photoFallback: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
-    backgroundColor: colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
   driver: { flex: 1 },
-  name: { color: colors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  name: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   ratingLine: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
-  rating: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize, fontWeight: "500" },
+  rating: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "500" },
   farePill: {
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.soft,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
-  fare: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  fare: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   details: {
     flexDirection: "row",
     alignItems: "center",
@@ -453,17 +453,17 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     marginBottom: 12,
   },
   vehicle: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
-  vehicleName: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
+  vehicleName: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "500" },
   eta: { flexDirection: "row", alignItems: "center", gap: 5 },
-  etaText: { color: colors.muted, fontSize: Theme.typography.metadata.fontSize },
+  etaText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
   bookButton: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
-    backgroundColor: Theme.brand.blue,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  selectedButton: { backgroundColor: colors.blue },
+  selectedButton: { backgroundColor: tokens.colors.blue },
   disabled: { opacity: 0.55 },
-  bookText: { color: Theme.brand.white, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  bookText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
 });

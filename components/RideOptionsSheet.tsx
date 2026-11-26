@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import type { RideOptions } from "@/type";
 import { useLanguage } from "@/services/language";
 import { PhoneNumberInput } from "@/components/PhoneNumberInput";
@@ -28,8 +28,8 @@ export function RideOptionsSheet({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [showPassenger, setShowPassenger] = useState(value.bookForSomeoneElse);
 
   const toggle = (key: "childSeat" | "petTransport" | "bookForSomeoneElse") => {
@@ -73,7 +73,7 @@ export function RideOptionsSheet({
       style={styles.option}
     >
       <View style={styles.optionIcon}>
-        <Ionicons name={icon} size={20} color={colors.blue} />
+        <Ionicons name={icon} size={20} color={tokens.colors.blue} />
       </View>
       <View style={styles.optionCopy}>
         <Text style={styles.optionTitle}>{title}</Text>
@@ -82,7 +82,7 @@ export function RideOptionsSheet({
       <Ionicons
         name={selected ? "checkmark-circle" : "ellipse-outline"}
         size={21}
-        color={selected ? colors.blue : colors.muted}
+        color={selected ? tokens.colors.blue : tokens.colors.muted}
       />
     </TouchableOpacity>
   );
@@ -101,14 +101,14 @@ export function RideOptionsSheet({
         >
           <View style={styles.header}>
             <Text style={styles.title}>{t("rideOptions.title")}</Text>
-            <TouchableOpacity
-              accessibilityLabel={t("nav.close")}
-              accessibilityRole="button"
-              onPress={onClose}
-              style={styles.close}
-            >
-              <Ionicons name="close" size={21} color={colors.text} />
-            </TouchableOpacity>
+<TouchableOpacity
+            accessibilityLabel={t("nav.close")}
+            accessibilityRole="button"
+            onPress={onClose}
+            style={styles.close}
+          >
+            <Ionicons name="close" size={21} color={tokens.colors.text} />
+          </TouchableOpacity>
           </View>
           <ScrollView
             contentContainerStyle={styles.content}
@@ -148,7 +148,7 @@ export function RideOptionsSheet({
                     onChange({ ...value, passengerName })
                   }
                   placeholder={t("rideOptions.passengerName")}
-                  placeholderTextColor={colors.muted}
+                  placeholderTextColor={tokens.colors.muted}
                   style={styles.input}
                   value={value.passengerName}
                 />
@@ -158,7 +158,7 @@ export function RideOptionsSheet({
                     onChange({ ...value, passengerPhone })
                   }
                   placeholder="+374 XXXXXXXXX"
-                  placeholderTextColor={colors.muted}
+                  placeholderTextColor={tokens.colors.muted}
                   style={styles.input}
                   value={value.passengerPhone ?? ""}
                 />
@@ -177,7 +177,7 @@ export function RideOptionsSheet({
                   onChange({ ...value, driverInstructions })
                 }
                 placeholder={t("rideOptions.instructionsHint")}
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={tokens.colors.muted}
                 style={[styles.input, styles.multiline]}
                 value={value.driverInstructions}
               />
@@ -213,10 +213,10 @@ export function RideOptionsSheet({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: tokens.colors.background,
     borderTopWidth: 1,
     borderColor: "rgba(59,130,246,0.28)",
   },
@@ -225,73 +225,71 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: Theme.spacing.screen,
-    paddingVertical: Theme.spacing.md,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingVertical: tokens.spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
-  title: { color: colors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
   close: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.surface,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.surface,
   },
-  content: { gap: Theme.spacing.md, padding: Theme.spacing.lg, paddingBottom: Theme.spacing.xl },
+  content: { gap: tokens.spacing.md, padding: tokens.spacing.lg, paddingBottom: tokens.spacing.xl },
   section: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
-    letterSpacing: 0.4,
-    marginTop: Theme.spacing.sm,
-    textTransform: "uppercase",
+    marginTop: tokens.spacing.sm,
   },
   option: {
     minHeight: 80,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   optionIcon: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.blueSoft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  optionCopy: { flex: 1, gap: Theme.spacing.xxs },
-  optionTitle: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  optionDescription: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize },
-  passengerFields: { gap: Theme.spacing.sm, marginTop: -Theme.spacing.xxs },
-  field: { gap: Theme.spacing.xs },
-  fieldLabel: { color: colors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  optionCopy: { flex: 1, gap: tokens.spacing.xs },
+  optionTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  optionDescription: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
+  passengerFields: { gap: tokens.spacing.sm, marginTop: -tokens.spacing.xs },
+  field: { gap: tokens.spacing.xs },
+  fieldLabel: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   input: {
     minHeight: 52,
-    paddingHorizontal: Theme.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    borderColor: tokens.colors.border,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.surface,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
   },
   multiline: { minHeight: 80, paddingTop: 12, textAlignVertical: "top" },
   done: {
     minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
-    marginHorizontal: Theme.spacing.lg,
-    marginBottom: Theme.spacing.sm,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blue,
+    marginHorizontal: tokens.spacing.lg,
+    marginBottom: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  doneText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  doneText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
 });

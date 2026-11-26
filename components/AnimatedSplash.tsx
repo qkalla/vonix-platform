@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Animated, Easing, StyleSheet, View } from "react-native";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 
 export function AnimatedSplash({
   onComplete,
@@ -11,8 +11,8 @@ export function AnimatedSplash({
   onComplete: () => void;
 }) {
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [opacityProgress] = useState(() => new Animated.Value(0));
   const [scaleProgress] = useState(() => new Animated.Value(0.84));
 
@@ -66,8 +66,8 @@ export function AnimatedSplash({
           styles.screen,
           {
             backgroundColor: darkMode
-              ? Theme.brand.ink
-              : colors.background,
+              ? tokens.colors.background
+              : tokens.colors.background,
           },
         ]}
         accessibilityRole="progressbar"
@@ -89,7 +89,7 @@ export function AnimatedSplash({
           ]}
         />
         <ActivityIndicator
-          color={colors.blue}
+          color={tokens.colors.blue}
           size="small"
           style={styles.indicator}
         />
@@ -125,7 +125,7 @@ export function AnimatedSplash({
         <Text style={styles.businessTitle}>VONIX BUSINESS</Text>
         <Text style={styles.businessSubtitle}>PARTNER OPERATIONS</Text>
         <ActivityIndicator
-          color={colors.blue}
+          color={tokens.colors.blue}
           size="small"
           style={styles.businessIndicator}
         />
@@ -135,7 +135,7 @@ export function AnimatedSplash({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   screen: {
     flex: 1,
     alignItems: "center",
@@ -150,39 +150,39 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.background,
+    backgroundColor: tokens.colors.background,
   },
   businessBrand: {
     alignItems: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   businessLogo: {
     width: 210,
     height: 210,
-    borderRadius: Theme.radii.sheet,
-    backgroundColor: Theme.brand.white,
+    borderRadius: tokens.radii.sheet,
+    backgroundColor: tokens.colors.onPrimary,
   },
   businessTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.title.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
     fontWeight: "700",
     letterSpacing: 1.5,
   },
   businessSubtitle: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "700",
     letterSpacing: 2,
   },
   indicator: {
-    marginTop: Theme.spacing.lg,
+    marginTop: tokens.spacing.lg,
   },
   businessIndicator: {
-    marginTop: Theme.spacing.md,
+    marginTop: tokens.spacing.md,
   },
   loadingLabel: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
     letterSpacing: 0.4,
   },

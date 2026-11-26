@@ -1381,7 +1381,7 @@ export default function FoodScreen() {
                     </Text>
                   </View>
                   <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: merchant.open ? tokens.colors.successSoft : tokens.colors.soft }}>
-                    <Text style={{ fontSize: 10, fontWeight: "700", color: merchant.open ? tokens.colors.success : tokens.colors.muted, textTransform: "uppercase" }}>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: merchant.open ? tokens.colors.success : tokens.colors.muted }}>
                       {merchant.open ? "Open" : "Closed"}
                     </Text>
                   </View>
@@ -1899,8 +1899,8 @@ function FoodPhoto({
   asset?: number;
   style: ViewStyle;
 }) {
-  const { darkMode } = useAppTheme();
-  const iconColor = tokens.colors.blue;
+  const tokens = useTokens();
+  const iconColor = tokens.darkMode ? tokens.colors.primaryLight : tokens.colors.primary;
   const [unavailable, setUnavailable] = useState(false);
   return (
     <View
@@ -2055,7 +2055,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.blue,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
-    textTransform: "uppercase",
   },
   bannerTitle: {
     marginTop: tokens.spacing.xxs,

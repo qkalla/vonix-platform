@@ -469,8 +469,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.muted,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
   },
   savedRow: { gap: tokens.spacing.xs, paddingRight: tokens.spacing.xxs },
   savedChip: {

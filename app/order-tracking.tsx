@@ -25,15 +25,27 @@ const terminalStatuses = new Set<FoodOrder["status"]>([
 ]);
 
 export default function OrderTrackingScreen() {
-  const { orderId } = useLocalSearchParams<{ orderId?: string }>();
+  const { orderId: rawOrderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
+  const candidateOrderId =
+    typeof rawOrderId === "string"
+      ? rawOrderId.trim()
+      : Array.isArray(rawOrderId) && typeof rawOrderId[0] === "string"
+        ? rawOrderId[0].trim()
+        : "";
+  const orderId =
+    candidateOrderId && /^[a-zA-Z0-9_-]{1,128}$/.test(candidateOrderId)
+      ? candidateOrderId
+      : "";
   const router = useRouter();
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const [order, setOrder] = useState<FoodOrder | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(Boolean(orderId));
+  const [error, setError] = useState<string | null>(
+    orderId ? null : "Order details are unavailable.",
+  );
   const [trackingConnection, setTrackingConnection] =
     useState<TrackingConnectionState>("disconnected");
   const [courierLastSeenAt, setCourierLastSeenAt] = useState(0);
@@ -50,10 +62,8 @@ export default function OrderTrackingScreen() {
       const next = await getFoodOrder(orderId);
       setOrder(next);
       setError(null);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Unable to load this order.",
-      );
+    } catch {
+      setError("Could not load this order. Please try again.");
     } finally {
       setLoading(false);
     }

@@ -10,7 +10,7 @@ import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, TextInput, T
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api } from "@/services/api";
 import { useAppTheme } from "@/services/theme";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 
 type QueueDocument = {
   type: string;
@@ -38,12 +38,12 @@ const documentLabel = (type: string) =>
 
 export default function AdminVerificationScreen() {
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
-  const background = colors.background;
-  const card = colors.surface;
-  const foreground = colors.text;
-  const muted = colors.muted;
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
+  const background = tokens.colors.background;
+  const card = tokens.colors.surface;
+  const foreground = tokens.colors.text;
+  const muted = tokens.colors.muted;
 
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [reviewer, setReviewer] = useState<Reviewer | null>(null);
@@ -145,7 +145,7 @@ export default function AdminVerificationScreen() {
   if (loading) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: background }]}>
-        <ActivityIndicator color={colors.blue} size="large" />
+        <ActivityIndicator color={tokens.colors.blue} size="large" />
         <Text style={[styles.loadingText, { color: muted }]}>Loading review queue…</Text>
       </SafeAreaView>
     );
@@ -158,7 +158,7 @@ export default function AdminVerificationScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            tintColor={colors.blue}
+            tintColor={tokens.colors.blue}
             onRefresh={() => {
               setRefreshing(true);
               void load(true);
@@ -177,7 +177,7 @@ export default function AdminVerificationScreen() {
               onPress={() => router.push("/admin-dispatch")}
               style={[styles.iconButton, { backgroundColor: card }]}
             >
-              <Ionicons name="map" size={20} color={colors.blue} />
+              <Ionicons name="map" size={20} color={tokens.colors.blue} />
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
@@ -188,7 +188,7 @@ export default function AdminVerificationScreen() {
               }}
               style={[styles.iconButton, { backgroundColor: card }]}
             >
-              <Ionicons name="refresh" size={20} color={colors.blue} />
+              <Ionicons name="refresh" size={20} color={tokens.colors.blue} />
             </TouchableOpacity>
           </View>
         </View>
@@ -201,7 +201,7 @@ export default function AdminVerificationScreen() {
 
         {queue.length === 0 && !error ? (
           <View style={[styles.card, { backgroundColor: card }]}>
-            <Ionicons name="checkmark-done-circle" size={40} color={colors.blue} />
+            <Ionicons name="checkmark-done-circle" size={40} color={tokens.colors.blue} />
             <Text style={[styles.emptyTitle, { color: foreground }]}>Queue is clear</Text>
             <Text style={[styles.muted, { color: muted }]}>
               In-office verification requests from drivers and merchants will appear here.
@@ -215,7 +215,7 @@ export default function AdminVerificationScreen() {
                   <Ionicons
                     name={entry.kind === "driver" ? "car" : "storefront"}
                     size={13}
-                    color={Theme.brand.white}
+                    color={tokens.colors.onPrimary}
                   />
                   <Text style={styles.badgeText}>
                     {entry.kind === "driver" ? "DRIVER" : "MERCHANT"}
@@ -265,7 +265,7 @@ export default function AdminVerificationScreen() {
                     onChangeText={setRejectReason}
                     style={[
                       styles.input,
-                      { color: foreground, borderColor: colors.border },
+                      { color: foreground, borderColor: tokens.colors.border },
                     ]}
                   />
                   <View style={styles.actionRow}>
@@ -295,10 +295,10 @@ export default function AdminVerificationScreen() {
                     accessibilityRole="button"
                     disabled={busyId === entry.applicationId}
                     onPress={() => approve(entry)}
-                    style={[styles.approveButton, { backgroundColor: Theme.brand.blue }]}
+                    style={[styles.approveButton, { backgroundColor: tokens.colors.blue }]}
                   >
                     {busyId === entry.applicationId ? (
-                      <ActivityIndicator color={Theme.brand.white} size="small" />
+                      <ActivityIndicator color={tokens.colors.onPrimary} size="small" />
                     ) : (
                       <Text style={styles.actionText}>Approve & verify</Text>
                     )}
@@ -329,157 +329,157 @@ export default function AdminVerificationScreen() {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   safeArea: { flex: 1 },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.md,
+    gap: tokens.spacing.md,
   },
-  loadingText: { fontSize: Theme.typography.bodySmall.fontSize },
+  loadingText: { fontSize: tokens.typography.caption.fontSize },
   content: {
-    padding: Theme.spacing.screen,
-    paddingBottom: Theme.spacing.xxl,
-    gap: Theme.spacing.md,
+    padding: tokens.spacing.screen,
+    paddingBottom: tokens.spacing.xxl,
+    gap: tokens.spacing.md,
   },
   header: {
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
   },
-  headerActions: { flexDirection: "row", gap: Theme.spacing.xs },
+  headerActions: { flexDirection: "row", gap: tokens.spacing.xs },
   iconButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
-    borderRadius: Theme.radii.button,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
+    borderRadius: tokens.radii.button,
     alignItems: "center",
     justifyContent: "center",
   },
   eyebrow: {
-    color: Theme.brand.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 1,
   },
   title: {
-    fontSize: Theme.typography.heading.fontSize,
-    lineHeight: Theme.typography.heading.lineHeight,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    lineHeight: tokens.typography.sectionTitle.lineHeight,
     fontWeight: "700",
-    marginTop: Theme.spacing.xs,
+    marginTop: tokens.spacing.xs,
   },
   card: {
-    borderRadius: Theme.radii.card,
-    padding: Theme.spacing.md,
-    gap: Theme.spacing.sm,
+    borderRadius: tokens.radii.card,
+    padding: tokens.spacing.md,
+    gap: tokens.spacing.sm,
   },
   cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   badge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    backgroundColor: Theme.brand.blue,
-    borderRadius: Theme.radii.pill,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
+    backgroundColor: tokens.colors.blue,
+    borderRadius: tokens.radii.pill,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
   },
   badgeText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0.4,
   },
   statusPill: {
-    fontSize: Theme.typography.metadata.fontSize,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
   entryName: {
-    fontSize: Theme.typography.title.fontSize,
+    fontSize: tokens.typography.cardTitle.fontSize,
     fontWeight: "600",
   },
-  muted: { fontSize: Theme.typography.bodySmall.fontSize },
+  muted: { fontSize: tokens.typography.caption.fontSize },
   docRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: Theme.spacing.xs,
-    marginTop: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
+    marginTop: tokens.spacing.xs,
   },
   docChip: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     justifyContent: "center",
-    borderRadius: Theme.radii.small,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
+    borderRadius: tokens.radii.small,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
   },
   docChipText: {
-    fontSize: Theme.typography.metadata.fontSize,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
   actionRow: {
     flexDirection: "row",
-    gap: Theme.spacing.sm,
-    marginTop: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.sm,
   },
   approveButton: {
     flex: 1,
     minHeight: 52,
-    borderRadius: Theme.radii.button,
-    paddingVertical: Theme.spacing.sm,
+    borderRadius: tokens.radii.button,
+    paddingVertical: tokens.spacing.sm,
     alignItems: "center",
     justifyContent: "center",
   },
   rejectOutline: {
     flex: 1,
     minHeight: 52,
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    paddingVertical: Theme.spacing.sm,
+    paddingVertical: tokens.spacing.sm,
     alignItems: "center",
     justifyContent: "center",
   },
-  rejectBox: { gap: Theme.spacing.xs, marginTop: Theme.spacing.xs },
+  rejectBox: { gap: tokens.spacing.xs, marginTop: tokens.spacing.xs },
   rejectButton: {
     flex: 1,
     minHeight: 52,
-    borderRadius: Theme.radii.button,
-    paddingVertical: Theme.spacing.sm,
+    borderRadius: tokens.radii.button,
+    paddingVertical: tokens.spacing.sm,
     alignItems: "center",
     justifyContent: "center",
   },
   neutralButton: {
     flex: 1,
     minHeight: 52,
-    borderRadius: Theme.radii.button,
-    paddingVertical: Theme.spacing.sm,
+    borderRadius: tokens.radii.button,
+    paddingVertical: tokens.spacing.sm,
     alignItems: "center",
     justifyContent: "center",
   },
   actionText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   input: {
     minHeight: 52,
     borderWidth: 1,
-    borderRadius: Theme.radii.input,
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.sm,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    borderRadius: tokens.radii.input,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    fontSize: tokens.typography.caption.fontSize,
   },
   errorBanner: {
-    backgroundColor: colors.dangerSoft,
-    borderRadius: Theme.radii.input,
-    padding: Theme.spacing.md,
+    backgroundColor: tokens.colors.dangerSoft,
+    borderRadius: tokens.radii.input,
+    padding: tokens.spacing.md,
   },
   errorText: {
-    color: colors.danger,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.danger,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   emptyTitle: {
-    fontSize: Theme.typography.title.fontSize,
+    fontSize: tokens.typography.cardTitle.fontSize,
     fontWeight: "600",
-    marginTop: Theme.spacing.xs,
+    marginTop: tokens.spacing.xs,
   },
 });

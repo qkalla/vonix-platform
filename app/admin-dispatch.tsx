@@ -11,7 +11,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { VonixMap } from "@/components/map/VonixMap";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { api } from "@/services/api";
 import { useAppTheme } from "@/services/theme";
 
@@ -87,8 +87,8 @@ const displayName = (firstName: string, lastName: string) =>
 
 export default function AdminDispatchScreen() {
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selectedOrderId, setSelectedOrderId] = useState("");
@@ -274,15 +274,15 @@ export default function AdminDispatchScreen() {
       ? { lat, lng }
       : null;
   };
-  const background = darkMode ? "#0A0A0A" : "#F7F9FC";
-  const card = darkMode ? "#121212" : Theme.brand.white;
-  const foreground = darkMode ? Theme.brand.white : Theme.brand.ink;
-  const muted = darkMode ? "#A1A1AA" : "#64748B";
+  const background = tokens.colors.background;
+  const card = tokens.colors.surface;
+  const foreground = tokens.colors.text;
+  const muted = tokens.colors.textMuted;
 
   if (loading) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: background }]}>
-        <ActivityIndicator color={colors.blue} size="large" />
+        <ActivityIndicator color={tokens.colors.primary} size="large" />
         <Text style={[styles.loadingText, { color: muted }]}>Loading dispatch center…</Text>
       </SafeAreaView>
     );
@@ -295,7 +295,7 @@ export default function AdminDispatchScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            tintColor={colors.blue}
+            tintColor={tokens.colors.primary}
             onRefresh={() => {
               setRefreshing(true);
               void load();
@@ -314,7 +314,7 @@ export default function AdminDispatchScreen() {
               onPress={() => router.push("/admin-verification")}
               style={[styles.refreshButton, { backgroundColor: card }]}
             >
-              <Ionicons name="shield-checkmark" size={20} color={colors.blue} />
+              <Ionicons name="shield-checkmark" size={20} color={tokens.colors.primary} />
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
@@ -325,7 +325,7 @@ export default function AdminDispatchScreen() {
               }}
               style={[styles.refreshButton, { backgroundColor: card }]}
             >
-              <Ionicons name="refresh" size={20} color={colors.blue} />
+              <Ionicons name="refresh" size={20} color={tokens.colors.primary} />
             </TouchableOpacity>
           </View>
         </View>
@@ -343,9 +343,9 @@ export default function AdminDispatchScreen() {
         ) : (
           <>
             <View style={styles.metrics}>
-              <MetricCard label="Active orders" value={overview.orders.length} card={card} foreground={foreground} muted={muted} colors={colors} />
-              <MetricCard label="Online drivers" value={overview.drivers.length} card={card} foreground={foreground} muted={muted} colors={colors} />
-              <MetricCard label="Open tickets" value={tickets.filter((ticket) => ticket.status === "OPEN").length} card={card} foreground={foreground} muted={muted} colors={colors} />
+              <MetricCard label="Active orders" value={overview.orders.length} card={card} foreground={foreground} muted={muted} tokens={tokens} />
+              <MetricCard label="Online drivers" value={overview.drivers.length} card={card} foreground={foreground} muted={muted} tokens={tokens} />
+              <MetricCard label="Open tickets" value={tickets.filter((ticket) => ticket.status === "OPEN").length} card={card} foreground={foreground} muted={muted} tokens={tokens} />
             </View>
 
             <View style={[styles.mapCard, { backgroundColor: card }]}>
@@ -360,7 +360,7 @@ export default function AdminDispatchScreen() {
                     return coordinate ? (
                       <Marker key={`driver-${driver.id}`} id={`driver-${driver.id}`} lngLat={[coordinate.lng, coordinate.lat]} anchor="center">
                         <View style={[styles.driverMarker, darkMode && styles.darkMarkerOutline]}>
-                          <Ionicons name={driver.vehicleType === "CAR" ? "car" : driver.vehicleType === "VAN" || driver.vehicleType === "TRUCK" ? "cube" : "bicycle"} size={14} color={Theme.brand.white} />
+                          <Ionicons name={driver.vehicleType === "CAR" ? "car" : driver.vehicleType === "VAN" || driver.vehicleType === "TRUCK" ? "cube" : "bicycle"} size={14} color={tokens.colors.onPrimary} />
                         </View>
                       </Marker>
                     ) : null;
@@ -372,7 +372,7 @@ export default function AdminDispatchScreen() {
                     return coordinate ? (
                       <Marker key={`order-${order.id}`} id={`order-${order.id}`} lngLat={[coordinate.lng, coordinate.lat]} anchor="center">
                         <View style={[styles.orderMarker, darkMode && styles.darkMarkerOutline]}>
-                          <Ionicons name="navigate" size={12} color={Theme.brand.white} />
+                          <Ionicons name="navigate" size={12} color={tokens.colors.onPrimary} />
                         </View>
                       </Marker>
                     ) : null;
@@ -383,7 +383,7 @@ export default function AdminDispatchScreen() {
                       return coordinate ? (
                         <Marker key={`merchant-${branch.id}`} id={`merchant-${branch.id}`} lngLat={[coordinate.lng, coordinate.lat]} anchor="center">
                           <View style={[styles.merchantMarker, darkMode && styles.darkMarkerOutline]}>
-                            <Ionicons name="storefront" size={12} color={Theme.brand.ink} />
+                            <Ionicons name="storefront" size={12} color={tokens.colors.text} />
                           </View>
                         </Marker>
                       ) : null;
@@ -401,7 +401,7 @@ export default function AdminDispatchScreen() {
                 {overview.orders.map((order) => (
                   <SelectChip
                     key={order.id}
-                    colors={colors}
+                    tokens={tokens}
                     selected={selectedOrderId === order.id}
                     label={`${order.type.replaceAll("_", " ")} · ${order.id.slice(-6)}`}
                     onPress={() => setSelectedOrderId(order.id)}
@@ -413,7 +413,7 @@ export default function AdminDispatchScreen() {
                 {overview.drivers.map((driver) => (
                   <SelectChip
                     key={driver.id}
-                    colors={colors}
+                    tokens={tokens}
                     selected={selectedDriverId === driver.id}
                     label={`${driver.user.firstName} · ${driver.vehicleType ?? "vehicle"}`}
                     onPress={() => setSelectedDriverId(driver.id)}
@@ -426,10 +426,10 @@ export default function AdminDispatchScreen() {
                 placeholderTextColor={muted}
                 value={reason}
                 onChangeText={setReason}
-                style={[styles.input, { color: foreground, borderColor: colors.border }]}
+                style={[styles.input, { color: foreground, borderColor: tokens.colors.border }]}
               />
               <ActionButton
-                colors={colors}
+                tokens={tokens}
                 label={busy === "reassign" ? "Reassigning…" : "Reassign order"}
                 disabled={Boolean(busy)}
                 onPress={reassignOrder}
@@ -439,7 +439,7 @@ export default function AdminDispatchScreen() {
             <View style={[styles.card, { backgroundColor: card }]}>
               <Text style={[styles.sectionTitle, { color: foreground }]}>Online drivers & cash debt</Text>
               {overview.drivers.map((driver) => (
-                <View key={driver.id} style={[styles.driverRow, { borderColor: colors.border }]}>
+                <View key={driver.id} style={[styles.driverRow, { borderColor: tokens.colors.border }]}>
                   <View style={styles.driverInfo}>
                     <Text style={[styles.bodyStrong, { color: foreground }]}>{displayName(driver.user.firstName, driver.user.lastName)}</Text>
                     <Text style={[styles.muted, { color: muted }]}>{driver.vehicleType ?? "Vehicle pending"} · debt {formatAmd(driver.cashDebtAmd)}{driver.dispatchBlockedUntil ? " · suspension override available" : ""}</Text>
@@ -471,7 +471,7 @@ export default function AdminDispatchScreen() {
                   placeholderTextColor={muted}
                   value={unblockReason}
                   onChangeText={setUnblockReason}
-                  style={[styles.input, { color: foreground, borderColor: colors.border }]}
+                  style={[styles.input, { color: foreground, borderColor: tokens.colors.border }]}
                 />
               ) : null}
               <View style={styles.formGroup}>
@@ -482,7 +482,7 @@ export default function AdminDispatchScreen() {
                   placeholderTextColor={muted}
                   value={settlementAmount}
                   onChangeText={setSettlementAmount}
-                  style={[styles.input, { color: foreground, borderColor: colors.border }]}
+                  style={[styles.input, { color: foreground, borderColor: tokens.colors.border }]}
                 />
                 <TextInput
                   accessibilityLabel="Verified receipt reference"
@@ -490,7 +490,7 @@ export default function AdminDispatchScreen() {
                   placeholderTextColor={muted}
                   value={settlementReference}
                   onChangeText={setSettlementReference}
-                  style={[styles.input, { color: foreground, borderColor: colors.border }]}
+                  style={[styles.input, { color: foreground, borderColor: tokens.colors.border }]}
                 />
                 <TextInput
                   accessibilityLabel="Settlement verification note"
@@ -498,23 +498,23 @@ export default function AdminDispatchScreen() {
                   placeholderTextColor={muted}
                   value={verificationNote}
                   onChangeText={setVerificationNote}
-                  style={[styles.input, { color: foreground, borderColor: colors.border }]}
+                  style={[styles.input, { color: foreground, borderColor: tokens.colors.border }]}
                 />
               </View>
             </View>
 
             <View style={[styles.card, { backgroundColor: card }]}>
               <Text style={[styles.sectionTitle, { color: foreground }]}>Customer compensation</Text>
-              <TextInput accessibilityLabel="Customer ID" placeholder="Customer ID" placeholderTextColor={muted} value={customerId} onChangeText={setCustomerId} style={[styles.input, { color: foreground, borderColor: colors.border }]} />
-              <TextInput accessibilityLabel="Compensation coins" keyboardType="number-pad" placeholder="Vonix Coins" placeholderTextColor={muted} value={compensationCoins} onChangeText={setCompensationCoins} style={[styles.input, { color: foreground, borderColor: colors.border }]} />
-              <TextInput accessibilityLabel="Compensation reason" placeholder="Compensation reason" placeholderTextColor={muted} value={compensationReason} onChangeText={setCompensationReason} style={[styles.input, { color: foreground, borderColor: colors.border }]} />
-              <ActionButton colors={colors} label={busy === "compensation" ? "Crediting…" : "Credit Vonix Coins"} disabled={Boolean(busy)} onPress={creditCompensation} />
+              <TextInput accessibilityLabel="Customer ID" placeholder="Customer ID" placeholderTextColor={muted} value={customerId} onChangeText={setCustomerId} style={[styles.input, { color: foreground, borderColor: tokens.colors.border }]} />
+              <TextInput accessibilityLabel="Compensation coins" keyboardType="number-pad" placeholder="Vonix Coins" placeholderTextColor={muted} value={compensationCoins} onChangeText={setCompensationCoins} style={[styles.input, { color: foreground, borderColor: tokens.colors.border }]} />
+              <TextInput accessibilityLabel="Compensation reason" placeholder="Compensation reason" placeholderTextColor={muted} value={compensationReason} onChangeText={setCompensationReason} style={[styles.input, { color: foreground, borderColor: tokens.colors.border }]} />
+              <ActionButton tokens={tokens} label={busy === "compensation" ? "Crediting…" : "Credit Vonix Coins"} disabled={Boolean(busy)} onPress={creditCompensation} />
             </View>
 
             <View style={[styles.card, { backgroundColor: card }]}>
               <Text style={[styles.sectionTitle, { color: foreground }]}>Support & disputes</Text>
               {tickets.map((ticket) => (
-                <View key={ticket.id} style={[styles.ticket, { borderColor: colors.border }]}>
+                <View key={ticket.id} style={[styles.ticket, { borderColor: tokens.colors.border }]}>
                   <Text style={[styles.bodyStrong, { color: foreground }]}>{ticket.subject}</Text>
                   <Text style={[styles.muted, { color: muted }]}>{displayName(ticket.customer.firstName, ticket.customer.lastName)} · {ticket.status.replaceAll("_", " ")}</Text>
                   <Text style={[styles.body, { color: foreground }]} numberOfLines={3}>{ticket.message}</Text>
@@ -525,7 +525,7 @@ export default function AdminDispatchScreen() {
                     placeholderTextColor={muted}
                     value={resolutionNote}
                     onChangeText={setResolutionNote}
-                    style={[styles.input, { color: foreground, borderColor: colors.border }]}
+                    style={[styles.input, { color: foreground, borderColor: tokens.colors.border }]}
                   />
                   <View style={styles.ticketActions}>
                     <TouchableOpacity accessibilityRole="button" onPress={() => updateTicket(ticket.id, "IN_PROGRESS")}><Text style={styles.linkText}>In progress</Text></TouchableOpacity>
@@ -547,7 +547,7 @@ export default function AdminDispatchScreen() {
         description={dialog?.description}
         onClose={() => setDialog(null)}
       >
-        <View style={{ flexDirection: "row", gap: Theme.spacing.sm, marginTop: Theme.spacing.md }}>
+        <View style={{ flexDirection: "row", gap: tokens.spacing.sm, marginTop: tokens.spacing.md }}>
           {dialog?.onConfirm ? (
             <>
               <SecondaryButton label="Keep pending" onPress={() => setDialog(null)} style={{ flex: 1 }} />
@@ -568,16 +568,16 @@ function MetricCard({
   card,
   foreground,
   muted,
-  colors,
+  tokens,
 }: {
   label: string;
   value: number;
   card: string;
   foreground: string;
   muted: string;
-  colors: ThemePalette;
+  tokens: DesignTokens;
 }) {
-  const styles = createStyles(colors);
+  const styles = createStyles(tokens);
   return (
     <View style={[styles.metricCard, { backgroundColor: card }]}>
       <Text style={[styles.metricValue, { color: foreground }]}>{value}</Text>
@@ -590,14 +590,14 @@ function SelectChip({
   label,
   selected,
   onPress,
-  colors,
+  tokens,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
-  colors: ThemePalette;
+  tokens: DesignTokens;
 }) {
-  const styles = createStyles(colors);
+  const styles = createStyles(tokens);
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -614,14 +614,14 @@ function ActionButton({
   label,
   disabled,
   onPress,
-  colors,
+  tokens,
 }: {
   label: string;
   disabled: boolean;
   onPress: () => void;
-  colors: ThemePalette;
+  tokens: DesignTokens;
 }) {
-  const styles = createStyles(colors);
+  const styles = createStyles(tokens);
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -634,214 +634,214 @@ function ActionButton({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   safeArea: { flex: 1 },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.md,
+    gap: tokens.spacing.md,
   },
-  loadingText: { fontSize: Theme.typography.bodySmall.fontSize },
+  loadingText: { fontSize: tokens.typography.caption.fontSize },
   content: {
-    padding: Theme.spacing.screen,
-    paddingBottom: Theme.spacing.xxl,
-    gap: Theme.spacing.md,
+    padding: tokens.spacing.screen,
+    paddingBottom: tokens.spacing.xxl,
+    gap: tokens.spacing.md,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  headerActions: { flexDirection: "row", gap: Theme.spacing.xs },
+  headerActions: { flexDirection: "row", gap: tokens.spacing.xs },
   eyebrow: {
-    fontSize: Theme.typography.metadata.fontSize,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 1,
   },
   title: {
-    fontSize: Theme.typography.heading.fontSize,
-    lineHeight: Theme.typography.heading.lineHeight,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    lineHeight: tokens.typography.sectionTitle.lineHeight,
     fontWeight: "700",
-    marginTop: Theme.spacing.xs,
+    marginTop: tokens.spacing.xs,
   },
   refreshButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
-    borderRadius: Theme.radii.button,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
+    borderRadius: tokens.radii.button,
     alignItems: "center",
     justifyContent: "center",
   },
-  metrics: { flexDirection: "row", gap: Theme.spacing.sm },
+  metrics: { flexDirection: "row", gap: tokens.spacing.sm },
   metricCard: {
     flex: 1,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
   },
   metricValue: {
-    fontSize: Theme.typography.section.fontSize,
+    fontSize: tokens.typography.sectionTitle.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   metricLabel: {
-    fontSize: Theme.typography.metadata.fontSize,
-    marginTop: Theme.spacing.xs,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    marginTop: tokens.spacing.xs,
   },
   card: {
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    gap: Theme.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    gap: tokens.spacing.md,
   },
   mapCard: {
     overflow: "hidden",
-    borderRadius: Theme.radii.sheet,
-    backgroundColor: colors.surface,
+    borderRadius: tokens.radii.sheet,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: Theme.spacing.md,
-    gap: Theme.spacing.sm,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    padding: tokens.spacing.md,
+    gap: tokens.spacing.sm,
+    ...tokens.shadows.floating,
   },
-  sectionHeading: { gap: Theme.spacing.xs },
+  sectionHeading: { gap: tokens.spacing.xs },
   sectionTitle: {
-    fontSize: Theme.typography.title.fontSize,
-    lineHeight: Theme.typography.title.lineHeight,
+    fontSize: tokens.typography.cardTitle.fontSize,
+    lineHeight: tokens.typography.cardTitle.lineHeight,
     fontWeight: "600",
   },
   muted: {
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
   },
   map: {
     height: 300,
     overflow: "hidden",
-    borderRadius: Theme.radii.inner,
+    borderRadius: tokens.radii.inner,
   },
   driverMarker: {
     width: 26,
     height: 26,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: Theme.brand.blue,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.blue,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    borderColor: Theme.brand.white,
+    borderColor: tokens.colors.onPrimary,
   },
   orderMarker: {
     width: 22,
     height: 22,
-    borderRadius: Theme.radii.pill,
+    borderRadius: tokens.radii.pill,
     backgroundColor: "#B42336",
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    borderColor: Theme.brand.white,
+    borderColor: tokens.colors.onPrimary,
   },
   merchantMarker: {
     width: 20,
     height: 20,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: Theme.brand.blue,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.blue,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    borderColor: Theme.brand.white,
+    borderColor: tokens.colors.onPrimary,
   },
   darkMarkerOutline: { borderColor: "#FFFFFF" },
-  mapLegend: { fontSize: Theme.typography.metadata.fontSize },
-  chipRow: { gap: Theme.spacing.xs, paddingVertical: Theme.spacing.xs },
+  mapLegend: { fontSize: tokens.typography.captionSmall.fontSize },
+  chipRow: { gap: tokens.spacing.xs, paddingVertical: tokens.spacing.xs },
   chip: {
-    minHeight: Theme.touchTarget,
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.sm,
-    borderRadius: Theme.radii.pill,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.pill,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  selectedChip: { backgroundColor: Theme.brand.blue, borderColor: Theme.brand.blue },
+  selectedChip: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
   chipText: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
-  selectedChipText: { color: Theme.brand.white },
+  selectedChipText: { color: tokens.colors.onPrimary },
   input: {
     minHeight: 52,
     borderWidth: 1,
-    borderRadius: Theme.radii.input,
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.sm,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    borderRadius: tokens.radii.input,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    fontSize: tokens.typography.caption.fontSize,
   },
   actionButton: {
     minHeight: 52,
-    backgroundColor: Theme.brand.blue,
-    borderRadius: Theme.radii.button,
+    backgroundColor: tokens.colors.blue,
+    borderRadius: tokens.radii.button,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: Theme.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
   },
   disabledButton: { opacity: 0.6 },
   actionButtonText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   driverRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
+    gap: tokens.spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: Theme.spacing.md,
+    paddingTop: tokens.spacing.md,
   },
-  driverInfo: { flex: 1, gap: Theme.spacing.xxs },
+  driverInfo: { flex: 1, gap: tokens.spacing.xxs },
   body: {
-    fontSize: Theme.typography.bodySmall.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    fontSize: tokens.typography.caption.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
   },
   bodyStrong: {
-    fontSize: Theme.typography.bodySmall.fontSize,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   smallAction: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    backgroundColor: colors.blueSoft,
-    borderRadius: Theme.radii.input,
+    paddingVertical: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    backgroundColor: tokens.colors.primarySoft,
+    borderRadius: tokens.radii.input,
   },
   smallActionText: {
-    color: colors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.primary,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
-  formGroup: { gap: Theme.spacing.xs },
+  formGroup: { gap: tokens.spacing.xs },
   ticket: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: Theme.spacing.md,
-    gap: Theme.spacing.xs,
+    paddingTop: tokens.spacing.md,
+    gap: tokens.spacing.xs,
   },
-  ticketActions: { flexDirection: "row", gap: Theme.spacing.lg },
+  ticketActions: { flexDirection: "row", gap: tokens.spacing.lg },
   linkText: {
-    color: Theme.brand.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   errorBanner: {
-    backgroundColor: colors.dangerSoft,
-    borderRadius: Theme.radii.input,
-    padding: Theme.spacing.md,
+    backgroundColor: tokens.colors.dangerSoft,
+    borderRadius: tokens.radii.input,
+    padding: tokens.spacing.md,
   },
   errorText: {
-    color: colors.danger,
-    fontSize: Theme.typography.bodySmall.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.danger,
+    fontSize: tokens.typography.caption.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
   },
   lastUpdated: {
     textAlign: "center",
-    fontSize: Theme.typography.metadata.fontSize,
+    fontSize: tokens.typography.captionSmall.fontSize,
   },
 });

@@ -1,4 +1,4 @@
-import { Theme } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import React from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 import { useAppTheme } from "@/services/theme";
@@ -12,13 +12,14 @@ export function MetallicFrame({
   radius?: number;
 }) {
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
 
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
       <View
         style={[
           StyleSheet.absoluteFill,
-          { backgroundColor: darkMode ? "#191B1E" : Theme.brand.white, borderRadius: radius },
+          { backgroundColor: darkMode ? "#191B1E" : tokens.colors.onPrimary, borderRadius: radius },
         ]}
       />
       <View

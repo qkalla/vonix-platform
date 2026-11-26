@@ -1,4 +1,5 @@
 import { Theme } from "@/constants/Theme";
+import { DarkPalette, LightPalette } from "@/constants/tokens";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -97,16 +98,17 @@ function ThemedNavigation() {
   );
   const navigationTheme = useMemo(() => {
     const base = darkMode ? DarkTheme : DefaultTheme;
+    const palette = darkMode ? DarkPalette : LightPalette;
     return {
       ...base,
       colors: {
         ...base.colors,
-        primary: darkMode ? "#4C91FF" : Theme.brand.blue,
-        background: darkMode ? Theme.brand.ink : Theme.brand.white,
-        card: darkMode ? "#202630" : Theme.brand.white,
-        text: darkMode ? "#F5F7FA" : Theme.brand.ink,
-        border: darkMode ? "#343D49" : "#E6ECF3",
-        notification: darkMode ? "#C35B6C" : "#8E2638",
+        primary: darkMode ? palette.primaryLight : palette.primary,
+        background: palette.background,
+        card: palette.surface,
+        text: palette.text,
+        border: palette.border,
+        notification: palette.burgundy,
       },
       fonts: {
         regular: { fontFamily: "Inter_400Regular", fontWeight: "400" as const },

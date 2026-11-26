@@ -3,7 +3,7 @@ import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { TurnstileChallenge } from "@/components/TurnstileChallenge";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { APP_VARIANT } from "@/services/appVariant";
@@ -36,8 +36,8 @@ export default function PhoneAuthScreen() {
   const router = useRouter();
   const { darkMode } = useAppTheme();
   const { t } = useLanguage();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [country, setCountry] = useState<(typeof COUNTRIES)[number]>(COUNTRIES[0]);
   const [countryPickerOpen, setCountryPickerOpen] = useState(false);
   const [countryQuery, setCountryQuery] = useState("");
@@ -175,7 +175,7 @@ export default function PhoneAuthScreen() {
                   <Ionicons
                     name="chevron-down"
                     size={16}
-                    color={colors.textMuted}
+                    color={tokens.colors.textMuted}
                   />
                 </Pressable>
                 <TextInput
@@ -185,7 +185,7 @@ export default function PhoneAuthScreen() {
                   maxLength={18}
                   onChangeText={(value) => setPhone(value.replace(/[^\d\s()-]/gu, ""))}
                   placeholder={t("auth.phonePlaceholder")}
-                  placeholderTextColor={colors.textMuted}
+                  placeholderTextColor={tokens.colors.textMuted}
                   returnKeyType="done"
                   style={styles.phoneInput}
                   value={phone}
@@ -196,7 +196,7 @@ export default function PhoneAuthScreen() {
                 loading={loading}
                 label={t("auth.sendCode")}
                 onPress={() => void requestOtp()}
-                icon={<Ionicons name="paper-plane-outline" size={18} color={Theme.brand.white} />}
+                icon={<Ionicons name="paper-plane-outline" size={18} color={tokens.colors.onPrimary} />}
               />
             </View>
           ) : (
@@ -252,7 +252,7 @@ export default function PhoneAuthScreen() {
               accessibilityLabel={t("auth.searchCountries")}
               onChangeText={setCountryQuery}
               placeholder={t("auth.searchCountriesPlaceholder")}
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={tokens.colors.textMuted}
               style={styles.countrySearch}
               value={countryQuery}
             />
@@ -273,7 +273,7 @@ export default function PhoneAuthScreen() {
                   <Ionicons
                     name="checkmark"
                     size={18}
-                    color={colors.primary}
+                    color={tokens.colors.primary}
                   />
                 ) : null}
               </Pressable>
@@ -288,8 +288,8 @@ export default function PhoneAuthScreen() {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: tokens.colors.background },
   flex: { flex: 1 },
   content: {
     flexGrow: 1,
@@ -299,14 +299,14 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "stretch",
   },
   title: {
-    color: colors.text,
+    color: tokens.colors.text,
     fontSize: 28,
     fontWeight: "600",
     letterSpacing: -0.5,
     marginBottom: 8,
   },
   subtitle: {
-    color: colors.textMuted,
+    color: tokens.colors.textMuted,
     fontSize: 16,
     lineHeight: 23,
     marginBottom: 24,
@@ -315,7 +315,7 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     gap: 16,
   },
   fieldLabel: {
-    color: colors.textMuted,
+    color: tokens.colors.textMuted,
     fontSize: 13,
     fontWeight: "500",
   },
@@ -324,9 +324,9 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
     borderRadius: 12,
-    backgroundColor: colors.surface,
+    backgroundColor: tokens.colors.surface,
     paddingHorizontal: 12,
   },
   countryButton: {
@@ -335,22 +335,22 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     gap: 8,
     paddingRight: 12,
     borderRightWidth: 1,
-    borderRightColor: colors.border,
+    borderRightColor: tokens.colors.border,
     minWidth: 80,
   },
   flag: { fontSize: 22 },
-  dialCode: { color: colors.text, fontSize: 16, fontWeight: "600" },
+  dialCode: { color: tokens.colors.text, fontSize: 16, fontWeight: "600" },
   phoneInput: {
     flex: 1,
     paddingVertical: 14,
     paddingLeft: 12,
-    color: colors.text,
+    color: tokens.colors.text,
     fontSize: 16,
   },
   changeNumberButton: { alignItems: "center", paddingVertical: 8 },
-  changeNumberText: { color: colors.primary, fontSize: 14, fontWeight: "600" },
+  changeNumberText: { color: tokens.colors.primary, fontSize: 14, fontWeight: "600" },
   footnote: {
-    color: colors.textMuted,
+    color: tokens.colors.textMuted,
     fontSize: 13,
     textAlign: "center",
     marginTop: 24,
@@ -367,27 +367,27 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     gap: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.divider,
+    borderBottomColor: tokens.colors.divider,
     paddingHorizontal: 4,
   },
-  countryName: { flex: 1, color: colors.text, fontSize: 16 },
-  countryDial: { color: colors.textMuted, fontSize: 14, fontWeight: "600" },
+  countryName: { flex: 1, color: tokens.colors.text, fontSize: 16 },
+  countryDial: { color: tokens.colors.textMuted, fontSize: 14, fontWeight: "600" },
   countrySearch: {
     minHeight: 48,
     marginBottom: 8,
     marginHorizontal: 4,
     paddingHorizontal: 14,
     borderRadius: 12,
-    color: colors.text,
-    backgroundColor: colors.surface,
+    color: tokens.colors.text,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
     fontSize: 16,
   },
   countryEmpty: {
     paddingVertical: 16,
     paddingHorizontal: 4,
-    color: colors.textMuted,
+    color: tokens.colors.textMuted,
     textAlign: "center",
   },
 });

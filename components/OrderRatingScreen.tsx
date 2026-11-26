@@ -2,7 +2,7 @@ import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { submitFoodOrderFeedback } from "@/services/vonixApi";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
@@ -45,12 +45,13 @@ export function OrderRatingScreen({
     }
   };
   const submitPress = useLockedPress(submit);
+  const tokens = useTokens();
 
   return (
     <View style={styles.screen}>
       <View style={styles.hero}>
         <View style={styles.heroIcon}>
-          <Ionicons name="checkmark" size={34} color={Theme.brand.white} />
+          <Ionicons name="checkmark" size={34} color={tokens.colors.onPrimary} />
         </View>
         <Text style={styles.title}>{t("food.ratingTitle")}</Text>
       </View>
@@ -85,11 +86,11 @@ export function OrderRatingScreen({
         ]}
       >
         {submitting ? (
-          <ActivityIndicator color={Theme.brand.white} />
+          <ActivityIndicator color={tokens.colors.onPrimary} />
         ) : (
           <>
             <Text style={styles.submitText}>{t("food.submitRating")}</Text>
-            <Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />
+            <Ionicons name="arrow-forward" size={18} color={tokens.colors.onPrimary} />
           </>
         )}
       </TouchableOpacity>
@@ -159,76 +160,76 @@ function RatingCard({
 
 function useRatingTheme() {
   const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  return { themeColors, styles: createStyles(themeColors) };
+  const tokens = useTokens();
+  return { themeColors: tokens.colors, styles: createStyles(tokens) };
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   screen: {
     flex: 1,
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.lg,
-    paddingTop: Theme.spacing.xl,
-    backgroundColor: themeColors.background,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.lg,
+    paddingTop: tokens.spacing.xl,
+    backgroundColor: tokens.colors.background,
   },
-  hero: { alignItems: "center", gap: Theme.spacing.xs, paddingBottom: Theme.spacing.xs },
+  hero: { alignItems: "center", gap: tokens.spacing.xs, paddingBottom: tokens.spacing.xs },
   heroIcon: {
     width: 68,
     height: 68,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.card,
-    backgroundColor: themeColors.blue,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.blue,
   },
-  title: { color: themeColors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
   ratingCard: {
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: themeColors.border,
-    backgroundColor: themeColors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  ratingHeader: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.sm },
+  ratingHeader: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   ratingIcon: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.inner,
-    backgroundColor: themeColors.blueSoft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  question: { flex: 1, color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  ratingChoices: { flexDirection: "row", gap: Theme.spacing.sm },
+  question: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  ratingChoices: { flexDirection: "row", gap: tokens.spacing.sm },
   choice: {
     flex: 1,
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: themeColors.border,
-    backgroundColor: themeColors.background,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
   },
-  choiceSelected: { borderColor: themeColors.danger, backgroundColor: themeColors.dangerSoft },
-  choicePositive: { borderColor: themeColors.blue, backgroundColor: themeColors.blueSoft },
-  choiceText: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  choiceSelectedText: { color: themeColors.danger },
-  choicePositiveText: { color: themeColors.blue },
-  error: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  choiceSelected: { borderColor: tokens.colors.danger, backgroundColor: tokens.colors.danger },
+  choicePositive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
+  choiceText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  choiceSelectedText: { color: tokens.colors.danger },
+  choicePositiveText: { color: tokens.colors.blue },
+  error: { color: tokens.colors.danger, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   submit: {
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
     marginTop: "auto",
-    borderRadius: Theme.radii.button,
-    backgroundColor: themeColors.blue,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  submitText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
+  submitText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   disabled: { opacity: 0.45 },
 });

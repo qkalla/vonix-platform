@@ -1,12 +1,11 @@
 import { useRouter } from "expo-router";
-import { AppText as Text } from "@/components/ui";
+import { AppText as Text, useTokens } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Image, Keyboard, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme } from "@/constants/Theme";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { API_BASE_URL } from "@/config";
@@ -147,13 +146,17 @@ export default function UnifiedSearchScreen() {
     });
   };
 
+  const tokens = useTokens();
+  const styles = useMemo(() => createStyles(tokens), [tokens]);
   const palette = {
-    bg: darkMode ? "#0A0A0A" : Theme.colors.background,
-    surface: darkMode ? "#16181D" : Theme.colors.white,
-    border: darkMode ? "#2A2E36" : Theme.colors.border,
-    text: darkMode ? Theme.brand.white : Theme.colors.text,
-    muted: darkMode ? "#9CA3AF" : Theme.colors.muted,
-    accent: Theme.brand.blue,
+    bg: tokens.colors.background,
+    surface: tokens.colors.surface,
+    border: tokens.colors.border,
+    text: tokens.colors.text,
+    muted: tokens.colors.textMuted,
+    accent: tokens.colors.primary,
+    successSoft: tokens.colors.successSoft,
+    success: tokens.colors.success,
   };
 
   const renderRow = ({ item }: { item: Row }) => {
@@ -192,13 +195,13 @@ export default function UnifiedSearchScreen() {
           <View
             style={[
               styles.statusPill,
-              { backgroundColor: merchant.open ? "#0F2E1D" : palette.border },
+              { backgroundColor: merchant.open ? palette.successSoft : palette.border },
             ]}
           >
             <Text
               style={[
                 styles.statusText,
-                { color: merchant.open ? "#4ADE80" : palette.muted },
+                { color: merchant.open ? palette.success : palette.muted },
               ]}
             >
               {merchant.open ? "Open" : "Closed"}
@@ -271,12 +274,12 @@ export default function UnifiedSearchScreen() {
           accessibilityRole="button"
           accessibilityLabel={added ? "Added" : "Add to cart"}
           onPress={() => void addItemToCart(product)}
-          style={[styles.addButton, { backgroundColor: added ? "#0F2E1D" : palette.accent }]}
+          style={[styles.addButton, { backgroundColor: added ? palette.success : palette.accent }]}
         >
           <Ionicons
             name={added ? "checkmark" : "add"}
             size={18}
-            color={Theme.brand.white}
+            color={tokens.colors.onPrimary}
           />
         </TouchableOpacity>
       </View>
@@ -351,79 +354,80 @@ export default function UnifiedSearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1 },
-  searchWrap: {
-    paddingHorizontal: Theme.spacing.screen,
-    paddingBottom: Theme.spacing.xs,
-  },
-  inputRow: {
-    minHeight: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.input,
-    borderWidth: 1,
-  },
-  input: {
-    flex: 1,
-    fontSize: Theme.typography.body.fontSize,
-    fontWeight: "500",
-    paddingVertical: Theme.spacing.sm,
-  },
-  list: {
-    paddingHorizontal: Theme.spacing.screen,
-    paddingBottom: Theme.spacing.xl,
-    gap: Theme.spacing.sm,
-  },
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.sm,
-    borderRadius: Theme.radii.card,
-    borderWidth: 1,
-  },
-  thumb: { width: 56, height: 56, borderRadius: Theme.radii.inner },
-  thumbFallback: { alignItems: "center", justifyContent: "center" },
-  cardBody: { flex: 1, gap: Theme.spacing.xxs },
-  cardTitle: { fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
-  cardSubtitle: { fontSize: Theme.typography.metadata.fontSize, fontWeight: "400" },
-  price: {
-    fontSize: Theme.typography.bodySmall.fontSize,
-    fontWeight: "700",
-    marginTop: Theme.spacing.xxs,
-    fontVariant: ["tabular-nums"],
-  },
-  statusPill: {
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.pill,
-  },
-  statusText: {
-    fontSize: Theme.typography.metadata.fontSize,
-    fontWeight: "600",
-    textTransform: "uppercase",
-  },
-  addButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
-    borderRadius: Theme.radii.pill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  hintWrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.xl,
-  },
-  hint: {
-    fontSize: Theme.typography.bodySmall.fontSize,
-    fontWeight: "500",
-    textAlign: "center",
-  },
-  loader: { marginTop: Theme.spacing.lg },
-});
+function createStyles(tokens: ReturnType<typeof useTokens>) {
+  return StyleSheet.create({
+    safe: { flex: 1 },
+    searchWrap: {
+      paddingHorizontal: tokens.spacing.screen,
+      paddingBottom: tokens.spacing.xs,
+    },
+    inputRow: {
+      minHeight: 52,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+      paddingHorizontal: tokens.spacing.md,
+      borderRadius: tokens.radii.input,
+      borderWidth: 1,
+    },
+    input: {
+      flex: 1,
+      fontSize: tokens.typography.body.fontSize,
+      fontWeight: "500",
+      paddingVertical: tokens.spacing.sm,
+    },
+    list: {
+      paddingHorizontal: tokens.spacing.screen,
+      paddingBottom: tokens.spacing.xl,
+      gap: tokens.spacing.sm,
+    },
+    card: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.md,
+      padding: tokens.spacing.sm,
+      borderRadius: tokens.radii.card,
+      borderWidth: 1,
+    },
+    thumb: { width: 56, height: 56, borderRadius: tokens.radii.inner },
+    thumbFallback: { alignItems: "center", justifyContent: "center" },
+    cardBody: { flex: 1, gap: tokens.spacing.xxs },
+    cardTitle: { fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+    cardSubtitle: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "400" },
+    price: {
+      fontSize: tokens.typography.caption.fontSize,
+      fontWeight: "700",
+      marginTop: tokens.spacing.xxs,
+      fontVariant: ["tabular-nums"],
+    },
+    statusPill: {
+      paddingHorizontal: tokens.spacing.sm,
+      paddingVertical: tokens.spacing.xs,
+      borderRadius: tokens.radii.pill,
+    },
+    statusText: {
+      fontSize: tokens.typography.captionSmall.fontSize,
+      fontWeight: "600",
+    },
+    addButton: {
+      width: tokens.sizes.touchTarget,
+      height: tokens.sizes.touchTarget,
+      borderRadius: tokens.radii.pill,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    hintWrap: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: tokens.spacing.md,
+      padding: tokens.spacing.xl,
+    },
+    hint: {
+      fontSize: tokens.typography.caption.fontSize,
+      fontWeight: "500",
+      textAlign: "center",
+    },
+    loader: { marginTop: tokens.spacing.lg },
+  });
+}

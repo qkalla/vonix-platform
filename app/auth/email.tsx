@@ -10,9 +10,8 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { useAppTheme } from "@/services/theme";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 
@@ -27,10 +26,9 @@ const CODE_LENGTH = 6;
 
 export default function EmailAuthScreen() {
   const router = useRouter();
-  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
   const { t } = useLanguage();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const styles = createStyles(tokens);
   const [step, setStep] = useState<EmailAuthStep>("signIn");
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
@@ -519,8 +517,8 @@ export default function EmailAuthScreen() {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: tokens.colors.background },
   flex: { flex: 1 },
   content: {
     flexGrow: 1,
@@ -530,7 +528,7 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     alignItems: "stretch",
   },
   subtitle: {
-    color: colors.textMuted,
+    color: tokens.colors.textMuted,
     fontSize: 16,
     lineHeight: 23,
     marginBottom: 24,
@@ -544,21 +542,21 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     letterSpacing: 8,
   },
   forgotButton: { alignItems: "flex-end", paddingTop: 4 },
-  forgotText: { color: colors.primary, fontSize: 14, fontWeight: "500" },
+  forgotText: { color: tokens.colors.primary, fontSize: 14, fontWeight: "500" },
   switchButton: { alignItems: "center", paddingTop: 8 },
-  switchText: { color: colors.textMuted, fontSize: 14 },
-  switchLink: { color: colors.primary, fontWeight: "600" },
+  switchText: { color: tokens.colors.textMuted, fontSize: 14 },
+  switchLink: { color: tokens.colors.primary, fontWeight: "600" },
   termsButton: { alignItems: "center", paddingTop: 4 },
-  termsText: { color: colors.textMuted, fontSize: 13, lineHeight: 18 },
-  termsLink: { color: colors.primary, fontWeight: "600" },
+  termsText: { color: tokens.colors.textMuted, fontSize: 13, lineHeight: 18 },
+  termsLink: { color: tokens.colors.primary, fontWeight: "600" },
   resendTimer: {
-    color: colors.textMuted,
+    color: tokens.colors.textMuted,
     fontSize: 14,
     textAlign: "center",
     marginTop: 8,
   },
   resendButton: { alignItems: "center", paddingTop: 8 },
-  resendText: { color: colors.primary, fontSize: 14, fontWeight: "600" },
+  resendText: { color: tokens.colors.primary, fontSize: 14, fontWeight: "600" },
   toastContainer: {
     position: "absolute",
     left: 16,

@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Animated, LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useDispatch } from "react-redux";
 import { MobilityArtwork, type MobilityArtworkType } from "@/components/MobilityArtwork";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 import {
   getBookingStatus,
@@ -76,11 +76,11 @@ function statusLabel(
 }
 
 function OrderGlyph({ order, size }: { order: CustomerOrderSummary; size: number }) {
-  const { themeColors } = useActiveOrdersTheme();
+  const tokens = useTokens();
   const artwork = orderArtwork(order);
   if (artwork.kind === "icon" && artwork.icon) {
     return (
-      <Ionicons name={artwork.icon} size={Math.round(size * 0.62)} color={themeColors.blue} />
+      <Ionicons name={artwork.icon} size={Math.round(size * 0.62)} color={tokens.colors.blue} />
     );
   }
   return <MobilityArtwork type={artwork.type ?? "taxi"} size={size} />;
@@ -88,7 +88,8 @@ function OrderGlyph({ order, size }: { order: CustomerOrderSummary; size: number
 
 export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }) {
   const router = useRouter();
-  const { themeColors, styles } = useActiveOrdersTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const dispatch = useDispatch<AppDispatch>();
   const { t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
@@ -201,7 +202,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
         <Ionicons
           name={expanded ? "chevron-up" : "chevron-down"}
           size={16}
-          color={themeColors.blue}
+          color={tokens.colors.blue}
         />
       </TouchableOpacity>
 
@@ -259,7 +260,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
               <Ionicons
                 name="chevron-forward"
                 size={17}
-                color={themeColors.muted}
+                color={tokens.colors.muted}
               />
             </TouchableOpacity>
           ))}
@@ -269,32 +270,26 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
   );
 }
 
-function useActiveOrdersTheme() {
-  const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  return { themeColors, styles: createStyles(themeColors) };
-}
-
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   wrapper: {
-    marginHorizontal: Theme.spacing.lg,
-    marginBottom: Theme.spacing.md,
+    marginHorizontal: tokens.spacing.lg,
+    marginBottom: tokens.spacing.md,
   },
   pill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
     alignSelf: "flex-start",
     maxWidth: "100%",
     paddingLeft: 8,
     paddingRight: 14,
-    minHeight: Theme.touchTarget,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: themeColors.white,
+    minHeight: tokens.sizes.touchTarget,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.white,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: themeColors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   pillIcons: {
     flexDirection: "row",
@@ -303,54 +298,54 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   pillIcon: {
     width: 36,
     height: 36,
-    borderRadius: Theme.radii.pill,
+    borderRadius: tokens.radii.pill,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: themeColors.soft,
+    backgroundColor: tokens.colors.soft,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: themeColors.border,
+    borderColor: tokens.colors.border,
   },
   pillText: {
-    color: themeColors.blue,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   cardsContainer: {
     overflow: "hidden",
   },
   cardsInner: {
-    gap: Theme.spacing.sm,
-    paddingTop: Theme.spacing.xxs,
+    gap: tokens.spacing.sm,
+    paddingTop: tokens.spacing.xs,
   },
   orderCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: themeColors.white,
+    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.white,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: themeColors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   cardIcon: {
     width: 44,
     height: 44,
-    borderRadius: Theme.radii.inner,
+    borderRadius: tokens.radii.inner,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: themeColors.soft,
+    backgroundColor: tokens.colors.soft,
   },
-  cardBody: { flex: 1, gap: Theme.spacing.xxs },
+  cardBody: { flex: 1, gap: tokens.spacing.xs },
   cardTopRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
   cardNumber: {
-    color: themeColors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0,
   },
@@ -361,18 +356,18 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     backgroundColor: "#22C55E",
   },
   cardStatus: {
-    color: themeColors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   cardRoute: {
-    color: themeColors.muted,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "500",
   },
   cardDriver: {
-    color: themeColors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
     marginTop: 1,
   },

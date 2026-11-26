@@ -2,7 +2,7 @@ import { AppText as Text } from "@/components/ui";
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Image, StyleSheet, View, type ImageSourcePropType } from "react-native";
 import type { VonixSection } from "@/constants/sectionArtwork";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 
 type Props = {
@@ -25,8 +25,8 @@ export function SectionIntroTransition({
   onIntroVisibilityChange,
 }: Props) {
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [visible, setVisible] = useState(
     () => !completedIntros.has(section),
   );
@@ -121,7 +121,7 @@ export function SectionIntroTransition({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   root: { flex: 1 },
   intro: {
     position: "absolute",
@@ -132,50 +132,50 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     zIndex: 100,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: Theme.spacing.xl,
-    backgroundColor: colors.background,
+    paddingHorizontal: tokens.spacing.xl,
+    backgroundColor: tokens.colors.background,
   },
   brandLine: {
     position: "absolute",
-    top: Theme.spacing.xxl + Theme.spacing.lg,
+    top: tokens.spacing.xxl + tokens.spacing.lg,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
   },
   brandMark: {
-    width: Theme.spacing.xs,
-    height: Theme.spacing.xs,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.blue,
+    width: tokens.spacing.xs,
+    height: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.blue,
   },
   brand: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 2,
   },
-  artwork: { width: "100%", height: 280, marginBottom: Theme.spacing.lg },
+  artwork: { width: "100%", height: 280, marginBottom: tokens.spacing.lg },
   title: {
     maxWidth: 320,
-    color: colors.text,
-    fontSize: Theme.typography.heading.fontSize,
-    lineHeight: Theme.typography.heading.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    lineHeight: tokens.typography.sectionTitle.lineHeight,
     fontWeight: "700",
-    letterSpacing: Theme.typography.heading.letterSpacing,
+    letterSpacing: tokens.typography.sectionTitle.letterSpacing,
     textAlign: "center",
   },
   progressTrack: {
     width: 38,
     height: 3,
-    marginTop: Theme.spacing.lg,
+    marginTop: tokens.spacing.lg,
     borderRadius: 2,
     overflow: "hidden",
-    backgroundColor: colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
   progressFill: {
     width: "100%",
     height: "100%",
     borderRadius: 2,
-    backgroundColor: colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
 });

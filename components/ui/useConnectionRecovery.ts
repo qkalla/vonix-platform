@@ -21,7 +21,8 @@ export function useConnectionRecovery() {
 
   const loopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sequenceRef = useRef<number>(0);
-  const appActiveRef = useRef<boolean>(true);
+  const appActiveRef = useRef<boolean>(AppState.currentState === "active");
+  const wasOfflineRef = useRef<boolean>(getConnectionState() === "offline");
   const onReconnectRef = useRef<(() => void) | null>(null);
   const checkingRef = useRef<boolean>(false);
 
@@ -90,15 +91,19 @@ export function useConnectionRecovery() {
   }, []);
 
   useEffect(() => {
-    setIsOffline(getConnectionState() === "offline");
+    const initialOffline = getConnectionState() === "offline";
+    wasOfflineRef.current = initialOffline;
+    setIsOffline(initialOffline);
   }, []);
 
   useEffect(() => {
     const unsub = subscribeToConnectionState((state) => {
-      const wasOffline = isOffline;
-      setIsOffline(state === "offline");
+      const wasOffline = wasOfflineRef.current;
+      const nextOffline = state === "offline";
+      wasOfflineRef.current = nextOffline;
+      setIsOffline(nextOffline);
 
-      if (state === "offline") {
+      if (nextOffline) {
         void runSequence();
       } else if (state === "online" && wasOffline) {
         stopLoop();

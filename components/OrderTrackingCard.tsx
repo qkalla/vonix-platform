@@ -14,7 +14,7 @@ import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute } from "@/components/map/VonixRoute";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import {
@@ -131,28 +131,28 @@ export function OrderTrackingCard({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(themeColors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const palette = darkMode
     ? {
         surface: "#0A0A0A",
         card: "#121212",
-        text: Theme.brand.white,
+        text: tokens.colors.onPrimary,
         muted: "#A1A1AA",
         border: "#2A3242",
-        blue: Theme.brand.blueLight,
+        blue: tokens.colors.blue,
         blueText: "#93C5FD",
         blueSoft: "#17243A",
         control: "#171717",
       }
     : {
-        surface: Theme.brand.white,
-        card: Theme.brand.white,
-        text: Theme.brand.ink,
+        surface: tokens.colors.white,
+        card: tokens.colors.white,
+        text: tokens.colors.text,
         muted: "#475569",
         border: "#E2E8F0",
-        blue: Theme.brand.blue,
-        blueText: Theme.brand.bluePressed,
+        blue: tokens.colors.blue,
+        blueText: tokens.colors.primaryPressed,
         blueSoft: "#EFF6FF",
         control: "rgba(255,255,255,0.94)",
       };
@@ -746,7 +746,7 @@ export function OrderTrackingCard({
           <VonixRoute
             id={`customer-courier-${order.id}`}
             coordinates={activeCourierRoute.coordinates}
-            color={Theme.brand.blue}
+            color={tokens.colors.blue}
           />
         ) : null}
         {order.courierLocation ? (
@@ -1031,7 +1031,7 @@ export function OrderTrackingCard({
                           ? "checkmark"
                           : timelineIcon(order.serviceType, index, order.storeCategory)}
                         size={11}
-                        color={complete || current ? Theme.brand.white : palette.muted}
+                        color={complete || current ? tokens.colors.onPrimary : palette.muted}
                       />
                     </View>
                     <Text
@@ -1135,7 +1135,7 @@ export function OrderTrackingCard({
                       {item.quantity} × {item.name}
                     </Text>
                     {item.availability === "OUT_OF_STOCK" ? (
-                      <Text style={[styles.receiptItem, { color: themeColors.danger }]}>
+                      <Text style={[styles.receiptItem, { color: tokens.colors.danger }]}>
                         {t("food.itemOutOfStock")}
                       </Text>
                     ) : null}
@@ -1211,7 +1211,7 @@ export function OrderTrackingCard({
                 onPress={() => void contactMerchant()}
                 style={[styles.merchantCallButton, { backgroundColor: palette.blue }]}
               >
-                <Ionicons name="call-outline" size={17} color={Theme.brand.white} />
+                <Ionicons name="call-outline" size={17} color={tokens.colors.onPrimary} />
                 <Text style={styles.contactButtonText}>{t("food.callMerchant")}</Text>
               </TouchableOpacity>
             ) : (
@@ -1230,7 +1230,7 @@ export function OrderTrackingCard({
                     onPress={() => void contactCourier("call")}
                     style={[styles.contactButton, { backgroundColor: palette.blue }]}
                   >
-                    <Ionicons name="call-outline" size={17} color={Theme.brand.white} />
+                    <Ionicons name="call-outline" size={17} color={tokens.colors.onPrimary} />
                     <Text style={styles.contactButtonText}>{t("food.callCourier")}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -1292,7 +1292,7 @@ export function OrderTrackingCard({
           if (!dialog?.onConfirm) setCanceling(false);
         }}
       >
-        <View style={{ flexDirection: "row", gap: Theme.spacing.sm, marginTop: Theme.spacing.md }}>
+        <View style={{ flexDirection: "row", gap: tokens.spacing.sm, marginTop: tokens.spacing.md }}>
           {dialog?.onConfirm ? (
             <>
               <SecondaryButton
@@ -1331,8 +1331,8 @@ function fallbackStage(status: FoodOrder["status"]): number {
   }
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: themeColors.background },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   staleBadgeWrap: {
     position: "absolute",
     top: 120,
@@ -1345,8 +1345,8 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     right: 12,
     zIndex: 21,
     elevation: 21,
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
@@ -1363,8 +1363,8 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     justifyContent: "center",
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: themeColors.border,
-    backgroundColor: themeColors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   contactRow: {
     flexDirection: "row",
@@ -1372,26 +1372,26 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   },
   contactButton: {
     flex: 1,
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
+    gap: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
     borderColor: "transparent",
   },
   merchantCallButton: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
+    gap: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
   },
   contactButtonText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   contactUnavailable: {
@@ -1399,30 +1399,30 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     lineHeight: 16,
   },
   supportButton: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
+    gap: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
   },
-  supportButtonText: { fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  supportButtonText: { fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   sheet: {
     position: "absolute",
     zIndex: 2,
     right: 0,
     bottom: 0,
     left: 0,
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
     overflow: "hidden",
-    paddingHorizontal: Theme.spacing.lg,
-    paddingBottom: Theme.spacing.lg,
-    borderTopLeftRadius: Theme.radii.sheet,
-    borderTopRightRadius: Theme.radii.sheet,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.lg,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
     borderWidth: 1,
-    borderColor: themeColors.border,
-    backgroundColor: themeColors.background,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
   },
   sheetScroll: { flex: 1 },
   dragHandleArea: {
@@ -1435,16 +1435,16 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     width: 42,
     height: 5,
     borderRadius: 3,
-    backgroundColor: themeColors.muted,
+    backgroundColor: tokens.colors.muted,
     opacity: 0.55,
   },
   merchantHeader: {
     minHeight: 72,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.sm,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.sm,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
   },
   merchantLogo: {
@@ -1453,7 +1453,7 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    borderRadius: Theme.radii.inner,
+    borderRadius: tokens.radii.inner,
     borderWidth: 1,
   },
   merchantLogoImage: { width: "100%", height: "100%" },
@@ -1470,20 +1470,20 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     borderWidth: 1,
   },
   sheetTitle: {
-    color: themeColors.text,
-    fontSize: Theme.typography.body.fontSize,
-    lineHeight: Theme.typography.body.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    lineHeight: tokens.typography.body.lineHeight,
     fontWeight: "700",
     flexShrink: 1,
   },
-  sheetSubtitle: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
-  orderReference: { fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight, fontWeight: "600" },
+  sheetSubtitle: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  orderReference: { fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.captionSmall.lineHeight, fontWeight: "600" },
   prepRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.xl,
-    paddingBottom: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.xl,
+    paddingBottom: tokens.spacing.sm,
   },
   prepTrack: {
     flex: 1,
@@ -1492,55 +1492,55 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     overflow: "hidden",
   },
   prepFill: { height: "100%", borderRadius: 999 },
-  prepText: { fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  prepText: { fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   etaBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xxs,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
-    backgroundColor: themeColors.blueSoft,
+    gap: tokens.spacing.xxs,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  etaText: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  etaText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   trackingMessage: {
-    color: themeColors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.metadata.lineHeight,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.captionSmall.lineHeight,
   },
   cancelButton: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: themeColors.danger,
-    backgroundColor: themeColors.surface,
+    borderColor: tokens.colors.danger,
+    backgroundColor: tokens.colors.surface,
   },
   cancelButtonDisabled: { opacity: 0.65 },
   cancelButtonText: {
-    color: themeColors.danger,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.danger,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
-  sheetContent: { flexGrow: 1, gap: Theme.spacing.md, paddingBottom: Theme.spacing.lg },
+  sheetContent: { flexGrow: 1, gap: tokens.spacing.md, paddingBottom: tokens.spacing.lg },
   timelineScroller: { flexGrow: 0 },
   timeline: {
     position: "relative",
     flexDirection: "row",
     alignItems: "flex-start",
     paddingHorizontal: 8,
-    paddingVertical: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: themeColors.surface,
+    paddingVertical: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: themeColors.border,
+    borderColor: tokens.colors.border,
   },
   timelineStep: {
     flex: 1,
     minWidth: 0,
     alignItems: "center",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
     paddingHorizontal: 1,
   },
   timelineDot: {
@@ -1551,10 +1551,10 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     justifyContent: "center",
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: themeColors.border,
-    backgroundColor: themeColors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  timelineDotActive: { borderColor: themeColors.blue, backgroundColor: themeColors.blue },
+  timelineDotActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.blue },
   timelineTrack: {
     position: "absolute",
     top: 24,
@@ -1569,31 +1569,31 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   timelineLabel: {
     minHeight: 26,
     alignSelf: "stretch",
-    color: themeColors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.metadata.lineHeight,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.captionSmall.lineHeight,
     textAlign: "center",
   },
-  timelineLabelActive: { color: themeColors.text, fontWeight: "700" },
-  timelineEta: { color: themeColors.blue, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
-  holdNotice: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.sm, padding: Theme.spacing.md, borderRadius: Theme.radii.button, borderWidth: 1 },
-  holdNoticeText: { flex: 1, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
-  orderActions: { flexDirection: "row", gap: Theme.spacing.xs, paddingTop: Theme.spacing.sm, borderTopWidth: 1 },
-  orderActionButton: { flex: 1, minHeight: Theme.touchTarget, alignItems: "center", justifyContent: "center", paddingHorizontal: Theme.spacing.xs, borderWidth: 1, borderRadius: Theme.radii.button },
-  orderActionText: { fontSize: Theme.typography.metadata.fontSize, fontWeight: "600", textAlign: "center" },
+  timelineLabelActive: { color: tokens.colors.text, fontWeight: "700" },
+  timelineEta: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  holdNotice: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.md, borderRadius: tokens.radii.button, borderWidth: 1 },
+  holdNoticeText: { flex: 1, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  orderActions: { flexDirection: "row", gap: tokens.spacing.xs, paddingTop: tokens.spacing.sm, borderTopWidth: 1 },
+  orderActionButton: { flex: 1, minHeight: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", paddingHorizontal: tokens.spacing.xs, borderWidth: 1, borderRadius: tokens.radii.button },
+  orderActionText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", textAlign: "center" },
   cancelActionButton: {
-    backgroundColor: themeColors.dangerSoft,
-    borderColor: themeColors.danger,
+    backgroundColor: tokens.colors.dangerSoft,
+    borderColor: tokens.colors.danger,
   },
   editItemRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 7 },
-  quantityButton: { width: Theme.touchTarget, height: Theme.touchTarget, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: Theme.radii.button },
-  notesInput: { minHeight: 72, borderWidth: 1, borderRadius: Theme.radii.button, padding: Theme.spacing.md, textAlignVertical: "top", fontSize: Theme.typography.bodySmall.fontSize },
+  quantityButton: { width: tokens.sizes.touchTarget, height: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: tokens.radii.button },
+  notesInput: { minHeight: 72, borderWidth: 1, borderRadius: tokens.radii.button, padding: tokens.spacing.md, textAlignVertical: "top", fontSize: tokens.typography.caption.fontSize },
   courierCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
   },
   courierAvatar: {
@@ -1604,27 +1604,27 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     borderRadius: 21,
   },
   courierDetails: { flex: 1, gap: 4 },
-  courierName: { fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
-  courierMeta: { flexDirection: "row", alignItems: "center", gap: Theme.spacing.xxs },
-  courierMetaText: { fontSize: Theme.typography.metadata.fontSize, fontWeight: "600", textTransform: "capitalize" },
-  courierRegistration: { fontSize: Theme.typography.metadata.fontSize, fontWeight: "500" },
+  courierName: { fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  courierMeta: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xxs },
+  courierMetaText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", textTransform: "capitalize" },
+  courierRegistration: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   receiptCard: {
-    gap: Theme.spacing.sm,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: themeColors.surface,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: themeColors.border,
+    borderColor: tokens.colors.border,
   },
   receiptHeading: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingBottom: 7,
     borderBottomWidth: 1,
-    borderBottomColor: themeColors.border,
+    borderBottomColor: tokens.colors.border,
   },
-  receiptTitle: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  receiptTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   receiptRow: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
-  receiptItem: { flex: 1, color: themeColors.muted, fontSize: Theme.typography.metadata.fontSize },
-  receiptPrice: { color: themeColors.text, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  receiptItem: { flex: 1, color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
+  receiptPrice: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
 });

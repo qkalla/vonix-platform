@@ -6,4 +6,3 @@ export * from "@/components/ui/buttons";
 export * from "@/components/ui/inputs";
 export * from "@/components/ui/overlays";
 export * from "@/components/ui/navigationChrome";
-export * from "@/components/ui/legacyCards";

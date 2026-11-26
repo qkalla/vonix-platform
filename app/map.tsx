@@ -42,8 +42,16 @@ export default function MapScreen() {
   const [mapAreaHeight, setMapAreaHeight] = useState(0);
   const [sheetVisibleHeight, setSheetVisibleHeight] = useState(0);
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
+  const rawRouteOrderId =
+    typeof orderId === "string"
+      ? orderId.trim()
+      : Array.isArray(orderId) && typeof orderId[0] === "string"
+        ? orderId[0].trim()
+        : undefined;
   const routeOrderId =
-    typeof orderId === "string" ? orderId : orderId?.[0];
+    rawRouteOrderId && /^[a-zA-Z0-9_-]{1,128}$/.test(rawRouteOrderId)
+      ? rawRouteOrderId
+      : undefined;
   const viewedOrderTerminal =
     booking.terminalRequestId !== null &&
     booking.terminalRequestId === routeOrderId;

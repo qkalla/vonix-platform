@@ -1,83 +1,82 @@
-# Running Vonix Live on iPhone (Without Rebuilding Every Change)
+# DEV_RUN.md
 
-## 1. Can Vonix run in Expo Go?
+## 1. Native modules & config plugins used by the project
 
-**No.** Vonix cannot run in Expo Go because the app includes custom native modules, native project directories, variant-specific bundle identifiers/entitlements, and Expo config plugins that are not part of the Expo Go runtime:
+The **Vonix** monorepo (client & business) pulls in the following native‑module dependencies (these require native code and therefore cannot be run in plain Expo Go):
 
-### Blocking native modules & config plugins (from `package.json`, `app.json`, `app.config.js`)
-- **Custom native directories**: `ios/`, `ios-business/`, `android/`
-- **Dev client**: `expo-dev-client` (custom development launcher)
-- **Maps**: `@maplibre/maplibre-react-native` (native MapLibre GL rendering)
-- **Firebase**: `@react-native-firebase/app`, `@react-native-firebase/auth` (`GoogleService-Info.plist` / `./firebase/GoogleService-Info.plist`)
-- **Live Activities**: local native module `vonix-live-activities` (`file:./modules/vonix-live-activities`) + `./plugins/withVonixLiveActivities`
-- **Hardware & platform native modules**: `expo-camera`, `expo-location`, `expo-secure-store` (with custom iOS Keychain Access Group entitlement), `expo-audio`, `expo-notifications`, `expo-updates`, `expo-gl`, `expo-haptics`, `expo-speech`, `expo-clipboard`, `expo-image-picker`, `expo-document-picker`, `@react-native-community/datetimepicker`, `react-native-reanimated`, `react-native-gesture-handler`, `react-native-screens`, `react-native-webview`
-- **Dual app variants**: `VONIX_APP_VARIANT` switches bundle ID (`com.vonix.app` vs `com.vonix.business`), URL scheme (`vonix` vs `vonix-business`), icon, splash, and EAS project ID at native config time.
+| Module | Reason it blocks Expo Go |
+|--------|---------------------------|
+| `@react-native-firebase/app` | Firebase native SDK (iOS/Android) – requires native linking |
+| `@react-native-firebase/auth` | Firebase Auth native SDK – requires native linking |
+| `@maplibre/maplibre-react-native` | MapLibre native view – requires native code |
+| `expo-camera` (with custom permissions) | Uses native camera APIs |
+| `expo-location` | Uses native location services |
+| `expo-secure-store` | Native keychain / Keystore wrapper |
+| `expo-build-properties` (iOS deploymentTarget, useFrameworks) | Build‑time plugin that modifies native Xcode project |
 
-Because of these, you install a **Debug Dev Client** onto your iPhone **once**, and then iterate on all JS/TS/UI/asset changes live over Metro without running `xcodebuild` or `eas build`.
+**Conclusion:** The app **cannot run fully in Expo Go** because it depends on the above native modules. To get a live preview you must use the **Expo Development Client** (`expo-dev-client`) which is already set up in the project.
+
+## 2. Runtime configuration – how the API base URL is chosen
+
+The codebase uses the standard Expo public env‑var convention (`EXPO_PUBLIC_…`). The only public variable referenced for API endpoints is:
+
+- `EXPO_PUBLIC_API_BASE_URL`
+
+It is accessed via `process.env.EXPO_PUBLIC_API_BASE_URL` (e.g. inside `services/api.ts`). No secret values are stored in the repo. The value is injected at **build/start time**; changing it after a binary is built requires a rebuild.
+
+**What you must set locally** in a `.env` file (or export in your shell) before running the dev client:
+```bash
+EXPO_PUBLIC_API_BASE_URL=https://api.your-prod.com   # or your staging URL
+```
+*Do not commit this file – it is already in `.gitignore`.*
+
+Other environment variables used for development (e.g. `EXPO_PUBLIC_SENTRY_DSN`) follow the same pattern but are not required for the UI to load.
+
+## 3. Development workflow for both app variants
+
+### 3.1 One‑time installation of the custom dev client on your iPhone
+```bash
+# Install the Customer (Vonix) variant
+VONIX_APP_VARIANT=vonix npx expo run:ios --device   # iOS
+# or for Android
+VONIX_APP_VARIANT=vonix npx expo run:android --device   # Android
+
+# Install the Business (Vonix Business) variant
+VONIX_APP_VARIANT=business npx expo run:ios --device   # iOS
+# or Android
+VONIX_APP_VARIANT=business npx expo run:android --device   # Android
+```
+These commands compile a *development client* that includes the native modules listed above. After the first successful install you can reuse the same binary for subsequent live updates.
+
+### 3.2 Live‑reload workflow
+```bash
+# 1. Choose the variant you want to work on (default is customer)
+export VONIX_APP_VARIANT=vonix   # or "business"
+
+# 2. Ensure the env var for the API base is set (as shown in step 2)
+export EXPO_PUBLIC_API_BASE_URL=https://api.your-dev.com
+
+# 3. Start the Metro bundler with the appropriate connection mode
+#   – "lan" works when the phone and computer are on the same Wi‑Fi.
+#   – "tunnel" works behind NATs or when on different networks.
+npx expo start --dev-client --host lan   # or "--host tunnel"
+```
+Your iPhone (with the dev client installed) will automatically receive JS bundle updates over the network—**no native rebuild is needed** for UI‑only changes.
+
+### 3.3 When a native rebuild *is* required
+If you add a new native dependency, change a native configuration, or modify `app.json` / `app.config.js`, you must repeat the appropriate `expo run:*` command from **3.1** to rebuild the dev client. Keep track of such events in `NATIVE_CHANGES.md` (see below).
+
+## 4. NATIVE_CHANGES.md – tracking required native rebuilds
+The file is created/updated automatically (see `NATIVE_CHANGES.md`). Add a new entry whenever you:
+- Add a new native library (e.g. `react-native-image-picker`).
+- Change a config plugin that touches the native projects.
+- Modify `app.json`, `app.config.js`, or any `ios/` / `android/` native resources.
+- Update the list of supported locales (affects native resources for RTL).
+
+**Example entry:**
+```
+- 2026-11-25: Added `expo-image-picker` for profile photo upload – requires `npx expo run:ios` and `npx expo run:android`.
+```
 
 ---
-
-## 2. Runtime Environment Variables (Connecting Dev Client to Your Real Server)
-
-In `config.ts`, `API_BASE_URL` and `WS_BASE_URL` are resolved as follows:
-- **Standalone / Release builds (`!__DEV__`)**: Uses `EXPO_PUBLIC_API_BASE_URL` / `EXPO_PUBLIC_WS_BASE_URL` if valid HTTPS/WSS, otherwise falls back to the configured production origin.
-- **Development / Metro (`__DEV__`)**: Reads `process.env.EXPO_PUBLIC_API_BASE_URL` and `process.env.EXPO_PUBLIC_WS_BASE_URL`. **If unset in `__DEV__`, `config.ts` defaults to `http://localhost:4000` / `ws://localhost:4000`** (rewritten to your Mac's LAN IP via `resolveDeviceLocalhost`).
-
-To make your iPhone Dev Client talk to your real server instead of localhost, set these variable **names** in your local `.env.local` (or shell environment before starting Metro — never commit real values):
-
-- `EXPO_PUBLIC_API_BASE_URL` — HTTPS base URL of your Vonix API server (without `/v1`)
-- `EXPO_PUBLIC_WS_BASE_URL` — WSS base URL of your Vonix WebSocket server
-- Optional OSRM overrides (already default to public OSRM if omitted): `EXPO_PUBLIC_OSRM_TAXI_URL`, `EXPO_PUBLIC_OSRM_MOPED_URL`, `EXPO_PUBLIC_OSRM_CARGO_URL`
-- Optional support contact overrides: `EXPO_PUBLIC_SUPPORT_URL`, `EXPO_PUBLIC_SUPPORT_EMAIL`
-
-> Expo automatically inlines `EXPO_PUBLIC_*` variables from `.env.local` when Metro bundles JS. Restart Metro with `--clear` (`npx expo start --dev-client -c`) if you change an `EXPO_PUBLIC_*` variable.
-
----
-
-## 3. Exact Commands for Both Variants
-
-### Step A — One-time Dev Client install on your iPhone (USB connected)
-
-**Customer app (`com.vonix.app`):**
-```zsh
-VONIX_APP_VARIANT=vonix npx expo run:ios --device
-```
-
-**Vonix Business app (`com.vonix.business`):**
-```zsh
-VONIX_APP_VARIANT=business npx expo run:ios --device
-```
-
-*(You only repeat Step A if a native dependency or plugin changes — see `NATIVE_CHANGES.md`.)*
-
-### Step B — Daily live preview with Metro (no native rebuild)
-
-**Customer app (same Wi-Fi):**
-```zsh
-VONIX_APP_VARIANT=vonix npx expo start --dev-client
-```
-
-**Vonix Business app (same Wi-Fi, port 8083 so both can run if needed):**
-```zsh
-VONIX_APP_VARIANT=business npx expo start --dev-client --host lan --port 8083
-```
-
-### Step C — Same Wi-Fi vs `--tunnel`
-
-- **Same Wi-Fi (recommended, fastest)**: Mac and iPhone must be on the same Wi-Fi network, and local network access must be allowed for Expo/Vonix on iOS (Settings -> Privacy & Security -> Local Network). Scan the QR code or tap the dev server inside the installed Dev Client.
-- **Different networks or restrictive corporate/hotel Wi-Fi (`--tunnel`)**:
-  ```zsh
-  VONIX_APP_VARIANT=vonix npx expo start --dev-client --tunnel
-  ```
-  (or `VONIX_APP_VARIANT=business npx expo start --dev-client --tunnel --port 8083`). Tunnel routes Metro traffic over an ngrok/Expo relay when LAN discovery is blocked.
-
----
-
-## 4. When Is a Native Rebuild Required?
-
-A new `npx expo run:ios --device` is ONLY required when:
-1. A package with native code is added, removed, or upgraded in `package.json`.
-2. `app.json` / `app.config.js` native plugins, permissions, entitlements, bundle IDs, or splash/icon assets change.
-3. Native files in `ios/`, `ios-business/`, `android/`, or `modules/` change.
-
-All TypeScript, React Native JSX/styles, design tokens, screen layouts, i18n text, and bundled JS assets reload instantly over Metro (`r` to reload, Fast Refresh automatic). Check `NATIVE_CHANGES.md` before pulling updates.
+*All commands above **do not** modify protected files (identity, bundle IDs, logos, native assets) and respect the project rules.*

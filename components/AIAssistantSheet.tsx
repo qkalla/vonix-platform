@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { ApiError } from "@/services/api";
 import {
   queryAssistantCatalog,
@@ -113,8 +113,8 @@ export function AIAssistantSheet({
   onProceedToCheckout: () => void;
 }) {
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [language, setLanguage] = useState(initialLanguage);
   const [text, setText] = useState("");
   const [result, setResult] = useState<AssistantCatalogResult | null>(null);
@@ -202,7 +202,7 @@ export function AIAssistantSheet({
               onPress={close}
               style={styles.closeButton}
             >
-              <Ionicons name="close" size={21} color={colors.text} />
+              <Ionicons name="close" size={21} color={tokens.colors.text} />
             </TouchableOpacity>
           </View>
 
@@ -244,7 +244,7 @@ export function AIAssistantSheet({
               multiline
               onChangeText={setText}
               placeholder={t.placeholder}
-              placeholderTextColor={colors.muted}
+              placeholderTextColor={tokens.colors.muted}
               style={styles.input}
               value={text}
             />
@@ -255,10 +255,10 @@ export function AIAssistantSheet({
               style={[styles.primaryButton, (loading || text.trim().length < 3) && styles.disabled]}
             >
               {loading ? (
-                <ActivityIndicator color={Theme.brand.white} />
+                <ActivityIndicator color={tokens.colors.onPrimary} />
               ) : (
                 <>
-                  <Ionicons name="basket-outline" size={18} color={Theme.brand.white} />
+                  <Ionicons name="basket-outline" size={18} color={tokens.colors.onPrimary} />
                   <Text style={styles.primaryText}>{t.search}</Text>
                 </>
               )}
@@ -266,7 +266,7 @@ export function AIAssistantSheet({
 
             {error ? (
               <View accessibilityRole="alert" style={styles.errorCard}>
-                <Ionicons name="information-circle-outline" size={19} color={colors.danger} />
+                <Ionicons name="information-circle-outline" size={19} color={tokens.colors.danger} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
             ) : null}
@@ -275,7 +275,7 @@ export function AIAssistantSheet({
               <View style={styles.resultCard}>
                 <View style={styles.storeHeader}>
                   <View style={styles.storeIcon}>
-                    <Ionicons name="storefront-outline" size={19} color={colors.blue} />
+                    <Ionicons name="storefront-outline" size={19} color={tokens.colors.blue} />
                   </View>
                   <View style={styles.storeCopy}>
                     <Text style={styles.storeName}>{result.merchant.name}</Text>
@@ -304,7 +304,7 @@ export function AIAssistantSheet({
                   style={[styles.secondaryButton, staging && styles.disabled]}
                 >
                   {staging ? (
-                    <ActivityIndicator color={colors.blue} />
+                    <ActivityIndicator color={tokens.colors.blue} />
                   ) : (
                     <Text style={styles.secondaryText}>{staged ? t.staged : t.stage}</Text>
                   )}
@@ -316,7 +316,7 @@ export function AIAssistantSheet({
                     style={styles.primaryButton}
                   >
                     <Text style={styles.primaryText}>{t.proceed}</Text>
-                    <Ionicons name="arrow-forward" size={18} color={Theme.brand.white} />
+                    <Ionicons name="arrow-forward" size={18} color={tokens.colors.onPrimary} />
                   </TouchableOpacity>
                 ) : null}
               </View>
@@ -329,90 +329,90 @@ export function AIAssistantSheet({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
-  keyboard: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: tokens.colors.surface },
+  keyboard: { flex: 1, backgroundColor: tokens.colors.surface },
   sheet: {
     flex: 1,
     gap: 0,
     marginTop: 4,
     overflow: "hidden",
-    borderTopLeftRadius: Theme.radii.sheet,
-    borderTopRightRadius: Theme.radii.sheet,
-    backgroundColor: colors.background,
+    borderTopLeftRadius: tokens.radii.card,
+    borderTopRightRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderTopWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   handle: {
     width: 38,
     height: 4,
     alignSelf: "center",
-    marginTop: Theme.spacing.sm,
-    marginBottom: Theme.spacing.sm,
+    marginTop: tokens.spacing.sm,
+    marginBottom: tokens.spacing.sm,
     borderRadius: 2,
-    backgroundColor: colors.muted,
+    backgroundColor: tokens.colors.muted,
     opacity: 0.45,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.screen,
-    paddingTop: Theme.spacing.sm,
-    paddingBottom: Theme.spacing.sm,
+    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingTop: tokens.spacing.sm,
+    paddingBottom: tokens.spacing.sm,
   },
-  headerCopy: { flex: 1, gap: Theme.spacing.xs },
+  headerCopy: { flex: 1, gap: tokens.spacing.xs },
   title: {
-    color: colors.text,
-    fontSize: Theme.typography.section.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
     fontWeight: "700",
   },
   closeButton: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.soft,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.primarySoft,
   },
   languageRow: {
     flexDirection: "row",
-    gap: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.screen,
-    paddingTop: Theme.spacing.md,
-    paddingBottom: Theme.spacing.md,
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingTop: tokens.spacing.md,
+    paddingBottom: tokens.spacing.md,
   },
   languageChip: {
-    minWidth: Theme.touchTarget,
-    minHeight: Theme.touchTarget,
+    minWidth: tokens.sizes.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.soft,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  languageChipSelected: { backgroundColor: colors.blue },
+  languageChipSelected: { backgroundColor: tokens.colors.blue },
   languageText: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
-  languageTextSelected: { color: Theme.brand.white },
+  languageTextSelected: { color: tokens.colors.onPrimary },
   content: {
-    gap: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.screen,
-    paddingBottom: Theme.spacing.xl,
+    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingBottom: tokens.spacing.xxl,
   },
   input: {
     minHeight: 90,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.soft,
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.primarySoft,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "400",
-    lineHeight: Theme.typography.body.lineHeight,
+    lineHeight: tokens.typography.body.lineHeight,
     textAlignVertical: "top",
   },
   primaryButton: {
@@ -420,103 +420,99 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blue,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
   primaryText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   disabled: { opacity: 0.5 },
   errorCard: {
     flexDirection: "row",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
     alignItems: "center",
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.dangerSoft,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.danger + "20",
   },
   errorText: {
     flex: 1,
-    color: colors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
   },
   resultCard: {
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.white,
-    shadowColor: Theme.brand.ink,
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.08,
-    shadowRadius: 18,
-    elevation: 3,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
   storeHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   storeIcon: {
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.input,
-    backgroundColor: colors.blueSoft,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  storeCopy: { flex: 1, gap: Theme.spacing.xxs },
+  storeCopy: { flex: 1, gap: tokens.spacing.xs },
   storeName: {
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   storeAddress: {
-    color: colors.muted,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "400",
   },
   sectionTitle: {
-    color: colors.text,
-    fontSize: Theme.typography.section.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
     fontWeight: "700",
   },
   itemRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
+    gap: tokens.spacing.md,
   },
   itemName: {
     flex: 1,
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   itemPrice: {
-    color: colors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
   totalRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingTop: Theme.spacing.md,
+    paddingTop: tokens.spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopColor: tokens.colors.border,
   },
   totalLabel: {
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
   totalAmount: {
-    color: colors.text,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
@@ -524,12 +520,12 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blueSoft,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.primarySoft,
   },
   secondaryText: {
-    color: colors.blue,
-    fontSize: Theme.typography.body.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },
 });

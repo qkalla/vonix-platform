@@ -1,6 +1,6 @@
 import { AppText as Text, Dialog, PrimaryButton } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { type NativeSyntheticEvent, StyleSheet, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import {
   type CameraRef,
@@ -8,7 +8,7 @@ import {
   type ViewStateChangeEvent,
 } from "@maplibre/maplibre-react-native";
 import { useSelector } from "react-redux";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { useMapLocation } from "@/hooks/useMapLocation";
@@ -100,17 +100,15 @@ export function RideMap({
 }: Props) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode || forceDarkMap
-    ? Theme.palette.dark
-    : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const { height: windowHeight } = useWindowDimensions();
   const topMapPadding = showMetrics ? 168 : 110;
   const bottomMapPadding = Math.max(90, bottomPadding + 20);
   const { location, locate } = useMapLocation();
   const cameraRef = useRef<CameraRef>(null);
-  const [mapLoaded, setMapLoaded] = React.useState(false);
-  const [locationNoticeVisible, setLocationNoticeVisible] = React.useState(false);
+  const [mapLoaded, setMapLoaded] = useState(false);
+  const [locationNoticeVisible, setLocationNoticeVisible] = useState(false);
   const lastViewportKey = useRef("");
   const centeredOnDevice = useRef(false);
   const origin = useSelector(selectOrigin);
@@ -520,7 +518,7 @@ export function RideMap({
           />
         ) : null}
       </VonixMap>
-      {fitPoints.length > 1 ? (
+{fitPoints.length > 1 ? (
         <TouchableOpacity
           accessibilityLabel={t("map.fitRoute")}
           accessibilityRole="button"
@@ -531,15 +529,15 @@ export function RideMap({
           style={[
             styles.fitButton,
             forceDarkMap && {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
+              backgroundColor: tokens.colors.surface,
+              borderColor: tokens.colors.border,
             },
           ]}
         >
           <Ionicons
             name="git-branch-outline"
             size={19}
-            color={forceDarkMap ? colors.text : colors.text}
+            color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
           />
         </TouchableOpacity>
       ) : null}
@@ -575,15 +573,15 @@ export function RideMap({
         style={[
           styles.centerButton,
           forceDarkMap && {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
+            backgroundColor: tokens.colors.surface,
+            borderColor: tokens.colors.border,
           },
         ]}
       >
         <Ionicons
           name="locate-outline"
           size={20}
-          color={forceDarkMap ? colors.text : colors.text}
+          color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
         />
       </TouchableOpacity>
       {liveTrip && liveTracking.driverLocationStale ? (
@@ -597,8 +595,8 @@ export function RideMap({
           style={[
             styles.metrics,
             forceDarkMap && {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
+              backgroundColor: tokens.colors.surface,
+              borderColor: tokens.colors.border,
             },
           ]}
         >
@@ -606,7 +604,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricValue,
-                forceDarkMap && { color: colors.text },
+                forceDarkMap && { color: tokens.colors.text },
               ]}
             >
               {liveTrip && driverRoute
@@ -619,7 +617,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricLabel,
-                forceDarkMap && { color: colors.muted },
+                forceDarkMap && { color: tokens.colors.muted },
               ]}
             >
               {t("map.distance")}
@@ -638,7 +636,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricValue,
-                forceDarkMap && { color: colors.text },
+                forceDarkMap && { color: tokens.colors.text },
               ]}
             >
               {liveTrip && driverRoute
@@ -654,14 +652,14 @@ export function RideMap({
             <Text
               style={[
                 styles.metricLabel,
-                forceDarkMap && { color: colors.muted },
+                forceDarkMap && { color: tokens.colors.muted },
               ]}
             >
               {liveTrip
                 ? "Driver route"
                 : trafficDelayMinutes === null
-                  ? t("map.routeTime")
-                  : `${t("map.traffic")} +${trafficDelayMinutes} min`}
+                ? t("map.routeTime")
+                : `${t("map.traffic")} +${trafficDelayMinutes} min`}
             </Text>
           </View>
           <View style={styles.metricDivider} />
@@ -669,7 +667,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricValue,
-                forceDarkMap && { color: colors.text },
+                forceDarkMap && { color: tokens.colors.text },
               ]}
             >
               {quote ? `${quote.estimatedFare ? "≈ " : ""}${amd(quote.fareAmd)}` : "—"}
@@ -677,7 +675,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricLabel,
-                forceDarkMap && { color: colors.muted },
+                forceDarkMap && { color: tokens.colors.muted },
               ]}
             >
               {t("map.liveFare")}
@@ -689,71 +687,71 @@ export function RideMap({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   container: { flex: 1, overflow: "hidden" },
   centerButton: {
     position: "absolute",
-    right: Theme.spacing.md,
-    bottom: Theme.spacing.lg,
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    right: tokens.spacing.md,
+    bottom: tokens.spacing.lg,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
     borderColor: "transparent",
-    backgroundColor: colors.white,
-    ...Theme.card,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
   fitButton: {
     position: "absolute",
-    right: Theme.spacing.md,
-    top: Theme.spacing.lg,
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    right: tokens.spacing.md,
+    top: tokens.spacing.lg,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
     borderColor: "transparent",
-    backgroundColor: colors.white,
-    ...Theme.card,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
-  pinGroup: { alignItems: "center", gap: Theme.spacing.xxs },
+  pinGroup: { alignItems: "center", gap: tokens.spacing.xxs },
   pin: {
     width: 32,
     height: 32,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.pill,
+    borderRadius: tokens.radii.pill,
     borderWidth: 2,
-    borderColor: colors.border,
-    shadowColor: Theme.brand.ink,
+    borderColor: tokens.colors.border,
+    shadowColor: tokens.colors.text,
     shadowOpacity: 0.2,
     shadowRadius: 5,
     elevation: 4,
   },
-  pickupPin: { backgroundColor: colors.blue },
-  destinationPin: { backgroundColor: colors.blue },
+  pickupPin: { backgroundColor: tokens.colors.blue },
+  destinationPin: { backgroundColor: tokens.colors.blue },
   callout: {
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.small,
-    backgroundColor: colors.white,
-    shadowColor: Theme.brand.ink,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.small,
+    backgroundColor: tokens.colors.white,
+    shadowColor: tokens.colors.text,
     shadowOpacity: 0.14,
     shadowRadius: 5,
     elevation: 3,
   },
   calloutText: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
   calloutDetail: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
   },
   staleBadgeWrap: {
     position: "absolute",
@@ -765,33 +763,33 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   metrics: {
     position: "absolute",
     top: 100,
-    left: Theme.spacing.md,
-    right: Theme.spacing.md,
+    left: tokens.spacing.md,
+    right: tokens.spacing.md,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-around",
-    paddingVertical: Theme.spacing.sm,
-    borderRadius: Theme.radii.card,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
-  metric: { alignItems: "center", gap: Theme.spacing.xxs },
+  metric: { alignItems: "center", gap: tokens.spacing.xxs },
   metricValue: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   metricLabel: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
   metricDivider: {
     width: StyleSheet.hairlineWidth,
     height: 32,
-    backgroundColor: colors.border,
+    backgroundColor: tokens.colors.border,
   },
 });

@@ -1,4 +1,4 @@
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { AppText as Text } from "@/components/ui";
 import { Animated as MapLibreAnimated } from "@maplibre/maplibre-react-native";
 import React, { useEffect, useRef, useState } from "react";
@@ -61,6 +61,8 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
   deadReckoning?: boolean;
 }) {
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const markerCategory =
     category ?? (service ? categoryForService(service) : "car");
   const isVehicle =
@@ -225,7 +227,7 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
               style={[
                 styles.etaBadge,
                 {
-                  backgroundColor: darkMode ? "#121212" : Theme.brand.white,
+                  backgroundColor: darkMode ? "#121212" : tokens.colors.onPrimary,
                   borderColor: darkMode ? "#2A3242" : "#DBEAFE",
                 },
               ]}
@@ -233,7 +235,7 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
               <Text
                 style={[
                   styles.etaText,
-                  { color: darkMode ? Theme.brand.white : Theme.brand.ink },
+                  { color: darkMode ? tokens.colors.onPrimary : tokens.colors.text },
                 ]}
               >
                 {etaLabel}
@@ -261,7 +263,7 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
   );
 });
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   markerWrap: {
     width: 28,
     height: 18,
@@ -284,7 +286,7 @@ const styles = StyleSheet.create({
   mopedArtwork: {
     width: 48,
     height: 48,
-    shadowColor: Theme.brand.ink,
+    shadowColor: tokens.colors.text,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.35,
     shadowRadius: 4,
@@ -304,9 +306,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 6,
     borderWidth: 0.8,
-    borderColor: Theme.brand.bluePressed,
-    backgroundColor: Theme.brand.blue,
-    shadowColor: Theme.brand.ink,
+    borderColor: tokens.colors.bluePressed,
+    backgroundColor: tokens.colors.blue,
+    shadowColor: tokens.colors.text,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.3,
     shadowRadius: 2.5,
@@ -318,7 +320,7 @@ const styles = StyleSheet.create({
   },
   tierBusinessBody: {
     borderColor: "#64748B",
-    backgroundColor: Theme.brand.ink,
+    backgroundColor: tokens.colors.text,
   },
   executiveBody: {
     position: "absolute",
@@ -330,7 +332,7 @@ const styles = StyleSheet.create({
     borderWidth: 0.8,
     borderColor: "#475569",
     backgroundColor: "#1E293B",
-    shadowColor: Theme.brand.ink,
+    shadowColor: tokens.colors.text,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.35,
     shadowRadius: 2.5,
@@ -344,8 +346,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: Theme.brand.bluePressed,
-    backgroundColor: Theme.brand.blue,
+    borderColor: tokens.colors.bluePressed,
+    backgroundColor: tokens.colors.blue,
   },
   cargoBody: {
     position: "absolute",
@@ -355,7 +357,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 3,
     borderWidth: 1,
-    borderColor: Theme.brand.ink,
+    borderColor: tokens.colors.text,
     backgroundColor: "#475569",
   },
   frontWindow: {
@@ -383,7 +385,7 @@ const styles = StyleSheet.create({
     width: 5,
     height: 2.5,
     borderRadius: 2,
-    backgroundColor: Theme.brand.ink,
+    backgroundColor: tokens.colors.text,
   },
   leftFrontWheel: { top: 1, right: 5 },
   rightFrontWheel: { bottom: 1, right: 5 },
@@ -412,7 +414,7 @@ const styles = StyleSheet.create({
     transform: [{ translateX: -17 }],
   },
   etaText: {
-    color: Theme.brand.ink,
+    color: tokens.colors.text,
     fontSize: 9,
     fontWeight: "800",
   },

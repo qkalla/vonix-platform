@@ -1,10 +1,10 @@
-import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
+import React, { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
-import { useLanguage } from "@/services/language";
+import { AppText as Text } from "@/components/ui";
 import { useTokens } from "@/components/ui/useTokens";
-import { useAppTheme } from "@/services/theme";
+import type { DesignTokens } from "@/constants/tokens";
+import { useLanguage } from "@/services/language";
 
 /**
  * Shown on live trackers when the driver's telemetry has gone quiet (>45s).
@@ -13,42 +13,39 @@ import { useAppTheme } from "@/services/theme";
  */
 export function DriverStaleBadge({ dark = false }: { dark?: boolean }) {
   const { t } = useLanguage();
-  const { darkMode: appDarkMode } = useAppTheme();
-  const isDark = dark || appDarkMode;
   const tokens = useTokens();
-  const styles = createStyles(tokens);
+  const styles = useMemo(() => createStyles(tokens, dark), [tokens, dark]);
+
   return (
-    <View
-      accessibilityRole="alert"
-      style={[
-        styles.badge,
-        isDark && {
-          backgroundColor: "rgba(10,10,10,0.72)",
-          borderColor: "rgba(255,255,255,0.14)",
-        },
-      ]}
-    >
-      <Ionicons name="cloud-offline-outline" size={14} color="#F59E0B" />
-      <Text style={[styles.text, isDark && { color: "#FDE68A" }]}>
+    <View accessibilityRole="alert" style={styles.badge}>
+      <Ionicons
+        name="cloud-offline-outline"
+        size={14}
+        color={tokens.colors.warning}
+      />
+      <Text variant="captionSmall" weight="semibold" style={styles.text}>
         {t("tracking.driverDelayed")}
       </Text>
     </View>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  badge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    alignSelf: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
-  },
-  text: { color: tokens.colors.text, fontSize: 12, fontWeight: "700" },
-});
+const createStyles = (tokens: DesignTokens, forceDark: boolean) =>
+  StyleSheet.create({
+    badge: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.xs,
+      alignSelf: "center",
+      paddingHorizontal: tokens.spacing.sm,
+      paddingVertical: 7,
+      borderRadius: tokens.radii.pill,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      backgroundColor: forceDark ? tokens.colors.surfaceMuted : tokens.colors.surface,
+      ...tokens.shadows.floating,
+    },
+    text: {
+      color: tokens.colors.text,
+    },
+  });

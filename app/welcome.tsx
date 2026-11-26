@@ -254,8 +254,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) =>
       fontWeight: "500",
       marginBottom: 12,
       textAlign: "center",
-      textTransform: "uppercase",
-      letterSpacing: 0.5,
     },
     hiddenMethods: {
       flexDirection: "row",

@@ -3,7 +3,7 @@ import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 
 export type PartnerDashboardView =
@@ -53,9 +53,8 @@ export function PartnerDashboardLinks({
   role: "driver" | "cargo" | "moped" | "shop" | "restaurant";
 }) {
   const router = useRouter();
-  const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(themeColors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const links =
     role === "moped" || role === "cargo"
       ? courierLinks
@@ -93,7 +92,7 @@ export function PartnerDashboardLinks({
             style={styles.card}
           >
             <View style={styles.iconBox}>
-              <Ionicons name={link.icon} size={19} color={themeColors.blue} />
+              <Ionicons name={link.icon} size={19} color={tokens.colors.blue} />
             </View>
             <Text numberOfLines={2} style={styles.label}>
               {link.label}
@@ -101,7 +100,7 @@ export function PartnerDashboardLinks({
             <Ionicons
               name="chevron-forward"
               size={15}
-              color={themeColors.muted}
+              color={tokens.colors.muted}
             />
           </TouchableOpacity>
         ))}
@@ -110,34 +109,34 @@ export function PartnerDashboardLinks({
   );
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
-  section: { gap: Theme.spacing.md },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  section: { gap: tokens.spacing.md },
   headingRow: {
     flexDirection: "row",
     alignItems: "baseline",
     justifyContent: "space-between",
   },
-  heading: { color: themeColors.text, fontSize: Theme.typography.title.fontSize, lineHeight: Theme.typography.title.lineHeight, fontWeight: "700" },
-  caption: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize },
-  list: { gap: Theme.spacing.sm, paddingVertical: Theme.spacing.xxs },
+  heading: { color: tokens.colors.text, fontSize: tokens.typography.cardTitle.fontSize, lineHeight: tokens.typography.cardTitle.lineHeight, fontWeight: "700" },
+  caption: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
+  list: { gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs },
   card: {
     width: 144,
     minHeight: 120,
     justifyContent: "space-between",
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: themeColors.border,
-    backgroundColor: themeColors.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   iconBox: {
     width: 40,
     height: 40,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.inner,
-    backgroundColor: themeColors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  label: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600" },
+  label: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
 });

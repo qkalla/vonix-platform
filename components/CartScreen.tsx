@@ -241,7 +241,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   itemCopy: { flex: 1, gap: 4 },
   itemName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "600" },
-  addons: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize, lineHeight: tokens.typography.bodySmall.lineHeight },
+  addons: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
   itemPrice: { color: tokens.colors.blue, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   stepper: {
     justifyContent: "center",
@@ -249,7 +249,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   recommendationSection: { gap: tokens.spacing.md, marginTop: tokens.spacing.sm },
   sectionHeading: { gap: tokens.spacing.xxs },
   sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.screenTitle.fontSize, fontWeight: "700" },
-  sectionHint: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize, lineHeight: tokens.typography.bodySmall.lineHeight },
+  sectionHint: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
   recommendationRow: { gap: tokens.spacing.sm, paddingRight: tokens.spacing.xxs },
   recommendationCard: { width: 152, gap: tokens.spacing.xs },
   recommendationImage: {
@@ -273,8 +273,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: tokens.radii.button,
     backgroundColor: tokens.colors.blue,
   },
-  recommendationName: { color: tokens.colors.text, fontSize: tokens.typography.bodySmall.fontSize, lineHeight: tokens.typography.bodySmall.lineHeight, fontWeight: "600" },
-  recommendationPrice: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize, fontVariant: ["tabular-nums"] },
+  recommendationName: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight, fontWeight: "600" },
+  recommendationPrice: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, fontVariant: ["tabular-nums"] },
   footer: {
     gap: tokens.spacing.sm,
     paddingHorizontal: tokens.spacing.lg,
@@ -285,7 +285,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.background,
   },
   footerSubtotal: { flexDirection: "row", justifyContent: "space-between" },
-  footerLabel: { color: tokens.colors.muted, fontSize: tokens.typography.bodySmall.fontSize },
+  footerLabel: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
   footerAmount: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   continueButton: {
     minHeight: 56,

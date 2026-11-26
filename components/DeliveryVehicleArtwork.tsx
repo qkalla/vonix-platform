@@ -3,7 +3,7 @@ import React, { useCallback } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as THREE from "three";
-import { Theme } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { ModelPreviewArtwork } from "@/components/ModelPreviewArtwork";
 import { createExpoWebGLRenderer } from "@/services/expoWebGLRenderer";
 import { useAppTheme } from "@/services/theme";
@@ -233,6 +233,7 @@ export function DeliveryVehicleArtwork({
   photorealistic?: boolean;
 }) {
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
   const { useFallback, markReady, markFailed } =
     useWebGLFallback("Delivery vehicle artwork");
   const render = useCallback(
@@ -289,7 +290,7 @@ export function DeliveryVehicleArtwork({
           <Ionicons
             name="cube-outline"
             size={42}
-            color={Theme.colors.blue}
+            color={tokens.colors.blue}
           />
         )
       ) : (

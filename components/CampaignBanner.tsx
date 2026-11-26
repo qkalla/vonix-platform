@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { api } from "@/services/api";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 
@@ -23,8 +23,8 @@ type Banner = {
 export function CampaignBanner({ audience }: { audience: "CLIENT" | "BUSINESS" }) {
   const { language } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [banner, setBanner] = useState<Banner | null>(null);
 
   useEffect(() => {
@@ -75,7 +75,7 @@ export function CampaignBanner({ audience }: { audience: "CLIENT" | "BUSINESS" }
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   card: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -85,7 +85,7 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     padding: 14,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   icon: {
     width: 36,

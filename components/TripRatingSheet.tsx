@@ -1,17 +1,20 @@
+import { Ionicons } from "@expo/vector-icons";
+import React, { useMemo, useState } from "react";
+import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import {
   AppText as Text,
+  Chip,
   PrimaryButton,
+  RatingStars,
   SecondaryButton,
   TextField,
 } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import React, { useMemo, useState } from "react";
-import { Modal, StyleSheet, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme, type ThemePalette } from "@/constants/Theme";
-import { submitRideReview } from "@/services/vonixApi";
+import { useTokens } from "@/components/ui/useTokens";
+import { useLockedPress } from "@/components/useLockedPress";
+import type { DesignTokens } from "@/constants/tokens";
 import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
+import { submitRideReview } from "@/services/vonixApi";
 
 const QUICK_TAGS = [
   "rating.tagFriendly",
@@ -32,7 +35,8 @@ export function TripRatingSheet({
   onDismiss: () => void;
 }) {
   const { t } = useLanguage();
-  const { themeColors, styles } = useTripRatingTheme();
+  const tokens = useTokens();
+  const styles = useMemo(() => createStyles(tokens), [tokens]);
   const [rating, setRating] = useState(initialRating ?? 5);
   const [tipChoice, setTipChoice] = useState<"none" | "100" | "200" | "custom">("none");
   const [customTip, setCustomTip] = useState("");
@@ -40,6 +44,7 @@ export function TripRatingSheet({
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const tipAmd = useMemo(() => {
     if (tipChoice === "100" || tipChoice === "200") return Number(tipChoice);
     if (tipChoice === "custom") return Number(customTip) || 0;
@@ -94,116 +99,95 @@ export function TripRatingSheet({
       <SafeAreaView edges={["top", "bottom"]} style={styles.safeArea}>
         <View style={styles.header}>
           <View style={styles.heroIcon}>
-            <Ionicons name="checkmark" size={24} color={Theme.brand.white} />
+            <Ionicons name="checkmark" size={24} color={tokens.colors.onPrimary} />
           </View>
-          <Text style={styles.title}>{t("rating.title")}</Text>
+          <Text variant="sectionTitle" weight="semibold">
+            {t("rating.title")}
+          </Text>
         </View>
 
         <View style={styles.ratingRow}>
-          {[1, 2, 3, 4, 5].map((star) => (
-            <TouchableOpacity
-              key={star}
-              accessibilityLabel={`${star} ${t("rating.stars")}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: rating === star }}
-              onPress={() => setRating(star)}
-              style={styles.star}
-            >
-              <Ionicons
-                name={star <= rating ? "star" : "star-outline"}
-                size={37}
-                color={star <= rating ? themeColors.blue : themeColors.muted}
-              />
-            </TouchableOpacity>
+          <RatingStars
+            rating={rating}
+            accessibilityLabel={t("rating.stars")}
+            onChange={setRating}
+            size={34}
+          />
+        </View>
+
+        <Text variant="label" weight="semibold">
+          {t("rating.tipTitle")}
+        </Text>
+        <View style={styles.tipRow}>
+          {(["none", "100", "200", "custom"] as const).map((choice) => (
+            <TipButton
+              key={choice}
+              label={
+                choice === "none"
+                  ? t("rating.noTip")
+                  : choice === "custom"
+                    ? t("rating.customTip")
+                    : `${choice} ֏`
+              }
+              selected={choice === tipChoice}
+              onPress={() => setTipChoice(choice)}
+            />
           ))}
         </View>
 
-        <Text style={styles.section}>{t("rating.tipTitle")}</Text>
-        <View style={styles.tipRow}>
-          {(["none", "100", "200", "custom"] as const).map((choice) => {
-            const selected = choice === tipChoice;
-            return (
-              <TouchableOpacity
-                key={choice}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => setTipChoice(choice)}
-                style={[styles.tipChoice, selected && styles.tipChoiceSelected]}
-              >
-                <Text
-                  style={[
-                    styles.tipText,
-                    selected && styles.tipTextSelected,
-                  ]}
-                >
-                  {choice === "none"
-                    ? t("rating.noTip")
-                    : choice === "custom"
-                      ? t("rating.customTip")
-                      : `${choice} ֏`}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
         {tipChoice === "custom" ? (
           <TextField
             accessibilityLabel={t("rating.customTip")}
             keyboardType="number-pad"
             onChangeText={(value) => setCustomTip(value.replace(/\D/g, ""))}
             placeholder={t("rating.customTipHint")}
-            style={styles.input}
             value={customTip}
           />
         ) : null}
 
-        <Text style={styles.section}>{t("rating.tagsTitle")}</Text>
+        <Text variant="label" weight="semibold">
+          {t("rating.tagsTitle")}
+        </Text>
         <View style={styles.tagRow}>
-          {QUICK_TAGS.map((key) => {
-            const selected = selectedTags.includes(key);
-            return (
-              <TouchableOpacity
-                key={key}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => toggleTag(key)}
-                style={[styles.tag, selected && styles.tagSelected]}
-              >
-                <Text style={[styles.tagText, selected && styles.tagTextSelected]}>
-                  {t(key)}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+          {QUICK_TAGS.map((key) => (
+            <Chip
+              key={key}
+              label={t(key)}
+              selected={selectedTags.includes(key)}
+              onPress={() => toggleTag(key)}
+            />
+          ))}
         </View>
+
         <TextField
           accessibilityLabel={t("rating.comment")}
           maxLength={800}
+          multiline
           onChangeText={setComment}
           placeholder={t("rating.comment")}
-          style={[styles.input, styles.comment]}
+          style={styles.comment}
           value={comment}
         />
+
         {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
+          <Text accessibilityRole="alert" variant="caption" tone="danger">
             {error}
           </Text>
         ) : null}
+
         <View style={styles.actions}>
           <SecondaryButton
             label={t("rating.later")}
             onPress={onDismiss}
             style={styles.later}
-            textStyle={styles.laterText}
             disabled={busy}
           />
           <PrimaryButton
             label={t("rating.submit")}
-            onPress={() => void submit()}
+            onPress={submit}
             loading={busy}
             disabled={!requestId}
             style={styles.submit}
-            textStyle={styles.submitText}
           />
         </View>
       </SafeAreaView>
@@ -211,95 +195,108 @@ export function TripRatingSheet({
   );
 }
 
-function useTripRatingTheme() {
-  const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  return { themeColors, styles: createStyles(themeColors) };
+function TipButton({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const tokens = useTokens();
+  const styles = useMemo(() => createStyles(tokens), [tokens]);
+  const { run, busy } = useLockedPress(onPress, 150);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected, busy }}
+      disabled={busy}
+      onPress={() => void run()}
+      style={({ pressed }) => [
+        styles.tipChoice,
+        selected && styles.tipChoiceSelected,
+        pressed && styles.pressed,
+      ]}
+    >
+      <Text
+        variant="label"
+        weight="medium"
+        tone={selected ? "primary" : "default"}
+        tabular
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.screen,
-    backgroundColor: themeColors.background,
-    borderTopWidth: 1,
-    borderColor: "rgba(59,130,246,0.28)",
-  },
-  header: { alignItems: "center", gap: Theme.spacing.xs, paddingTop: Theme.spacing.md },
-  heroIcon: {
-    width: 56,
-    height: 56,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 26,
-    backgroundColor: "#16A34A",
-  },
-  title: { color: themeColors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
-  ratingRow: { flexDirection: "row", justifyContent: "center", gap: Theme.spacing.sm, paddingVertical: Theme.spacing.xs },
-  star: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  section: {
-    color: themeColors.text,
-    fontSize: Theme.typography.body.fontSize,
-    fontWeight: "600",
-    letterSpacing: 0,
-    marginTop: Theme.spacing.xxs,
-  },
-  tipRow: { flexDirection: "row", gap: Theme.spacing.xs },
-  tipChoice: {
-    flex: 1,
-    minHeight: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    borderRadius: Theme.radii.button,
-    backgroundColor: themeColors.surface,
-  },
-  tipChoiceSelected: {
-    borderColor: themeColors.blue,
-    backgroundColor: themeColors.blueSoft,
-  },
-  tipText: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
-  tipTextSelected: { color: themeColors.blue },
-  tagRow: { flexDirection: "row", flexWrap: "wrap", gap: Theme.spacing.xs },
-  tag: {
-    minHeight: 44,
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.xs,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: themeColors.surface,
-  },
-  tagSelected: { borderColor: themeColors.blue, backgroundColor: themeColors.blueSoft },
-  tagText: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "500" },
-  tagTextSelected: { color: themeColors.blue },
-  input: {
-    minHeight: 52,
-    paddingHorizontal: Theme.spacing.md,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    borderRadius: Theme.radii.button,
-    backgroundColor: themeColors.surface,
-    color: themeColors.text,
-    fontSize: Theme.typography.body.fontSize,
-  },
-  comment: { minHeight: 84, paddingTop: 12, textAlignVertical: "top" },
-  error: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize },
-  actions: { flexDirection: "row", gap: Theme.spacing.sm, marginTop: "auto" },
-  later: {
-    minHeight: 56,
-    flex: 1,
-    borderRadius: Theme.radii.button,
-    backgroundColor: themeColors.surface,
-  },
-  laterText: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
-  submit: {
-    minHeight: 56,
-    flex: 1.4,
-    borderRadius: Theme.radii.button,
-    backgroundColor: themeColors.blue,
-  },
-  submitText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
-});
+const createStyles = (tokens: DesignTokens) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      gap: tokens.spacing.md,
+      padding: tokens.spacing.screen,
+      backgroundColor: tokens.colors.background,
+    },
+    header: {
+      alignItems: "center",
+      gap: tokens.spacing.xs,
+      paddingTop: tokens.spacing.md,
+    },
+    heroIcon: {
+      width: 52,
+      height: 52,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: tokens.radii.pill,
+      backgroundColor: tokens.colors.success,
+    },
+    ratingRow: {
+      alignItems: "center",
+      paddingVertical: tokens.spacing.xs,
+    },
+    tipRow: {
+      flexDirection: "row",
+      gap: tokens.spacing.xs,
+    },
+    tipChoice: {
+      flex: 1,
+      minHeight: tokens.sizes.touchTarget,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      borderRadius: tokens.radii.button,
+      backgroundColor: tokens.colors.surface,
+    },
+    tipChoiceSelected: {
+      borderColor: tokens.colors.primary,
+      backgroundColor: tokens.colors.primarySoft,
+    },
+    tagRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: tokens.spacing.xs,
+    },
+    comment: {
+      minHeight: 84,
+      paddingTop: tokens.spacing.sm,
+      textAlignVertical: "top",
+    },
+    actions: {
+      flexDirection: "row",
+      gap: tokens.spacing.sm,
+      marginTop: "auto",
+    },
+    later: {
+      flex: 1,
+    },
+    submit: {
+      flex: 1.4,
+    },
+    pressed: {
+      opacity: 0.76,
+    },
+  });

@@ -19,7 +19,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { runOnJS } from "react-native-worklets";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { impactHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 
@@ -54,8 +54,8 @@ export function InteractiveSheet({
   scrollProps,
 }: Props) {
   const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(themeColors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const snapTranslations = useMemo(
     () =>
       visibleFractions
@@ -269,18 +269,18 @@ export function InteractiveSheet({
   );
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   sheet: {
     position: "absolute",
     left: 0,
     right: 0,
     zIndex: 3,
-    borderTopLeftRadius: Theme.radii.sheet,
-    borderTopRightRadius: Theme.radii.sheet,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
     borderTopWidth: 1,
-    borderColor: themeColors.border,
+    borderColor: tokens.colors.border,
     backgroundColor: "transparent",
-    shadowColor: Theme.card.shadowColor,
+    shadowColor: tokens.shadows.floating.shadowColor,
     shadowOffset: { width: 0, height: -5 },
     shadowOpacity: 0.12,
     shadowRadius: 20,
@@ -296,13 +296,13 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
   },
   handleArea: {
     flex: 1,
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
   keyboardContent: { flex: 1 },
   sheetTopBar: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -310,10 +310,10 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     width: 38,
     height: 4,
     borderRadius: 3,
-    backgroundColor: themeColors.border,
+    backgroundColor: tokens.colors.border,
   },
   content: {
-    paddingHorizontal: Theme.spacing.screen,
-    paddingBottom: Theme.spacing.xl,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingBottom: tokens.spacing.xl,
   },
 });

@@ -21,7 +21,7 @@ import {
   setOrigin,
   setDestination,
 } from "@/store/vonixSlices";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useMapLocation } from "@/hooks/useMapLocation";
 import { selectionHaptic } from "@/services/haptics";
@@ -100,8 +100,8 @@ const MapContent = ({
   const [selectionTarget, setSelectionTarget] = useState<"origin" | "destination">("origin");
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const { location, locate } = useMapLocation();
   const cameraRef = useRef<CameraRef>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
@@ -839,7 +839,7 @@ const MapContent = ({
         <VonixRoute
           key={`${trackingOrderId ?? "booking"}:${booking.rematchGeneration}:${hasActiveDriver ? "active" : "inactive"}`}
           coordinates={routeCoordinates}
-          color={isApproachingPickup ? Theme.brand.blue : Theme.brand.blue}
+          color={isApproachingPickup ? tokens.colors.blue : tokens.colors.blue}
         />
         {backendTracking.chainRoutes ? (
           <>
@@ -851,7 +851,7 @@ const MapContent = ({
             <VonixRoute
               id="chain-next-pickup"
               coordinates={backendTracking.chainRoutes.approach}
-              color={Theme.brand.blue}
+              color={tokens.colors.blue}
             />
           </>
         ) : null}
@@ -888,7 +888,7 @@ const MapContent = ({
           <Ionicons
             name="hand-left-outline"
             size={14}
-            color={colors.muted}
+            color={tokens.colors.muted}
           />
           <Text style={styles.selectionHintText}>
             {t("map.longPressToSelect")}
@@ -909,7 +909,7 @@ const MapContent = ({
             <Ionicons
               name="car-outline"
               size={15}
-              color={selectionTarget === "origin" ? Theme.brand.white : colors.text}
+              color={selectionTarget === "origin" ? tokens.colors.onPrimary : tokens.colors.text}
             />
             <Text
               style={[
@@ -933,7 +933,7 @@ const MapContent = ({
               name="flag-outline"
               size={15}
               color={
-                selectionTarget === "destination" ? Theme.brand.white : colors.text
+                selectionTarget === "destination" ? tokens.colors.onPrimary : tokens.colors.text
               }
             />
             <Text
@@ -1018,7 +1018,7 @@ const MapContent = ({
           { bottom: Math.max(84, sheetVisibleHeight + 12) },
         ]}
       >
-        <Ionicons name="locate-outline" size={20} color={colors.text} />
+        <Ionicons name="locate-outline" size={20} color={tokens.colors.text} />
       </TouchableOpacity>
       <Dialog
         visible={locationNoticeVisible}
@@ -1046,8 +1046,8 @@ function distanceMeters(from: Coordinate, to: Coordinate): number {
 
 function UserPulseMarker({ coordinate }: { coordinate: Coordinate }) {
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [pulse] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const animation = Animated.loop(
@@ -1091,20 +1091,20 @@ function UserPulseMarker({ coordinate }: { coordinate: Coordinate }) {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   container: { flex: 1, overflow: "hidden" },
   selectionSwitch: {
     position: "absolute",
-    top: Theme.spacing.md,
-    left: Theme.spacing.md,
+    top: tokens.spacing.md,
+    left: tokens.spacing.md,
     flexDirection: "row",
-    gap: Theme.spacing.xs,
-    padding: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
+    gap: tokens.spacing.xs,
+    padding: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   staleBadgeWrap: {
     position: "absolute",
@@ -1115,50 +1115,50 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   },
   selectionHint: {
     position: "absolute",
-    top: Theme.spacing.md,
-    right: Theme.spacing.md,
-    minHeight: Theme.touchTarget,
+    top: tokens.spacing.md,
+    right: tokens.spacing.md,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.sm,
-    borderRadius: Theme.radii.input,
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.sm,
+    borderRadius: tokens.radii.input,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   selectionHintText: {
-    color: colors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
   selectionButton: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.sm,
-    borderRadius: Theme.radii.input,
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.sm,
+    borderRadius: tokens.radii.input,
   },
-  selectionButtonActive: { backgroundColor: colors.blue },
+  selectionButtonActive: { backgroundColor: tokens.colors.blue },
   selectionButtonText: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
-  selectionButtonTextActive: { color: Theme.brand.white },
+  selectionButtonTextActive: { color: tokens.colors.onPrimary },
   centerButton: {
     position: "absolute",
-    right: Theme.spacing.md,
-    width: Theme.touchTarget,
-    height: Theme.touchTarget,
+    right: tokens.spacing.md,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
   sonarMarker: {
     width: 96,
@@ -1185,9 +1185,9 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     width: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: Theme.brand.blue,
+    backgroundColor: tokens.colors.blue,
     borderWidth: 2.5,
-    borderColor: Theme.brand.white,
+    borderColor: tokens.colors.onPrimary,
   },
   sonarRing: {
     position: "absolute",

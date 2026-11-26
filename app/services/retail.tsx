@@ -379,8 +379,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.text,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
     opacity: 0.85,
   },
   featureTitle: {

@@ -2,7 +2,7 @@ import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { Animated, StyleSheet, View } from "react-native";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import type { Driver } from "@/type";
@@ -16,8 +16,8 @@ export function DriverStatusCard({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [pulse] = useState(() => new Animated.Value(0));
   const matching = driver === null;
 
@@ -58,10 +58,10 @@ export function DriverStatusCard({
         {matching ? (
           <>
             <Animated.View style={[styles.pulseRing, ringStyle]} />
-            <Ionicons name="navigate" size={19} color={colors.blue} />
+            <Ionicons name="navigate" size={19} color={tokens.colors.blue} />
           </>
         ) : (
-          <Ionicons name="person" size={19} color={colors.blue} />
+          <Ionicons name="person" size={19} color={tokens.colors.blue} />
         )}
       </View>
       <View style={styles.copy}>
@@ -92,26 +92,26 @@ export function DriverStatusCard({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   card: {
     minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   iconContainer: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
   pulseRing: {
     position: "absolute",
@@ -119,20 +119,20 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     height: 26,
     borderRadius: 14,
     borderWidth: 2,
-    borderColor: colors.blue,
+    borderColor: tokens.colors.blue,
   },
-  copy: { flex: 1, gap: Theme.spacing.xxs },
-  title: { color: colors.text, fontSize: Theme.typography.body.fontSize, lineHeight: Theme.typography.body.lineHeight, fontWeight: "600" },
-  subtitle: { color: colors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  copy: { flex: 1, gap: tokens.spacing.xxs },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "600" },
+  subtitle: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   livePill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xxs,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.successSoft,
+    gap: tokens.spacing.xxs,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.successSoft,
   },
-  liveDot: { width: 8, height: 8, borderRadius: Theme.radii.pill, backgroundColor: colors.success },
-  liveText: { color: colors.success, fontSize: Theme.typography.metadata.fontSize, fontWeight: "600" },
+  liveDot: { width: 8, height: 8, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.success },
+  liveText: { color: tokens.colors.success, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
 });

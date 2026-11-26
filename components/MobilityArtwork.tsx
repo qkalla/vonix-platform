@@ -1,7 +1,7 @@
-import { Theme } from "@/constants/Theme";
 import React from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, View, type ViewStyle } from "react-native";
+import { useTokens } from "@/components/ui/useTokens";
 
 const artwork = {
   taxi: "car-sport-outline",
@@ -22,6 +22,8 @@ export function MobilityArtwork({
   size: number;
   style?: ViewStyle;
 }) {
+  const tokens = useTokens();
+
   return (
     <View
       accessible={false}
@@ -30,7 +32,7 @@ export function MobilityArtwork({
       <Ionicons
         name={artwork[type]}
         size={Math.round(size * 0.78)}
-        color={type === "food" ? "#B42336" : Theme.brand.blue}
+        color={type === "food" ? "#B42336" : tokens.colors.blue}
       />
     </View>
   );

@@ -1702,8 +1702,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.muted,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
-    letterSpacing: 0.2,
-    textTransform: "uppercase",
   },
   routePointValue: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   removeStopButton: {

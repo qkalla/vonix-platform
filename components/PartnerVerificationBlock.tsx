@@ -1,14 +1,17 @@
-import { useRouter } from "expo-router";
-import { AppText as Text } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
-import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
+import React from "react";
+import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme, type ThemePalette } from "@/constants/Theme";
-import type { PartnerRole } from "@/services/partnerOnboarding";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { AppText } from "@/components/ui/primitives";
+import { PrimaryButton, SecondaryButton } from "@/components/ui/buttons";
+import { TopBar } from "@/components/ui/navigationChrome";
+import { useTokens } from "@/components/ui/useTokens";
+import { useLockedPress } from "@/components/useLockedPress";
 import { useConnectivity } from "@/services/connectivity";
-import { useAppTheme } from "@/services/theme";
+import { useLanguage } from "@/services/language";
+import type { PartnerRole } from "@/services/partnerOnboarding";
+import type { DesignTokens } from "@/constants/tokens";
 
 type Props = {
   role?: PartnerRole | null;
@@ -24,11 +27,13 @@ export function PartnerVerificationBlock({
   offline = false,
 }: Props) {
   const router = useRouter();
-  const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(themeColors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
+  const { t } = useLanguage();
   const { retry } = useConnectivity();
-  const [retrying, setRetrying] = useState(false);
+  const { run: retryConnection, busy: retrying } = useLockedPress(async () => {
+    await retry();
+  });
 
   const openPathway = (pathway: "online" | "office") => {
     if (verificationType === "business") {
@@ -51,72 +56,70 @@ export function PartnerVerificationBlock({
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
-      <ScreenHeader title="Partner access" />
+      <TopBar title={t("landing.partnerAccess")} fallbackRoute="/(tabs)" />
       <View style={styles.content}>
-        <View style={styles.icon}>
+        <View style={styles.iconBox}>
           <Ionicons
-            name="lock-closed-outline"
+            name={offline ? "wifi-outline" : "lock-closed-outline"}
             size={28}
-            color={themeColors.blue}
+            color={tokens.colors.primary}
           />
         </View>
-        <Text style={styles.title}>
-          {offline ? "Vonix connection unavailable" : "Active account required"}
-        </Text>
-        <Text accessibilityRole="alert" style={styles.message}>
+        <AppText variant="sectionTitle" weight="semibold">
           {offline
-            ? "Vonix could not be reached from this device. Check the phone’s network connection and try again."
-            : "Active account required. Please complete your identity/business verification to unlock full access to all Vonix services and start receiving orders."}
-        </Text>
+            ? t("connectivity.unavailable")
+            : t("landing.accountRequired")}
+        </AppText>
+        <View style={styles.infoCard} accessibilityRole="alert">
+          <AppText variant="bodyCompact" style={{ color: tokens.colors.text }}>
+            {offline
+              ? t("connectivity.checkNetwork")
+              : t("landing.verificationMessage")}
+          </AppText>
+        </View>
         {offline ? (
-          <TouchableOpacity
-            accessibilityRole="button"
+          <PrimaryButton
+            label={retrying ? t("connectivity.reconnecting") : t("connectivity.retry")}
+            onPress={() => void retryConnection()}
+            loading={retrying}
             disabled={retrying}
-            onPress={async () => {
-              setRetrying(true);
-              try {
-                await retry();
-              } finally {
-                setRetrying(false);
-              }
-            }}
-            style={styles.primaryButton}
-          >
-            {retrying ? (
-              <ActivityIndicator color={Theme.brand.white} />
-            ) : (
-              <Ionicons name="refresh-outline" size={19} color={Theme.brand.white} />
-            )}
-            <Text style={styles.primaryLabel}>
-              {retrying ? "Reconnecting…" : "Retry connection"}
-            </Text>
-          </TouchableOpacity>
+            fullWidth
+            icon={
+              !retrying ? (
+                <Ionicons
+                  name="refresh-outline"
+                  size={19}
+                  color={tokens.colors.onPrimary}
+                />
+              ) : undefined
+            }
+          />
         ) : (
           <>
-            <TouchableOpacity
-              accessibilityRole="button"
+            <PrimaryButton
+              label={t("landing.startVerification")}
               onPress={() => openPathway("online")}
-              style={styles.primaryButton}
-            >
-              <Ionicons name="scan-outline" size={19} color={Theme.brand.white} />
-              <Text style={styles.primaryLabel}>
-                Start Instant In-App Verification
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
+              fullWidth
+              icon={
+                <Ionicons
+                  name="scan-outline"
+                  size={19}
+                  color={tokens.colors.onPrimary}
+                />
+              }
+            />
+            <SecondaryButton
+              label={t("landing.officeVerification")}
               onPress={() => openPathway("office")}
-              style={styles.secondaryButton}
-            >
-              <Ionicons
-                name="business-outline"
-                size={19}
-                color={themeColors.blue}
-              />
-              <Text style={styles.secondaryLabel}>
-                View In-Office Verification Guide & Account ID
-              </Text>
-            </TouchableOpacity>
+              fullWidth
+              icon={
+                <Ionicons
+                  name="business-outline"
+                  size={19}
+                  color={tokens.colors.text}
+                />
+              }
+            />
           </>
         )}
       </View>
@@ -124,68 +127,28 @@ export function PartnerVerificationBlock({
   );
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: themeColors.background },
-  content: {
-    flex: 1,
-    justifyContent: "center",
-    padding: Theme.spacing.screen,
-    gap: Theme.spacing.lg,
-  },
-  icon: {
-    width: 68,
-    height: 68,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: Theme.radii.card,
-    backgroundColor: themeColors.blueSoft,
-  },
-  title: { color: themeColors.text, fontSize: Theme.typography.heading.fontSize, lineHeight: Theme.typography.heading.lineHeight, fontWeight: "700" },
-  message: {
-    padding: Theme.spacing.lg,
-    overflow: "hidden",
-    borderRadius: Theme.radii.card,
-    borderWidth: 1,
-    borderColor: themeColors.blue,
-    backgroundColor: themeColors.blueTint,
-    color: themeColors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
-    fontWeight: "600",
-    lineHeight: Theme.typography.bodySmall.lineHeight,
-  },
-  primaryButton: {
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
-    backgroundColor: themeColors.blue,
-  },
-  primaryLabel: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.bodySmall.fontSize,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  secondaryButton: {
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    backgroundColor: themeColors.white,
-  },
-  secondaryLabel: {
-    flexShrink: 1,
-    color: themeColors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-});
+const createStyles = (tokens: DesignTokens) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: tokens.colors.background },
+    content: {
+      flex: 1,
+      justifyContent: "center",
+      paddingHorizontal: tokens.spacing.screen,
+      gap: tokens.spacing.md,
+    },
+    iconBox: {
+      width: 64,
+      height: 64,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: tokens.radii.card,
+      backgroundColor: tokens.colors.primarySoft,
+    },
+    infoCard: {
+      padding: tokens.spacing.md,
+      borderRadius: tokens.radii.card,
+      borderWidth: 1,
+      borderColor: tokens.colors.primary,
+      backgroundColor: tokens.colors.primarySoft,
+    },
+  });

@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 import type { TripHistoryItem } from "@/type";
@@ -21,8 +21,8 @@ function expiryKey(requestId: string) {
 export function PostRideSupportCard({ trips }: { trips: TripHistoryItem[] }) {
   const router = useRouter();
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
 
@@ -74,7 +74,7 @@ export function PostRideSupportCard({ trips }: { trips: TripHistoryItem[] }) {
   return (
     <View style={styles.card}>
       <View style={styles.iconWrap}>
-        <Ionicons name="chatbubble-ellipses-outline" size={18} color={colors.blue} />
+        <Ionicons name="chatbubble-ellipses-outline" size={18} color={tokens.colors.blue} />
       </View>
       <View style={styles.copy}>
         <Text style={styles.title}>We noticed your ride had an issue. Need help?</Text>
@@ -97,44 +97,44 @@ export function PostRideSupportCard({ trips }: { trips: TripHistoryItem[] }) {
         hitSlop={8}
         style={styles.dismissBtn}
       >
-        <Ionicons name="close" size={16} color={colors.muted} />
+        <Ionicons name="close" size={16} color={tokens.colors.muted} />
       </TouchableOpacity>
     </View>
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   card: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
-    marginHorizontal: Theme.spacing.lg,
-    marginBottom: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
-    backgroundColor: colors.surface,
+    gap: tokens.spacing.sm,
+    marginHorizontal: tokens.spacing.lg,
+    marginBottom: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
   },
   iconWrap: {
     width: 44,
     height: 44,
-    borderRadius: Theme.radii.inner,
-    backgroundColor: colors.blueSoft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.blueSoft,
     alignItems: "center",
     justifyContent: "center",
   },
   copy: { flex: 1 },
-  title: { fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight, fontWeight: "600", color: colors.text },
-  sub: { fontSize: Theme.typography.metadata.fontSize, color: colors.muted, marginTop: Theme.spacing.xxs },
+  title: { fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight, fontWeight: "600", color: tokens.colors.text },
+  sub: { fontSize: tokens.typography.captionSmall.fontSize, color: tokens.colors.muted, marginTop: tokens.spacing.xxs },
   helpBtn: {
-    minHeight: Theme.touchTarget,
-    paddingHorizontal: Theme.spacing.md,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.md,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
-    backgroundColor: colors.blue,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  helpBtnText: { fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "600", color: Theme.brand.white },
-  dismissBtn: { width: Theme.touchTarget, height: Theme.touchTarget, alignItems: "center", justifyContent: "center" },
+  helpBtnText: { fontSize: tokens.typography.caption.fontSize, fontWeight: "600", color: tokens.colors.onPrimary },
+  dismissBtn: { width: tokens.sizes.touchTarget, height: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center" },
 });

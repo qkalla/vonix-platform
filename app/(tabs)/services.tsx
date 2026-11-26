@@ -7,13 +7,13 @@ import { StatusBar } from "expo-status-bar";
 import MapContent from "@/components/MapContent";
 import NavigateCard from "@/components/NavigateCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 
 export default function Services() {
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
       <StatusBar style={darkMode ? "light" : "dark"} />
@@ -21,7 +21,7 @@ export default function Services() {
       <View style={styles.map}>
         <MapContent />
         <View pointerEvents="none" style={styles.mapBadge}>
-          <Ionicons name="navigate" size={15} color={colors.blue} />
+          <Ionicons name="navigate" size={15} color={tokens.colors.blue} />
           <Text style={styles.mapBadgeText}>LIVE DISPATCH</Text>
         </View>
       </View>
@@ -35,27 +35,27 @@ export default function Services() {
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   map: { flex: 0.82, minHeight: 240 },
   mapBadge: {
     position: "absolute",
-    top: Theme.spacing.md,
-    left: Theme.spacing.lg,
+    top: tokens.spacing.md,
+    left: tokens.spacing.lg,
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    minHeight: Theme.touchTarget,
-    paddingHorizontal: Theme.spacing.md,
-    borderRadius: Theme.radii.button,
+    gap: tokens.spacing.xs,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
   mapBadgeText: {
-    color: colors.text,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0.4,
   },
@@ -63,23 +63,23 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     flex: 1.18,
     minHeight: 350,
     borderTopWidth: 1,
-    borderColor: colors.border,
-    borderTopLeftRadius: Theme.radii.sheet,
-    borderTopRightRadius: Theme.radii.sheet,
+    borderColor: tokens.colors.border,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
     overflow: "hidden",
-    backgroundColor: colors.background,
+    backgroundColor: tokens.colors.background,
   },
-  heading: { paddingHorizontal: Theme.spacing.lg, paddingTop: Theme.spacing.lg, paddingBottom: Theme.spacing.xs },
+  heading: { paddingHorizontal: tokens.spacing.lg, paddingTop: tokens.spacing.lg, paddingBottom: tokens.spacing.xs },
   eyebrow: {
-    color: colors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0.4,
   },
   title: {
-    color: colors.text,
-    fontSize: Theme.typography.section.fontSize,
-    lineHeight: Theme.typography.section.lineHeight,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    lineHeight: tokens.typography.sectionTitle.lineHeight,
     fontWeight: "700",
     marginTop: 3,
   },

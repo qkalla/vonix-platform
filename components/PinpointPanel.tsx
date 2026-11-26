@@ -2,7 +2,7 @@ import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { ActivityIndicator, StyleSheet, TouchableOpacity, View, type StyleProp, type ViewStyle } from "react-native";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { selectionHaptic } from "@/services/haptics";
@@ -24,8 +24,8 @@ export function PinpointPanel({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(themeColors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const confirmDisabled = resolving || !address;
 
   return (
@@ -35,7 +35,7 @@ export function PinpointPanel({
           styles.card,
           {
             backgroundColor: darkMode ? "rgba(10,10,10,0.96)" : "rgba(255,255,255,0.96)",
-            borderColor: themeColors.border,
+            borderColor: tokens.colors.border,
           },
         ]}
       >
@@ -44,7 +44,7 @@ export function PinpointPanel({
             <Ionicons
               name="location"
               size={13}
-              color={themeColors.blue}
+              color={tokens.colors.blue}
             />
             <Text style={styles.targetText}>{targetLabel}</Text>
           </View>
@@ -52,19 +52,19 @@ export function PinpointPanel({
             <Ionicons
               name="move"
               size={13}
-              color={themeColors.muted}
+              color={tokens.colors.muted}
             />
             <Text style={styles.dragHintText}>{t("pinpoint.dragHint")}</Text>
           </View>
         </View>
         <View style={styles.addressRow}>
           {resolving ? (
-            <ActivityIndicator size="small" color={themeColors.blue} />
+            <ActivityIndicator size="small" color={tokens.colors.blue} />
           ) : (
             <Ionicons
               name="location-outline"
               size={18}
-              color={themeColors.blue}
+              color={tokens.colors.blue}
             />
           )}
           <Text numberOfLines={2} style={styles.addressText}>
@@ -80,9 +80,9 @@ export function PinpointPanel({
               selectionHaptic();
               onCancel();
             }}
-            style={[styles.cancelButton, { borderColor: themeColors.border }]}
+            style={[styles.cancelButton, { borderColor: tokens.colors.border }]}
           >
-            <Text style={[styles.cancelText, { color: themeColors.text }]}>
+            <Text style={[styles.cancelText, { color: tokens.colors.text }]}>
               {t("pinpoint.cancel")}
             </Text>
           </TouchableOpacity>
@@ -97,7 +97,7 @@ export function PinpointPanel({
             style={[styles.confirmButton, confirmDisabled && styles.disabled]}
           >
             <Text style={styles.confirmText}>{t("locationPicker.confirm")}</Text>
-            <Ionicons name="arrow-forward" size={17} color={Theme.brand.white} />
+            <Ionicons name="arrow-forward" size={17} color={tokens.colors.onPrimary} />
           </TouchableOpacity>
         </View>
       </View>
@@ -105,71 +105,71 @@ export function PinpointPanel({
   );
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   wrap: { flex: 1, justifyContent: "flex-end" },
   card: {
-    marginHorizontal: Theme.spacing.md,
-    marginBottom: Theme.spacing.md,
-    padding: Theme.spacing.md,
-    gap: Theme.spacing.md,
-    borderRadius: Theme.radii.card,
+    marginHorizontal: tokens.spacing.md,
+    marginBottom: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    gap: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    ...Theme.card,
+    ...tokens.shadows.floating,
   },
   targetRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   targetChip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
-    minHeight: Theme.touchTarget,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.radii.input,
-    backgroundColor: themeColors.blueTint,
+    gap: tokens.spacing.xs,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.primarySoft,
   },
   targetText: {
-    color: themeColors.blue,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   dragHint: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.xs,
+    gap: tokens.spacing.xs,
   },
   dragHintText: {
-    color: themeColors.muted,
-    fontSize: Theme.typography.metadata.fontSize,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "500",
   },
   addressRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Theme.spacing.sm,
+    gap: tokens.spacing.sm,
   },
   addressText: {
     flex: 1,
-    color: themeColors.text,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "500",
-    lineHeight: Theme.typography.bodySmall.lineHeight,
+    lineHeight: tokens.typography.caption.lineHeight,
   },
-  actions: { flexDirection: "row", gap: Theme.spacing.sm },
+  actions: { flexDirection: "row", gap: tokens.spacing.sm },
   cancelButton: {
     flex: 1,
     minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.button,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
   },
   cancelText: {
-    fontSize: Theme.typography.bodySmall.fontSize,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   confirmButton: {
@@ -178,13 +178,13 @@ const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Theme.spacing.xs,
-    borderRadius: Theme.radii.button,
-    backgroundColor: themeColors.blue,
+    gap: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
   confirmText: {
-    color: Theme.brand.white,
-    fontSize: Theme.typography.bodySmall.fontSize,
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
   disabled: { opacity: 0.45 },

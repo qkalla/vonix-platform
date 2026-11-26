@@ -6,7 +6,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 
 export const CENTER_PIN_HEIGHT = 62;
@@ -26,9 +26,9 @@ export function CenterPin({
   style?: StyleProp<ViewStyle>;
 }) {
   const { darkMode } = useAppTheme();
-  const colors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(colors);
-  const pinAccent = accent ?? colors.blue;
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
+  const pinAccent = accent ?? tokens.colors.blue;
   return (
     <View
       pointerEvents="none"
@@ -47,7 +47,7 @@ export function CenterPin({
   );
 }
 
-const createStyles = (colors: ThemePalette) => StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   wrap: {
     position: "absolute",
     left: 0,
@@ -59,10 +59,10 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
     height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.pill,
-    backgroundColor: colors.background,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.background,
     borderWidth: 2,
-    borderColor: colors.border,
+    borderColor: tokens.colors.border,
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.2,
@@ -72,12 +72,12 @@ const createStyles = (colors: ThemePalette) => StyleSheet.create({
   badgeRing: {
     width: 36,
     height: 36,
-    borderRadius: Theme.radii.pill,
+    borderRadius: tokens.radii.pill,
     borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeDot: { width: 10, height: 10, borderRadius: Theme.radii.pill },
+  badgeDot: { width: 10, height: 10, borderRadius: tokens.radii.pill },
   tip: { marginTop: -3, alignItems: "center" },
   tipTriangle: {
     width: 0,

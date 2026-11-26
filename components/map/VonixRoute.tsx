@@ -1,4 +1,3 @@
-import { Theme } from "@/constants/Theme";
 import { GeoJSONSource, Layer } from "@maplibre/maplibre-react-native";
 import React, { useMemo } from "react";
 import type { Coordinate } from "@/type";
@@ -12,7 +11,7 @@ export const VonixRoute = React.memo(function VonixRoute({
   coordinates,
   segments,
   id = "vonix-route",
-  color = Theme.brand.blue,
+  color = "#0066FF",
 }: {
   coordinates: Coordinate[];
   segments?: RouteSegment[];

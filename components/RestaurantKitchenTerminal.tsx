@@ -17,7 +17,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { PartnerAccessGate } from "@/components/PartnerAccessGate";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { VonixMap } from "@/components/map/VonixMap";
-import { Theme, type ThemePalette } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import {
   fetchKitchenDashboard,
   cancelRestaurantOrder,
@@ -44,9 +44,8 @@ const amd = (value: number) => `${new Intl.NumberFormat("hy-AM").format(value)} 
 
 export function RestaurantKitchenTerminal() {
   const router = useRouter();
-  const { darkMode } = useAppTheme();
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(themeColors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [dashboard, setDashboard] = useState<KitchenDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -355,7 +354,7 @@ export function RestaurantKitchenTerminal() {
               onPress={() => void signOut()}
               style={styles.iconButton}
             >
-              <Ionicons name="log-out-outline" size={20} color={themeColors.text} />
+              <Ionicons name="log-out-outline" size={20} color={tokens.colors.text} />
             </TouchableOpacity>
           }
         />
@@ -365,7 +364,7 @@ export function RestaurantKitchenTerminal() {
         >
           {loading ? (
             <View style={styles.loading}>
-              <ActivityIndicator size="large" color={Theme.brand.blue} />
+              <ActivityIndicator size="large" color={tokens.colors.blue} />
             </View>
           ) : null}
           {dashboard ? (
@@ -381,7 +380,7 @@ export function RestaurantKitchenTerminal() {
                   value={dashboard.online}
                   onValueChange={(value) => void changeAvailability(value)}
                   disabled={availabilityBusy}
-                  trackColor={{ false: themeColors.border, true: Theme.brand.blue }}
+                  trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
                   accessibilityLabel="Accept restaurant orders"
                 />
               </View>
@@ -398,7 +397,7 @@ export function RestaurantKitchenTerminal() {
                     onPress={() => router.push("/restaurant/business-onboarding")}
                     style={styles.menuButton}
                   >
-                    <Ionicons name="document-text-outline" size={16} color={Theme.brand.blue} />
+                    <Ionicons name="document-text-outline" size={16} color={tokens.colors.blue} />
                     <Text style={styles.menuButtonText}>Business</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -407,7 +406,7 @@ export function RestaurantKitchenTerminal() {
                     onPress={() => router.push("/restaurant-manager")}
                     style={styles.menuButton}
                   >
-                    <Ionicons name="restaurant-outline" size={16} color={Theme.brand.blue} />
+                    <Ionicons name="restaurant-outline" size={16} color={tokens.colors.blue} />
                     <Text style={styles.menuButtonText}>Menu</Text>
                   </TouchableOpacity>
                 </View>
@@ -440,13 +439,13 @@ export function RestaurantKitchenTerminal() {
                     setHandoverOrder(order.id);
                     setHandoverCode("");
                   }}
-                  darkMode={darkMode}
+                  darkMode={tokens.colors.surface !== "#FFFFFF"}
                 />
               ))}
             </>
           ) : !loading ? (
             <View style={styles.empty}>
-              <Ionicons name="cloud-offline-outline" size={28} color={themeColors.danger} />
+              <Ionicons name="cloud-offline-outline" size={28} color={tokens.colors.danger} />
               <Text style={styles.title}>Kitchen service unavailable</Text>
               <Text accessibilityRole="alert" style={styles.muted}>{error}</Text>
               <PrimaryButton label="Retry" busy={false} onPress={() => void load()} />
@@ -490,7 +489,7 @@ export function RestaurantKitchenTerminal() {
           description={dialog?.description}
           onClose={() => setDialog(null)}
         >
-          <View style={{ flexDirection: "row", gap: Theme.spacing.sm, marginTop: Theme.spacing.md }}>
+          <View style={{ flexDirection: "row", gap: tokens.spacing.sm, marginTop: tokens.spacing.md }}>
             {dialog?.onConfirm ? (
               <>
                 <SecondaryButton
@@ -549,8 +548,9 @@ function OrderCard({
   onHandover: () => void;
   darkMode: boolean;
 }) {
-  const themeColors = darkMode ? Theme.palette.dark : Theme.palette.light;
-  const styles = createStyles(themeColors);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
+  const themeColors = tokens.colors;
   const [editing, setEditing] = useState(false);
   const [draftQuantities, setDraftQuantities] = useState<Record<string, number>>({});
   const [draftNotes, setDraftNotes] = useState("");
@@ -653,7 +653,7 @@ function OrderCard({
       </TouchableOpacity>
       {order.isOnHold ? (
         <View style={[styles.holdNotice, darkMode && styles.holdNoticeDark]}>
-          <Ionicons name="pause-circle-outline" size={16} color={Theme.brand.blue} />
+          <Ionicons name="pause-circle-outline" size={16} color={tokens.colors.blue} />
           <Text style={styles.dispatchNote}>Your organization paused this order. Do not prepare or dispatch it.</Text>
         </View>
       ) : null}
@@ -677,7 +677,7 @@ function OrderCard({
                   }))}
                   style={styles.quantityButton}
                 >
-                  <Ionicons name={quantity <= 1 ? "trash-outline" : "remove"} size={16} color={Theme.brand.blue} />
+                  <Ionicons name={quantity <= 1 ? "trash-outline" : "remove"} size={16} color={tokens.colors.blue} />
                 </TouchableOpacity>
                 <Text style={styles.lineText}>{quantity}</Text>
                 <TouchableOpacity
@@ -690,13 +690,13 @@ function OrderCard({
                   }))}
                   style={styles.quantityButton}
                 >
-                  <Ionicons name="add" size={16} color={Theme.brand.blue} />
+                  <Ionicons name="add" size={16} color={tokens.colors.blue} />
                 </TouchableOpacity>
               </View>
             );
           })}
           <Text style={styles.controlLabel}>Add products from your catalog</Text>
-          {loadingCatalog ? <ActivityIndicator color={Theme.brand.blue} /> : null}
+          {loadingCatalog ? <ActivityIndicator color={tokens.colors.blue} /> : null}
           {availableItems
             .filter((item) => !order.lines.some((line) => line.catalogItemId === item.id))
             .map((item) => {
@@ -717,7 +717,7 @@ function OrderCard({
                     }))}
                     style={styles.quantityButton}
                   >
-                    <Ionicons name="remove" size={16} color={Theme.brand.blue} />
+                    <Ionicons name="remove" size={16} color={tokens.colors.blue} />
                   </TouchableOpacity>
                   <Text style={styles.lineText}>{quantity}</Text>
                   <TouchableOpacity
@@ -730,7 +730,7 @@ function OrderCard({
                     }))}
                     style={styles.quantityButton}
                   >
-                    <Ionicons name="add" size={16} color={Theme.brand.blue} />
+<Ionicons name="add" size={16} color={tokens.colors.blue} />
                   </TouchableOpacity>
                 </View>
               );
@@ -829,7 +829,7 @@ function OrderCard({
             <Ionicons
               name={order.isOnHold ? "play-circle-outline" : "pause-circle-outline"}
               size={17}
-              color={Theme.brand.blue}
+              color={tokens.colors.blue}
             />
             <Text style={styles.merchantControlText}>{order.isOnHold ? "Resume order" : "Pause order"}</Text>
           </TouchableOpacity>
@@ -842,7 +842,7 @@ function OrderCard({
           onPress={() => void beginEditing()}
           style={styles.merchantControlButton}
         >
-          <Ionicons name="create-outline" size={17} color={Theme.brand.blue} />
+          <Ionicons name="create-outline" size={17} color={tokens.colors.blue} />
           <Text style={styles.merchantControlText}>Edit order</Text>
         </TouchableOpacity>
       ) : null}
@@ -857,7 +857,7 @@ function OrderCard({
         </TouchableOpacity>
       ) : null}
       <View style={styles.addressRow}>
-        <Ionicons name="location-outline" size={15} color={Theme.brand.blue} />
+        <Ionicons name="location-outline" size={15} color={tokens.colors.blue} />
         <Text style={styles.muted}>{order.deliveryAddress}</Text>
       </View>
       {order.courierAssigned ? (
@@ -931,7 +931,7 @@ function OrderCard({
       ) : null}
       {order.status === "picked_up" ? (
         <View style={styles.completedRow}>
-          <Ionicons name="checkmark-circle" size={18} color={Theme.brand.blue} />
+          <Ionicons name="checkmark-circle" size={18} color={tokens.colors.blue} />
           <Text style={styles.dispatchNote}>Courier collected this order.</Text>
         </View>
       ) : null}
@@ -954,7 +954,8 @@ function CourierTracking({
   order: KitchenOrder;
   darkMode: boolean;
 }) {
-  const styles = createStyles(darkMode ? Theme.palette.dark : Theme.palette.light);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const cameraRef = useRef<CameraRef>(null);
   const [mapReady, setMapReady] = useState(false);
   const courier = order.courierPosition;
@@ -1018,7 +1019,7 @@ function CourierTracking({
                     darkMode && styles.darkMapMarkerOutline,
                   ]}
                 >
-                  <Ionicons name="restaurant" size={15} color={Theme.brand.white} />
+                  <Ionicons name="restaurant" size={15} color={tokens.colors.onPrimary} />
                 </View>
               </Marker>
             ) : null}
@@ -1033,7 +1034,7 @@ function CourierTracking({
                   darkMode && styles.darkMapMarkerOutline,
                 ]}
               >
-                <Ionicons name="bicycle" size={17} color={Theme.brand.white} />
+                <Ionicons name="bicycle" size={17} color={tokens.colors.onPrimary} />
               </View>
             </Marker>
           </VonixMap>
@@ -1053,8 +1054,8 @@ function CourierTracking({
 }
 
 function PickupQrCard({ payload }: { payload: string }) {
-  const { darkMode } = useAppTheme();
-  const styles = createStyles(darkMode ? Theme.palette.dark : Theme.palette.light);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   return (
     <View style={styles.pickupQrCard}>
       <Text style={styles.pickupQrTitle}>Courier pickup verification</Text>
@@ -1066,8 +1067,8 @@ function PickupQrCard({ payload }: { payload: string }) {
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
-  const { darkMode } = useAppTheme();
-  const styles = createStyles(darkMode ? Theme.palette.dark : Theme.palette.light);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   return (
     <View style={styles.metric}>
       <Text style={styles.metricLabel}>{label}</Text>
@@ -1087,8 +1088,8 @@ function PrimaryButton({
   disabled?: boolean;
   onPress: () => void;
 }) {
-  const { darkMode } = useAppTheme();
-  const styles = createStyles(darkMode ? Theme.palette.dark : Theme.palette.light);
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -1098,7 +1099,7 @@ function PrimaryButton({
       onPress={onPress}
       style={[styles.primaryButton, disabled && styles.disabledButton]}
     >
-      {busy ? <ActivityIndicator color={Theme.brand.white} /> : <Text style={styles.primaryText}>{label}</Text>}
+      {busy ? <ActivityIndicator color={tokens.colors.onPrimary} /> : <Text style={styles.primaryText}>{label}</Text>}
     </TouchableOpacity>
   );
 }
@@ -1107,96 +1108,96 @@ export default function RestaurantKitchenRoute() {
   return <RestaurantKitchenTerminal />;
 }
 
-const createStyles = (themeColors: ThemePalette) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: themeColors.background },
-  content: { gap: Theme.spacing.md, padding: Theme.spacing.lg, paddingBottom: 40 },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
+  content: { gap: tokens.spacing.md, padding: tokens.spacing.lg, paddingBottom: 40 },
   loading: { minHeight: 120, alignItems: "center", justifyContent: "center" },
   availability: {
-    minHeight: 92, flexDirection: "row", alignItems: "center", gap: Theme.spacing.md, padding: Theme.spacing.lg,
-    borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface,
+    minHeight: 92, flexDirection: "row", alignItems: "center", gap: tokens.spacing.md, padding: tokens.spacing.lg,
+    borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface,
   },
-  copy: { flex: 1, gap: Theme.spacing.xs },
-  title: { color: themeColors.text, fontSize: Theme.typography.body.fontSize, lineHeight: Theme.typography.body.lineHeight, fontWeight: "700" },
-  muted: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
-  metrics: { flexDirection: "row", gap: Theme.spacing.sm },
-  metric: { flex: 1, gap: Theme.spacing.sm, padding: Theme.spacing.md, borderRadius: Theme.radii.inner, backgroundColor: themeColors.surface, borderWidth: 1, borderColor: themeColors.border },
-  metricLabel: { color: themeColors.muted, fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight, fontWeight: "700", letterSpacing: 0.4 },
-  metricValue: { color: themeColors.text, fontSize: Theme.typography.title.fontSize, lineHeight: Theme.typography.title.lineHeight, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: Theme.spacing.xs },
-  toolbarActions: { flexDirection: "row", gap: Theme.spacing.xs },
-  sectionTitle: { color: themeColors.text, fontSize: Theme.typography.section.fontSize, lineHeight: Theme.typography.section.lineHeight, fontWeight: "700" },
-  menuButton: { minHeight: Theme.touchTarget, flexDirection: "row", alignItems: "center", gap: Theme.spacing.xs, paddingHorizontal: Theme.spacing.md, borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
-  menuButtonText: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
-  empty: { alignItems: "center", gap: Theme.spacing.sm, padding: Theme.spacing.xl, borderRadius: Theme.radii.inner, backgroundColor: themeColors.surface, borderWidth: 1, borderColor: themeColors.border },
-  order: { gap: Theme.spacing.md, padding: Theme.spacing.lg, borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
-  pickupQrCard: { alignItems: "center", gap: Theme.spacing.sm, padding: Theme.spacing.lg, borderRadius: Theme.radii.inner, backgroundColor: Theme.brand.white },
-  pickupQrTitle: { color: Theme.brand.ink, fontSize: Theme.typography.body.fontSize, fontWeight: "700" },
-  pickupQrSubtitle: { color: Theme.brand.ink, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight, textAlign: "center" },
-  pickupCodeText: { color: Theme.brand.ink, fontSize: Theme.typography.metadata.fontSize, lineHeight: Theme.typography.metadata.lineHeight, textAlign: "center" },
-  orderHeader: { minHeight: Theme.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  price: { color: themeColors.blue, fontSize: Theme.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  line: { gap: Theme.spacing.xxs, paddingVertical: Theme.spacing.xxs },
+  copy: { flex: 1, gap: tokens.spacing.xs },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "700" },
+  muted: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  metrics: { flexDirection: "row", gap: tokens.spacing.sm },
+  metric: { flex: 1, gap: tokens.spacing.sm, padding: tokens.spacing.md, borderRadius: tokens.radii.inner, backgroundColor: tokens.colors.surface, borderWidth: 1, borderColor: tokens.colors.border },
+  metricLabel: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.captionSmall.lineHeight, fontWeight: "700", letterSpacing: 0.4 },
+  metricValue: { color: tokens.colors.text, fontSize: tokens.typography.cardTitle.fontSize, lineHeight: tokens.typography.cardTitle.lineHeight, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: tokens.spacing.xs },
+  toolbarActions: { flexDirection: "row", gap: tokens.spacing.xs },
+  sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
+  menuButton: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  menuButtonText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  empty: { alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.xl, borderRadius: tokens.radii.inner, backgroundColor: tokens.colors.surface, borderWidth: 1, borderColor: tokens.colors.border },
+  order: { gap: tokens.spacing.md, padding: tokens.spacing.lg, borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  pickupQrCard: { alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.lg, borderRadius: tokens.radii.inner, backgroundColor: tokens.colors.onPrimary },
+  pickupQrTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  pickupQrSubtitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight, textAlign: "center" },
+  pickupCodeText: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.captionSmall.lineHeight, textAlign: "center" },
+  orderHeader: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  price: { color: tokens.colors.blue, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  line: { gap: tokens.spacing.xxs, paddingVertical: tokens.spacing.xxs },
   itemLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   merchantOrderControls: { flexDirection: "row", gap: 10, paddingVertical: 4 },
-  merchantControlButton: { minHeight: Theme.touchTarget, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
-  merchantControlText: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
-  editOrderCard: { gap: Theme.spacing.sm, padding: Theme.spacing.md, borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.background },
+  merchantControlButton: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  merchantControlText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  editOrderCard: { gap: tokens.spacing.sm, padding: tokens.spacing.md, borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.background },
   editItemRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  quantityButton: { width: Theme.touchTarget, height: Theme.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
-  editNotesInput: { minHeight: 60, padding: 10, borderWidth: 1, borderColor: themeColors.border, borderRadius: Theme.radii.small, color: themeColors.text, textAlignVertical: "top" },
+  quantityButton: { width: tokens.sizes.touchTarget, height: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  editNotesInput: { minHeight: 60, padding: 10, borderWidth: 1, borderColor: tokens.colors.border, borderRadius: tokens.radii.small, color: tokens.colors.text, textAlignVertical: "top" },
   editActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  editCancelButton: { minHeight: Theme.touchTarget, flex: 1, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: themeColors.border, borderRadius: Theme.radii.small },
-  editCancelText: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
-  receiptSummary: { gap: Theme.spacing.xs, padding: Theme.spacing.md, borderRadius: Theme.radii.small, backgroundColor: themeColors.background, borderWidth: 1, borderColor: themeColors.border },
-  receiptSummaryTitle: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
-  receiptSummaryRow: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize },
-  receiptSummaryTotal: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  editCancelButton: { minHeight: tokens.sizes.touchTarget, flex: 1, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: tokens.colors.border, borderRadius: tokens.radii.small },
+  editCancelText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  receiptSummary: { gap: tokens.spacing.xs, padding: tokens.spacing.md, borderRadius: tokens.radii.small, backgroundColor: tokens.colors.background, borderWidth: 1, borderColor: tokens.colors.border },
+  receiptSummaryTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  receiptSummaryRow: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
+  receiptSummaryTotal: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   receiptRow: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-  refundNotice: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
-  lineText: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight, fontWeight: "600" },
-  unavailableLine: { color: themeColors.subtle, textDecorationLine: "line-through" },
-  unavailableLabel: { color: themeColors.danger, fontSize: Theme.typography.metadata.fontSize, fontWeight: "700" },
-  outOfStockButton: { minHeight: Theme.touchTarget, justifyContent: "center", paddingHorizontal: 10, borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.danger },
-  outOfStockText: { color: themeColors.danger, fontSize: Theme.typography.metadata.fontSize, fontWeight: "700" },
-  request: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
+  refundNotice: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  lineText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight, fontWeight: "600" },
+  unavailableLine: { color: tokens.colors.muted, textDecorationLine: "line-through" },
+  unavailableLabel: { color: tokens.colors.danger, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "700" },
+  outOfStockButton: { minHeight: tokens.sizes.touchTarget, justifyContent: "center", paddingHorizontal: 10, borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.danger },
+  outOfStockText: { color: tokens.colors.danger, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "700" },
+  request: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   addressRow: { flexDirection: "row", alignItems: "flex-start", gap: 7, paddingTop: 4 },
-  controlLabel: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  controlLabel: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   prepTimes: { flexDirection: "row", gap: 7 },
-  prepChoice: { flex: 1, minHeight: Theme.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
-  prepActive: { backgroundColor: themeColors.blueSoft, borderColor: themeColors.blue },
-  prepText: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
-  prepTextActive: { color: Theme.brand.blue },
-  primaryButton: { minHeight: 52, alignItems: "center", justifyContent: "center", borderRadius: Theme.radii.button, backgroundColor: Theme.brand.blue },
+  prepChoice: { flex: 1, minHeight: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  prepActive: { backgroundColor: tokens.colors.primarySoft, borderColor: tokens.colors.blue },
+  prepText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  prepTextActive: { color: tokens.colors.blue },
+  primaryButton: { minHeight: 52, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.button, backgroundColor: tokens.colors.blue },
   disabledButton: { opacity: 0.45 },
-  primaryText: { color: Theme.brand.white, fontSize: Theme.typography.body.fontSize, fontWeight: "600" },
-  dispatchNote: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
-  holdNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: Theme.spacing.sm, borderRadius: Theme.radii.small, backgroundColor: themeColors.blueSoft },
-  holdNoticeDark: { backgroundColor: themeColors.blueSoft },
-  trackingSection: { gap: Theme.spacing.sm },
+  primaryText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  dispatchNote: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  holdNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: tokens.spacing.sm, borderRadius: tokens.radii.small, backgroundColor: tokens.colors.primarySoft },
+  holdNoticeDark: { backgroundColor: tokens.colors.primarySoft },
+  trackingSection: { gap: tokens.spacing.sm },
   courierInfo: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  courierTitle: { color: themeColors.text, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
-  courierEta: { color: themeColors.blue, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
-  locationUpdated: { color: themeColors.muted, fontSize: Theme.typography.metadata.fontSize },
-  mapFrame: { height: 185, overflow: "hidden", borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border },
-  mapMarker: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: Theme.brand.blue, borderWidth: 2, borderColor: Theme.brand.white },
-  pickupMapMarker: { width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: Theme.brand.blue, borderWidth: 2, borderColor: Theme.brand.white },
-  darkMapMarkerOutline: { borderColor: themeColors.border },
+  courierTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  courierEta: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  locationUpdated: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
+  mapFrame: { height: 185, overflow: "hidden", borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border },
+  mapMarker: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: tokens.colors.blue, borderWidth: 2, borderColor: tokens.colors.onPrimary },
+  pickupMapMarker: { width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: tokens.colors.blue, borderWidth: 2, borderColor: tokens.colors.onPrimary },
+  darkMapMarkerOutline: { borderColor: tokens.colors.border },
   completedRow: { flexDirection: "row", alignItems: "center", gap: 7 },
   merchantCancelButton: {
-    minHeight: Theme.touchTarget,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Theme.radii.small,
+    borderRadius: tokens.radii.small,
     borderWidth: 1,
-    borderColor: themeColors.danger,
-    backgroundColor: themeColors.dangerSoft,
+    borderColor: tokens.colors.danger,
+    backgroundColor: tokens.colors.danger,
   },
-  merchantCancelText: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
-  error: { color: themeColors.danger, fontSize: Theme.typography.bodySmall.fontSize, lineHeight: Theme.typography.bodySmall.lineHeight },
-  iconButton: { width: Theme.touchTarget, height: Theme.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border },
-  modalOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", padding: 22, backgroundColor: themeColors.overlay },
-  handoverModal: { width: "100%", gap: Theme.spacing.md, padding: Theme.spacing.lg, borderRadius: Theme.radii.inner, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.surface },
-  codeInput: { height: 54, borderRadius: Theme.radii.small, borderWidth: 1, borderColor: themeColors.border, backgroundColor: themeColors.background, color: themeColors.text, textAlign: "center", fontSize: 22, letterSpacing: 8 },
-  cancelButton: { minHeight: Theme.touchTarget, alignItems: "center", justifyContent: "center" },
-  cancelText: { color: themeColors.muted, fontSize: Theme.typography.bodySmall.fontSize, fontWeight: "700" },
+  merchantCancelText: { color: tokens.colors.danger, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  error: { color: tokens.colors.danger, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  iconButton: { width: tokens.sizes.touchTarget, height: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border },
+  modalOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", padding: 22, backgroundColor: tokens.colors.muted },
+  handoverModal: { width: "100%", gap: tokens.spacing.md, padding: tokens.spacing.lg, borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  codeInput: { height: 54, borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.background, color: tokens.colors.text, textAlign: "center", fontSize: 22, letterSpacing: 8 },
+  cancelButton: { minHeight: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center" },
+  cancelText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
 });
