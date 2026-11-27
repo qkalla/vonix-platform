@@ -17,12 +17,14 @@ import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
 import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
 import { View } from "react-native";
+import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
 
 const STARTUP_FAILSAFE_MS = 3_000;
 
 function hideNativeSplash(): void {
+  markSplashHidden();
   try {
     void SplashScreen.hideAsync().catch((cause: unknown) => {
       console.error("Could not hide the native splash screen.", cause);

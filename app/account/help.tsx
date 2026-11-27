@@ -84,7 +84,13 @@ export default function HelpScreen() {
         <PrimaryButton
           label={tt("ui.help.chatButton")}
           fullWidth
+          onPress={() => push("/account/assist" as never)}
+        />
+        <ListRow
+          icon="chatbubbles-outline"
+          title={tt("ui.help.contactEmail")}
           onPress={() => push("/support" as never)}
+          showDivider
         />
 
         {validSupportEmail || validSupportUrl ? (

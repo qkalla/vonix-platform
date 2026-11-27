@@ -12,8 +12,8 @@ Branch: `ui-redesign` (base: `main` at `c21498d`).
 
 ## Remaining
 - [ ] **Phase 2 (Partner Auth)**: `app/landing.tsx`, `components/RestaurantBusinessOnboarding.tsx`, `app/verification.tsx`, `components/IdentityVerification.tsx`, `components/PartnerVerificationBlock.tsx`, `components/PartnerAccessGate.tsx`
-- [ ] **Phase 3**: Customer Home & BottomNav
-- [ ] **Phase 4**: Food, Shop, Pharmacy, Beauty, Cart, Checkout, Order tracking, Orders tab
+- [x] **Phase 3 (Home)**: `app/(tabs)/index.tsx` rebuilt flat and token-only: inline top row (logo + avatar), location pill, large "Where to?" search with Now pill, 2/3/1 service grid on one surface token, `CampaignBanner`, vertical Recent list, splash entrance animation, Active orders stack only when orders exist. Removed gradients, `MetallicFrame`, predictive picks/suggestions, estimated-fare multiplier card, and both floating buttons. Assistant relocated to `app/account/assist.tsx` (opened from Account > Help).
+- [~] **Phase 4 (listing + checkout)**: Food listing redesigned (address row, shared `SearchBar`, icon category rail, photo cards with ETA pill/heart/skeleton, hero card and Browse label deleted); `app/services/retail.tsx` redesigned per vertical with the same card language; `components/CheckoutScreen.tsx` rebuilt as map → store → items → payment → price → sticky bar; `components/OrderStatusIcon.tsx` drives pulsing status icons in `ActiveOrdersStack` and `OrderTrackingCard`. Cart, order tracking visuals and the Orders tab are still Phase 4.
 - [ ] **Phase 5**: Ride, Moped, Cargo, Map styles, Real ETA engine + unit tests (Addendum A, B, C)
 - [ ] **Phase 6**: Vonix Business (Driver/Moped/Cargo, Restaurant/Shop/Pharmacy, Admin)
 - [ ] **Phase 7**: Global Cleanup, Security Scan, Full Verification & Final Report

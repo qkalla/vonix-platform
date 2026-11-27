@@ -43,3 +43,29 @@ Decisions made autonomously during the `ui-redesign` effort (so work proceeds cl
 
 8. **Connectivity / Offline banner**:
    - `services/connectivity.tsx` is protected. Its visual styling and any UI-layer `"Back online"` toast integration will be handled in the UI layer (`Layout` / `ToastProvider` in `components/ui/`) without altering connectivity probe logic in `services/connectivity.tsx`.
+
+## Phase 3–4: Home, Food, Retail & Checkout redesign
+
+9. **Home is a flat service surface, not a map sheet.**
+   - Removed `LinearGradient`, `MetallicFrame` from the main layout, `buildPredictivePicks`, the Smart picks and Suggestions rails, the estimated-fare/live-multiplier card, the floating AI button, the floating orders button and the fabricated "Popular nearby" restaurant cards (they had hard-coded names, ratings and fees, which violates the truthful-data rule).
+   - Service grid: rows of 2 / 3 / 1 full-width tiles, every tile on `tokens.colors.surface` with `tokens.radii.card`, imagery bottom-right with `resizeMode="contain"` at 88/72 px heights so nothing is clipped.
+   - Service tiles navigate to their existing routes; the store selection that used to come from `dispatch(setService(...))` is still performed by the destination screens (`/ride-selection`, `/delivery`, `/cargo`), so no booking hook or reducer was rewritten.
+   - "Recent" is now a vertical list of `getRecentPlaces()` rows with a dismiss `IconButton`; it renders nothing when empty.
+   - The connection banner already lives above the navigation stack (`ConnectionRecoveryBanner` in `app/_layout.tsx`) and now sits outside the scroll content, so it no longer overlays Home or leaves a gap.
+
+10. **Assistant moved to Account > Help.**
+    - `/account/assist` hosts the existing `AIAssistantSheet` unchanged (same props, same staging behaviour). Help's primary action opens it; the old `/support` chat row remains.
+
+11. **Listing cards avoid unverifiable claims.**
+    - `FoodRestaurant` exposes rating, ETA, distance and `minimumOrderAmd` but no per-store delivery fee, so cards show rating · category · distance and the district. No "Free delivery" text is invented; the real fee still comes from `getFoodCheckoutQuote` on checkout.
+    - Restaurant/Store cards show a `Skeleton`-style block while the photo loads and the store initial when it fails, plus a white ETA pill and a heart toggle.
+
+12. **Category rails use the shared assets only.**
+    - Food categories map to `assets/categories/food/*` via the existing `browseCategoryArt`; "All" is `grid-outline`. No hero card, no edge-touching label, 16 px padding on both ends of the rail.
+    - Retail per-vertical rails use the sub-category assets from the inventory (shop → electronics/gifts/household, pharmacy → vitamins/pain/cold flu/first aid/skincare/baby, beauty → skincare/haircare/cosmetics/bouquets, grocery → vegetables/dairy/meat/seafood/bakery/beverages/snacks/household).
+
+13. **Status icons are centralized.**
+    - `components/OrderStatusIcon.tsx` owns `getOrderStatusIcon(orderType, status, vehicleHint)` and the 1.0 → 1.05 → 1.0 (600 ms in / 600 ms out) native-driver pulse that only runs while the order is active. `ActiveOrdersStack` and `OrderTrackingCard` both use it in their status pill.
+
+14. **Splash entrance without new native work.**
+    - `react-native-reanimated` is already a dependency, but the whole app renders with React Native's `Animated`. To keep one animation system and zero native risk, the Home entrance (logo → search → staggered tiles) uses `Animated.timing` + interpolations, gated by `useSplashEntrance()` which is flipped by `markSplashHidden()` in the exact place `SplashScreen.hideAsync()` already runs. No dependency, plugin or native file changed.

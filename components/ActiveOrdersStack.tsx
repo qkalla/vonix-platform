@@ -1,12 +1,10 @@
 import { useRouter } from "expo-router";
 import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Animated, LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useDispatch } from "react-redux";
-import { MobilityArtwork, type MobilityArtworkType } from "@/components/MobilityArtwork";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
-import { useAppTheme } from "@/services/theme";
 import {
   getBookingStatus,
   type CustomerOrderSummary,
@@ -15,23 +13,52 @@ import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import type { AppDispatch } from "@/store/store";
 import { driverAssigned, restoreActiveTrip } from "@/store/vonixSlices";
+import { OrderStatusIcon, isCompletedStatus } from "@/components/OrderStatusIcon";
 
-const STORE_ORDER_ICONS: Record<string, React.ComponentProps<typeof Ionicons>["name"]> = {
-  FOOD_DELIVERY: "restaurant-outline",
-  GROCERY_PICKUP: "basket-outline",
-  PHARMA_PRESCRIPTION: "medkit-outline",
-};
+import {
+  resolveOrderProgressVisual,
+  type OrderProgressStatus,
+  type OrderServiceType,
+  type CourierVehicleType,
+} from "@/services/orderProgressState";
 
-function orderArtwork(order: CustomerOrderSummary): {
-  kind: "mobility" | "icon";
-  type?: MobilityArtworkType;
-  icon?: React.ComponentProps<typeof Ionicons>["name"];
-} {
-  const storeIcon = STORE_ORDER_ICONS[order.type];
-  if (storeIcon) return { kind: "icon", icon: storeIcon };
-  if (order.type === "EXPRESS_MOPED") return { kind: "mobility", type: "moped" };
-  if (order.type === "CARGO") return { kind: "mobility", type: "cargo" };
-  return { kind: "mobility", type: "taxi" };
+function mapCustomerOrderToVisual(order: CustomerOrderSummary) {
+  const serviceType: OrderServiceType =
+    order.type === "FOOD_DELIVERY"
+      ? "restaurant"
+      : order.type === "GROCERY_PICKUP"
+        ? "grocery"
+        : order.type === "PHARMA_PRESCRIPTION"
+          ? "pharmacy"
+          : order.type === "EXPRESS_MOPED"
+            ? "moped"
+            : order.type === "CARGO"
+              ? "cargo"
+              : "ride";
+
+  const status: OrderProgressStatus =
+    order.status === "REQUESTED"
+      ? "searching"
+      : order.status === "ACCEPTED"
+        ? "confirmed"
+        : order.status === "PREPARING"
+          ? "preparing"
+          : order.status === "READY_FOR_PICKUP"
+            ? "packed"
+            : order.status === "READY_FOR_DELIVERY" || order.status === "DRIVER_EN_ROUTE"
+              ? "on_the_way"
+              : order.status === "PICKED_UP" || order.status === "IN_TRANSIT"
+                ? "in_ride"
+                : "arrived";
+
+  const vehicleType: CourierVehicleType =
+    order.type === "EXPRESS_MOPED"
+      ? "moped"
+      : order.type === "CARGO"
+        ? "van"
+        : "car";
+
+  return resolveOrderProgressVisual(serviceType, status, vehicleType);
 }
 
 const MERCHANT_ORDER_TYPES = new Set([
@@ -77,13 +104,10 @@ function statusLabel(
 
 function OrderGlyph({ order, size }: { order: CustomerOrderSummary; size: number }) {
   const tokens = useTokens();
-  const artwork = orderArtwork(order);
-  if (artwork.kind === "icon" && artwork.icon) {
-    return (
-      <Ionicons name={artwork.icon} size={Math.round(size * 0.62)} color={tokens.colors.blue} />
-    );
-  }
-  return <MobilityArtwork type={artwork.type ?? "taxi"} size={size} />;
+  const visual = mapCustomerOrderToVisual(order);
+  return (
+    <Ionicons name={visual.icon} size={Math.round(size * 0.62)} color={tokens.colors.blue} />
+  );
 }
 
 export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }) {
@@ -94,7 +118,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
   const { t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const [contentHeight, setContentHeight] = useState(0);
-  const progress = useRef(new Animated.Value(0)).current;
+  const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     Animated.spring(progress, {
@@ -244,9 +268,18 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
                   )}
                   <View style={styles.liveDot} />
                 </View>
-                <Text numberOfLines={1} style={styles.cardStatus}>
-                  {statusLabel(order.status, t)}
-                </Text>
+                <View style={styles.statusRow}>
+                  <OrderStatusIcon
+                    orderType={order.type}
+                    status={order.status}
+                    vehicleHint={order.vehicleLabel}
+                    active={!isCompletedStatus(order.status)}
+                    size={15}
+                  />
+                  <Text numberOfLines={1} style={styles.cardStatus}>
+                    {statusLabel(order.status, t)}
+                  </Text>
+                </View>
                 <Text numberOfLines={1} style={styles.cardRoute}>
                   {order.pickupLabel} → {order.dropoffLabel}
                 </Text>
@@ -354,6 +387,11 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     height: 7,
     borderRadius: 4,
     backgroundColor: "#22C55E",
+  },
+  statusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
   },
   cardStatus: {
     color: tokens.colors.text,

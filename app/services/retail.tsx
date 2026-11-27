@@ -1,9 +1,8 @@
 import { useRouter } from "expo-router";
-import { AppText as Text } from "@/components/ui";
+import { AppText as Text, SearchBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import { ActiveFoodOrdersDrawer } from "@/components/ActiveFoodOrdersDrawer";
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Image, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 import { StatusBar } from "expo-status-bar";
@@ -20,29 +19,21 @@ import {
 } from "@/services/foodOrders";
 import { selectDestination } from "@/store/vonixSlices";
 
-const retailCategories = [
-  {
-    id: "shop",
-    icon: "bag-handle-outline",
-    image: require("@/assets/food/shopping-cart.png"),
-  },
-  {
-    id: "pharmacy",
-    icon: "medkit-outline",
-    image: require("@/assets/categories/food/pharmacy.png"),
-  },
-  {
-    id: "beauty",
-    icon: "color-palette-outline",
-    image: require("@/assets/food/beauty-shopping.png"),
-  },
-] as const satisfies readonly {
-  id: "shop" | "pharmacy" | "beauty";
-  icon: keyof typeof Ionicons.glyphMap;
-  image: number;
-}[];
+const retailCategories = ["shop", "pharmacy", "beauty"] as const;
+type RetailCategory = (typeof retailCategories)[number];
 
-type RetailCategory = (typeof retailCategories)[number]["id"];
+const retailCategoryAssets: Record<RetailCategory | "all", number> = {
+  all: require("@/assets/categories/food/hub_boutiques.png"),
+  shop: require("@/assets/categories/food/sub_electronics.png"),
+  pharmacy: require("@/assets/categories/food/sub_vitamins.png"),
+  beauty: require("@/assets/categories/food/sub_skincare.png"),
+};
+
+const searchPlaceholder = (category?: RetailCategory) =>
+  category === "pharmacy" ? "Medicines, vitamins..."
+    : category === "beauty" ? "Salons and services"
+      : category === "shop" ? "Search shops"
+        : "Search groceries";
 
 export default function RetailServiceScreen() {
   const { language, t } = useLanguage();
@@ -53,6 +44,7 @@ export default function RetailServiceScreen() {
   const deliveryPlace = useSelector(selectDestination);
   const deliveryLocation = deliveryPlace?.location;
   const [query, setQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<RetailCategory | "all">("all");
   const [catalog, setCatalog] = useState<{
     language: string;
     stores: FoodRestaurant[];
@@ -134,143 +126,115 @@ export default function RetailServiceScreen() {
       <ScreenHeader
         title={t("retail.title")}
         buttonMode="back"
+        right={
+          <TouchableOpacity
+            onPress={() => {
+              selectionHaptic();
+              router.push("/(tabs)/activity");
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="receipt-outline" size={22} color={tokens.colors.blue} />
+          </TouchableOpacity>
+        }
       />
+      <TouchableOpacity
+        accessibilityLabel={deliveryPlace?.description ?? t("retail.search")}
+        accessibilityRole="button"
+        onPress={() => {
+          selectionHaptic();
+          router.push({ pathname: "/location-picker", params: { target: "destination" } });
+        }}
+        style={styles.addressRow}
+      >
+        <Ionicons name="location-outline" size={17} color={tokens.colors.blue} />
+        <Text numberOfLines={1} style={styles.addressText}>
+          {deliveryPlace?.description ?? t("retail.storesNearby")}
+        </Text>
+        <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
+      </TouchableOpacity>
+      <SearchBar
+        accessibilityLabel={searchPlaceholder(selectedCategory === "all" ? undefined : selectedCategory)}
+        value={query}
+        onChangeText={setQuery}
+        placeholder={searchPlaceholder(selectedCategory === "all" ? undefined : selectedCategory)}
+        onClear={() => setQuery("")}
+        style={styles.listingSearchBar}
+      />
+      <ScrollView
+        horizontal
+        contentContainerStyle={styles.browseRow}
+        showsHorizontalScrollIndicator={false}
+      >
+        {(["all", ...retailCategories] as const).map((category) => {
+          const active = selectedCategory === category;
+          const label = category === "all" ? t("retail.viewAll") : t(`retail.${category}`);
+          return (
+            <TouchableOpacity
+              key={category}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => {
+                selectionHaptic();
+                setSelectedCategory(category);
+              }}
+              style={styles.browseItem}
+            >
+              <View style={styles.categoryIconBox}>
+                {category === "all" ? (
+                  <Ionicons name="grid-outline" size={24} color={tokens.colors.textMuted} />
+                ) : (
+                  <Image
+                    accessible={false}
+                    source={retailCategoryAssets[category]}
+                    resizeMode="contain"
+                    style={styles.categoryArtwork}
+                  />
+                )}
+              </View>
+              <Text numberOfLines={1} style={[styles.browseLabel, active && styles.browseLabelActive]}>
+                {label}
+              </Text>
+              {active ? <View style={styles.browseUnderline} /> : null}
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          horizontal
-          contentContainerStyle={styles.featureRow}
-          showsHorizontalScrollIndicator={false}
-        >
-          {retailCategories.map((category) => (
-            <TouchableOpacity
-              key={category.id}
-              accessibilityRole="button"
-              activeOpacity={0.92}
-              onPress={() => openCatalog(category.id)}
-              style={styles.featureCard}
-            >
-              <Text numberOfLines={2} style={styles.featureTitle}>
-                {t(`retail.${category.id}`)}
-              </Text>
-              <Text numberOfLines={2} style={styles.featureSubtitle}>
-                {t(`retail.${category.id}Subtitle`)}
-              </Text>
-              <View style={styles.featureIcon}>
-                <Image
-                  accessible={false}
-                  source={category.image}
-                  resizeMode="contain"
-                  style={styles.featureImage}
-                />
-              </View>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        <View style={styles.searchBox}>
-          <Ionicons name="search-outline" size={20} color={tokens.colors.muted} />
-          <TextInput
-            accessibilityLabel={t("retail.search")}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setQuery}
-            placeholder={t("retail.search")}
-            placeholderTextColor={tokens.colors.muted}
-            returnKeyType="search"
-            style={styles.searchInput}
-            value={query}
-          />
-          {query.length > 0 ? (
-            <TouchableOpacity
-              accessibilityLabel={t("search.clear")}
-              accessibilityRole="button"
-              onPress={() => setQuery("")}
-            >
-              <Ionicons name="close-circle" size={19} color={tokens.colors.muted} />
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
         <View style={styles.sectionHeading}>
           <Text style={styles.sectionTitle}>{t("retail.storesNearby")}</Text>
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => openCatalog()}
-          >
+          <TouchableOpacity accessibilityRole="button" onPress={() => openCatalog()}>
             <Text style={styles.seeAll}>{t("retail.viewAll")}</Text>
           </TouchableOpacity>
         </View>
-
         {loading ? (
-          <View style={styles.stateBox}>
-            <ActivityIndicator color={tokens.colors.blue} />
+          <View style={styles.skeletonList}>
+            <View style={styles.skeletonImage} />
+            <View style={styles.skeletonImage} />
           </View>
         ) : loadFailed ? (
           <View style={styles.emptyState}>
-            <Ionicons name="cloud-offline-outline" size={24} color={tokens.colors.muted} />
+            <Ionicons name="cloud-offline-outline" size={24} color={tokens.colors.textMuted} />
             <Text style={styles.emptyText}>{t("retail.catalogUnavailable")}</Text>
           </View>
         ) : filteredStores.length ? (
-          <ScrollView
-            horizontal
-            contentContainerStyle={styles.storeRow}
-            showsHorizontalScrollIndicator={false}
-          >
-            {filteredStores.map((store) => (
-              <StoreCard key={store.id} store={store} onPress={openStore} />
-            ))}
-          </ScrollView>
+          filteredStores
+            .filter((store) => selectedCategory === "all" || store.retailCategory === selectedCategory)
+                        .map((store) => <StoreCard key={store.id} store={store} onPress={openStore} />)
         ) : (
           <View style={styles.emptyState}>
-            <Ionicons name="storefront-outline" size={24} color={tokens.colors.muted} />
+            <Ionicons name="storefront-outline" size={24} color={tokens.colors.textMuted} />
             <Text style={styles.emptyText}>
               {query.trim() ? t("retail.noSearchResults") : t("retail.noPartners")}
             </Text>
           </View>
         )}
-
-        {retailCategories.map((category) => {
-          const categoryStores = filteredStores.filter(
-            (store) => store.retailCategory === category.id,
-          );
-          if (query.trim() && categoryStores.length === 0) return null;
-          return (
-            <View key={category.id} style={styles.categoryStores}>
-              <View style={styles.sectionHeading}>
-                <Text style={styles.sectionTitle}>
-                  {t(`retail.${category.id}`)}
-                </Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => openCatalog(category.id)}
-                >
-                  <Text style={styles.seeAll}>{t("retail.viewAll")}</Text>
-                </TouchableOpacity>
-              </View>
-              <ScrollView
-                horizontal
-                contentContainerStyle={styles.storeRow}
-                showsHorizontalScrollIndicator={false}
-              >
-                {categoryStores.map((store) => (
-                  <StoreCard key={store.id} store={store} onPress={openStore} />
-                ))}
-              </ScrollView>
-              {categoryStores.length === 0 ? (
-                <Text style={styles.categoryEmptyText}>
-                  {t("retail.noPartners")}
-                </Text>
-              ) : null}
-            </View>
-          );
-        })}
-
       </ScrollView>
-      <ActiveFoodOrdersDrawer mode="store" />
     </SafeAreaView>
     </SectionIntroTransition>
   );
@@ -283,212 +247,90 @@ function StoreCard({
   store: FoodRestaurant;
   onPress: (store: FoodRestaurant) => void;
 }) {
-  const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
-  const category = retailCategories.find(
-    (item) => item.id === store.retailCategory,
-  );
+  const [imageLoading, setImageLoading] = useState(Boolean(store.photoUrl));
   const [imageUnavailable, setImageUnavailable] = useState(false);
-  const location = [store.town, store.region]
-    .map((value) => value?.trim())
-    .filter(Boolean)
-    .join(" · ");
-  const deliveryDetails = [
-    store.distanceMeters !== undefined
-      ? store.distanceMeters < 1000
-        ? `${Math.round(store.distanceMeters)} m`
-        : `${(store.distanceMeters / 1000).toFixed(1)} km`
-      : null,
-    Number.isFinite(store.deliveryMinutes)
-      ? `${store.deliveryMinutes} min`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const [favorite, setFavorite] = useState(false);
+  const distance = store.distanceMeters === undefined
+    ? null
+    : (store.distanceMeters / 1000).toFixed(1);
+  const details = [
+    store.rating > 0 ? store.rating.toFixed(1) : null,
+    store.retailCategory ?? null,
+    distance ? `${distance} km` : null,
+  ].filter(Boolean).join(" · ");
   return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      activeOpacity={0.92}
-      onPress={() => onPress(store)}
-      style={styles.storeCard}
-    >
+    <TouchableOpacity accessibilityRole="button" activeOpacity={0.92} onPress={() => onPress(store)} style={styles.storeCard}>
       <View style={styles.storeImage}>
-        {store.photoAsset || store.photoUrl ? (
-          imageUnavailable ? (
-            <Ionicons
-              name={category?.icon ?? "storefront-outline"}
-              size={32}
-              color={tokens.colors.blue}
-            />
-          ) : (
-            <Image
-              onError={() => setImageUnavailable(true)}
-              resizeMode={store.photoAsset ? "contain" : "cover"}
-              source={store.photoAsset ?? { uri: store.photoUrl }}
-              style={StyleSheet.absoluteFill}
-            />
-          )
-        ) : (
-          <Ionicons
-            name={category?.icon ?? "storefront-outline"}
-            size={32}
-            color={tokens.colors.blue}
+        {imageLoading && store.photoUrl ? <View style={styles.storeSkeleton} /> : null}
+        {store.photoUrl && !imageUnavailable ? (
+          <Image
+            accessible={false}
+            source={{ uri: store.photoUrl }}
+            resizeMode="cover"
+            onLoadEnd={() => setImageLoading(false)}
+            onError={() => {
+              setImageLoading(false);
+              setImageUnavailable(true);
+            }}
+            style={StyleSheet.absoluteFill}
           />
+        ) : store.photoAsset && !imageUnavailable ? (
+          <Image accessible={false} source={store.photoAsset} resizeMode="cover" onError={() => setImageUnavailable(true)} style={StyleSheet.absoluteFill} />
+        ) : (
+          <View style={styles.storePlaceholder}>
+            <Text style={styles.storeInitial}>{store.name.trim().charAt(0).toLocaleUpperCase()}</Text>
+          </View>
         )}
+        <View style={styles.deliveryTimePill}>
+          <Text style={styles.deliveryTimeText}>〜{store.deliveryMinutes} min</Text>
+        </View>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={favorite ? "Remove favorite" : "Add favorite"}
+          onPress={() => setFavorite((value) => !value)}
+          style={styles.favoriteButton}
+        >
+          <Ionicons name={favorite ? "heart" : "heart-outline"} size={18} color={favorite ? tokens.colors.danger : tokens.colors.text} />
+        </TouchableOpacity>
       </View>
-      <Text numberOfLines={1} style={styles.storeName}>
-        {store.name}
-      </Text>
-      {location ? (
-        <Text numberOfLines={1} style={styles.storeMeta}>
-          {location}
-        </Text>
-      ) : null}
-      {deliveryDetails ? (
-        <Text numberOfLines={1} style={styles.storeMeta}>
-          {deliveryDetails}
-        </Text>
-      ) : null}
+      <Text numberOfLines={1} style={styles.storeName}>{store.name}</Text>
+      {details ? <Text numberOfLines={1} style={styles.storeMeta}>{details}</Text> : null}
+      {store.town?.trim() ? <Text numberOfLines={1} style={styles.storeDistrict}>{store.town.trim()}</Text> : null}
     </TouchableOpacity>
   );
 }
 
 const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.colors.background },
-  content: { paddingBottom: tokens.spacing.lg, gap: tokens.spacing.md },
-  featureRow: {
-    gap: tokens.spacing.sm,
-    paddingHorizontal: tokens.spacing.screen,
-    paddingTop: tokens.spacing.sm,
-  },
-  featureCard: {
-    width: 244,
-    minHeight: 148,
-    overflow: "hidden",
-    justifyContent: "center",
-    padding: tokens.spacing.md,
-    borderRadius: tokens.radii.card,
-    borderCurve: "continuous",
-    backgroundColor: tokens.colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: tokens.colors.border,
-    ...tokens.shadows.floating,
-  },
-  featureEyebrow: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "600",
-    opacity: 0.85,
-  },
-  featureTitle: {
-    width: "58%",
-    marginTop: tokens.spacing.sm,
-    color: tokens.colors.text,
-    fontSize: tokens.typography.sectionTitle.fontSize,
-    lineHeight: tokens.typography.sectionTitle.lineHeight,
-    fontWeight: "600",
-  },
-  featureSubtitle: {
-    width: "58%",
-    marginTop: tokens.spacing.xs,
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    lineHeight: tokens.typography.captionSmall.lineHeight,
-    opacity: 1,
-  },
-  featureIcon: {
-    position: "absolute",
-    right: tokens.spacing.sm,
-    top: tokens.spacing.sm,
-    width: 98,
-    height: 112,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  searchBox: {
-    minHeight: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-    marginHorizontal: tokens.spacing.screen,
-    paddingHorizontal: tokens.spacing.md,
-    borderRadius: tokens.radii.card,
-    backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
-  },
-  searchInput: {
-    flex: 1,
-    paddingVertical: tokens.spacing.sm,
-    color: tokens.colors.text,
-    fontSize: tokens.typography.label.fontSize,
-  },
-  featureImage: { width: 92, height: 104 },
-  sectionHeading: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginHorizontal: tokens.spacing.screen,
-  },
-  sectionTitle: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.cardTitle.fontSize,
-    fontWeight: "600",
-  },
-  seeAll: {
-    color: tokens.colors.blue,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "600",
-  },
-  storeRow: { gap: tokens.spacing.md, paddingHorizontal: tokens.spacing.screen },
-  storeCard: { width: 168 },
-  storeImage: {
-    width: 168,
-    height: 124,
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.card,
-    backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
-  },
-  storeName: {
-    marginTop: tokens.spacing.sm,
-    color: tokens.colors.text,
-    fontSize: tokens.typography.label.fontSize,
-    fontWeight: "600",
-  },
-  storeMeta: {
-    marginTop: tokens.spacing.xxs,
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.captionSmall.fontSize,
-  },
-  categoryStores: { gap: tokens.spacing.sm },
-  categoryEmptyText: {
-    marginHorizontal: tokens.spacing.screen,
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    lineHeight: tokens.typography.label.lineHeight,
-  },
-  stateBox: {
-    height: 118,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyState: {
-    minHeight: 94,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: tokens.spacing.sm,
-    marginHorizontal: tokens.spacing.screen,
-    padding: tokens.spacing.md,
-    borderRadius: tokens.radii.card,
-    backgroundColor: tokens.colors.surface,
-  },
-  emptyText: {
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    lineHeight: tokens.typography.label.lineHeight,
-    textAlign: "center",
-  },
+  content: { paddingBottom: tokens.spacing.lg, gap: tokens.spacing.md, paddingHorizontal: tokens.spacing.md },
+  addressRow: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.md, paddingTop: tokens.spacing.xs },
+  addressText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
+  listingSearchBar: { marginHorizontal: tokens.spacing.md, marginTop: tokens.spacing.xs },
+  browseRow: { gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.md, paddingTop: tokens.spacing.sm, paddingBottom: tokens.spacing.xs, paddingRight: tokens.spacing.md },
+  browseItem: { width: 68, minHeight: 92, alignItems: "center", gap: tokens.spacing.xxs, paddingVertical: tokens.spacing.xxs },
+  categoryIconBox: { width: 60, height: 60, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.transparent },
+  categoryArtwork: { width: 52, height: 52 },
+  browseLabel: { maxWidth: 68, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500", textAlign: "center" },
+  browseLabelActive: { color: tokens.colors.blue },
+  browseUnderline: { width: 30, height: 2, borderRadius: 1, backgroundColor: tokens.colors.blue },
+  sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.cardTitle.fontSize, fontWeight: "600" },
+  seeAll: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  storeCard: { gap: tokens.spacing.xxs },
+  storeImage: { height: 180, position: "relative", borderRadius: tokens.radii.photo, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
+  storeSkeleton: { ...StyleSheet.absoluteFill, backgroundColor: tokens.colors.surfaceMuted },
+  storePlaceholder: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
+  storeInitial: { color: tokens.colors.textMuted, fontSize: 40, fontWeight: "600" },
+  deliveryTimePill: { position: "absolute", top: tokens.spacing.sm, left: tokens.spacing.sm, paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs, borderRadius: tokens.radii.button, backgroundColor: tokens.colors.surface },
+  deliveryTimeText: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
+  favoriteButton: { position: "absolute", top: tokens.spacing.sm, right: tokens.spacing.sm, width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surface },
+  storeName: { marginTop: tokens.spacing.xs, color: tokens.colors.text, fontSize: tokens.typography.cardTitleCompact.fontSize, fontWeight: "600" },
+  storeMeta: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
+  storeDistrict: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
+  skeletonList: { gap: tokens.spacing.md },
+  skeletonImage: { height: 180, borderRadius: tokens.radii.photo, backgroundColor: tokens.colors.surfaceMuted },
+  emptyState: { minHeight: 94, alignItems: "center", justifyContent: "center", gap: tokens.spacing.sm, padding: tokens.spacing.md, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surface },
+  emptyText: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.label.lineHeight, textAlign: "center" },
 });

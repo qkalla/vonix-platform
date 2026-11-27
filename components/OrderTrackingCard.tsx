@@ -14,6 +14,7 @@ import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute } from "@/components/map/VonixRoute";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
+import { OrderStatusIcon, isCompletedStatus } from "@/components/OrderStatusIcon";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
@@ -33,6 +34,11 @@ import {
   requestOSRMRoute,
   type OSRMRoute,
 } from "@/services/mapRouting";
+import {
+  resolveOrderProgressVisual,
+  type OrderProgressStatus,
+  type OrderServiceType,
+} from "@/services/orderProgressState";
 
 const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.5151 };
 const PREP_ESTIMATE_MINUTES = 15;
@@ -90,28 +96,35 @@ function timelineIcon(
   stage: number,
   storeCategory: FoodOrder["storeCategory"],
 ): React.ComponentProps<typeof Ionicons>["name"] {
-  if (serviceType === "taxi") {
-    const rideIcons: React.ComponentProps<typeof Ionicons>["name"][] = [
-      "receipt-outline",
-      "car-outline",
-      "navigate-outline",
-      "location-outline",
-      "car-outline",
-      "checkmark-done-outline",
-    ];
-    return rideIcons[stage] ?? "receipt-outline";
-  }
-  if (stage === 0) return "receipt-outline";
-  if (stage === 1 && !serviceType) {
-    if (storeCategory === "pharmacy") return "medkit-outline";
-    if (storeCategory === "grocery") return "basket-outline";
-    if (storeCategory === "beauty") return "sparkles-outline";
-    if (storeCategory === "shop") return "bag-outline";
-    return "restaurant-outline";
-  }
-  if (stage === 3) return "bag-check-outline";
-  if (stage === 5) return "checkmark-done-outline";
-  return "bicycle-outline";
+  const mappedService: OrderServiceType =
+    serviceType === "taxi"
+      ? "ride"
+      : serviceType === "moped"
+        ? "moped"
+        : serviceType === "cargo"
+          ? "cargo"
+          : storeCategory === "pharmacy"
+            ? "pharmacy"
+            : storeCategory === "grocery"
+              ? "grocery"
+              : storeCategory === "shop" || storeCategory === "beauty"
+                ? "retail"
+                : "restaurant";
+
+  const mappedStatus: OrderProgressStatus =
+    stage === 0
+      ? "searching"
+      : stage === 1
+        ? "preparing"
+        : stage === 2
+          ? "picking"
+          : stage === 3
+            ? "packed"
+            : stage === 4
+              ? "on_the_way"
+              : "arrived";
+
+  return resolveOrderProgressVisual(mappedService, mappedStatus).icon;
 }
 
 export function OrderTrackingCard({
@@ -906,9 +919,18 @@ export function OrderTrackingCard({
         </View> : null}
         <View style={styles.sheetTitleRow}>
           <View style={styles.sheetTitleCopy}>
-            <Text numberOfLines={2} style={[styles.sheetTitle, { color: palette.text }]}>
-              {trackingLabel}
-            </Text>
+            <View style={styles.sheetStatusRow}>
+              <OrderStatusIcon
+                orderType={order.serviceType ? `ride_` : order.storeCategory ?? "food_delivery"}
+                status={order.status}
+                color={palette.blue}
+                active={!isCompletedStatus(order.status)}
+                size={17}
+              />
+              <Text numberOfLines={2} style={[styles.sheetTitle, { color: palette.text }]}>
+                {trackingLabel}
+              </Text>
+            </View>
             <Text style={[styles.sheetSubtitle, { color: palette.muted }]}>
               {order.deliveryAddress}
             </Text>
@@ -1461,6 +1483,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   merchantName: { fontSize: 14, lineHeight: 19, fontWeight: "700" },
   sheetTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   sheetTitleCopy: { flex: 1, gap: 4, minWidth: 0 },
+  sheetStatusRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   expandButton: {
     width: 35,
     height: 35,
