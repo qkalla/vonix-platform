@@ -1,15 +1,20 @@
 import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useCallback, useEffect, useState } from "react";
-import { Animated, Easing, Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { useSplashEntrance } from "@/components/ui/useSplashEntrance";
+import React, { useCallback, useState } from "react";
+import { Animated, Image, ScrollView, StyleSheet, View } from "react-native";
+import {
+  InlineOfflineBanner,
+  TapScale,
+  useChoreographedSplashEntrance,
+} from "@/components/ui/VonixMotion";
+import { LiveOrderTimeline } from "@/components/LiveOrderTimeline";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import { HeaderLogo } from "@/components/HeaderLogo";
 import { CampaignBanner } from "@/components/CampaignBanner";
-import { ActiveOrdersStack } from "@/components/ActiveOrdersStack";
 import { getCustomerOrders, isActiveCustomerOrder, type CustomerOrderSummary } from "@/services/vonixApi";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -17,16 +22,20 @@ import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 import { getRecentPlaces, type RecentPlace } from "@/services/recentPlaces";
 import type { AppDispatch } from "@/store/store";
-import { dismissCompletedRideRating, selectBooking, selectDestination, selectOrigin, selectTripHistory, setDestination, setOrigin } from "@/store/vonixSlices";
+import { dismissCompletedRideRating, selectBooking, selectDestination, selectTripHistory, setDestination, setOrigin, setService } from "@/store/vonixSlices";
 import { PostRideSupportCard } from "@/components/PostRideSupportCard";
+import { useUiText } from "@/components/ui/i18n";
+import { useConnectivity } from "@/services/connectivity";
 const HomeScreen = () => {
   const { t } = useLanguage();
+  const { tt } = useUiText();
+  const { state: connectionState, retry: retryConnection } = useConnectivity();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const dispatch = useDispatch<AppDispatch>();
   const router = useRouter();
-  const origin = useSelector(selectOrigin);
+  const { origin, label: originLabel, isResolved: originResolved } = useLiveOrigin();
   const destination = useSelector(selectDestination);
   const tripHistory = useSelector(selectTripHistory);
   const bookingState = useSelector(selectBooking);
@@ -78,14 +87,20 @@ const HomeScreen = () => {
     }, []),
   );
 
-  const openService = (nextMode: "ride" | "meals" | "markets" | "express" | "freight") => {
+  const openService = (nextMode: "ride" | "meals" | "markets" | "express" | "freight" | "shops") => {
     selectionHaptic();
     if (nextMode === "ride") {
-      router.push({ pathname: "/ride-selection", params: { target: "origin" } });
+      dispatch(setService("taxi"));
+      router.push({
+        pathname: "/ride-selection",
+        params: { target: originResolved ? "destination" : "origin" },
+      });
     } else if (nextMode === "meals") {
       router.push("/services/meals-hub");
     } else if (nextMode === "markets") {
       router.push("/services/retail");
+    } else if (nextMode === "shops") {
+      router.push({ pathname: "/services/retail", params: { vertical: "shop" } });
     } else if (nextMode === "express") {
       router.push("/delivery");
     } else {
@@ -95,162 +110,182 @@ const HomeScreen = () => {
 
   const recentVisible = recentPlaces.filter((place) => !dismissedRecentPlaces.has(place.id));
 
-  const splashHidden = useSplashEntrance();
-  const [entrance] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    if (!splashHidden) return;
-    const animation = Animated.timing(entrance, {
-      toValue: 1,
-      duration: 500,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [entrance, splashHidden]);
-  const enterSection = () => ({
-    opacity: entrance.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: "clamp" }),
-    transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [12, 0], extrapolate: "clamp" }) }],
-  });
-  const tileEntrance = (index: number) => {
-    const start = 0.2 + index * 0.12;
-    const end = Math.min(1, start + 0.4);
-    return {
-      opacity: entrance.interpolate({ inputRange: [0, start, end], outputRange: [0, 0, 1], extrapolate: "clamp" }),
-      transform: [{ translateY: entrance.interpolate({ inputRange: [0, start, end], outputRange: [12, 12, 0], extrapolate: "clamp" }) }],
-    };
-  };
+  const entrance = useChoreographedSplashEntrance();
 
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
       <StatusBar style={darkMode ? "light" : "dark"} />
+      <View style={styles.bannerWrap}>
+        <InlineOfflineBanner
+          visible={connectionState === "offline"}
+          message={tt("connectivity.no_connection", "No connection")}
+          actionLabel={tt("connectivity.retry", "Retry")}
+          onAction={() => void retryConnection()}
+        />
+      </View>
       <ScrollView
         contentContainerStyle={styles.homeContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {activeOrders.length > 0 ? <ActiveOrdersStack orders={activeOrders} /> : null}
-        <Animated.View style={[styles.topRow, enterSection()]}>
+        {activeOrders.length > 0 ? (
+          <Animated.View style={entrance.section(0)}>
+            <LiveOrderTimeline order={activeOrders[0]} />
+          </Animated.View>
+        ) : null}
+        <Animated.View style={[styles.topRow, entrance.logo()]}>
           <HeaderLogo />
           <IconButton
-            accessibilityLabel={t("home.profile")}
+            accessibilityLabel={tt("home.profile", "Open profile")}
             icon="person-circle-outline"
             tone="ghost"
             iconSize={27}
             onPress={() => router.push("/profile")}
           />
         </Animated.View>
-        <TouchableOpacity
-          accessibilityLabel={origin?.description ?? "Erebuni, Yerevan"}
-          accessibilityRole="button"
-          onPress={() => router.push({ pathname: "/location-picker", params: { target: "origin" } })}
-          style={styles.locationPill}
-        >
-          <Ionicons name="location-outline" size={17} color={tokens.colors.blue} />
-          <Text numberOfLines={1} style={styles.locationText}>{origin?.description ?? "Erebuni, Yerevan"}</Text>
-          <Ionicons name="chevron-down" size={14} color={tokens.colors.muted} />
-        </TouchableOpacity>
-        <Animated.View style={[styles.searchRow, enterSection()]}>
+        <Animated.View style={entrance.section(1)}>
+          <TapScale
+            accessibilityLabel={originLabel}
+            onPress={() => router.push({ pathname: "/location-picker", params: { target: "origin" } })}
+            style={styles.locationTouch}
+          >
+            <View style={styles.locationPill}>
+              <Ionicons
+                name={originResolved ? "location" : "location-outline"}
+                size={17}
+                color={tokens.colors.blue}
+              />
+              <Text numberOfLines={1} style={styles.locationText}>
+                {originLabel}
+              </Text>
+              <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
+            </View>
+          </TapScale>
+        </Animated.View>
+        <Animated.View style={[styles.searchRow, entrance.section(2)]}>
           <SearchBar
-            accessibilityLabel={t("home.searchLocations")}
+            accessibilityLabel={tt("home.searchLocations", "Where to?")}
             editable={false}
-            onPress={() => router.push({ pathname: "/ride-selection", params: { target: origin ? "destination" : "origin" } })}
-            placeholder={t("home.whereTo")}
-            value={origin && destination ? destination.description : ""}
+            onPress={() => router.push({ pathname: "/ride-selection", params: { target: "destination" } })}
+            placeholder={tt("home.whereTo", "Where to?")}
+            value={destination?.description ?? ""}
             style={styles.destinationSearch}
           />
-          <TouchableOpacity
+          <TapScale
             accessibilityLabel="Schedule ride"
-            accessibilityRole="button"
             onPress={() => router.push("/reserve")}
             style={styles.schedulePill}
           >
             <Text style={styles.scheduleText}>Now</Text>
             <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
-          </TouchableOpacity>
+          </TapScale>
         </Animated.View>
         {bookingState.completedRequestId ? (
           <View style={styles.ratingBanner}>
-            <Ionicons name="star" size={16} color={tokens.colors.warning} />
+            <Ionicons name="star" size={16} color={tokens.colors.textMuted} />
             <Text style={styles.ratingBannerText} numberOfLines={1}>{t("rating.bannerTitle")}</Text>
-            <TouchableOpacity accessibilityLabel={t("rating.later")} accessibilityRole="button" onPress={() => dispatch(dismissCompletedRideRating())} hitSlop={8}>
-              <Ionicons name="close" size={16} color={tokens.colors.muted} />
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: "/rate", params: { orderId: bookingState.completedRequestId } })} style={styles.ratingBannerCta}>
+            <TapScale
+              accessibilityLabel={t("rating.later")}
+              onPress={() => dispatch(dismissCompletedRideRating())}
+              style={styles.ratingBannerClose}
+            >
+              <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
+            </TapScale>
+            <TapScale
+              accessibilityLabel={t("rating.rateNow")}
+              onPress={() => router.push({ pathname: "/rate", params: { orderId: bookingState.completedRequestId } })}
+              style={styles.ratingBannerCta}
+            >
               <Text style={styles.ratingBannerCtaText}>{t("rating.rateNow")}</Text>
-            </TouchableOpacity>
+            </TapScale>
           </View>
         ) : null}
         <View style={styles.servicesSection}>
           <Text style={styles.sectionTitle}>Explore services</Text>
           <View style={styles.largeTileRow}>
-            <Animated.View style={[styles.serviceTile, styles.largeTile, tileEntrance(0)]}>
-              <TouchableOpacity accessibilityRole="button" onPress={() => openService("ride")} style={styles.tileTouch}>
+            <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(3)]}>
+              <TapScale accessibilityLabel="Rides, fast pickup" onPress={() => openService("ride")} contentStyle={styles.tileTouch}>
                 <Text style={styles.serviceTileTitle}>Rides</Text>
-                <Text style={styles.tileSubtitle}>Fast pickup</Text>
                 <Image source={require("@/assets/3d/ride_start.png")} resizeMode="contain" style={styles.largeTileImage} />
-              </TouchableOpacity>
+                <Text numberOfLines={1} style={styles.tileSubtitle}>Fast pickup</Text>
+              </TapScale>
             </Animated.View>
-            <Animated.View style={[styles.serviceTile, styles.largeTile, tileEntrance(1)]}>
-              <TouchableOpacity accessibilityRole="button" onPress={() => openService("meals")} style={styles.tileTouch}>
+            <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(4)]}>
+              <TapScale accessibilityLabel="Meals, restaurants" onPress={() => openService("meals")} contentStyle={styles.tileTouch}>
                 <Text style={styles.serviceTileTitle}>Meals</Text>
-                <Text style={styles.tileSubtitle}>Restaurants</Text>
                 <Image source={require("@/assets/images/resturent.png")} resizeMode="contain" style={styles.largeTileImage} />
-              </TouchableOpacity>
+                <Text numberOfLines={1} style={styles.tileSubtitle}>Restaurants</Text>
+              </TapScale>
             </Animated.View>
           </View>
           <View style={styles.smallTileRow}>
-            <Animated.View style={[styles.serviceTile, styles.smallTile, tileEntrance(2)]}>
-              <TouchableOpacity accessibilityRole="button" onPress={() => openService("markets")} style={styles.tileTouch}>
+            <Animated.View style={[styles.serviceTile, styles.smallTile, entrance.section(5)]}>
+              <TapScale accessibilityLabel="Markets" onPress={() => openService("markets")} contentStyle={styles.tileTouch}>
                 <Text numberOfLines={1} style={styles.serviceTileTitle}>Markets</Text>
                 <Image source={require("@/assets/images/shop.png")} resizeMode="contain" style={styles.smallTileImage} />
-              </TouchableOpacity>
+              </TapScale>
             </Animated.View>
-            <Animated.View style={[styles.serviceTile, styles.smallTile, tileEntrance(3)]}>
-              <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/services/pharmacy" as never)} style={styles.tileTouch}>
+            <Animated.View style={[styles.serviceTile, styles.smallTile, entrance.section(6)]}>
+              <TapScale
+                accessibilityLabel="Pharmacy"
+                onPress={() => router.push({ pathname: "/services/retail", params: { vertical: "pharmacy" } })}
+                contentStyle={styles.tileTouch}
+              >
                 <Text numberOfLines={1} style={styles.serviceTileTitle}>Pharmacy</Text>
                 <Image source={require("@/assets/images/pharmacy.jpeg")} resizeMode="contain" style={styles.smallTileImage} />
-              </TouchableOpacity>
+              </TapScale>
             </Animated.View>
-            <Animated.View style={[styles.serviceTile, styles.smallTile, tileEntrance(4)]}>
-              <TouchableOpacity accessibilityRole="button" onPress={() => openService("express")} style={styles.tileTouch}>
+            <Animated.View style={[styles.serviceTile, styles.smallTile, entrance.section(7)]}>
+              <TapScale accessibilityLabel="Express" onPress={() => openService("express")} contentStyle={styles.tileTouch}>
                 <Text numberOfLines={1} style={styles.serviceTileTitle}>Express</Text>
                 <Image source={require("@/assets/images/moped.webp")} resizeMode="contain" style={styles.smallTileImage} />
-              </TouchableOpacity>
+              </TapScale>
             </Animated.View>
           </View>
-          <Animated.View style={[styles.serviceTile, styles.cargoTile, tileEntrance(5)]}>
-            <TouchableOpacity accessibilityRole="button" onPress={() => openService("freight")} style={styles.cargoTouch}>
+          <Animated.View style={[styles.serviceTile, styles.cargoTile, entrance.section(8)]}>
+            <TapScale accessibilityLabel="Shops, 15+ retail categories" onPress={() => openService("shops")} contentStyle={styles.cargoTouch}>
+              <View style={styles.cargoCopy}>
+                <Text style={styles.serviceTileTitle}>Shops</Text>
+                <Text numberOfLines={1} style={styles.tileSubtitle}>15+ retail categories</Text>
+              </View>
+              <Image source={require("@/assets/images/shop.png")} resizeMode="contain" style={styles.cargoImage} />
+            </TapScale>
+          </Animated.View>
+          <Animated.View style={[styles.serviceTile, styles.cargoTile, entrance.section(9)]}>
+            <TapScale accessibilityLabel="Freight and cargo, vans and trucks" onPress={() => openService("freight")} contentStyle={styles.cargoTouch}>
               <View style={styles.cargoCopy}>
                 <Text style={styles.serviceTileTitle}>Freight & Cargo</Text>
-                <Text style={styles.tileSubtitle}>Vans & trucks across Armenia</Text>
+                <Text numberOfLines={1} style={styles.tileSubtitle}>Vans & trucks across Armenia</Text>
               </View>
               <Image source={require("@/assets/3d/cargo_xl_van.png")} resizeMode="contain" style={styles.cargoImage} />
-            </TouchableOpacity>
+            </TapScale>
           </Animated.View>
         </View>
-        <CampaignBanner audience="CLIENT" />
+        <Animated.View style={entrance.section(10)}>
+          <CampaignBanner audience="CLIENT" />
+        </Animated.View>
         {recentVisible.length > 0 ? (
           <View style={styles.recentSection}>
             <Text style={styles.sectionTitle}>Recent</Text>
             {recentVisible.map((place, index) => (
               <View key={place.id}>
                 <View style={styles.recentRow}>
-                  <TouchableOpacity
-                    accessibilityRole="button"
+                  <TapScale
+                    accessibilityLabel={`${place.label}: ${place.place.description}`}
                     onPress={() => {
-                      selectionHaptic();
                       if (origin) dispatch(setDestination(place.place));
                       else dispatch(setOrigin(place.place));
                     }}
                     style={styles.recentPlaceAction}
                   >
-                    <Ionicons name="time-outline" size={20} color={tokens.colors.textMuted} />
-                    <View style={styles.recentCopy}>
-                      <Text numberOfLines={1} style={styles.recentName}>{place.label}</Text>
-                      <Text numberOfLines={1} style={styles.recentSubtitle}>{place.place.description}</Text>
+                    <View style={styles.recentInner}>
+                      <Ionicons name="time-outline" size={20} color={tokens.colors.textMuted} />
+                      <View style={styles.recentCopy}>
+                        <Text numberOfLines={1} style={styles.recentName}>{place.label}</Text>
+                        <Text numberOfLines={1} style={styles.recentSubtitle}>{place.place.description}</Text>
+                      </View>
                     </View>
-                  </TouchableOpacity>
+                  </TapScale>
                   <IconButton
                     accessibilityLabel={`Dismiss ${place.label}`}
                     icon="close"
@@ -272,17 +307,18 @@ const HomeScreen = () => {
 
 const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.colors.background },
+  bannerWrap: { paddingHorizontal: tokens.spacing.md },
   homeContent: {
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.xs,
     gap: tokens.spacing.md,
-    paddingBottom: 100,
+    paddingBottom: 112,
   },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  locationTouch: { alignSelf: "flex-start", maxWidth: "100%" },
   locationPill: {
     minHeight: 40,
     maxWidth: "100%",
-    alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.xs,
@@ -339,6 +375,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: tokens.radii.small,
     backgroundColor: tokens.colors.blue,
   },
+  ratingBannerClose: { padding: 2 },
   ratingBannerCtaText: {
     color: tokens.colors.onPrimary,
     fontSize: tokens.typography.captionSmall.fontSize,
@@ -357,14 +394,15 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     justifyContent: "flex-start",
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.md,
+    paddingBottom: 34,
     borderRadius: tokens.radii.card,
     borderCurve: "continuous",
     backgroundColor: tokens.colors.surface,
   },
-  tileTouch: { flex: 1 },
+  tileTouch: { flex: 1, justifyContent: "space-between" },
   cargoTouch: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  largeTile: { flex: 1, minHeight: 154 },
-  smallTile: { flex: 1, minHeight: 124, paddingHorizontal: tokens.spacing.sm },
+  largeTile: { flex: 1, minHeight: 176 },
+  smallTile: { flex: 1, minHeight: 148, paddingHorizontal: tokens.spacing.sm },
   serviceTileTitle: {
     color: tokens.colors.text,
     fontSize: tokens.typography.cardTitleCompact.fontSize,
@@ -379,16 +417,16 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   largeTileImage: {
     position: "absolute",
     right: tokens.spacing.xs,
-    bottom: tokens.spacing.xs,
-    width: 120,
-    height: 88,
+    top: 34,
+    width: 132,
+    height: 92,
   },
   smallTileImage: {
     position: "absolute",
-    right: tokens.spacing.xxs,
-    bottom: tokens.spacing.xxs,
-    width: 72,
-    height: 72,
+    right: 0,
+    bottom: tokens.spacing.xs,
+    width: 84,
+    height: 84,
   },
   cargoTile: {
     minHeight: 104,
@@ -409,6 +447,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   recentPlaceAction: {
     minHeight: 56,
     flex: 1,
+    justifyContent: "center",
+  },
+  recentInner: {
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.md,

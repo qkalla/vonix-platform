@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { AppText as Text, SearchBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useState } from "react";
@@ -18,6 +18,7 @@ import {
   type FoodRestaurant,
 } from "@/services/foodOrders";
 import { selectDestination } from "@/store/vonixSlices";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 
 const retailCategories = ["shop", "pharmacy", "beauty"] as const;
 type RetailCategory = (typeof retailCategories)[number];
@@ -41,10 +42,16 @@ export default function RetailServiceScreen() {
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const router = useRouter();
-  const deliveryPlace = useSelector(selectDestination);
+  // Auto GPS origin keeps the delivery header truthful while the store resolves.
+  const { origin: liveOrigin, label: liveOriginLabel } = useLiveOrigin();
+  const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
   const deliveryLocation = deliveryPlace?.location;
   const [query, setQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<RetailCategory | "all">("all");
+  const { vertical } = useLocalSearchParams<{ vertical?: string }>();
+  const verticalParam = typeof vertical === "string" && (retailCategories as readonly string[]).includes(vertical)
+    ? (vertical as RetailCategory)
+    : null;
+  const [selectedCategory, setSelectedCategory] = useState<RetailCategory | "all">(verticalParam ?? "all");
   const [catalog, setCatalog] = useState<{
     language: string;
     stores: FoodRestaurant[];
@@ -90,6 +97,9 @@ export default function RetailServiceScreen() {
     deliveryLocation,
     language,
   ]);
+
+  // A vertical passed in the route always wins over the local selection.
+  const activeCategory = verticalParam ?? selectedCategory;
 
   const filteredStores = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
@@ -140,7 +150,7 @@ export default function RetailServiceScreen() {
         }
       />
       <TouchableOpacity
-        accessibilityLabel={deliveryPlace?.description ?? t("retail.search")}
+        accessibilityLabel={liveOriginLabel}
         accessibilityRole="button"
         onPress={() => {
           selectionHaptic();
@@ -150,15 +160,15 @@ export default function RetailServiceScreen() {
       >
         <Ionicons name="location-outline" size={17} color={tokens.colors.blue} />
         <Text numberOfLines={1} style={styles.addressText}>
-          {deliveryPlace?.description ?? t("retail.storesNearby")}
+          {deliveryPlace?.description ?? liveOriginLabel}
         </Text>
         <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
       </TouchableOpacity>
       <SearchBar
-        accessibilityLabel={searchPlaceholder(selectedCategory === "all" ? undefined : selectedCategory)}
+        accessibilityLabel={searchPlaceholder(activeCategory === "all" ? undefined : activeCategory)}
         value={query}
         onChangeText={setQuery}
-        placeholder={searchPlaceholder(selectedCategory === "all" ? undefined : selectedCategory)}
+        placeholder={searchPlaceholder(activeCategory === "all" ? undefined : activeCategory)}
         onClear={() => setQuery("")}
         style={styles.listingSearchBar}
       />
@@ -168,7 +178,7 @@ export default function RetailServiceScreen() {
         showsHorizontalScrollIndicator={false}
       >
         {(["all", ...retailCategories] as const).map((category) => {
-          const active = selectedCategory === category;
+          const active = activeCategory === category;
           const label = category === "all" ? t("retail.viewAll") : t(`retail.${category}`);
           return (
             <TouchableOpacity
@@ -224,7 +234,7 @@ export default function RetailServiceScreen() {
           </View>
         ) : filteredStores.length ? (
           filteredStores
-            .filter((store) => selectedCategory === "all" || store.retailCategory === selectedCategory)
+            .filter((store) => activeCategory === "all" || store.retailCategory === activeCategory)
                         .map((store) => <StoreCard key={store.id} store={store} onPress={openStore} />)
         ) : (
           <View style={styles.emptyState}>

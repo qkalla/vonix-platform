@@ -70,6 +70,7 @@ import {
   type AssistantCatalogResult,
 } from "@/services/VonixAssistantEngine";
 import { selectDestination, orderReadyForRating } from "@/store/vonixSlices";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 
 type Stage = "restaurants" | "menu" | "cart" | "checkout" | "tracking";
 const stageBackTarget: Partial<Record<Stage, Stage>> = {
@@ -280,7 +281,9 @@ export default function FoodScreen() {
               : [],
     [hub, retailCategory],
   );
-  const deliveryPlace = useSelector(selectDestination);
+  // Auto GPS origin keeps the delivery header truthful while the store resolves.
+  const { origin: liveOrigin, label: liveOriginLabel, isResolved: liveOriginResolved } = useLiveOrigin();
+  const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
   const deliveryLocation = deliveryPlace?.location;
   const [gpsPoint, setGpsPoint] = useState<{
     lat: number;
@@ -1161,14 +1164,16 @@ export default function FoodScreen() {
       >
       {stage === "restaurants" ? (
         <>
-          {deliveryPlace?.description?.trim() ? (
-            <View style={styles.discoveryAddress}>
-              <Ionicons name="location-outline" size={16} color={tokens.colors.blue} />
-              <Text numberOfLines={1} style={styles.discoveryAddressText}>
-                {deliveryPlace.description}
-              </Text>
-            </View>
-          ) : null}
+          <View style={styles.discoveryAddress}>
+            <Ionicons
+              name={liveOriginResolved || deliveryPlace?.description?.trim() ? "location" : "location-outline"}
+              size={16}
+              color={tokens.colors.blue}
+            />
+            <Text numberOfLines={1} style={styles.discoveryAddressText}>
+              {deliveryPlace?.description?.trim() || liveOriginLabel}
+            </Text>
+          </View>
           <SearchBar
             accessibilityLabel="Cuisine, dish, or restaurant"
             value={searchQuery}

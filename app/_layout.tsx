@@ -1,4 +1,3 @@
-import { Theme } from "@/constants/Theme";
 import { DarkPalette, LightPalette } from "@/constants/tokens";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -16,6 +15,7 @@ import { AnimatedSplash } from "@/components/AnimatedSplash";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
 import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
+import { VonixErrorBoundary } from "@/components/VonixErrorBoundary";
 import { View } from "react-native";
 import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
@@ -125,6 +125,7 @@ function ThemedNavigation() {
     <ThemeProvider value={navigationTheme}>
       <View style={{ flex: 1 }}>
         <ConnectionRecoveryBanner />
+        <VonixErrorBoundary>
         <Stack
           screenOptions={{
             headerShown: false,
@@ -137,6 +138,9 @@ function ThemedNavigation() {
           ) : null}
           {!IS_BUSINESS_APP ? (
             <Stack.Screen name="services" options={{ headerShown: false }} />
+          ) : null}
+          {!IS_BUSINESS_APP ? (
+            <Stack.Screen name="account/assist" options={{ headerShown: false }} />
           ) : null}
           {!IS_BUSINESS_APP ? (
             <Stack.Screen
@@ -200,6 +204,7 @@ function ThemedNavigation() {
             />
           ) : null}
         </Stack>
+        </VonixErrorBoundary>
       </View>
     </ThemeProvider>
   );

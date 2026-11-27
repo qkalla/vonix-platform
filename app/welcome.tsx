@@ -1,17 +1,15 @@
 import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import { Link, useRouter } from "expo-router";
-import React, { useCallback } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
+import { Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { VonixLogo } from "@/components/VonixLogo";
 import { useTokens } from "@/components/ui/useTokens";
-import { ScreenHeader } from "@/components/ScreenHeader";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
-import { useAppTheme } from "@/services/theme";
-import { PrimaryButton, SecondaryButton } from "@/components/ui/buttons";
+import { TapScale } from "@/components/ui/VonixMotion";
 
 type AuthMethodKey = "phone" | "google" | "apple" | "email";
 
@@ -42,16 +40,14 @@ const AUTH_METHODS: Record<AuthMethodKey, AuthMethodConfig> = {
   email: {
     labelKey: "auth.methodEmail",
     icon: "mail-outline",
-    available: false,
+    available: true,
   },
 };
 
 export default function WelcomeScreen() {
   const { t } = useLanguage();
-  const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const styles = createStyles(tokens);
 
   const handleMethodPress = useCallback(
@@ -86,11 +82,36 @@ export default function WelcomeScreen() {
     })
     .map(([key]) => key as AuthMethodKey);
 
+  const [logoAnim] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(logoAnim, {
+      toValue: 1,
+      duration: 520,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [logoAnim]);
+
   if (IS_BUSINESS_APP) return null;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScreenHeader title="" />
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <View style={styles.atmosphere} pointerEvents="none">
+        <View style={[styles.atmosphereOrb, { backgroundColor: tokens.colors.surfaceMuted }]} />
+        <View style={[styles.atmosphereOrbSmall, { backgroundColor: tokens.colors.surfaceMuted }]} />
+      </View>
+      <View style={styles.topBar}>
+        <TapScale
+          accessibilityLabel="Go back"
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace("/(tabs)");
+          }}
+          style={styles.backButton}
+        >
+          <Ionicons name="arrow-back" size={22} color={tokens.colors.text} />
+        </TapScale>
+      </View>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.flex}
@@ -100,84 +121,62 @@ export default function WelcomeScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.logoContainer}>
-            <VonixLogo size={64} />
-          </View>
+          <Animated.View
+            style={[
+              styles.logoContainer,
+              {
+                opacity: logoAnim,
+                transform: [
+                  {
+                    translateY: logoAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [14, 0],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            <VonixLogo size={72} />
+          </Animated.View>
           <Text style={styles.title}>{t("auth.welcomeTitle")}</Text>
           <Text style={styles.subtitle}>{t("auth.welcomeSubtitle")}</Text>
 
           <View style={styles.methodsContainer}>
             {availableMethods.map((method) => {
               const config = AUTH_METHODS[method];
+              const label =
+                method === "phone" ? "Continue with WhatsApp" : "Continue with Email";
               return (
-                <Pressable
+                <TapScale
                   key={method}
-                  accessibilityRole="button"
                   accessibilityLabel={t(config.labelKey)}
                   onPress={() => handleMethodPress(method)}
-                  style={styles.methodButton}
+                  contentStyle={styles.methodButton}
                 >
-                  <View style={styles.methodIcon}>
-                    <Ionicons name={config.icon} size={24} color={tokens.colors.text} />
+                  <View style={[styles.methodIcon, { backgroundColor: tokens.colors.surfaceMuted }]}>
+                    <Ionicons name={config.icon} size={20} color={tokens.colors.text} />
                   </View>
-                  <Text style={styles.methodLabel}>{t(config.labelKey)}</Text>
-                </Pressable>
+                  <Text style={styles.methodLabel}>{label}</Text>
+                  <Ionicons name="arrow-forward" size={18} color={tokens.colors.textMuted} />
+                </TapScale>
+              );
+            })}
+            {hiddenMethods.filter((method) => method !== "email").map((method) => {
+              const config = AUTH_METHODS[method];
+              return (
+                <View key={method} style={[styles.methodButton, styles.methodDisabled]}>
+                  <View style={[styles.methodIcon, { backgroundColor: tokens.colors.surfaceMuted }]}>
+                    <Ionicons name={config.icon} size={20} color={tokens.colors.textMuted} />
+                  </View>
+                  <Text style={[styles.methodLabel, { color: tokens.colors.textMuted }]}>
+                    {t(config.labelKey)}
+                  </Text>
+                  <Text style={styles.comingSoon}>Coming soon</Text>
+                </View>
               );
             })}
           </View>
-
-          {hiddenMethods.length > 0 && (
-            <View style={styles.comingSoonContainer}>
-              <Text style={styles.comingSoonLabel}>
-                {t("auth.comingSoon")}
-              </Text>
-              <View style={styles.hiddenMethods}>
-                {hiddenMethods.map((method) => {
-                  const config = AUTH_METHODS[method];
-                  return (
-                    <View
-                      key={method}
-                      style={[
-                        styles.methodButton,
-                        styles.methodButtonDisabled,
-                      ]}
-                    >
-                      <View style={styles.methodIcon}>
-                        <Ionicons
-                          name={config.icon}
-                          size={24}
-                          color={tokens.colors.textMuted}
-                        />
-                      </View>
-                      <Text style={styles.methodLabelDisabled}>
-                        {t(config.labelKey)}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-          )}
-
-          <View style={styles.dividerRow}>
-            <View style={styles.divider} />
-            <Text style={styles.dividerText}>{t("auth.or")}</Text>
-            <View style={styles.divider} />
-          </View>
-
-          <SecondaryButton
-            fullWidth
-            label={t("auth.continueBrowsing")}
-            onPress={() => router.replace("/(tabs)")}
-            style={styles.browseButton}
-          />
-
-          <Text style={styles.termsText}>
-            {t("auth.termsPrefix")}
-            <Text style={styles.termsLink}>{t("auth.termsOfService")}</Text>
-            {t("auth.termsAnd")}
-            <Text style={styles.termsLink}>{t("auth.privacyPolicy")}</Text>
-          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -187,6 +186,38 @@ export default function WelcomeScreen() {
 const createStyles = (tokens: ReturnType<typeof useTokens>) =>
   StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: tokens.colors.background },
+    atmosphere: { ...StyleSheet.absoluteFill, overflow: "hidden" },
+    atmosphereOrb: {
+      position: "absolute",
+      top: -120,
+      left: -60,
+      width: 340,
+      height: 340,
+      borderRadius: 170,
+      opacity: 0.9,
+    },
+    atmosphereOrbSmall: {
+      position: "absolute",
+      top: 90,
+      right: -80,
+      width: 220,
+      height: 220,
+      borderRadius: 110,
+      opacity: 0.7,
+    },
+    topBar: { paddingHorizontal: 16, paddingTop: 4 },
+    backButton: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    methodDisabled: { opacity: 0.6 },
+    comingSoon: {
+      color: tokens.colors.textMuted,
+      fontSize: 12,
+      fontWeight: "500",
+    },
     flex: { flex: 1 },
     content: {
       flexGrow: 1,
@@ -222,8 +253,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) =>
     methodButton: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
-      gap: 16,
+      gap: 14,
       minHeight: 56,
       paddingHorizontal: 20,
       borderRadius: 12,
@@ -240,6 +270,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) =>
       backgroundColor: tokens.colors.primarySoft,
     },
     methodLabel: {
+      flex: 1,
       color: tokens.colors.text,
       fontSize: 16,
       fontWeight: "500",

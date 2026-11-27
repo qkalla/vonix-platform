@@ -65,6 +65,7 @@ import { useConnectivity } from "@/services/connectivity";
 import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 import { reverseGeocode } from "@/services/locationSearch";
 import { useCurrentLocation } from "@/hooks/useCurrentLocation";
+import { TapScale } from "@/components/ui/VonixMotion";
 import {
   getStoredPaymentMethod,
   setStoredPaymentMethod,
@@ -138,7 +139,7 @@ export function ServiceBookingScreen({
   const router = useRouter();
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const { state: connectionState, retry } = useConnectivity();
+  const { state: connectionState } = useConnectivity();
   const uiDark = darkMode;
   const tokens = useTokens();
   const styles = createStyles(tokens);
@@ -147,7 +148,7 @@ export function ServiceBookingScreen({
   const [rideContentHeight, setRideContentHeight] = useState(0);
   const [confirmFooterHeight, setConfirmFooterHeight] = useState(0);
   const [deliverySheetExpanded, setDeliverySheetExpanded] = useState(false);
-  const maxRideSheetHeight = Math.round(windowHeight * 0.55);
+  const maxRideSheetHeight = Math.round(windowHeight * 0.68);
   const measuredRideSheetHeight =
     rideContentHeight + confirmFooterHeight + insets.bottom + 1;
   const isDeliveryBooking =
@@ -1006,13 +1007,13 @@ export function ServiceBookingScreen({
             </View>
           </View>
         ) : null}
-        {quoteStatus === "loading" ||
-        (connectionState === "offline" && quoteStatus !== "ready") ? (
-          <ServiceLoadingState
-            compact
-            offline={connectionState === "offline"}
-            onRetry={() => void retry()}
-          />
+        {quoteStatus === "loading" && connectionState !== "offline" ? (
+          <ServiceLoadingState compact />
+        ) : null}
+        {connectionState === "offline" ? (
+          <Text style={styles.offlineNote} numberOfLines={1}>
+            {t("connectivity.offline")} · cached estimates
+          </Text>
         ) : null}
         {quoteStatus === "failed" &&
         quoteError &&
@@ -1143,23 +1144,22 @@ export function ServiceBookingScreen({
             }}
           >
             <View style={styles.confirmRow}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityState={{
-                disabled: actionDisabled,
-                busy: booking.isSubmitting,
-              }}
+            <TapScale
+              accessibilityLabel={t("booking.confirm")}
               disabled={actionDisabled}
               onPress={() => {
                 selectionHaptic();
                 beginBooking();
               }}
-              style={[
-                styles.confirm,
-                styles.confirmMain,
-                actionDisabled && styles.confirmDisabled,
-              ]}
+              style={styles.confirmTouch}
             >
+              <View
+                style={[
+                  styles.confirm,
+                  styles.confirmMain,
+                  actionDisabled && styles.confirmDisabled,
+                ]}
+              >
               {booking.isSubmitting ? (
                 <ActivityIndicator color={tokens.colors.text} />
               ) : (
@@ -1205,7 +1205,8 @@ export function ServiceBookingScreen({
                   </Text>
                 </>
               )}
-            </TouchableOpacity>
+              </View>
+            </TapScale>
             <TouchableOpacity
               accessibilityLabel={t("payment.selectMethod")}
               accessibilityRole="button"
@@ -1384,6 +1385,14 @@ export function ServiceBookingScreen({
 }
 
 const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  confirmTouch: { flex: 1 },
+  offlineNote: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xxs,
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+  },
   screen: { flex: 1, backgroundColor: tokens.colors.background },
   overlay: {
     position: "absolute",

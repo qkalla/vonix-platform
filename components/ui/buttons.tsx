@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { Animated, Easing } from "react-native";
 import {
   ActivityIndicator,
   Pressable,
@@ -49,9 +50,20 @@ export function Button({
   const tokens = useTokens();
   const styles = useMemo(() => createButtonStyles(tokens), [tokens]);
   const [focused, setFocused] = useState(false);
+  const [scale] = useState(() => new Animated.Value(1));
   const { run, busy } = useLockedPress(onPress);
   const isBusy = loading || busy;
   const isDisabled = disabled || isBusy;
+
+  // 60 fps tactile press: native-driven scale, no JS-thread work per frame.
+  const animateScale = (toValue: number) => {
+    Animated.timing(scale, {
+      toValue,
+      duration: 110,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  };
 
   const containerVariant: ViewStyle =
     variant === "primary"
@@ -74,6 +86,7 @@ export function Button({
             : tokens.colors.primary;
 
   return (
+    <Animated.View style={[{ transform: [{ scale }] }, fullWidth && styles.fullWidth]}>
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
@@ -82,6 +95,8 @@ export function Button({
       onBlur={() => setFocused(false)}
       onFocus={() => setFocused(true)}
       onPress={() => void run()}
+      onPressIn={() => animateScale(0.97)}
+      onPressOut={() => animateScale(1)}
       style={({ pressed }) => [
         styles.button,
         size === "sm" ? styles.buttonSm : styles.buttonMd,
@@ -115,6 +130,7 @@ export function Button({
         </View>
       )}
     </Pressable>
+    </Animated.View>
   );
 }
 

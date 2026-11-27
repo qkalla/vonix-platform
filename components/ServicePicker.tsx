@@ -27,7 +27,7 @@ function SelectedScale({
   const scale = useSharedValue(1);
 
   useEffect(() => {
-    scale.value = withSpring(active ? 1.035 : 1, {
+    scale.value = withSpring(active ? 1.02 : 1, {
       damping: 16,
       stiffness: 220,
     });
@@ -160,9 +160,7 @@ function RideTariffCard({
         }}
         style={[
           styles.tariffCard,
-          isDark && { backgroundColor: "transparent" },
           active && styles.tariffCardActive,
-          active && isDark && { borderColor: "transparent" },
         ]}
       >
         <View style={styles.tariffArtwork}>
@@ -172,69 +170,28 @@ function RideTariffCard({
             transparent
             style={styles.tariffImage}
           />
-          {etaMinutes !== undefined ? (
-            <View style={styles.tariffEtaBadge}>
-              <Text style={styles.tariffEtaText}>
-                {etaMinutes} {t("vehicle.minutesAway")}
-              </Text>
-            </View>
-          ) : null}
         </View>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.tariffName,
-            isDark && { color: tokens.colors.text },
-          ]}
-        >
-          {t(`service.${service.id === "select" ? "electro" : service.id}`)}
-        </Text>
-        <View style={styles.tariffPriceRow}>
-          {fareAmd !== undefined && fareDiscountAmd > 0 ? (
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.tariffRegularFare,
-                isDark && { color: tokens.colors.muted },
-              ]}
-            >
-              {amd(fareAmd + fareDiscountAmd)}
+        <View style={styles.tariffTitleRow}>
+          <Text numberOfLines={1} style={styles.tariffName}>
+            {t(`service.${service.id === "select" ? "electro" : service.id}`)}
+          </Text>
+          {etaMinutes !== undefined ? (
+            <Text style={styles.tariffEtaInline} numberOfLines={1}>
+              {etaMinutes} min
             </Text>
           ) : null}
+        </View>
+        <View style={styles.tariffPriceRow}>
           <Text
             numberOfLines={1}
-            style={[
-              styles.tariffFare,
-              active && { color: tokens.colors.blue },
-              isDark && active && { color: tokens.colors.blue },
-              isDark && !active && { color: tokens.colors.text },
-            ]}
+            style={[styles.tariffFare, active && { color: tokens.colors.blue }]}
           >
-            {fareAmd === undefined ? "—" : amd(fareAmd)}
+            {fareAmd === undefined ? "~600 ֏ est." : amd(fareAmd)}
           </Text>
           {fareDiscountAmd > 0 ? (
-            <View
-              accessibilityLabel={t("booking.welcomeDiscount").replace(
-                "{amount}",
-                amd(fareDiscountAmd),
-              )}
-              accessible
-              style={styles.tariffDiscount}
-            >
-              <Ionicons
-                name="pricetag-outline"
-                size={9}
-                color={tokens.colors.muted}
-              />
-              <Text
-                style={[
-                  styles.tariffDiscountText,
-                  isDark && { color: tokens.colors.muted },
-                ]}
-              >
-                −{amd(fareDiscountAmd)}
-              </Text>
-            </View>
+            <Text style={styles.tariffDiscountText} numberOfLines={1}>
+              −{amd(fareDiscountAmd)}
+            </Text>
           ) : null}
         </View>
       </TouchableOpacity>
@@ -265,7 +222,6 @@ export function ServicePicker({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const isDark = forceDark || darkMode;
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const availableServices =
@@ -498,11 +454,11 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffCard: {
     position: "relative",
     overflow: "visible",
-    width: 112,
-    height: 94,
-    paddingHorizontal: 7,
+    width: 124,
+    minHeight: 116,
+    paddingHorizontal: 8,
     paddingTop: 6,
-    paddingBottom: 7,
+    paddingBottom: 8,
     borderRadius: 16,
     borderWidth: 1.5,
     borderColor: tokens.colors.border,
@@ -524,36 +480,48 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: 16,
   },
   tariffArtwork: {
-    flex: 1,
+    height: 60,
     alignItems: "center",
     justifyContent: "center",
   },
   tariffImage: {
     position: "relative",
     overflow: "visible",
-    width: 92,
-    height: 56,
+    width: 96,
+    height: 58,
+  },
+  tariffEtaInline: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
   },
   tariffEtaBadge: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 7,
+    paddingHorizontal: 4,
+    paddingVertical: 1.5,
+    borderRadius: 6,
     backgroundColor: tokens.colors.blue,
   },
   tariffEtaText: {
     color: tokens.colors.onPrimary,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "600",
+    fontSize: 9,
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   tariffName: {
     color: tokens.colors.text,
-    fontSize: tokens.typography.caption.fontSize,
+    fontSize: 11,
     fontWeight: "600",
     textAlign: "center",
+    flexShrink: 1,
+  },
+  tariffTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    flexWrap: "wrap",
+    gap: 4,
+    paddingHorizontal: 2,
+    minHeight: 30,
   },
   tariffPriceRow: {
     flexDirection: "row",

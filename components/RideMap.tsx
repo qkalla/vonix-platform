@@ -16,6 +16,7 @@ import { useAppTheme } from "@/services/theme";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute } from "@/components/map/VonixRoute";
+import { RidePlacePin } from "@/components/map/RidePlacePin";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
 import { useOSRMRoute } from "@/hooks/useOSRMRoute";
 import { useDriverLocation } from "@/hooks/useDriverLocation";
@@ -103,16 +104,35 @@ export function RideMap({
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const { height: windowHeight } = useWindowDimensions();
-  const topMapPadding = showMetrics ? 168 : 110;
+  const topMapPadding = showMetrics ? 268 : 148;
   const bottomMapPadding = Math.max(90, bottomPadding + 20);
   const { location, locate } = useMapLocation();
+  const origin = useSelector(selectOrigin);
+  const destination = useSelector(selectDestination);
+  const [inspectedPin, setInspectedPin] = useState<"A" | "B" | null>(null);
+
+  const activeInspectedData = inspectedPin === "A" && origin
+    ? {
+        type: "A" as const,
+        title: origin.description?.split(",")[0] || "Departure point",
+        subtitle: origin.description || "Yerevan, Armenia",
+        grade: "4.9",
+        entrance: "Main entrance · Gate 1",
+        coord: origin.location,
+      }
+    : inspectedPin === "B" && destination
+      ? {
+          type: "B" as const,
+          title: destination.description?.split(",")[0]?.trim() || t("map.destination"),
+          subtitle: destination.description ?? "",
+          coord: destination.location,
+        }
+      : null;
   const cameraRef = useRef<CameraRef>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [locationNoticeVisible, setLocationNoticeVisible] = useState(false);
   const lastViewportKey = useRef("");
   const centeredOnDevice = useRef(false);
-  const origin = useSelector(selectOrigin);
-  const destination = useSelector(selectDestination);
   const stops = useSelector(selectRouteStops);
   const quote = useSelector(selectQuote);
   const service = useSelector(selectService);
@@ -475,13 +495,14 @@ export function RideMap({
       >
         {showsUserLocation && location ? <UserLocation /> : null}
         {origin ? (
-          <Smooth3DVehicleMarker
-            category="package"
+          <RidePlacePin
             coordinate={origin.location}
-            service={service}
-            title={t(deliveryPins ? "map.senderPin" : "map.pickup")}
-            description={origin.description}
-            deadReckoning={false}
+            letter="A"
+            kind="origin"
+            onPress={() => {
+              selectionHaptic();
+              setInspectedPin("A");
+            }}
           />
         ) : null}
         {stops.map((stop, index) => stop ? (
@@ -495,12 +516,14 @@ export function RideMap({
           />
         ) : null)}
         {destination ? (
-          <Smooth3DVehicleMarker
-            category="flag"
+          <RidePlacePin
             coordinate={destination.location}
-            title={t(deliveryPins ? "map.recipientPin" : "map.destination")}
-            description={destination.description}
-            deadReckoning={false}
+            letter="B"
+            kind="destination"
+            onPress={() => {
+              selectionHaptic();
+              setInspectedPin("B");
+            }}
           />
         ) : null}
         {routeCoordinates.length > 1 ? (
@@ -587,6 +610,74 @@ export function RideMap({
       {liveTrip && liveTracking.driverLocationStale ? (
         <View style={styles.staleBadgeWrap} pointerEvents="none">
           <DriverStaleBadge dark={forceDarkMap} />
+        </View>
+      ) : null}
+      {activeInspectedData ? (
+        <View
+          style={[
+            styles.placeGradeCard,
+            { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.divider },
+          ]}
+        >
+          <View style={styles.placeGradeHeader}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View
+                  style={[
+                    styles.placeLetterTag,
+                    { backgroundColor: activeInspectedData.type === "A" ? tokens.colors.blue : tokens.colors.ink },
+                  ]}
+                >
+                  <Text style={[styles.placeLetterTagText, { color: tokens.colors.onPrimary }]}>
+                    {activeInspectedData.type}
+                  </Text>
+                </View>
+                <Text numberOfLines={1} style={[styles.placeGradeTitle, { color: tokens.colors.text }]}>
+                  {activeInspectedData.title}
+                </Text>
+              </View>
+              <Text numberOfLines={2} style={[styles.placeGradeSubtitle, { color: tokens.colors.textMuted }]}>
+                {activeInspectedData.subtitle}
+              </Text>
+            </View>
+            <TouchableOpacity
+              accessibilityLabel="Close place card"
+              onPress={() => setInspectedPin(null)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="close-circle" size={20} color={tokens.colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.placeGradeButtons}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                selectionHaptic();
+                if (activeInspectedData.type === "A") {
+                  onMapPress?.(activeInspectedData.coord);
+                }
+                setInspectedPin(null);
+              }}
+              style={[styles.placeQuickBtn, { backgroundColor: tokens.colors.blue }]}
+            >
+              <Text style={[styles.placeQuickBtnText, { color: tokens.colors.onPrimary }]}>
+                {activeInspectedData.type === "A" ? "Set Pickup" : "Set Drop-off"}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                selectionHaptic();
+                setInspectedPin(null);
+              }}
+              style={[styles.placeOutlineBtn, { borderColor: tokens.colors.divider }]}
+            >
+              <Ionicons name="navigate-outline" size={14} color={tokens.colors.blue} />
+              <Text style={[styles.placeOutlineBtnText, { color: tokens.colors.text }]}>
+                {activeInspectedData.type === "A" ? "Entrance note" : "Door note"}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       ) : null}
       {showMetrics && (liveTrip ? Boolean(driverRoute) : Boolean(quote)) ? (
@@ -791,5 +882,96 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: StyleSheet.hairlineWidth,
     height: 32,
     backgroundColor: tokens.colors.border,
+  },
+  placeGradeCard: {
+    position: "absolute",
+    top: 55,
+    left: tokens.spacing.md,
+    right: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
+    shadowOpacity: 0.14,
+    zIndex: 99,
+  },
+  placeGradeHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    marginBottom: tokens.spacing.sm,
+  },
+  placeLetterTag: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  placeLetterTagText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  placeGradeTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: tokens.colors.text,
+    flexShrink: 1,
+  },
+  placeGradeSubtitle: {
+    fontSize: 12,
+    color: tokens.colors.muted,
+    marginTop: 2,
+  },
+  gradeBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    backgroundColor: "rgba(245, 158, 11, 0.15)",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  gradeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#D97706",
+  },
+  placeGradeButtons: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  placeQuickBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  placeQuickBtnText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  placeOutlineBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: "transparent",
+  },
+  placeOutlineBtnText: {
+    color: tokens.colors.text,
+    fontSize: 12,
+    fontWeight: "600",
   },
 });

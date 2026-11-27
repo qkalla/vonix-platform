@@ -18,6 +18,7 @@ import {
 import type { ServiceFilter } from "@/components/ServicePicker";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
+import { TapScale } from "@/components/ui/VonixMotion";
 import { useAppTheme } from "@/services/theme";
 
 const formatAmd = (amount: number) =>
@@ -59,6 +60,7 @@ export function VehicleOptionCard({
   onSelect,
   forceDark = false,
   compact = false,
+  cachedEstimate = false,
 }: {
   option: AvailableVehicleOption;
   service: ServiceType;
@@ -68,6 +70,8 @@ export function VehicleOptionCard({
   onSelect: () => void;
   forceDark?: boolean;
   compact?: boolean;
+  /** True when the fare/ETA came from a cached quote while offline. */
+  cachedEstimate?: boolean;
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
@@ -97,14 +101,14 @@ export function VehicleOptionCard({
   if (compact) {
     return (
       <SelectedScale active={selected}>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityState={{ selected, disabled }}
+        <TapScale
           disabled={disabled}
-          onPress={() => {
-            selectionHaptic();
-            onSelect();
-          }}
+          accessibilityLabel={vehicleLabel}
+          accessibilityState={{ selected, disabled }}
+          onPress={onSelect}
+          scaleTo={0.98}
+        >
+        <View
           style={[
             styles.card,
             styles.compactCard,
@@ -122,44 +126,48 @@ export function VehicleOptionCard({
           ]}
         >
           <View style={styles.compactTopRow}>
-          <View
-            style={[
-              styles.compactArtwork,
-              forceDark && { backgroundColor: "transparent" },
-            ]}
-          >
-            {rideVehicleType ? (
-              <RideVehicleArtwork
-                type={rideVehicleType}
-                style={styles.compactVehicleImage}
-              />
-            ) : (
-              <MobilityArtwork type={service} size={40} />
-            )}
+            <View style={styles.compactArtwork}>
+              {rideVehicleType ? (
+                <RideVehicleArtwork
+                  type={rideVehicleType}
+                  style={styles.compactVehicleImage}
+                />
+              ) : (
+                <MobilityArtwork type={service} size={40} />
+              )}
+            </View>
+            <View style={styles.compactDetails}>
+              <Text
+                numberOfLines={1}
+                style={[styles.compactName, { color: foreground }]}
+              >
+                {vehicleLabel}
+              </Text>
+              <View style={styles.compactMetaRow}>
+                <Ionicons name="time-outline" size={11} color={muted} />
+                <Text style={[styles.compactEta, { color: muted }]} numberOfLines={1}>
+                  {option.etaMinutes} {t("vehicle.minutesAway")}
+                </Text>
+                {cachedEstimate ? (
+                  <Text style={[styles.compactEta, { color: muted }]}>(cached)</Text>
+                ) : null}
+              </View>
+            </View>
+            <View style={styles.compactFareWrap}>
+              <Text style={[styles.compactFare, { color: foreground }]}>
+                {formatAmd(option.fareAmd)}
+              </Text>
+              {selected ? (
+                <Ionicons
+                  name="checkmark-circle"
+                  size={14}
+                  color={tokens.colors.blue}
+                />
+              ) : null}
+            </View>
           </View>
-          <View style={styles.compactDetails}>
-            <Text
-              numberOfLines={1}
-              style={[styles.compactName, isDark && { color: foreground }]}
-            >
-              {vehicleLabel}
-            </Text>
-            <Text style={[styles.compactEta, isDark && { color: muted }]}>
-              {option.etaMinutes} {t("vehicle.minutesAway")}
-            </Text>
-          </View>
-          <Text style={[styles.compactFare, isDark && { color: foreground }]}>
-            {formatAmd(option.fareAmd)}
-          </Text>
-          {selected ? (
-            <Ionicons
-              name="checkmark-circle"
-              size={15}
-              color={tokens.colors.blue}
-            />
-          ) : null}
-          </View>
-        </TouchableOpacity>
+        </View>
+        </TapScale>
       </SelectedScale>
     );
   }
@@ -323,14 +331,11 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   compactCard: {
     position: "relative",
-    overflow: "hidden",
-    width: 184,
-    minHeight: 64,
-    height: 64,
-    paddingHorizontal: 8,
-    paddingVertical: 7,
+    width: 232,
+    minHeight: 72,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     justifyContent: "center",
-    gap: 0,
   },
   compactCardSelected: {
     borderColor: tokens.colors.blue,
@@ -367,8 +372,10 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.soft,
   },
   compactVehicleImage: { width: 40, height: 38 },
-  compactDetails: { flex: 1, minWidth: 0, gap: 2 },
-  compactName: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  compactDetails: { flex: 1, minWidth: 0, gap: 1 },
+  compactMetaRow: { flexDirection: "row", alignItems: "center", gap: 3 },
+  compactName: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  compactFareWrap: { alignItems: "flex-end", gap: 2 },
   compactDriver: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
   compactEtaBadge: {
     alignSelf: "flex-start",

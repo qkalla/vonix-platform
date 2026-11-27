@@ -69,3 +69,24 @@ Decisions made autonomously during the `ui-redesign` effort (so work proceeds cl
 
 14. **Splash entrance without new native work.**
     - `react-native-reanimated` is already a dependency, but the whole app renders with React Native's `Animated`. To keep one animation system and zero native risk, the Home entrance (logo → search → staggered tiles) uses `Animated.timing` + interpolations, gated by `useSplashEntrance()` which is flipped by `markSplashHidden()` in the exact place `SplashScreen.hideAsync()` already runs. No dependency, plugin or native file changed.
+
+## Stage 1: Motion engine, live GPS origin, ride rescue
+
+15. **Tactile motion lives in one module.**
+    - `components/ui/VonixMotion.tsx` exports `TapScale` (110 ms ease-out to 0.97 with a Light impact haptic, all `useNativeDriver: true`), `useChoreographedSplashEntrance()` (one native-driven value; logo → location pill → search +80 ms → tiles cascading at 50 ms steps) and `InlineOfflineBanner`. `services/haptics.ts` gained a `tapHaptic`-equivalent usage via the existing optional `impactHaptic`.
+    - `PrimaryButton`/`Button` now scale on press inside an `Animated.View` wrapper, `TapScale` drives Home tiles, the location pill, schedule pill, rating actions and Recent rows; vehicle cards, the ride confirm CTA and the plans on the booking sheet use the same press language.
+
+16. **Real automatic origin, no invented address.**
+    - `components/autoOrigin.tsx` + `hooks/useLiveOrigin.ts` resolve, in order: cached last origin → cached GPS permission → last-known position → `getCurrentPositionAsync` (Balanced, 6 s ceiling) → `reverseGeocode` (4 s ceiling). A coordinate fallback is only used when geocoding fails, and it prints the real lat/lng.
+    - Home, Food and Retail read the same store; labels are the resolved street/district, otherwise `"Locating..."` then `"Set your location"` (tappable → `/location-picker`). The literal `"Erebuni, Yerevan"` is gone from `app/(tabs)/index.tsx`.
+    - `hooks/` and `services/` remain protected: the new logic sits in components, reusing `reverseGeocode` and the booking store exactly as before.
+
+17. **Ride dispatch is explicit.**
+    - Home's Rides tile dispatches `setService("taxi")` before pushing `/ride-selection`, so Express/Cargo never leaks into a ride. `app/services/pharmacy.tsx` is a thin `Redirect` into `/services/retail?vertical=pharmacy`, and Retail honours that param, so the tile cannot 404.
+
+18. **Ride screen geometry.**
+    - Offline shows a single 1-line `Offline · cached estimates` note (no banner card, no shimmer), the sheet ceiling rose to 68% of the window so cards + CTA are whole, and the tariff cards are 124×≥116 with `flexWrap` title row and an inline `N min` beside the name instead of a badge on the roof.
+    - Map pins are the new `LetterPin`/`RidePlacePin` (A = pulsing-free minimal blue dot with ring, B = rounded ink pin with a blue ground accent); `edgePadding` top rose 210 → 268 so pins and route clear the floating ETA card. The place card only shows the real reverse-geocoded description — invented `4.9` grades and entrance notes were removed.
+
+19. **Error boundary & welcome.**
+    - `components/VonixErrorBoundary.tsx` wraps the root stack (`Something went wrong`, Try again, Return Home). Welcome now has an atmospheric flat header, an animated logo settle, whatsapp/email CTAs via `TapScale`, and email is enabled (it routes to the existing `app/auth/email`).
