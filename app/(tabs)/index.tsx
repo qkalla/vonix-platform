@@ -90,6 +90,9 @@ const HomeScreen = () => {
   const openService = (nextMode: "ride" | "meals" | "markets" | "express" | "freight" | "shops") => {
     selectionHaptic();
     if (nextMode === "ride") {
+      // A ride must never inherit Express/Cargo mode from a previous visit.
+      // The booking screen derives its default filter ("start") from the
+      // service in the store, so dispatching taxi is what resets it.
       dispatch(setService("taxi"));
       router.push({
         pathname: "/ride-selection",

@@ -49,6 +49,8 @@ type Props = {
   pinpoint?: { focus?: Coordinate } | null;
   onMapCenterChange?: (coordinate: Coordinate) => void;
   cameraFocus?: { location: Coordinate; key: string } | null;
+  /** Pin press: the parent resolves the real address and shows the place card. */
+  onPinPress?: (pin: "A" | "B") => void;
 };
 
 const amd = (amount: number) =>
@@ -98,6 +100,7 @@ export function RideMap({
   pinpoint = null,
   onMapCenterChange,
   cameraFocus = null,
+  onPinPress,
 }: Props) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
@@ -501,7 +504,7 @@ export function RideMap({
             kind="origin"
             onPress={() => {
               selectionHaptic();
-              setInspectedPin("A");
+              onPinPress?.("A");
             }}
           />
         ) : null}
@@ -522,7 +525,7 @@ export function RideMap({
             kind="destination"
             onPress={() => {
               selectionHaptic();
-              setInspectedPin("B");
+              onPinPress?.("B");
             }}
           />
         ) : null}

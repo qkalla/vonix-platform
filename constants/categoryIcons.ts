@@ -69,3 +69,22 @@ export function getCategoryIcon(id: string): ImageSourcePropType | undefined {
   }
   return undefined;
 }
+
+/**
+ * Safe resolver: free-form catalog/category text in, a bundled studio icon out.
+ * Returns undefined instead of throwing so callers can fall back to an Ionicon.
+ */
+export function getIconForText(...parts: (string | null | undefined)[]): ImageSourcePropType | undefined {
+  const flat = parts
+    .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+    .join(" ")
+    .toLowerCase();
+  if (!flat) return undefined;
+  const entries = Object.entries(CATEGORY_ICONS) as [string, ImageSourcePropType][];
+  // Longest key first so "khachapuri" wins over "kebab" style overlaps.
+  const ordered = [...entries].sort((left, right) => right[0].length - left[0].length);
+  for (const [key, asset] of ordered) {
+    if (flat.includes(key)) return asset;
+  }
+  return undefined;
+}

@@ -1,4 +1,5 @@
-import { AppText as Text, SearchBar } from "@/components/ui";
+import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/build/react-navigation/core/usePreventRemove";
@@ -100,10 +101,10 @@ type CartLine = FoodOrderLine & {
 };
 type Filter = "all" | "Yerevan" | "Regional Armenia";
 type CategoryFilter = "all" | "restaurant" | "grocery";
-type RetailCategory = "shop" | "pharmacy" | "beauty";
+type RetailCategory = "grocery" | "shop" | "pharmacy" | "beauty";
 
 const isRetailCategory = (value: unknown): value is RetailCategory =>
-  value === "shop" || value === "pharmacy" || value === "beauty";
+  value === "grocery" || value === "shop" || value === "pharmacy" || value === "beauty";
 
 function retailSearchPlaceholder(category?: RetailCategory, hub?: string): string {
   const active = category ?? (hub === "grocery" ? "grocery" : undefined);
@@ -1114,6 +1115,18 @@ export default function FoodScreen() {
     return () => task.cancel();
   }, [routeAssistantResult, router, stageAssistantItems, t]);
 
+  const deals = useMemo(() => {
+    const fast = restaurants
+      .filter((restaurant) => restaurant.deliveryMinutes > 0 && restaurant.deliveryMinutes <= 25)
+      .sort((left, right) => left.deliveryMinutes - right.deliveryMinutes)
+      .slice(0, 2);
+    return fast.map((restaurant) => ({
+      id: `fast-${restaurant.id}`,
+      name: restaurant.name,
+      detail: `Fast delivery · ${restaurant.deliveryMinutes} min or less`,
+    }));
+  }, [restaurants]);
+
   const title =
     stage === "tracking"
       ? t("food.orderTracking")
@@ -1145,16 +1158,17 @@ export default function FoodScreen() {
         buttonMode="back"
         onClose={handleStageBack}
         right={
-          <TouchableOpacity
+          <IconButton
+            accessibilityLabel={t("tabs.orders")}
+            icon="receipt-outline"
+            tone="ghost"
+            iconSize={22}
+            iconColor={tokens.colors.text}
             onPress={() => {
               selectionHaptic();
               router.push("/(tabs)/activity");
             }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
-          >
-            <Ionicons name="receipt-outline" size={22} color={tokens.colors.blue} />
-          </TouchableOpacity>
+          />
         }
       />
       <KeyboardAvoidingView
@@ -1182,7 +1196,31 @@ export default function FoodScreen() {
             onClear={() => updateSearchQuery("")}
             style={styles.listingSearchBar}
           />
-
+          {deals.length > 0 ? (
+            <ScrollView
+              horizontal
+              contentContainerStyle={styles.dealsRow}
+              showsHorizontalScrollIndicator={false}
+            >
+              <Text style={styles.dealsTitle}>Deals for you</Text>
+              {deals.map((deal) => (
+                <View
+                  key={deal.id}
+                  style={[styles.dealChip, { backgroundColor: tokens.colors.surfaceMuted }]}
+                >
+                  <Ionicons name="pricetag-outline" size={14} color={tokens.colors.blue} />
+                  <View style={styles.dealCopy}>
+                    <Text numberOfLines={1} style={[styles.dealName, { color: tokens.colors.text }]}>
+                      {deal.name}
+                    </Text>
+                    <Text numberOfLines={1} style={[styles.dealMeta, { color: tokens.colors.textMuted }]}>
+                      {deal.detail}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          ) : null}
 
           <FlatList
             horizontal
@@ -1191,20 +1229,30 @@ export default function FoodScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.browseRow}
             ListHeaderComponent={
-              <TouchableOpacity accessibilityRole="button" onPress={() => { setCuisineFilter(null); setCategoryFilter("all"); }} style={styles.browseItem}>
-                <View style={styles.categoryIconBox}><Ionicons name="grid-outline" size={24} color={tokens.colors.textMuted} /></View>
-                <Text style={[styles.browseLabel, !cuisineFilter && styles.browseLabelActive]}>All</Text>
+              <TapScale
+                accessibilityLabel="All"
+                haptic={false}
+                onPress={() => {
+                  setCuisineFilter(null);
+                  setCategoryFilter("all");
+                }}
+                style={styles.browseItem}
+              >
+                <View style={styles.categoryIconBox}>
+                  <Ionicons name="grid-outline" size={26} color={tokens.colors.textMuted} />
+                </View>
+                <Text numberOfLines={1} style={[styles.browseLabel, !cuisineFilter && styles.browseLabelActive]}>All</Text>
                 {!cuisineFilter ? <View style={styles.browseUnderline} /> : null}
-              </TouchableOpacity>
+              </TapScale>
             }
             renderItem={({ item: category }) => {
               const active = cuisineFilter === category.id;
               return (
-                <TouchableOpacity
-                  accessibilityRole="button"
+                <TapScale
+                  accessibilityLabel={category.id}
                   accessibilityState={{ selected: active }}
+                  haptic={false}
                   onPress={() => {
-                    selectionHaptic();
                     setCuisineFilter((current) => current === category.id ? null : category.id);
                     setCategoryFilter("restaurant");
                   }}
@@ -1215,7 +1263,7 @@ export default function FoodScreen() {
                   </View>
                   <Text numberOfLines={1} style={[styles.browseLabel, active && styles.browseLabelActive]}>{t(`food.category.${category.id}`)}</Text>
                   {active ? <View style={styles.browseUnderline} /> : null}
-                </TouchableOpacity>
+                </TapScale>
               );
             }}
           />
@@ -1911,6 +1959,30 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surface,
   },
   listingSearchBar: { marginHorizontal: tokens.spacing.md, marginTop: tokens.spacing.xs },
+  dealsRow: {
+    gap: tokens.spacing.xs,
+    alignItems: "center",
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.sm,
+    paddingRight: tokens.spacing.md,
+  },
+  dealsTitle: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+    marginRight: tokens.spacing.xxs,
+  },
+  dealChip: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+  },
+  dealCopy: { maxWidth: 160, gap: 1 },
+  dealName: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  dealMeta: { fontSize: 11, fontWeight: "400" },
   searchInput: {
     flex: 1,
     color: tokens.colors.text,

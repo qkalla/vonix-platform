@@ -20,6 +20,8 @@ import { TripRatingSheet } from "@/components/TripRatingSheet";
 import { RideMap } from "@/components/RideMap";
 import { CenterPin } from "@/components/map/CenterPin";
 import { PinpointPanel } from "@/components/PinpointPanel";
+import { PlaceCard, type PlaceCardCandidate, type PlaceCardTarget } from "@/components/PlaceCard";
+import { rememberRecentPlace } from "@/services/recentPlaces";
 import { SectionIntroTransition } from "@/components/SectionIntroTransition";
 import { sectionArtwork } from "@/constants/sectionArtwork";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
@@ -174,6 +176,13 @@ export function ServiceBookingScreen({
   const quoteStatus = useSelector(selectQuoteStatus);
   const bookingState = useSelector(selectBooking);
   const booking = useBookingFlow();
+  const [placeCard, setPlaceCard] = useState<{
+    target: PlaceCardTarget;
+    coordinate: Coordinate;
+    description: string | null;
+    resolving: boolean;
+  } | null>(null);
+  const [entranceNote, setEntranceNote] = useState("");
   const [target, setTarget] = useState<SearchTarget>(
     initialTarget ?? (origin ? "destination" : "origin"),
   );
@@ -270,6 +279,7 @@ export function ServiceBookingScreen({
     id: string;
   } | null>(null);
   const mapSelectionSequence = useRef(0);
+  const placeCardSequence = useRef(0);
   const pinpoint = useMapPinpoint();
   const pinpointSheetHeight = Math.round(windowHeight * 0.34);
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
@@ -486,6 +496,46 @@ export function ServiceBookingScreen({
     }
     focusCameraOnPlace(place, String(placeScopeKey(searchStopIndex)));
     setSearchStopIndex(null);
+  };
+
+  /** Resolve a pressed pin's address, then show the real place card. */
+  const openPlaceCardAt = async (target: PlaceCardTarget, coordinate: Coordinate) => {
+    selectionHaptic();
+    const sequence = ++placeCardSequence.current;
+    setPlaceCard({ target, coordinate, description: null, resolving: true });
+    try {
+      const description = (await reverseGeocode(coordinate, language)).description;
+      if (sequence === placeCardSequence.current) {
+        setPlaceCard({ target, coordinate, description, resolving: false });
+      }
+    } catch (cause) {
+      console.warn("Could not resolve the address for the pinned point.", cause);
+      if (sequence === placeCardSequence.current) {
+        setPlaceCard({ target, coordinate, description: null, resolving: false });
+      }
+    }
+  };
+
+  const confirmPlaceCard = (chosen: PlaceCardTarget, note: string) => {
+    if (!placeCard) return;
+    const place: VonixPlace = {
+      location: placeCard.coordinate,
+      description:
+        placeCard.description ?? t("search.pinnedLocation"),
+    };
+    if (chosen === "stop") {
+      dispatch(addRouteStop());
+      dispatch(setRouteStop({ index: stops.length, place }));
+    } else if (chosen === "origin") {
+      dispatch(setOrigin(place));
+      setEntranceNote(note);
+    } else {
+      dispatch(setDestination(place));
+      setEntranceNote(note);
+    }
+    void rememberRecentPlace(place.description, place).catch(() => undefined);
+    focusCameraOnPlace(place, chosen);
+    setPlaceCard(null);
   };
 
   const applyDeviceLocationToSearch = async () => {
@@ -733,6 +783,11 @@ export function ServiceBookingScreen({
       <View pointerEvents={searchFocused ? "none" : "auto"} style={StyleSheet.absoluteFill}>
         <RideMap
           onMapPress={selectMapPoint}
+          onPinPress={(pin) => {
+            const point = pin === "A" ? origin?.location : destination?.location;
+            if (!point) return;
+            void openPlaceCardAt(pin === "A" ? "origin" : "destination", point);
+          }}
           pickupEtaMinutes={estimatedEtaMinutes}
           deliveryPins={requestedService !== "taxi"}
           showMetrics={!pinpoint.active}
@@ -950,6 +1005,14 @@ export function ServiceBookingScreen({
             </View>
           ) : null}
         </View>
+        {entranceNote ? (
+          <View style={styles.entranceNoteRow}>
+            <Ionicons name="key-outline" size={15} color={tokens.colors.textMuted} />
+            <Text numberOfLines={2} style={styles.entranceNoteText}>
+              {entranceNote}
+            </Text>
+          </View>
+        ) : null}
         {scheduledPickupAt ? (
           <View style={[styles.scheduledNotice, uiDark && { borderColor: "transparent" }]}>
             <Ionicons name="calendar-outline" size={17} color={tokens.colors.blue} />
@@ -1236,6 +1299,22 @@ export function ServiceBookingScreen({
         ) : null}
         </View>
       </KeyboardAvoidingView>
+      <PlaceCard
+        allowStop={stops.length < 6}
+        onClose={() => setPlaceCard(null)}
+        onConfirm={confirmPlaceCard}
+        place={
+          placeCard
+            ? ({
+                coordinate: placeCard.coordinate,
+                description: placeCard.description,
+                resolving: placeCard.resolving,
+              } satisfies PlaceCardCandidate)
+            : null
+        }
+        target={placeCard?.target ?? "origin"}
+        visible={placeCard !== null}
+      />
       <RideOptionsSheet
         visible={isRide && rideOptionsVisible}
         value={rideOptions}
@@ -1386,6 +1465,18 @@ export function ServiceBookingScreen({
 
 const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   confirmTouch: { flex: 1 },
+  entranceNoteRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xxs,
+  },
+  entranceNoteText: {
+    flex: 1,
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+  },
   offlineNote: {
     paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.spacing.xxs,

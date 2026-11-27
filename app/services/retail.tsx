@@ -1,5 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { AppText as Text, SearchBar } from "@/components/ui";
+import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useState } from "react";
 import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
@@ -18,23 +19,23 @@ import {
   type FoodRestaurant,
 } from "@/services/foodOrders";
 import { selectDestination } from "@/store/vonixSlices";
+import { SHOP_VERTICALS, getShopVertical, type ShopVerticalId } from "@/constants/shopCatalog";
+import { getIconForText } from "@/constants/categoryIcons";
+import type { ImageSourcePropType } from "react-native";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 
-const retailCategories = ["shop", "pharmacy", "beauty"] as const;
-type RetailCategory = (typeof retailCategories)[number];
+type RetailCategory = ShopVerticalId | "grocery" | "all";
 
-const retailCategoryAssets: Record<RetailCategory | "all", number> = {
-  all: require("@/assets/categories/food/hub_boutiques.png"),
-  shop: require("@/assets/categories/food/sub_electronics.png"),
-  pharmacy: require("@/assets/categories/food/sub_vitamins.png"),
-  beauty: require("@/assets/categories/food/sub_skincare.png"),
-};
-
-const searchPlaceholder = (category?: RetailCategory) =>
-  category === "pharmacy" ? "Medicines, vitamins..."
-    : category === "beauty" ? "Salons and services"
-      : category === "shop" ? "Search shops"
-        : "Search groceries";
+const searchPlaceholder = (category: RetailCategory) =>
+  category === "pharmacy"
+    ? "Medicines, vitamins..."
+    : category === "beauty"
+      ? "Salons and services"
+      : category === "grocery"
+        ? "Search groceries"
+        : category === "all"
+          ? "Search shops"
+          : `Search ${getShopVertical(category)?.label ?? "shops"}`;
 
 export default function RetailServiceScreen() {
   const { language, t } = useLanguage();
@@ -48,9 +49,11 @@ export default function RetailServiceScreen() {
   const deliveryLocation = deliveryPlace?.location;
   const [query, setQuery] = useState("");
   const { vertical } = useLocalSearchParams<{ vertical?: string }>();
-  const verticalParam = typeof vertical === "string" && (retailCategories as readonly string[]).includes(vertical)
-    ? (vertical as RetailCategory)
-    : null;
+  const verticalParam: RetailCategory | null =
+    typeof vertical === "string" &&
+    (vertical === "grocery" || Boolean(getShopVertical(vertical)))
+      ? (vertical as RetailCategory)
+      : null;
   const [selectedCategory, setSelectedCategory] = useState<RetailCategory | "all">(verticalParam ?? "all");
   const [catalog, setCatalog] = useState<{
     language: string;
@@ -77,11 +80,8 @@ export default function RetailServiceScreen() {
           language,
           stores: restaurants.filter(
             (restaurant): restaurant is FoodRestaurant & {
-              retailCategory: RetailCategory;
-            } =>
-              restaurant.retailCategory === "shop" ||
-              restaurant.retailCategory === "pharmacy" ||
-              restaurant.retailCategory === "beauty",
+              retailCategory: NonNullable<FoodRestaurant["retailCategory"]>;
+            } => Boolean(restaurant.retailCategory),
           ),
           loading: false,
           failed: false,
@@ -100,17 +100,24 @@ export default function RetailServiceScreen() {
 
   // A vertical passed in the route always wins over the local selection.
   const activeCategory = verticalParam ?? selectedCategory;
+  const activeVertical = activeCategory === "all" ? null : getShopVertical(activeCategory);
 
   const filteredStores = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
-    if (!term) return stores;
-    return stores.filter((store) =>
+    const scoped = stores.filter((store) => {
+      if (activeCategory === "all") return true;
+      if (!store.retailCategory) return false;
+      return store.retailCategory === activeCategory;
+    });
+    if (!term) return scoped;
+    return scoped.filter((store) =>
       [store.name, store.town, store.address]
         .filter(Boolean)
         .some((value) => value?.toLocaleLowerCase().includes(term)),
     );
-  }, [query, stores]);
-  const openCatalog = (category?: RetailCategory) => {
+  }, [activeCategory, query, stores]);
+
+  const openCatalog = (category?: ShopVerticalId | "grocery") => {
     selectionHaptic();
     router.push({
       pathname: "/services/food",
@@ -121,9 +128,27 @@ export default function RetailServiceScreen() {
   };
 
   const openStore = (store: FoodRestaurant) => {
-    if (!store.retailCategory) return;
-    openCatalog(store.retailCategory);
+    if (!store.retailCategory) {
+      openCatalog();
+      return;
+    }
+    openCatalog(store.retailCategory === "grocery" ? "grocery" : (store.retailCategory as ShopVerticalId));
   };
+
+  const openOrders = () => {
+    selectionHaptic();
+    router.push("/(tabs)/activity");
+  };
+
+  /** Category rail: "All" plus every shop vertical, same proportions. */
+  const railItems: { id: ShopVerticalId | "all"; label: string; icon?: ImageSourcePropType }[] = [
+    { id: "all", label: "All" },
+    ...SHOP_VERTICALS.map((vertical) => ({
+      id: vertical.id,
+      label: vertical.label,
+      icon: vertical.icon,
+    })),
+  ];
 
   return (
     <SectionIntroTransition
@@ -137,16 +162,14 @@ export default function RetailServiceScreen() {
         title={t("retail.title")}
         buttonMode="back"
         right={
-          <TouchableOpacity
-            onPress={() => {
-              selectionHaptic();
-              router.push("/(tabs)/activity");
-            }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
-          >
-            <Ionicons name="receipt-outline" size={22} color={tokens.colors.blue} />
-          </TouchableOpacity>
+          <IconButton
+            accessibilityLabel={t("tabs.orders")}
+            icon="receipt-outline"
+            tone="ghost"
+            iconSize={22}
+            iconColor={tokens.colors.text}
+            onPress={openOrders}
+          />
         }
       />
       <TouchableOpacity
@@ -165,10 +188,10 @@ export default function RetailServiceScreen() {
         <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
       </TouchableOpacity>
       <SearchBar
-        accessibilityLabel={searchPlaceholder(activeCategory === "all" ? undefined : activeCategory)}
+        accessibilityLabel={searchPlaceholder(activeCategory)}
         value={query}
         onChangeText={setQuery}
-        placeholder={searchPlaceholder(activeCategory === "all" ? undefined : activeCategory)}
+        placeholder={searchPlaceholder(activeCategory)}
         onClear={() => setQuery("")}
         style={styles.listingSearchBar}
       />
@@ -177,37 +200,34 @@ export default function RetailServiceScreen() {
         contentContainerStyle={styles.browseRow}
         showsHorizontalScrollIndicator={false}
       >
-        {(["all", ...retailCategories] as const).map((category) => {
-          const active = activeCategory === category;
-          const label = category === "all" ? t("retail.viewAll") : t(`retail.${category}`);
+        {railItems.map((item) => {
+          const active = activeCategory === item.id;
           return (
-            <TouchableOpacity
-              key={category}
-              accessibilityRole="button"
+            <TapScale
+              key={item.id}
+              accessibilityLabel={item.label}
               accessibilityState={{ selected: active }}
-              onPress={() => {
-                selectionHaptic();
-                setSelectedCategory(category);
-              }}
+              haptic={false}
+              onPress={() => setSelectedCategory(item.id)}
               style={styles.browseItem}
             >
               <View style={styles.categoryIconBox}>
-                {category === "all" ? (
-                  <Ionicons name="grid-outline" size={24} color={tokens.colors.textMuted} />
-                ) : (
+                {item.icon ? (
                   <Image
                     accessible={false}
-                    source={retailCategoryAssets[category]}
+                    source={item.icon}
                     resizeMode="contain"
                     style={styles.categoryArtwork}
                   />
+                ) : (
+                  <Ionicons name="grid-outline" size={26} color={tokens.colors.textMuted} />
                 )}
               </View>
               <Text numberOfLines={1} style={[styles.browseLabel, active && styles.browseLabelActive]}>
-                {label}
+                {item.label}
               </Text>
               {active ? <View style={styles.browseUnderline} /> : null}
-            </TouchableOpacity>
+            </TapScale>
           );
         })}
       </ScrollView>
@@ -216,14 +236,33 @@ export default function RetailServiceScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
+        {activeVertical ? (
+          <ScrollView
+            horizontal
+            contentContainerStyle={styles.pillRow}
+            showsHorizontalScrollIndicator={false}
+          >
+            {activeVertical.subcategories.map((sub) => (
+              <View key={sub.id} style={[styles.pill, { backgroundColor: tokens.colors.surfaceMuted }]}>
+                <Text numberOfLines={1} style={[styles.pillText, { color: tokens.colors.text }]}>
+                  {sub.label}
+                </Text>
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
         <View style={styles.sectionHeading}>
-          <Text style={styles.sectionTitle}>{t("retail.storesNearby")}</Text>
-          <TouchableOpacity accessibilityRole="button" onPress={() => openCatalog()}>
+          <Text style={styles.sectionTitle}>
+            {activeVertical ? activeVertical.label : t("retail.storesNearby")}
+          </Text>
+                    <TouchableOpacity accessibilityRole="button" onPress={() => openCatalog()}>
             <Text style={styles.seeAll}>{t("retail.viewAll")}</Text>
           </TouchableOpacity>
         </View>
         {loading ? (
-          <View style={styles.skeletonList}>
+          <View style={styles.grid}>
+            <View style={styles.skeletonImage} />
+            <View style={styles.skeletonImage} />
             <View style={styles.skeletonImage} />
             <View style={styles.skeletonImage} />
           </View>
@@ -233,10 +272,14 @@ export default function RetailServiceScreen() {
             <Text style={styles.emptyText}>{t("retail.catalogUnavailable")}</Text>
           </View>
         ) : filteredStores.length ? (
-          filteredStores
-            .filter((store) => activeCategory === "all" || store.retailCategory === activeCategory)
-                        .map((store) => <StoreCard key={store.id} store={store} onPress={openStore} />)
-        ) : (
+          <View style={styles.grid}>
+            {filteredStores.map((store) => (
+              <View key={store.id} style={styles.gridCell}>
+                <StoreCard store={store} onPress={openStore} />
+              </View>
+            ))}
+          </View>
+                ) : (
           <View style={styles.emptyState}>
             <Ionicons name="storefront-outline" size={24} color={tokens.colors.textMuted} />
             <Text style={styles.emptyText}>
@@ -262,16 +305,35 @@ function StoreCard({
   const [imageLoading, setImageLoading] = useState(Boolean(store.photoUrl));
   const [imageUnavailable, setImageUnavailable] = useState(false);
   const [favorite, setFavorite] = useState(false);
+  const vertical = store.retailCategory ? getShopVertical(store.retailCategory) : undefined;
+  // One district, never "Yerevan · Yerevan".
+  const district = useMemo(() => {
+    const parts = [store.town, store.region]
+      .map((value) => value?.trim())
+      .filter((value): value is string => Boolean(value));
+    const unique = [...new Set(parts)];
+    if (unique.length === 1) return unique[0];
+    return unique[unique.length - 1] ?? null;
+  }, [store.region, store.town]);
   const distance = store.distanceMeters === undefined
     ? null
-    : (store.distanceMeters / 1000).toFixed(1);
+    : store.distanceMeters < 1000
+      ? `${Math.round(store.distanceMeters)} m`
+      : `${(store.distanceMeters / 1000).toFixed(1)} km`;
   const details = [
-    store.rating > 0 ? store.rating.toFixed(1) : null,
-    store.retailCategory ?? null,
-    distance ? `${distance} km` : null,
+    vertical?.label ?? (store.retailCategory === "grocery" ? "Grocery" : null),
+    distance,
   ].filter(Boolean).join(" · ");
+  const fallbackIcon = vertical?.icon ?? getIconForText(store.name, details);
+
   return (
-    <TouchableOpacity accessibilityRole="button" activeOpacity={0.92} onPress={() => onPress(store)} style={styles.storeCard}>
+    <TapScale
+      accessibilityLabel={`${store.name}${store.rating > 0 ? `, ${store.rating.toFixed(1)} stars` : ""}`}
+      haptic={false}
+      onPress={() => onPress(store)}
+      scaleTo={0.98}
+      style={styles.storeCard}
+    >
       <View style={styles.storeImage}>
         {imageLoading && store.photoUrl ? <View style={styles.storeSkeleton} /> : null}
         {store.photoUrl && !imageUnavailable ? (
@@ -290,25 +352,43 @@ function StoreCard({
           <Image accessible={false} source={store.photoAsset} resizeMode="cover" onError={() => setImageUnavailable(true)} style={StyleSheet.absoluteFill} />
         ) : (
           <View style={styles.storePlaceholder}>
-            <Text style={styles.storeInitial}>{store.name.trim().charAt(0).toLocaleUpperCase()}</Text>
+            {fallbackIcon ? (
+              <Image accessible={false} source={fallbackIcon} resizeMode="contain" style={styles.storeFallbackIcon} />
+            ) : (
+              <Text style={styles.storeInitial}>{store.name.trim().charAt(0).toLocaleUpperCase()}</Text>
+            )}
           </View>
         )}
-        <View style={styles.deliveryTimePill}>
-          <Text style={styles.deliveryTimeText}>〜{store.deliveryMinutes} min</Text>
-        </View>
-        <TouchableOpacity
-          accessibilityRole="button"
+        {store.deliveryMinutes > 0 ? (
+          <View style={styles.deliveryTimePill}>
+            <Text style={styles.deliveryTimeText}>〜{store.deliveryMinutes} min</Text>
+          </View>
+        ) : null}
+        <TapScale
           accessibilityLabel={favorite ? "Remove favorite" : "Add favorite"}
+          haptic={false}
           onPress={() => setFavorite((value) => !value)}
           style={styles.favoriteButton}
         >
-          <Ionicons name={favorite ? "heart" : "heart-outline"} size={18} color={favorite ? tokens.colors.danger : tokens.colors.text} />
-        </TouchableOpacity>
+          <Ionicons name={favorite ? "heart" : "heart-outline"} size={17} color={favorite ? tokens.colors.danger : tokens.colors.text} />
+        </TapScale>
       </View>
       <Text numberOfLines={1} style={styles.storeName}>{store.name}</Text>
-      {details ? <Text numberOfLines={1} style={styles.storeMeta}>{details}</Text> : null}
-      {store.town?.trim() ? <Text numberOfLines={1} style={styles.storeDistrict}>{store.town.trim()}</Text> : null}
-    </TouchableOpacity>
+      <View style={styles.storeMetaRow}>
+        {store.rating > 0 ? (
+          <>
+            <Ionicons name="star" size={12} color={tokens.colors.textMuted} />
+            <Text style={styles.storeMeta}>{store.rating.toFixed(1)}</Text>
+          </>
+        ) : null}
+        {details ? (
+          <Text numberOfLines={1} style={styles.storeMeta}>
+            {store.rating > 0 ? `· ${details}` : details}
+          </Text>
+        ) : null}
+      </View>
+      {district ? <Text numberOfLines={1} style={styles.storeDistrict}>{district}</Text> : null}
+    </TapScale>
   );
 }
 
@@ -328,19 +408,35 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.cardTitle.fontSize, fontWeight: "600" },
   seeAll: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.sm },
+  gridCell: { width: "48.2%" },
+  pillRow: { gap: tokens.spacing.xs, paddingRight: tokens.spacing.md },
+  pill: {
+    minHeight: 32,
+    justifyContent: "center",
+    paddingHorizontal: tokens.spacing.sm,
+    borderRadius: tokens.radii.pill,
+  },
+  pillText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   storeCard: { gap: tokens.spacing.xxs },
-  storeImage: { height: 180, position: "relative", borderRadius: tokens.radii.photo, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
+  storeMetaRow: { flexDirection: "row", alignItems: "center", gap: 3 },
+  storeFallbackIcon: { width: 44, height: 44 },
+  storeImage: { width: "100%", aspectRatio: 16 / 10, position: "relative", borderRadius: tokens.radii.photo, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
   storeSkeleton: { ...StyleSheet.absoluteFill, backgroundColor: tokens.colors.surfaceMuted },
   storePlaceholder: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
   storeInitial: { color: tokens.colors.textMuted, fontSize: 40, fontWeight: "600" },
   deliveryTimePill: { position: "absolute", top: tokens.spacing.sm, left: tokens.spacing.sm, paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs, borderRadius: tokens.radii.button, backgroundColor: tokens.colors.surface },
   deliveryTimeText: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   favoriteButton: { position: "absolute", top: tokens.spacing.sm, right: tokens.spacing.sm, width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surface },
-  storeName: { marginTop: tokens.spacing.xs, color: tokens.colors.text, fontSize: tokens.typography.cardTitleCompact.fontSize, fontWeight: "600" },
+  storeName: { marginTop: tokens.spacing.xs, color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   storeMeta: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
   storeDistrict: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
-  skeletonList: { gap: tokens.spacing.md },
-  skeletonImage: { height: 180, borderRadius: tokens.radii.photo, backgroundColor: tokens.colors.surfaceMuted },
+  skeletonImage: {
+    width: "48.2%",
+    aspectRatio: 16 / 10,
+    borderRadius: tokens.radii.photo,
+    backgroundColor: tokens.colors.surfaceMuted,
+  },
   emptyState: { minHeight: 94, alignItems: "center", justifyContent: "center", gap: tokens.spacing.sm, padding: tokens.spacing.md, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surface },
   emptyText: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.label.lineHeight, textAlign: "center" },
 });

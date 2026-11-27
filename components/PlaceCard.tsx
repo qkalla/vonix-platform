@@ -1,40 +1,56 @@
 import React, { useState } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { AppText } from "@/components/ui/primitives";
 import { useTokens } from "@/components/ui/useTokens";
-import type { VonixPlace } from "@/type";
 
 export type PlaceCardTarget = "origin" | "destination" | "stop";
+
+export type PlaceCardCandidate = {
+  coordinate: { lat: number; lng: number };
+  description: string | null;
+  resolving: boolean;
+};
 
 /**
  * Tap-to-place card: confirms the detected address for the pin the user just
  * dropped and lets them commit it as pickup, drop-off or a stop.
  */
+/**
+ * Tap-to-place card. The address is the real reverse-geocoded description for
+ * the pin the user pressed; nothing is graded or invented. While the geocoder
+ * is still running it says so and disables confirming.
+ */
 export function PlaceCard({
   visible,
   place,
   target,
+  allowStop = false,
   onConfirm,
   onClose,
 }: {
   visible: boolean;
-  place: VonixPlace | null;
+  place: PlaceCardCandidate | null;
   target: PlaceCardTarget;
-  onConfirm: (target: PlaceCardTarget) => void;
+  allowStop?: boolean;
+  onConfirm: (target: PlaceCardTarget, entranceNote: string) => void;
   onClose: () => void;
 }) {
   const tokens = useTokens();
   const [chosen, setChosen] = useState<PlaceCardTarget | null>(null);
+  const [entranceNote, setEntranceNote] = useState("");
   const activeTarget = chosen ?? target;
+  const resolving = Boolean(place?.resolving);
   const headline = place?.description?.split(",")[0]?.trim() || "Pinned location";
-  const detail = place?.description ?? `${place?.location.lat.toFixed(5)}, ${place?.location.lng.toFixed(5)}`;
+  const detail = place?.description
+    ?? (place ? `${place.coordinate.lat.toFixed(5)}, ${place.coordinate.lng.toFixed(5)}` : "");
 
-  const options: { id: PlaceCardTarget; label: string; icon: React.ComponentProps<typeof Ionicons>["name"] }[] = [
+  const allOptions: { id: PlaceCardTarget; label: string; icon: React.ComponentProps<typeof Ionicons>["name"] }[] = [
     { id: "origin", label: "Set Pickup", icon: "navigate-outline" },
     { id: "destination", label: "Set Drop-off", icon: "flag-outline" },
     { id: "stop", label: "Add stop", icon: "add-circle-outline" },
   ];
+  const options = allOptions.filter((option) => allowStop || option.id !== "stop");
 
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
@@ -46,7 +62,7 @@ export function PlaceCard({
               {headline}
             </AppText>
             <AppText variant="caption" tone="muted" numberOfLines={2}>
-              {detail}
+              {resolving ? "Finding the address…" : detail}
             </AppText>
           </View>
           <Pressable accessibilityLabel="Close place card" onPress={onClose} hitSlop={10}>
@@ -82,10 +98,23 @@ export function PlaceCard({
             );
           })}
         </View>
+        <TextInput
+          accessibilityLabel="Entrance note"
+          onChangeText={setEntranceNote}
+          placeholder="Entrance note (optional)"
+          placeholderTextColor={tokens.colors.textMuted}
+          style={[
+            styles.noteInput,
+            { borderColor: tokens.colors.divider, color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted },
+          ]}
+          value={entranceNote}
+        />
         <Pressable
           accessibilityRole="button"
-          onPress={() => onConfirm(activeTarget)}
-          style={[styles.confirm, { backgroundColor: tokens.colors.blue }]}
+          accessibilityState={{ disabled: resolving || !place }}
+          disabled={resolving || !place}
+          onPress={() => onConfirm(activeTarget, entranceNote.trim())}
+          style={[styles.confirm, { backgroundColor: resolving || !place ? tokens.colors.disabled : tokens.colors.blue }]}
         >
           <AppText variant="label" weight="semibold" style={{ color: tokens.colors.onPrimary }}>
             {options.find((option) => option.id === activeTarget)?.label ?? "Set location"}
@@ -119,6 +148,13 @@ const styles = StyleSheet.create({
     gap: 4,
     borderRadius: 12,
     borderWidth: 1,
+  },
+  noteInput: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    fontSize: 14,
   },
   confirm: {
     minHeight: 52,

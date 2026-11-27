@@ -23,7 +23,8 @@ export type FoodRestaurant = {
   town: string;
   region: "Yerevan" | "Regional Armenia";
   category: "restaurant" | "grocery";
-  retailCategory?: "shop" | "pharmacy" | "beauty";
+  /** Merchant vertical: grocery, a shop vertical, pharmacy or beauty. */
+  retailCategory?: "grocery" | "shop" | "pharmacy" | "beauty";
   address?: string;
   photoUrl?: string;
   photoAsset?: number;
@@ -350,7 +351,7 @@ const bundledRestaurantData: readonly {
     region: "Yerevan",
     town: "Yerevan",
     category: "grocery",
-    retailCategory: "shop",
+    retailCategory: "grocery",
     names: {
       en: "Yerevan City",
       ru: "Yerevan City",
@@ -364,7 +365,7 @@ const bundledRestaurantData: readonly {
     region: "Yerevan",
     town: "Yerevan",
     category: "grocery",
-    retailCategory: "shop",
+    retailCategory: "grocery",
     names: {
       en: "SAS Supermarket",
       ru: "Супермаркет SAS",
