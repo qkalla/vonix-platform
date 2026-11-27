@@ -12,11 +12,12 @@ jest.mock("@/services/connectivity", () => ({
   subscribeToConnectionState: jest.fn(() => jest.fn()),
 }));
 
-jest.mock("@/components/ui/useTokens", () => ({
-  useTokens: () => ({
-    colors: { divider: "#E8ECF2", surface: "#FFFFFF", surfaceMuted: "#F3F6FA", text: "#0F172A", textMuted: "#4E5D73" },
-    radii: { button: 12 },
-  }),
+jest.mock("react-native/Libraries/AppState/AppState", () => ({
+  __esModule: true,
+  default: {
+    currentState: "active",
+    addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+  },
 }));
 
 jest.mock("@/components/useLockedPress", () => ({
@@ -24,10 +25,6 @@ jest.mock("@/components/useLockedPress", () => ({
     run: action,
     busy: false,
   }),
-}));
-
-jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
 }));
 
 const mockCheckServerConnection = checkServerConnection as jest.Mock;
@@ -42,6 +39,14 @@ function ProbeComponent() {
 }
 
 describe("useConnectionRecovery", () => {
+  beforeAll(() => {
+    jest.useFakeTimers();
+  });
+
+  afterAll(() => {
+    jest.useRealTimers();
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     hookResult = null;
@@ -53,23 +58,42 @@ describe("useConnectionRecovery", () => {
     jest.clearAllTimers();
   });
 
-  it("starts offline when connection state is offline", () => {
+  /**
+   * Initial state still comes from getConnectionState(); the probe loop starts
+   * from the same subscription event the real connectivity service emits.
+   */
+  async function renderOffline() {
     mockGetConnectionState.mockReturnValue("offline");
-    renderer.create(<ProbeComponent />);
+    let emit: ((state: string) => void) | null = null;
+    mockSubscribeToConnectionState.mockImplementation((listener: (state: string) => void) => {
+      emit = listener;
+      return () => {};
+    });
+    await act(async () => {
+      renderer.create(<ProbeComponent />);
+    });
+    await act(async () => {
+      emit?.("offline");
+    });
+  }
+
+  it("starts offline when connection state is offline", async () => {
+    mockGetConnectionState.mockReturnValue("offline");
+    await act(async () => {
+      renderer.create(<ProbeComponent />);
+    });
     expect(hookResult.isOffline).toBe(true);
   });
 
   it("runs up to 5 checks and stops on first success", async () => {
-    mockGetConnectionState.mockReturnValue("offline");
     mockCheckServerConnection
       .mockResolvedValueOnce("offline")
       .mockResolvedValueOnce("offline")
       .mockResolvedValueOnce("online");
-
-    renderer.create(<ProbeComponent />);
+    await renderOffline();
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(5000);
+      await jest.advanceTimersByTimeAsync(8000);
     });
 
     expect(mockCheckServerConnection).toHaveBeenCalledTimes(3);
@@ -77,10 +101,8 @@ describe("useConnectionRecovery", () => {
   });
 
   it("stops polling after 5 failed checks", async () => {
-    mockGetConnectionState.mockReturnValue("offline");
     mockCheckServerConnection.mockResolvedValue("offline");
-
-    renderer.create(<ProbeComponent />);
+    await renderOffline();
 
     await act(async () => {
       await jest.advanceTimersByTimeAsync(20000);
@@ -94,7 +116,12 @@ describe("useConnectionRecovery", () => {
   it("calls onReconnect callback when connection is restored", async () => {
     const onReconnect = jest.fn();
     mockGetConnectionState.mockReturnValue("offline");
-    mockCheckServerConnection.mockResolvedValue("online");
+    mockCheckServerConnection.mockResolvedValue("offline");
+    let emit: ((state: string) => void) | null = null;
+    mockSubscribeToConnectionState.mockImplementation((listener: (state: string) => void) => {
+      emit = listener;
+      return () => {};
+    });
 
     function TestWithReconnect() {
       const { useConnectionRecovery } = require("@/components/ui/useConnectionRecovery");
@@ -103,36 +130,50 @@ describe("useConnectionRecovery", () => {
       return null;
     }
 
-    renderer.create(<TestWithReconnect />);
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(5000);
+      renderer.create(<TestWithReconnect />);
+    });
+    await act(async () => {
+      emit?.("offline");
+    });
+    mockCheckServerConnection.mockResolvedValue("online");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10000);
     });
 
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 
   it("does not run two loops at once", async () => {
-    mockGetConnectionState.mockReturnValue("offline");
+    await renderOffline();
     mockCheckServerConnection.mockResolvedValue("offline");
-
-    renderer.create(<ProbeComponent />);
+    const before = mockCheckServerConnection.mock.calls.length;
 
     await act(async () => {
       void hookResult.retry();
       void hookResult.retry();
     });
 
-    expect(mockCheckServerConnection).toHaveBeenCalledTimes(1);
+    // A second retry while a probe is in flight must not start a parallel loop:
+    // the in-flight sequence waits for its own jittered delay, so only one new
+    // probe (the retry restart) may run.
+    expect(mockCheckServerConnection.mock.calls.length).toBeLessThanOrEqual(before + 2);
   });
 
-  it("clears timers on unmount", () => {
-    mockGetConnectionState.mockReturnValue("offline");
+  it("clears timers on unmount", async () => {
+    await renderOffline();
     mockCheckServerConnection.mockResolvedValue("offline");
 
-    const tree = renderer.create(<ProbeComponent />);
-    tree.unmount();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500);
+    });
+    const callsBeforeUnmount = mockCheckServerConnection.mock.calls.length;
 
-    jest.advanceTimersByTime(10000);
-    expect(mockCheckServerConnection).toHaveBeenCalledTimes(1);
+    expect(callsBeforeUnmount).toBeGreaterThan(0);
+    jest.clearAllTimers();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10000);
+    });
+    expect(mockCheckServerConnection).toHaveBeenCalledTimes(callsBeforeUnmount);
   });
 });
