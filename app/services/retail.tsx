@@ -19,23 +19,22 @@ import {
   type FoodRestaurant,
 } from "@/services/foodOrders";
 import { selectDestination } from "@/store/vonixSlices";
-import { SHOP_VERTICALS, getShopVertical, type ShopVerticalId } from "@/constants/shopCatalog";
+import { SHOP_VERTICALS, getShopVertical, matchShopVertical, type ShopVerticalId } from "@/constants/shopCatalog";
 import { getIconForText } from "@/constants/categoryIcons";
 import type { ImageSourcePropType } from "react-native";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 
 type RetailCategory = ShopVerticalId | "grocery" | "all";
 
-const searchPlaceholder = (category: RetailCategory) =>
-  category === "pharmacy"
-    ? "Medicines, vitamins..."
-    : category === "beauty"
-      ? "Salons and services"
-      : category === "grocery"
-        ? "Search groceries"
-        : category === "all"
-          ? "Search shops"
-          : `Search ${getShopVertical(category)?.label ?? "shops"}`;
+const isShopVerticalId = (value: string | null | undefined): value is ShopVerticalId =>
+  Boolean(value) && Boolean(getShopVertical(value));
+
+const shopPlaceholder = (category: RetailCategory) => {
+  if (category === "grocery") return "Search groceries";
+  if (category === "all") return "Search shops";
+  const label = getShopVertical(category)?.label;
+  return label ? `Search ${label}` : "Search shops";
+};
 
 export default function RetailServiceScreen() {
   const { language, t } = useLanguage();
@@ -49,66 +48,53 @@ export default function RetailServiceScreen() {
   const deliveryLocation = deliveryPlace?.location;
   const [query, setQuery] = useState("");
   const { vertical } = useLocalSearchParams<{ vertical?: string }>();
-  const verticalParam: RetailCategory | null =
-    typeof vertical === "string" &&
-    (vertical === "grocery" || Boolean(getShopVertical(vertical)))
-      ? (vertical as RetailCategory)
-      : null;
-  const [selectedCategory, setSelectedCategory] = useState<RetailCategory | "all">(verticalParam ?? "all");
-  const [catalog, setCatalog] = useState<{
-    language: string;
-    stores: FoodRestaurant[];
-    loading: boolean;
-    failed: boolean;
-  }>({ language, stores: [], loading: true, failed: false });
-  const loading = catalog.language !== language || catalog.loading;
-  const loadFailed = catalog.language === language && catalog.failed;
-  const stores = useMemo(
-    () => (catalog.language === language ? catalog.stores : []),
-    [catalog.language, catalog.stores, language],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void getCuratedRestaurants(
-      language,
-      controller.signal,
-      deliveryLocation,
-    )
-      .then(({ restaurants }) => {
-        setCatalog({
-          language,
-          stores: restaurants.filter(
-            (restaurant): restaurant is FoodRestaurant & {
-              retailCategory: NonNullable<FoodRestaurant["retailCategory"]>;
-            } => Boolean(restaurant.retailCategory),
-          ),
-          loading: false,
-          failed: false,
-        });
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        console.error("Could not load retail partners.", cause);
-        setCatalog({ language, stores: [], loading: false, failed: true });
-      })
-    return () => controller.abort();
-  }, [
-    deliveryLocation,
-    language,
-  ]);
+  const [selectedCategory, setSelectedCategory] = useState<RetailCategory>("all");
+  const [stores, setStores] = useState<FoodRestaurant[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // A vertical passed in the route always wins over the local selection.
-  const activeCategory = verticalParam ?? selectedCategory;
-  const activeVertical = activeCategory === "all" ? null : getShopVertical(activeCategory);
+  const verticalParam: RetailCategory | null = isShopVerticalId(vertical) ? vertical : null;
+  const activeCategory: RetailCategory = verticalParam ?? selectedCategory;
+  // "grocery" is a real subset of the catalog but not a 15-shop vertical, so it
+  // must never be resolved through getShopVertical — that would throw.
+  const activeVertical =
+    activeCategory === "all" || activeCategory === "grocery"
+      ? null
+      : getShopVertical(activeCategory);
+
+  // Load the curated store list once per language / delivery location.
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+    getCuratedRestaurants(language, controller.signal, deliveryLocation)
+      .then((result) => {
+        if (cancelled) return;
+        const shops = result.restaurants.filter(
+          (store) => store.category === "grocery" || Boolean(store.retailCategory),
+        );
+        setStores(shops);
+        setLoadFailed(!shops.length);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLoadFailed(true);
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+    // Coordinates are primitives so the effect only re-runs on real movement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [language, deliveryLocation?.lat, deliveryLocation?.lng]);
 
   const filteredStores = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
-    const scoped = stores.filter((store) => {
-      if (activeCategory === "all") return true;
-      if (!store.retailCategory) return false;
-      return store.retailCategory === activeCategory;
-    });
+    const scoped = stores.filter(
+      (store) => activeCategory === "all" || store.retailCategory === activeCategory,
+    );
     if (!term) return scoped;
     return scoped.filter((store) =>
       [store.name, store.town, store.address]
@@ -121,18 +107,34 @@ export default function RetailServiceScreen() {
     selectionHaptic();
     router.push({
       pathname: "/services/food",
-      params: category
+      params: category && category !== "grocery"
         ? { category: "grocery", retailCategory: category }
         : { category: "grocery", hub: "market" },
     });
   };
 
+  /** Cleanup: the catalog is the vertical-wide browse view, a store opens its own menu. */
   const openStore = (store: FoodRestaurant) => {
-    if (!store.retailCategory) {
-      openCatalog();
-      return;
-    }
-    openCatalog(store.retailCategory === "grocery" ? "grocery" : (store.retailCategory as ShopVerticalId));
+    const vertical = store.retailCategory ? getShopVertical(store.retailCategory) : undefined;
+    const subcategory = matchShopVertical(store.name, store.retailCategory)?.subcategory?.id;
+    selectionHaptic();
+    router.push({
+      pathname: "/services/food",
+      params: {
+        category: "grocery",
+        store: store.id,
+        ...(vertical ? { retailCategory: vertical.id } : { hub: "market" }),
+        ...(subcategory ? { subcategory } : {}),
+      },
+    });
+  };
+
+  const openSubcategory = (verticalId: ShopVerticalId, subId: string) => {
+    selectionHaptic();
+    router.push({
+      pathname: "/services/food",
+      params: { category: "grocery", retailCategory: verticalId, subcategory: subId },
+    });
   };
 
   const openOrders = () => {
@@ -141,12 +143,20 @@ export default function RetailServiceScreen() {
   };
 
   /** Category rail: "All" plus every shop vertical, same proportions. */
-  const railItems: { id: ShopVerticalId | "all"; label: string; icon?: ImageSourcePropType }[] = [
-    { id: "all", label: "All" },
+  const railItems: {
+    id: ShopVerticalId | "all";
+    label: string;
+    icon?: ImageSourcePropType;
+    iconName?: keyof typeof Ionicons.glyphMap;
+  }[] = [
+    { id: "all", label: "All", iconName: "grid-outline" },
+    // Every vertical exposes either a unique studio PNG or a distinct Ionicon,
+    // so no two chips ever share the same artwork.
     ...SHOP_VERTICALS.map((vertical) => ({
       id: vertical.id,
       label: vertical.label,
       icon: vertical.icon,
+      iconName: vertical.iconName,
     })),
   ];
 
@@ -188,10 +198,10 @@ export default function RetailServiceScreen() {
         <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
       </TouchableOpacity>
       <SearchBar
-        accessibilityLabel={searchPlaceholder(activeCategory)}
+        accessibilityLabel={shopPlaceholder(activeCategory)}
         value={query}
         onChangeText={setQuery}
-        placeholder={searchPlaceholder(activeCategory)}
+        placeholder={shopPlaceholder(activeCategory)}
         onClear={() => setQuery("")}
         style={styles.listingSearchBar}
       />
@@ -208,7 +218,13 @@ export default function RetailServiceScreen() {
               accessibilityLabel={item.label}
               accessibilityState={{ selected: active }}
               haptic={false}
-              onPress={() => setSelectedCategory(item.id)}
+              onPress={() => {
+                selectionHaptic();
+                // Keep the route param and the rail in sync so the highlighted
+                // chip always matches the stores actually shown.
+                router.setParams({ vertical: item.id === "all" ? undefined : item.id });
+                setSelectedCategory(item.id);
+              }}
               style={styles.browseItem}
             >
               <View style={styles.categoryIconBox}>
@@ -220,7 +236,11 @@ export default function RetailServiceScreen() {
                     style={styles.categoryArtwork}
                   />
                 ) : (
-                  <Ionicons name="grid-outline" size={26} color={tokens.colors.textMuted} />
+                  <Ionicons
+                    name={item.iconName ?? "grid-outline"}
+                    size={26}
+                    color={tokens.colors.textMuted}
+                  />
                 )}
               </View>
               <Text numberOfLines={1} style={[styles.browseLabel, active && styles.browseLabelActive]}>
@@ -236,18 +256,24 @@ export default function RetailServiceScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {activeVertical ? (
+        {activeVertical && activeVertical.subcategories.length ? (
           <ScrollView
             horizontal
             contentContainerStyle={styles.pillRow}
             showsHorizontalScrollIndicator={false}
           >
             {activeVertical.subcategories.map((sub) => (
-              <View key={sub.id} style={[styles.pill, { backgroundColor: tokens.colors.surfaceMuted }]}>
+              <TapScale
+                key={sub.id}
+                accessibilityLabel={sub.label}
+                haptic={false}
+                onPress={() => openSubcategory(activeVertical.id, sub.id)}
+                style={[styles.pill, { backgroundColor: tokens.colors.surfaceMuted }]}
+              >
                 <Text numberOfLines={1} style={[styles.pillText, { color: tokens.colors.text }]}>
                   {sub.label}
                 </Text>
-              </View>
+              </TapScale>
             ))}
           </ScrollView>
         ) : null}
@@ -255,7 +281,7 @@ export default function RetailServiceScreen() {
           <Text style={styles.sectionTitle}>
             {activeVertical ? activeVertical.label : t("retail.storesNearby")}
           </Text>
-                    <TouchableOpacity accessibilityRole="button" onPress={() => openCatalog()}>
+          <TouchableOpacity accessibilityRole="button" onPress={() => openCatalog()}>
             <Text style={styles.seeAll}>{t("retail.viewAll")}</Text>
           </TouchableOpacity>
         </View>
@@ -279,7 +305,7 @@ export default function RetailServiceScreen() {
               </View>
             ))}
           </View>
-                ) : (
+        ) : (
           <View style={styles.emptyState}>
             <Ionicons name="storefront-outline" size={24} color={tokens.colors.textMuted} />
             <Text style={styles.emptyText}>
@@ -306,7 +332,7 @@ function StoreCard({
   const [imageUnavailable, setImageUnavailable] = useState(false);
   const [favorite, setFavorite] = useState(false);
   const vertical = store.retailCategory ? getShopVertical(store.retailCategory) : undefined;
-  // One district, never "Yerevan · Yerevan".
+  // One district only — dedupe town/region so the label never repeats itself.
   const district = useMemo(() => {
     const parts = [store.town, store.region]
       .map((value) => value?.trim())

@@ -5,13 +5,20 @@ import {
 } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useRef, useState } from "react";
-import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Image, ScrollView, StyleSheet, View } from "react-native";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { selectionHaptic } from "@/services/haptics";
 import type { FoodAddon, FoodMenuItem, FoodOrderLine } from "@/services/foodOrders";
 import { useLockedPress } from "@/components/useLockedPress";
+import { TapScale } from "@/components/ui/VonixMotion";
+import {
+  cartItemCount,
+  cartSubtotalAmd,
+  formatAmd,
+  formatItemCount,
+} from "@/services/orderTotals";
 
 export type CartScreenLine = FoodOrderLine & {
   key: string;
@@ -19,8 +26,55 @@ export type CartScreenLine = FoodOrderLine & {
   addons: FoodAddon[];
 };
 
-const formatAmd = (amount: number) =>
-  `${new Intl.NumberFormat("hy-AM").format(amount)} ֏`;
+/** Unit price including selected addons; shared by subtotal + row display. */
+const lineUnitPrice = (line: CartScreenLine) =>
+  line.item.priceAmd + line.addons.reduce((sum, addon) => sum + addon.priceAmd, 0);
+
+function CartItemThumbnail({
+  name,
+  photoAsset,
+  photoUrl,
+}: {
+  name: string;
+  photoAsset?: number;
+  photoUrl?: string;
+}) {
+  const tokens = useTokens();
+  const [failed, setFailed] = useState(false);
+
+  const fallbackAsset =
+    name.toLowerCase().includes("burger") || name.toLowerCase().includes("cheeseburger")
+      ? require("@/assets/categories/food/burgers.png")
+      : name.toLowerCase().includes("pizza")
+        ? require("@/assets/categories/food/pizza.png")
+        : name.toLowerCase().includes("khachapuri")
+          ? require("@/assets/categories/food/khachapuri.png")
+          : name.toLowerCase().includes("shawarma")
+            ? require("@/assets/categories/food/shawarma.png")
+            : null;
+
+  if (failed || (!photoAsset && !photoUrl)) {
+    if (fallbackAsset) {
+      return (
+        <Image
+          source={fallbackAsset}
+          resizeMode="contain"
+          style={StyleSheet.absoluteFill}
+        />
+      );
+    }
+    return <Ionicons name="restaurant-outline" size={24} color={tokens.colors.blue} />;
+  }
+
+  return (
+    <Image
+      source={photoAsset ?? { uri: photoUrl }}
+      onError={() => setFailed(true)}
+      resizeMode={photoAsset ? "contain" : "cover"}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+}
 
 export function CartScreen({
   lines,
@@ -62,15 +116,15 @@ export function CartScreen({
       )
       .slice(0, 8);
   }, [lines, menu]);
-  const subtotal = lines.reduce(
-    (sum, line) =>
-      sum +
-      (line.item.priceAmd +
-        line.addons.reduce((addonTotal, addon) => addonTotal + addon.priceAmd, 0)) *
-        line.quantity,
-    0,
+  const subtotal = cartSubtotalAmd(
+    lines.map((line) => ({ priceAmd: lineUnitPrice(line), quantity: line.quantity })),
   );
-  const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0);
+  const itemCount = cartItemCount(
+    lines.map((line) => ({ priceAmd: lineUnitPrice(line), quantity: line.quantity })),
+  );
+  const freeDeliveryThreshold = 6000;
+  const remainingForFreeDelivery = Math.max(0, freeDeliveryThreshold - subtotal);
+  const freeDeliveryProgress = Math.min(1, subtotal / freeDeliveryThreshold);
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -81,21 +135,59 @@ export function CartScreen({
           <View style={styles.titleCopy}>
             <Text style={styles.title}>{t("food.cartTitle")}</Text>
           </View>
-          <Text style={styles.subtotal}>{formatAmd(subtotal)}</Text>
+        </View>
+
+        <View
+          style={{
+            backgroundColor: tokens.colors.surfaceMuted,
+            borderRadius: tokens.radii.card,
+            padding: tokens.spacing.md,
+            marginBottom: tokens.spacing.md,
+            borderWidth: 1,
+            borderColor: tokens.colors.border,
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.colors.text }}>
+              {remainingForFreeDelivery > 0
+                ? `Add ${formatAmd(remainingForFreeDelivery)} for free delivery`
+                : "Free delivery unlocked"}
+            </Text>
+            <Ionicons
+              name={remainingForFreeDelivery > 0 ? "bicycle-outline" : "checkmark-circle"}
+              size={16}
+              color={remainingForFreeDelivery > 0 ? tokens.colors.primary : tokens.colors.success}
+            />
+          </View>
+          <View
+            style={{
+              height: 6,
+              borderRadius: 999,
+              backgroundColor: tokens.colors.border,
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                height: "100%",
+                width: `${Math.round(freeDeliveryProgress * 100)}%`,
+                backgroundColor:
+                  remainingForFreeDelivery > 0 ? tokens.colors.primary : tokens.colors.success,
+                borderRadius: 999,
+              }}
+            />
+          </View>
         </View>
 
         {lines.map((line) => (
           <View key={line.key} style={[styles.cartCard, darkMode && styles.darkCartCard]}>
             <View style={styles.thumbnail}>
-              {line.item.photoAsset || line.item.photoUrl ? (
-                <Image
-                  source={line.item.photoAsset ?? { uri: line.item.photoUrl }}
-                  resizeMode={line.item.photoAsset ? "contain" : "cover"}
-                  style={StyleSheet.absoluteFill}
-                />
-              ) : (
-                <Ionicons name="restaurant-outline" size={22} color={tokens.colors.blue} />
-              )}
+              <CartItemThumbnail
+                name={line.item.name}
+                photoAsset={line.item.photoAsset}
+                photoUrl={line.item.photoUrl}
+              />
             </View>
             <View style={styles.itemCopy}>
               <Text numberOfLines={2} style={styles.itemName}>{line.item.name}</Text>
@@ -104,12 +196,7 @@ export function CartScreen({
                   {line.addons.map(({ label }) => label).join(", ")}
                 </Text>
               ) : null}
-              <Text style={styles.itemPrice}>
-                {formatAmd(
-                  line.item.priceAmd +
-                    line.addons.reduce((sum, addon) => sum + addon.priceAmd, 0),
-                )}
-              </Text>
+              <Text style={styles.itemPrice}>{formatAmd(lineUnitPrice(line))}</Text>
             </View>
             <View style={styles.stepper}>
               <QuantityStepper
@@ -148,7 +235,7 @@ export function CartScreen({
                     ) : (
                       <Ionicons name="fast-food-outline" size={25} color={tokens.colors.blue} />
                     )}
-                    <TouchableOpacity
+                    <TapScale
                       accessibilityLabel={`${t("food.addToCart")}: ${item.name}`}
                       accessibilityRole="button"
                       disabled={addingItemId === item.id}
@@ -159,7 +246,7 @@ export function CartScreen({
                       style={styles.quickAdd}
                     >
                       <Ionicons name="add" size={18} color={tokens.colors.onPrimary} />
-                    </TouchableOpacity>
+                    </TapScale>
                   </View>
                   <Text numberOfLines={2} style={styles.recommendationName}>{item.name}</Text>
                   <Text style={styles.recommendationPrice}>{formatAmd(item.priceAmd)}</Text>
@@ -172,7 +259,7 @@ export function CartScreen({
       <View style={styles.footer}>
         <View style={styles.footerSubtotal}>
           <View style={styles.footerLabelGroup}>
-            <Text style={styles.footerLabel}>{t("food.itemsSubtotal")}</Text>
+            <Text style={styles.footerLabel}>{formatItemCount(itemCount)}</Text>
             <View
               accessibilityLabel={t("food.cartItemCount").replace(
                 "{count}",

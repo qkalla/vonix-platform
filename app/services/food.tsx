@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/build/react-navigation/core/usePreventRemove";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Image, InteractionManager, KeyboardAvoidingView, Linking, Modal, Platform, ScrollView, StyleSheet, TouchableOpacity, View, type ViewStyle } from "react-native";
+import { ActivityIndicator, Animated, Easing, FlatList, Image, InteractionManager, KeyboardAvoidingView, Linking, Modal, Platform, ScrollView, StyleSheet, TouchableOpacity, View, type ViewStyle } from "react-native";
 import * as Location from "expo-location";
 import { useDispatch, useSelector } from "react-redux";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,10 +13,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { AIAssistantSheet } from "@/components/AIAssistantSheet";
 import { CartScreen as FoodCartScreen } from "@/components/CartScreen";
 import { CheckoutScreen as FoodCheckoutScreen } from "@/components/CheckoutScreen";
-import {
-  FoodCategoryArtwork,
-  type FoodArtworkCategory,
-} from "@/components/FoodCategoryArtwork";
+
 import { OrderRatingScreen } from "@/components/OrderRatingScreen";
 import { useLockedPress } from "@/components/useLockedPress";
 import { useTokens } from "@/components/ui/useTokens";
@@ -25,6 +22,7 @@ import {
   normalizeMerchantCategory,
 } from "@/constants/merchantCatalog";
 import { retailCatalogCategories } from "@/constants/retailCatalog";
+import { SHOP_VERTICALS, type ShopVerticalId } from "@/constants/shopCatalog";
 import { useLanguage } from "@/services/language";
 import {
   addSearchItemToBasket,
@@ -101,23 +99,52 @@ type CartLine = FoodOrderLine & {
 };
 type Filter = "all" | "Yerevan" | "Regional Armenia";
 type CategoryFilter = "all" | "restaurant" | "grocery";
-type RetailCategory = "grocery" | "shop" | "pharmacy" | "beauty";
+type RetailCategory = ShopVerticalId | "grocery" | "shop";
+
+const SHOP_VERTICAL_IDS: readonly RetailCategory[] = [
+  "grocery",
+  ...SHOP_VERTICALS.map((vertical) => vertical.id as RetailCategory),
+];
 
 const isRetailCategory = (value: unknown): value is RetailCategory =>
-  value === "grocery" || value === "shop" || value === "pharmacy" || value === "beauty";
+  typeof value === "string" && SHOP_VERTICAL_IDS.includes(value as RetailCategory);
 
+/** Per-vertical search affordance — never the old generic craving placeholder. */
+const RETAIL_SEARCH_PLACEHOLDER: Record<RetailCategory, string> = {
+  pharmacy: "Medicines, vitamins, first aid",
+  beauty: "Skincare, makeup, fragrance",
+  electronics: "Phones, laptops, audio",
+  flowers: "Bouquets, plants, gifts",
+  fashion: "Clothes, dresses, outerwear",
+  shoes: "Sneakers, boots, bags",
+  bakery: "Bread, cakes, pastries",
+  home: "Home, kitchen, decor",
+  gifts: "Gifts for every occasion",
+  pet: "Pet food, care, supplies",
+  kids: "Kids clothes, toys, games",
+  sports: "Sportswear, gym, outdoors",
+  books: "Books, stationery, learning",
+  jewelry: "Rings, necklaces, watches",
+  convenience: "Everyday essentials",
+  grocery: "Search groceries",
+  shop: "Search shops and stores",
+};
 function retailSearchPlaceholder(category?: RetailCategory, hub?: string): string {
-  const active = category ?? (hub === "grocery" ? "grocery" : undefined);
-  if (active === "pharmacy") return "Medicines, vitamins...";
-  if (active === "beauty" || hub === "retail") return "Salons and services";
-  if (active === "shop" || hub === "shop" || hub === "market") return "Search shops";
+  if (category) return RETAIL_SEARCH_PLACEHOLDER[category] ?? "Search products";
   if (hub === "grocery") return "Search groceries";
-  return "Search";
+  if (hub === "shop" || hub === "market" || hub === "retail") return "Search shops";
+  return "Search products";
 }
 type BrowseCategory =
   | "pizza" | "khachapuri" | "burgers" | "shawarma" | "kebab"
   | "chicken" | "wok" | "steaks" | "pasta" | "poke"
-  | "cafes" | "bars" | "pharmacy" | "grocery";
+  | "cafes" | "bars" | "pharmacy" | "grocery"
+  | "beauty" | "haircare" | "baby" | "electronics" | "boutiques"
+  | "firstaid" | "vitamins" | "coldflu" | "pain" | "skincare"
+  | "cosmetics" | "gifts" | "bouquets" | "occasions"
+  | "organic" | "plants" | "allergy"
+  | "vegetables" | "meat" | "seafood" | "dairy"
+  | "beverages" | "snacks" | "sweets" | "bakery";
 
 const browseCategoryArt: Record<BrowseCategory, number> = {
   pizza: require("@/assets/categories/food/pizza.png"),
@@ -134,58 +161,122 @@ const browseCategoryArt: Record<BrowseCategory, number> = {
   bars: require("@/assets/categories/food/bars.png"),
   pharmacy: require("@/assets/categories/food/pharmacy.png"),
   grocery: require("@/assets/categories/food/grocery.png"),
-};
-
-const foodArt = {
-  pizza: require("@/assets/categories/food/pizza.png"),
-  khachapuri: require("@/assets/categories/food/khachapuri.png"),
-  burgers: require("@/assets/categories/food/burgers.png"),
-  shawarma: require("@/assets/categories/food/shawarma.png"),
-  kebab: require("@/assets/categories/food/kebab.png"),
-  chicken: require("@/assets/categories/food/chicken.png"),
-  wok: require("@/assets/categories/food/wok.png"),
-  steaks: require("@/assets/categories/food/steaks.png"),
-  pasta: require("@/assets/categories/food/pasta.png"),
-  poke: require("@/assets/categories/food/poke.png"),
-  cafes: require("@/assets/categories/food/cafes.png"),
-  bars: require("@/assets/categories/food/bars.png"),
-  pharmacy: require("@/assets/categories/food/pharmacy.png"),
-  grocery: require("@/assets/categories/food/grocery.png"),
-  boutiques: require("@/assets/categories/food/hub_boutiques.png"),
   beauty: require("@/assets/categories/food/hub_pharmacy_beauty.png"),
-  electronics: require("@/assets/categories/food/sub_electronics.png"),
-  baby: require("@/assets/categories/food/sub_baby.png"),
   haircare: require("@/assets/categories/food/sub_haircare.png"),
+  baby: require("@/assets/categories/food/sub_baby.png"),
+  electronics: require("@/assets/categories/food/sub_electronics.png"),
+  boutiques: require("@/assets/categories/food/hub_boutiques.png"),
+  firstaid: require("@/assets/categories/food/sub_firstaid.png"),
+  vitamins: require("@/assets/categories/food/sub_vitamins.png"),
+  coldflu: require("@/assets/categories/food/sub_coldflu.png"),
+  pain: require("@/assets/categories/food/sub_pain.png"),
+  skincare: require("@/assets/categories/food/sub_skincare.png"),
+  cosmetics: require("@/assets/categories/food/sub_cosmetics.png"),
+  gifts: require("@/assets/categories/food/sub_gifts.png"),
+  bouquets: require("@/assets/categories/food/sub_bouquets.png"),
+  occasions: require("@/assets/categories/food/sub_occasions.png"),
+  organic: require("@/assets/categories/food/sub_organic.png"),
+  plants: require("@/assets/categories/food/sub_plants.png"),
+  allergy: require("@/assets/categories/food/sub_allergy.png"),
+  vegetables: require("@/assets/categories/food/sub_vegetables.png"),
+  meat: require("@/assets/categories/food/sub_meat.png"),
+  seafood: require("@/assets/categories/food/sub_seafood.png"),
+  dairy: require("@/assets/categories/food/sub_dairy.png"),
+  beverages: require("@/assets/categories/food/sub_beverages.png"),
+  snacks: require("@/assets/categories/food/sub_snacks.png"),
+  sweets: require("@/assets/categories/food/sub_sweets.png"),
+  bakery: require("@/assets/categories/food/sub_bakery.png"),
 };
 
-const menuCategoryArtRules: readonly [string[], number][] = [
-  [["pizza"], foodArt.pizza],
-  [["khachapuri"], foodArt.khachapuri],
-  [["burger"], foodArt.burgers],
-  [["shawarma", "shaurma", "wrap", "sandwich", "gyro"], foodArt.shawarma],
-  [["kebab", "kabab", "skewer", "shashlik"], foodArt.kebab],
-  [["chicken", "poultry"], foodArt.chicken],
-  [["wok", "noodle", "ramen", "asian", "stir"], foodArt.wok],
-  [["steak", "grill", "meat", "bbq"], foodArt.steaks],
-  [["pasta", "spaghetti", "italian", "noodle"], foodArt.pasta],
-  [["poke", "hawaiian", "bowl"], foodArt.poke],
-  [["cafe", "coffee", "tea", "dessert", "sweet", "bakery"], foodArt.cafes],
-  [["bar", "cocktail", "drink", "beverage", "juice", "alcohol"], foodArt.bars],
-  [["pharmacy", "medicine", "prescription", "otc", "vitamin", "medical", "first aid", "health"], foodArt.pharmacy],
-  [["skincare", "makeup", "cosmetic", "beauty", "fragrance", "bath", "perfume", "lipstick"], foodArt.beauty],
-  [["haircare", "shampoo", "hair"], foodArt.haircare],
-  [["baby"], foodArt.baby],
-  [["electronic", "gadget", "tech"], foodArt.electronics],
-  [["fashion", "cloth", "apparel", "accessor", "jewel"], foodArt.boutiques],
-  [["stationery", "book", "pet", "home", "kitchen", "household", "dairy", "vegetable", "fruit", "produce", "meat &", "dairy"], foodArt.grocery],
+type CategoryArtRule = readonly [readonly string[], number];
+
+/**
+ * Single source of truth for category → artwork matching.
+ * Used by BOTH the listing category rail and the inside-store menu pills so
+ * every vertical keeps the same icon in both places (one require list only).
+ * Order matters: the first matching rule wins, so specific verticals are
+ * listed before the generic grocery keywords.
+ */
+const categoryArtRules: readonly CategoryArtRule[] = [
+  [["pizza", "margherita", "pepperoni"], browseCategoryArt.pizza],
+  [["khachapuri", "adjarian", "imeruli", "georgian"], browseCategoryArt.khachapuri],
+  [["burger", "cheeseburger", "whopper"], browseCategoryArt.burgers],
+  [["shawarma", "shaurma", "wrap", "sandwich", "gyro", "lavash"], browseCategoryArt.shawarma],
+  [["kebab", "kabab", "skewer", "shashlik", "lula"], browseCategoryArt.kebab],
+  [["chicken", "poultry", "wings", "nugget"], browseCategoryArt.chicken],
+  [["wok", "noodle", "ramen", "asian", "stir fry", "sushi"], browseCategoryArt.wok],
+  [["steak", "grill", "bbq", "ribeye"], browseCategoryArt.steaks],
+  [["pasta", "spaghetti", "lasagna", "italian"], browseCategoryArt.pasta],
+  [["poke", "hawaiian", "grain bowl"], browseCategoryArt.poke],
+  [["cafe", "coffee", "tea", "dessert", "bakery", "pastry", "ciabatta"], browseCategoryArt.cafes],
+  [["bar", "cocktail", "alcohol", "wine", "beer", "spirits"], browseCategoryArt.bars],
+  [["first aid", "firstaid", "bandage", "antiseptic", "plaster", "gauze"], browseCategoryArt.firstaid],
+  [["vitamin", "supplement", "omega", "collagen", "mineral", "zinc"], browseCategoryArt.vitamins],
+  [["cold", "flu", "allergy", "cough", "throat", "sinus"], browseCategoryArt.coldflu],
+  [["pain", "fever", "ibuprofen", "paracetamol", "headache", "analgesic", "aspirin"], browseCategoryArt.pain],
+  [["skincare", "serum", "lotion", "spf", "sunscreen", "moistur", "cleanser"], browseCategoryArt.skincare],
+  [["makeup", "cosmetic", "lipstick", "mascara", "foundation", "palette"], browseCategoryArt.cosmetics],
+  [["fragrance", "perfume", "eau de", "bath", "body care"], browseCategoryArt.beauty],
+  [["haircare", "shampoo", "conditioner", "hair mask"], browseCategoryArt.haircare],
+  [["beauty", "makeup artistry", "nails", "salon"], browseCategoryArt.beauty],
+  [["baby", "diaper", "infant", "formula"], browseCategoryArt.baby],
+  [["electronic", "gadget", "tech", "phone", "laptop", "headphone", "charger"], browseCategoryArt.electronics],
+  [["fashion", "cloth", "apparel", "accessor", "shoes", "sneaker", "jewel", "watch"], browseCategoryArt.boutiques],
+  [["sport", "fitness", "gym", "outdoor"], browseCategoryArt.boutiques],
+  [["toy", "kids", "game", "puzzle"], browseCategoryArt.gifts],
+  [["stationery", "book", "pen", "notebook", "pet", "home", "kitchen", "household", "cleaning"], browseCategoryArt.grocery],
+  [["plant", "flower", "bouquet", "rose"], browseCategoryArt.bouquets],
+  [["occasion", "anniversary", "wedding", "celebration"], browseCategoryArt.occasions],
+  [["gift", "present", "souvenir"], browseCategoryArt.gifts],
+  [["organic", "bio", "natural", "farm"], browseCategoryArt.organic],
+  [["pharmacy", "medicine", "prescription", "otc", "medical", "health"], browseCategoryArt.pharmacy],
+  [["fruit", "vegetable", "produce", "greens"], browseCategoryArt.vegetables],
+  [["meat", "poultry counter", "sausage", "deli"], browseCategoryArt.meat],
+  [["seafood", "fish", "shrimp"], browseCategoryArt.seafood],
+  [["dairy", "milk", "cheese", "yogurt", "butter"], browseCategoryArt.dairy],
+  [["beverage", "juice", "water", "soda", "drink"], browseCategoryArt.beverages],
+  [["snack", "chip", "cracker", "nut"], browseCategoryArt.snacks],
+  [["sweet", "chocolate", "candy", "cookie"], browseCategoryArt.sweets],
+  [["bakery", "bread", "lavash", "croissant"], browseCategoryArt.bakery],
+  [["grocery", "groceries", "supermarket", "market", "all"], browseCategoryArt.grocery],
 ];
 
-function menuCategoryImageFor(name: string): number | null {
-  const normalized = normalizeMerchantCategory(name);
-  for (const [keys, asset] of menuCategoryArtRules) {
-    if (keys.some((key) => normalized.includes(key))) return asset;
+/** Icon shown when a product has no photo — matched to the product name. */
+const itemIconRules: readonly [readonly string[], keyof typeof Ionicons.glyphMap][] = [
+  [["pill", "tab", "capsule", "ibuprofen", "paracetamol", "aspirin", "mg"], "medkit-outline"],
+  [["syrup", "drop", "spray", "balm", "cream", "ointment"], "flask-outline"],
+  [["vitamin", "supplement", "omega", "zinc", "magnesium"], "nutrition-outline"],
+  [["shampoo", "conditioner", "hair"], "sparkles-outline"],
+  [["serum", "lotion", "skincare", "moistur", "spf", "sunscreen"], "water-outline"],
+  [["lipstick", "mascara", "makeup", "foundation", "palette"], "color-palette-outline"],
+  [["perfume", "fragrance", "eau"], "rose-outline"],
+  [["phone", "smartphone", "iphone", "galaxy", "gb", "tb"], "phone-portrait-outline"],
+  [["laptop", "macbook", "computer", "notebook"], "laptop-outline"],
+  [["headphone", "earbud", "speaker", "audio"], "headset-outline"],
+  [["charger", "cable", "power bank", "adapter"], "battery-charging-outline"],
+  [["watch", "band"], "watch-outline"],
+  [["milk", "dairy", "cheese", "yogurt", "butter"], "cafe-outline"],
+  [["bread", "bakery", "croissant", "lavash"], "pizza-outline"],
+  [["meat", "chicken", "beef", "pork", "sausage"], "restaurant-outline"],
+  [["fish", "seafood", "shrimp", "salmon"], "fish-outline"],
+  [["vegetable", "fruit", "tomato", "apple", "banana", "potato", "onion"], "leaf-outline"],
+  [["water", "juice", "drink", "cola", "coffee", "tea"], "beer-outline"],
+  [["chocolate", "sweet", "candy", "cookie", "cake"], "ice-cream-outline"],
+  [["soap", "detergent", "clean", "paper", "tissue"], "water-outline"],
+  [["baby", "diaper", "wipes"], "happy-outline"],
+  [["toy", "gift", "bouquet", "flower"], "gift-outline"],
+  [["book", "pen", "notebook", "stationery"], "book-outline"],
+  [["shirt", "jacket", "jeans", "dress", "shoe", "sneaker"], "shirt-outline"],
+  [["ring", "necklace", "earring", "jewel"], "diamond-outline"],
+  [["ball", "fitness", "yoga", "dumbbell", "bike"], "barbell-outline"],
+];
+
+function itemIcon(item: { name: string; description?: string }): keyof typeof Ionicons.glyphMap {
+  const haystack = `${item.name} ${item.description ?? ""}`.toLocaleLowerCase();
+  for (const [keys, icon] of itemIconRules) {
+    if (keys.some((key) => haystack.includes(key))) return icon;
   }
-  return null;
+  return "cube-outline";
 }
 
 const browseCategories: readonly {
@@ -208,25 +299,7 @@ const browseCategories: readonly {
   { id: "grocery", category: "grocery" },
 ];
 
-function artworkForCategory(name: string): FoodArtworkCategory | null {
-  const normalized = normalizeMerchantCategory(name);
-  if (normalized === "all") return null;
-  if (normalized.includes("dairy")) return "dairy";
-  if (normalized.includes("vegetable") || normalized.includes("fruit")) return "produce";
-  if (normalized.includes("meat") || normalized.includes("poultry")) return "meat";
-  if (normalized.includes("bakery")) return "bakery";
-  if (normalized.includes("beverage") || normalized === "drinks") return "bar";
-  if (normalized.includes("household")) return "household";
-  if (normalized.includes("pizza")) return "pizza";
-  if (normalized.includes("burger")) return "burger";
-  if (normalized.includes("sandwich")) return "sandwich";
-  if (normalized.includes("salad")) return "salad";
-  if (normalized.includes("soup")) return "soup";
-  if (normalized.includes("dessert")) return "dessert";
-  if (normalized.includes("pharmacy") || normalized.includes("medicine")) return "pharmacy";
-  if (normalized.includes("beauty") || normalized.includes("skincare")) return "beauty";
-  return "retail";
-}
+
 
 const formatAmd = (amount: number) =>
   `${new Intl.NumberFormat("hy-AM").format(amount)} ֏`;
@@ -251,13 +324,19 @@ export default function FoodScreen() {
     assistantResult: routeAssistantResult,
     hub: routeHub,
     merchantId: routeMerchantId,
+    store: routeStoreId,
+    subcategory: routeSubcategory,
   } = useLocalSearchParams<{
     category?: string;
     retailCategory?: string;
     assistantResult?: string;
     hub?: string;
     merchantId?: string;
+    store?: string;
+    subcategory?: string;
   }>();
+  // Retail store deep-link (from the Shops list) opens that store's own menu.
+  const storeParamId = routeStoreId ?? routeMerchantId;
   const retailCategory = isRetailCategory(routeRetailCategory)
     ? routeRetailCategory
     : undefined;
@@ -273,15 +352,13 @@ export default function FoodScreen() {
     () =>
       retailCategory
         ? [retailCategory]
-        : hub === "shop"
-          ? ["shop"]
-          : hub === "retail"
-            ? ["pharmacy", "beauty"]
-            : hub === "market"
-              ? ["shop", "pharmacy", "beauty"]
-              : [],
+        : hub === "shop" || hub === "retail" || hub === "market"
+          ? (SHOP_VERTICALS.map((vertical) => vertical.id as RetailCategory) as RetailCategory[])
+          : [],
     [hub, retailCategory],
   );
+  // Retail / grocery / pharmacy catalogs render as a 2-column product grid.
+  const catalogGrid = retailCategories.length > 0;
   // Auto GPS origin keeps the delivery header truthful while the store resolves.
   const { origin: liveOrigin, label: liveOriginLabel, isResolved: liveOriginResolved } = useLiveOrigin();
   const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
@@ -325,7 +402,6 @@ export default function FoodScreen() {
     useState<FoodDataSource>("network");
   const [restaurant, setRestaurant] = useState<FoodRestaurant | null>(null);
   const [menu, setMenu] = useState<FoodMenuItem[]>([]);
-  const [activeMenuCategory, setActiveMenuCategory] = useState("All");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [detailItem, setDetailItem] = useState<FoodMenuItem | null>(null);
   const pendingFoodAddRef = useRef<{
@@ -571,7 +647,8 @@ export default function FoodScreen() {
     return restaurants.filter((item) => {
       if (filter !== "all" && item.region !== filter) return false;
       if (retailCategories.length) {
-        if (!item.retailCategory || !retailCategories.includes(item.retailCategory)) {
+        const itemCategory = item.retailCategory as RetailCategory | undefined;
+        if (!itemCategory || !retailCategories.includes(itemCategory)) {
           return false;
         }
       } else if (categoryFilter !== "all") {
@@ -597,53 +674,99 @@ export default function FoodScreen() {
   ]);
   const menuCategories = useMemo(() => {
     const activeRetail = restaurant?.retailCategory ?? retailCategories[0];
+    const verticalSections = activeRetail
+      ? (SHOP_VERTICALS.find((vertical) => vertical.id === activeRetail)?.subcategories ?? [])
+          .map((sub) => sub.label)
+      : [];
     const standard = activeRetail
-      ? retailCatalogCategories[
-          activeRetail === "shop"
-            ? "SHOP"
-            : activeRetail === "pharmacy"
-              ? "PHARMACY"
-              : "BEAUTY"
+      ? [
+          ...verticalSections,
+          ...(retailCatalogCategories[
+            (activeRetail === "shop"
+              ? "SHOP"
+              : activeRetail === "pharmacy"
+                ? "PHARMACY"
+                : "BEAUTY") as keyof typeof retailCatalogCategories
+          ] ?? []),
         ]
       : restaurant?.category === "grocery"
         ? merchantCatalogCategories.grocery
         : merchantCatalogCategories.restaurant;
-    const present = new Set(
-      menu
-        .map((item) => item.sectionName?.trim())
-        .filter((name): name is string => Boolean(name)),
-    );
-    const matched = standard.filter((category) =>
-      [...present].some(
-        (name) =>
-          normalizeMerchantCategory(name) === normalizeMerchantCategory(category),
-      ),
-    );
-    const custom = [...present].filter(
-      (name) =>
-        !standard.some(
-          (category) =>
-            normalizeMerchantCategory(name) === normalizeMerchantCategory(category),
-        ),
-    );
-    return ["All", ...matched, ...custom];
+    // Deduplicate labels: dedupe across (vertical sections ∪ catalog) so every
+    // pill is 100% unique, and never let a custom section collide with one.
+    const seenKeys = new Set<string>();
+    const push = (label: string) => {
+      const key = normalizeMerchantCategory(label);
+      if (!key || seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    };
+    const ordered: string[] = [];
+    standard.forEach((label) => {
+      if (push(label)) ordered.push(label);
+    });
+    const present = [...new Set(menu.map((item) => item.sectionName?.trim()).filter(Boolean))] as string[];
+    present.forEach((label) => {
+      if (push(label)) ordered.push(label);
+    });
+    return ["All", ...ordered];
   }, [menu, restaurant?.category, restaurant?.retailCategory, retailCategories]);
-  const visibleMenu = useMemo(
-    () =>
-      activeMenuCategory === "All"
-        ? menu
-        : menu.filter(
-            (item) =>
-              normalizeMerchantCategory(item.sectionName ?? "Other") ===
-              normalizeMerchantCategory(activeMenuCategory),
-          ),
-    [activeMenuCategory, menu],
+  const activeRouteSubcategory = useMemo(() => {
+    const raw = routeSubcategory ?? null;
+    if (!raw || Array.isArray(raw)) return null;
+    const decoded = String(raw).trim();
+    if (!decoded) return null;
+    const match = menuCategories.find(
+      (category) =>
+        normalizeMerchantCategory(category) === normalizeMerchantCategory(decoded),
+    );
+    return match ?? null;
+  }, [menuCategories, routeSubcategory]);
+  const [menuCategoryOverride, setMenuCategoryOverride] = useState<{
+    restaurantId: string | null;
+    category: string;
+  } | null>(null);
+  // A subcategory pill from the Shops list pre-selects its matching menu section.
+  // A manual pill tap is remembered per merchant through `menuCategoryOverride`,
+  // so it is never overridden mid-session.
+  const activeMenuCategory =
+    menuCategoryOverride && menuCategoryOverride.restaurantId === (restaurant?.id ?? null)
+      ? menuCategoryOverride.category
+      : activeRouteSubcategory ?? "All";
+  const selectMenuCategory = useCallback(
+    (category: string) => setMenuCategoryOverride({ restaurantId: restaurant?.id ?? null, category }),
+    [restaurant?.id],
   );
+  const visibleMenu = useMemo(() => {
+    if (activeMenuCategory === "All") return menu;
+    const exact = menu.filter(
+      (item) =>
+        normalizeMerchantCategory(item.sectionName ?? "Other") ===
+        normalizeMerchantCategory(activeMenuCategory),
+    );
+    // A stale/normalised pill selection must never blank the catalogue.
+    return exact.length > 0 ? exact : menu;
+  }, [activeMenuCategory, menu]);
   const subtotal = cart.reduce((sum, line) => {
     const addonsTotal = line.addons.reduce((value, addon) => value + addon.priceAmd, 0);
     return sum + (line.item.priceAmd + addonsTotal) * line.quantity;
   }, 0);
   const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
+  const [cartBump] = useState(() => new Animated.Value(1));
+  const cartCountRef = useRef(cartCount);
+  useEffect(() => {
+    if (cartCount === cartCountRef.current) return;
+    cartCountRef.current = cartCount;
+    if (cartCount === 0) return;
+    cartBump.stopAnimation();
+    cartBump.setValue(0.97);
+    Animated.timing(cartBump, {
+      toValue: 1,
+      duration: 160,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  }, [cartBump, cartCount]);
   const orderLines = useMemo(
     () =>
       cart.map(({ menuItemId, quantity, selectedAddons }) => ({
@@ -792,7 +915,7 @@ export default function FoodScreen() {
         return;
       }
       setMenu(nextMenu.items);
-      setActiveMenuCategory("All");
+      setMenuCategoryOverride(null);
       setFoodDataSource(nextMenu.source);
       const draft = await findDraftBasket(selected.id).catch(() => null);
       draftRestorePending.current = false;
@@ -814,16 +937,16 @@ export default function FoodScreen() {
 
   useEffect(() => {
     if (
-      !routeMerchantId ||
-      consumedMerchantParam.current === routeMerchantId ||
+      !storeParamId ||
+      consumedMerchantParam.current === storeParamId ||
       loading ||
       restaurant
     ) {
       return;
     }
-    const target = restaurants.find((item) => item.id === routeMerchantId);
+    const target = restaurants.find((item) => item.id === storeParamId);
     if (!target) return;
-    consumedMerchantParam.current = routeMerchantId;
+    consumedMerchantParam.current = storeParamId;
     let active = true;
     void Promise.resolve().then(() => {
       if (active) return openRestaurant(target);
@@ -831,7 +954,7 @@ export default function FoodScreen() {
     return () => {
       active = false;
     };
-  }, [loading, openRestaurant, restaurant, restaurants, routeMerchantId]);
+  }, [loading, openRestaurant, restaurant, restaurants, storeParamId]);
 
   const toggleOption = (
     item: FoodMenuItem,
@@ -1063,7 +1186,7 @@ export default function FoodScreen() {
     setConfigurations({});
     setCheckoutQuote(null);
     setFoodDataSource(menuResult.source);
-    setActiveMenuCategory("All");
+    setMenuCategoryOverride(null);
     setConfirmedDeliveryPinKey(null);
     setCashPaymentConfirmed(false);
     setStage("cart");
@@ -1409,159 +1532,239 @@ export default function FoodScreen() {
         </>
       ) : stage === "menu" ? (
         <>
+          <View style={styles.storeHero}>
+            {restaurant?.photoUrl ? (
+              <FoodPhoto uri={restaurant.photoUrl} style={styles.storeHeroImage} />
+            ) : (
+              <View style={styles.storeHeroFallback}>
+                <Ionicons name="storefront-outline" size={34} color={tokens.colors.blue} />
+              </View>
+            )}
+            <View style={styles.storeHeroBody}>
+              <Text numberOfLines={2} style={styles.storeHeroTitle}>
+                {restaurant?.name ?? title}
+              </Text>
+              <Text numberOfLines={1} style={styles.storeHeroMeta}>
+                {[
+                  restaurant?.rating ? `${restaurant.rating.toFixed(1)} ★` : null,
+                  restaurant?.deliveryMinutes
+                    ? `${restaurant.deliveryMinutes} min`
+                    : null,
+                  restaurant?.town ?? null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+            </View>
+          </View>
           {menuCategories.length > 1 ? (
-            <ScrollView
-              horizontal
-              contentContainerStyle={styles.menuCategoryRow}
-              showsHorizontalScrollIndicator={false}
-            >
-              {menuCategories.map((category) => {
-                const active = activeMenuCategory === category;
-                const categoryArtwork = artworkForCategory(category);
-                return (
-                  <TouchableOpacity
-                    key={category}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => {
-                      selectionHaptic();
-                      setActiveMenuCategory(category);
-                    }}
-                    style={[styles.menuCategoryChip, active && styles.menuCategoryChipActive]}
-                  >
-                    {menuCategoryImageFor(category) ? (
-                      <Image
-                        accessible={false}
-                        source={menuCategoryImageFor(category) ?? undefined}
-                        resizeMode="contain"
-                        style={styles.menuCategoryArtwork}
-                      />
-                    ) : categoryArtwork ? (
-                      <FoodCategoryArtwork
-                        category={categoryArtwork}
-                        transparent
-                        style={styles.menuCategoryArtwork}
-                      />
-                    ) : (
-                      <View style={styles.menuCategoryArtworkPlaceholder}>
-                        <Ionicons name="apps-outline" size={23} color={tokens.colors.blue} />
-                      </View>
-                    )}
-                    <Text
-                      numberOfLines={2}
-                      style={[styles.menuCategoryText, active && styles.menuCategoryTextActive]}
+            <View style={styles.storePillsWrap}>
+              <ScrollView
+                horizontal
+                contentContainerStyle={styles.storePillsContent}
+                showsHorizontalScrollIndicator={false}
+              >
+                {menuCategories.map((category) => {
+                  const active = activeMenuCategory === category;
+                  return (
+                    <TapScale
+                      key={category}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => {
+                        selectionHaptic();
+                        selectMenuCategory(category);
+                      }}
+                      style={[styles.storePill, active && styles.storePillActive]}
                     >
-                      {category}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.storePillText, active && styles.storePillTextActive]}
+                      >
+                        {category}
+                      </Text>
+                    </TapScale>
+                  );
+                })}
+              </ScrollView>
+            </View>
           ) : null}
           <ScrollView
             automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-            contentContainerStyle={styles.menuList}
+            contentContainerStyle={[styles.menuList, catalogGrid && styles.menuGridList]}
             keyboardShouldPersistTaps="handled"
           >
-            {visibleMenu.map((item) => (
-              <View key={item.id} style={styles.menuCard}>
-                <TouchableOpacity
+            {visibleMenu.map((item) => {
+              const matchingLines = cart.filter((line) => line.item.id === item.id);
+              const totalQty = matchingLines.reduce((sum, line) => sum + line.quantity, 0);
+              const lineKey = matchingLines[0]?.key;
+              const stepper = totalQty > 0 && lineKey ? (
+                <View style={[styles.stepper, catalogGrid && styles.stepperCompact]}>
+                  <TapScale
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove one"
+                    onPress={() => changeQuantity(lineKey, -1)}
+                    style={styles.stepperButton}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="remove" size={16} color={tokens.colors.blue} />
+                  </TapScale>
+                  <Text style={styles.stepperValue}>{totalQty}</Text>
+                  <TapScale
+                    accessibilityRole="button"
+                    accessibilityLabel={t("food.addToCart")}
+                    onPress={() => changeQuantity(lineKey, 1)}
+                    style={styles.stepperButton}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="add" size={16} color={tokens.colors.blue} />
+                  </TapScale>
+                </View>
+              ) : (
+                <TapScale
                   accessibilityRole="button"
-                  activeOpacity={0.92}
-                  onPress={() => setDetailItem(item)}
-                  style={styles.menuTopRow}
+                  accessibilityLabel={t("food.addToCart")}
+                  onPress={() => handleAddItemPress(item)}
+                  style={[styles.addCompact, !catalogGrid && styles.addCompactWide]}
                 >
-                  <View style={styles.menuInfo}>
-                    <View style={styles.menuHeading}>
-                      <View style={styles.flex}>
-                        <Text style={styles.menuName}>{item.name}</Text>
-                        <Text style={styles.menuDescription}>{item.description}</Text>
+                  <Ionicons name="add" size={18} color={tokens.colors.onPrimary} />
+                </TapScale>
+              );
+
+              if (catalogGrid) {
+                return (
+                  <View key={item.id} style={[styles.menuCard, styles.menuGridCard]}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      activeOpacity={0.92}
+                      onPress={() => setDetailItem(item)}
+                      style={styles.gridTopRow}
+                    >
+                      <FoodPhoto
+                        uri={item.photoUrl}
+                        asset={item.photoAsset}
+                        style={styles.gridImage}
+                        fallbackIcon={itemIcon(item)}
+                        iconSize={26}
+                      />
+                      <View style={styles.gridBody}>
+                        <Text numberOfLines={2} style={styles.menuName}>{item.name}</Text>
+                        {item.unitLabel ? (
+                          <Text numberOfLines={1} style={styles.unitLabel}>{item.unitLabel}</Text>
+                        ) : null}
+                        <View style={styles.gridPriceRow}>
+                          <Text style={styles.gridPrice}>{formatAmd(item.priceAmd)}</Text>
+                          {stepper}
+                        </View>
                       </View>
-                      <Text style={styles.price}>{formatAmd(item.priceAmd)}</Text>
-                    </View>
-                  </View>
-                  {item.photoUrl || item.photoAsset ? (
-                    <FoodPhoto
-                      uri={item.photoUrl}
-                      asset={item.photoAsset}
-                      style={styles.menuImage}
-                    />
-                  ) : (
-                    <View style={styles.menuImageFallback}>
-                      <Ionicons name="fast-food-outline" size={25} color={tokens.colors.blue} />
-                    </View>
-                  )}
-                </TouchableOpacity>
-                {item.optionGroups.map((group) => (
-                  <View key={group.id} style={styles.optionGroup}>
-                    <Text style={styles.optionTitle}>{group.label}</Text>
-                    <View style={styles.optionList}>
-                      {group.options.map((option) => {
-                        const selected = (configurations[item.id]?.[group.id] ?? []).includes(option.id);
-                        return (
-                          <TouchableOpacity
-                            key={option.id}
-                            accessibilityRole="checkbox"
-                            accessibilityState={{ checked: selected }}
-                            onPress={() => toggleOption(item, group.id, option.id, group.maxSelections)}
-                            style={[styles.option, selected && styles.optionSelected]}
-                          >
-                            <Text style={[styles.optionText, selected && styles.optionTextSelected]}>
-                              {option.label}{option.priceAmd ? ` +${formatAmd(option.priceAmd)}` : ""}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </View>
-                ))}
-                {(() => {
-                  const matchingLines = cart.filter((line) => line.item.id === item.id);
-                  const totalQty = matchingLines.reduce((sum, line) => sum + line.quantity, 0);
-                  if (totalQty > 0) {
-                    const firstLineKey = matchingLines[0].key;
-                    return (
-                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12, backgroundColor: tokens.colors.soft, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 }}>
-                        <TouchableOpacity
-                          accessibilityRole="button"
-                          onPress={() => changeQuantity(firstLineKey, -1)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <Ionicons name="remove-circle-outline" size={24} color={tokens.colors.blue} />
-                        </TouchableOpacity>
-                        <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.colors.text }}>
-                          {totalQty}
-                        </Text>
-                        <TouchableOpacity
-                          accessibilityRole="button"
-                          onPress={() => changeQuantity(firstLineKey, 1)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        >
-                          <Ionicons name="add-circle" size={24} color={tokens.colors.blue} />
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  }
-                  return (
-                    <TouchableOpacity accessibilityRole="button" onPress={() => handleAddItemPress(item)} style={styles.addButton}>
-                      <Text style={styles.addText}>{t("food.addToCart")}</Text>
-                      <Ionicons name="add" size={18} color={tokens.colors.onPrimary} />
                     </TouchableOpacity>
-                  );
-                })()}
+                    {item.optionGroups.map((group) => (
+                      <View key={group.id} style={styles.optionGroup}>
+                        <Text style={styles.optionTitle}>{group.label}</Text>
+                        <View style={styles.optionList}>
+                          {group.options.map((option) => {
+                            const selected = (configurations[item.id]?.[group.id] ?? []).includes(option.id);
+                            return (
+                              <TouchableOpacity
+                                key={option.id}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked: selected }}
+                                onPress={() => toggleOption(item, group.id, option.id, group.maxSelections)}
+                                style={[styles.option, selected && styles.optionSelected]}
+                              >
+                                <Text style={[styles.optionText, selected && styles.optionTextSelected]}>
+                                  {option.label}{option.priceAmd ? ` +${formatAmd(option.priceAmd)}` : ""}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                );
+              }
+
+              return (
+                <View key={item.id} style={styles.menuCard}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    activeOpacity={0.92}
+                    onPress={() => setDetailItem(item)}
+                    style={styles.menuTopRow}
+                  >
+                      <FoodPhoto
+                        uri={item.photoUrl}
+                        asset={item.photoAsset}
+                        style={styles.menuImage}
+                        fallbackIcon={itemIcon(item)}
+                        iconSize={25}
+                      />
+                    <View style={styles.menuInfo}>
+                      <View style={styles.menuHeading}>
+                        <View style={styles.flex}>
+                          <Text numberOfLines={2} style={styles.menuName}>{item.name}</Text>
+                          {item.unitLabel ? (
+                            <Text numberOfLines={1} style={styles.unitLabel}>{item.unitLabel}</Text>
+                          ) : null}
+                          <Text numberOfLines={2} style={styles.menuDescription}>{item.description}</Text>
+                        </View>
+                        <Text style={styles.price}>{formatAmd(item.priceAmd)}</Text>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                  {item.optionGroups.map((group) => (
+                    <View key={group.id} style={styles.optionGroup}>
+                      <Text style={styles.optionTitle}>{group.label}</Text>
+                      <View style={styles.optionList}>
+                        {group.options.map((option) => {
+                          const selected = (configurations[item.id]?.[group.id] ?? []).includes(option.id);
+                          return (
+                            <TouchableOpacity
+                              key={option.id}
+                              accessibilityRole="checkbox"
+                              accessibilityState={{ checked: selected }}
+                              onPress={() => toggleOption(item, group.id, option.id, group.maxSelections)}
+                              style={[styles.option, selected && styles.optionSelected]}
+                            >
+                              <Text style={[styles.optionText, selected && styles.optionTextSelected]}>
+                                {option.label}{option.priceAmd ? ` +${formatAmd(option.priceAmd)}` : ""}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ))}
+                  <View style={styles.menuActions}>{stepper}</View>
+                </View>
+              );
+            })}
+            {visibleMenu.length === 0 && menu.length > 0 ? (
+              <View style={styles.menuEmptyFilter}>
+                <Text style={styles.muted}>Nothing in this section yet.</Text>
+                <TapScale
+                  accessibilityRole="button"
+                  onPress={() => selectMenuCategory("All")}
+                  style={styles.addCompact}
+                >
+                  <Text style={styles.resetFilterText}>Show all</Text>
+                </TapScale>
               </View>
-            ))}
+            ) : null}
             {!menu.length ? <Text style={styles.muted}>{t("food.menuEmpty")}</Text> : null}
           </ScrollView>
           {cartCount > 0 ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={() => setStage("cart")}
-              style={styles.cartBar}
-            >
-              <Text style={styles.cartBarText}>{t("food.viewCart")} · {cartCount}</Text>
-              <Text style={styles.cartBarText}>{formatAmd(subtotal)}</Text>
-            </TouchableOpacity>
+            <Animated.View style={{ transform: [{ scale: cartBump }] }}>
+              <TapScale
+                accessibilityRole="button"
+                onPress={() => setStage("cart")}
+                style={styles.cartBar}
+              >
+                <Text style={styles.cartBarText}>{t("food.viewCart")} · {cartCount}</Text>
+                <Text style={styles.cartBarText}>{formatAmd(subtotal)}</Text>
+              </TapScale>
+            </Animated.View>
           ) : null}
         </>
       ) : stage === "cart" ? (
@@ -1884,14 +2087,19 @@ function FoodPhoto({
   uri,
   asset,
   style,
+  fallbackIcon = "restaurant-outline",
+  iconSize = 30,
 }: {
   uri?: string;
   asset?: number;
   style: ViewStyle;
+  fallbackIcon?: keyof typeof Ionicons.glyphMap;
+  iconSize?: number;
 }) {
   const tokens = useTokens();
   const iconColor = tokens.darkMode ? tokens.colors.primaryLight : tokens.colors.primary;
   const [unavailable, setUnavailable] = useState(false);
+  const hasImage = Boolean(asset) || Boolean(uri?.trim());
   return (
     <View
       style={[
@@ -1899,8 +2107,8 @@ function FoodPhoto({
         { alignItems: "center", justifyContent: "center", overflow: "hidden" },
       ]}
     >
-      {unavailable || (!uri?.trim() && !asset) ? (
-        <Ionicons name="restaurant-outline" size={34} color={iconColor} />
+      {unavailable || !hasImage ? (
+        <Ionicons name={fallbackIcon} size={iconSize} color={iconColor} />
       ) : (
         <Image
           accessible={false}
@@ -2224,6 +2432,67 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontWeight: "600",
   },
   menuCategoryTextActive: { color: tokens.colors.onPrimary },
+  menuGridList: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: tokens.spacing.sm,
+    alignItems: "stretch",
+  },
+  menuGridCard: {
+    width: "48%",
+    flexGrow: 1,
+    flexBasis: 0,
+    maxWidth: "49%",
+    gap: tokens.spacing.sm,
+    padding: 0,
+    overflow: "hidden",
+  },
+  gridTopRow: { flexDirection: "column", alignItems: "stretch", gap: tokens.spacing.sm },
+  gridImage: {
+    width: "100%",
+    aspectRatio: 1.15,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.soft,
+    marginTop: tokens.spacing.sm,
+  },
+  gridImageFallback: {
+    width: "100%",
+    aspectRatio: 1.15,
+    borderRadius: tokens.radii.card,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: tokens.colors.blueSoft,
+    marginTop: tokens.spacing.sm,
+  },
+  gridBody: { gap: 2 },
+  gridPriceRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacing.xs,
+    marginTop: 2,
+  },
+  gridPrice: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  unitLabel: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+  },
+  menuEmptyFilter: {
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.lg,
+  },
+  resetFilterText: {
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+  },
   menuCard: {
     gap: tokens.spacing.md,
     padding: tokens.spacing.md,
@@ -2233,6 +2502,126 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
     ...tokens.shadows.floating,
+  },
+  storeHero: {
+    marginHorizontal: tokens.spacing.md,
+    marginTop: tokens.spacing.sm,
+    borderRadius: tokens.radii.card,
+    borderCurve: "continuous",
+    overflow: "hidden",
+    backgroundColor: tokens.colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+  },
+  storeHeroImage: {
+    width: "100%",
+    height: 132,
+    backgroundColor: tokens.colors.soft,
+  },
+  storeHeroFallback: {
+    width: "100%",
+    height: 132,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: tokens.colors.blueSoft,
+  },
+  storeHeroBody: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    gap: 2,
+  },
+  storeHeroTitle: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.screenTitle.fontSize,
+    fontWeight: "700",
+  },
+  storeHeroMeta: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
+  },
+  storePillsWrap: {
+    marginTop: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    backgroundColor: tokens.colors.background,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: tokens.colors.border,
+  },
+  storePillsContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+  },
+  storePill: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs + 2,
+    borderRadius: tokens.radii.pill ?? 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+  },
+  storePillActive: {
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blueSoft,
+  },
+  storePillText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+  },
+  storePillTextActive: {
+    color: tokens.colors.blue,
+  },
+  stepper: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.xs,
+    paddingVertical: 2,
+    borderRadius: tokens.radii.pill ?? 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.surface,
+  },
+  stepperCompact: {
+    gap: 2,
+    paddingHorizontal: 2,
+  },
+  stepperButton: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 14,
+  },
+  stepperValue: {
+    minWidth: 16,
+    textAlign: "center",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  addCompact: {
+    minWidth: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
+    backgroundColor: tokens.colors.blue,
+  },
+  addCompactWide: {
+    minWidth: 64,
+    height: 40,
+    borderRadius: tokens.radii.button,
+  },
+  menuActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: tokens.spacing.sm,
   },
   menuTopRow: {
     flexDirection: "row",
