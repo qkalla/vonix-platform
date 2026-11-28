@@ -22,6 +22,8 @@ import {
   selectBooking,
   selectService,
   selectTripHistory,
+  selectOrigin,
+  selectDestination,
 } from "@/store/vonixSlices";
 import type { RequestStatus, ServiceType } from "@/type";
 import { useLanguage } from "@/services/language";
@@ -38,7 +40,6 @@ import {
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
-import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 import type { CustomerOrderSummary } from "@/services/vonixApi";
 
 const serviceKey: Record<ServiceType, string> = {
@@ -87,8 +88,9 @@ export default function Activity() {
   const booking = useSelector(selectBooking);
   const service = useSelector(selectService);
   const history = useSelector(selectTripHistory);
+  const origin = useSelector(selectOrigin);
+  const destination = useSelector(selectDestination);
   const [serverHistory, setServerHistory] = useState<UnifiedHistoryEntry[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<"active" | "past">("active");
   const router = useRouter();
@@ -97,14 +99,14 @@ export default function Activity() {
 
   const activeOrder: CustomerOrderSummary | null = isActive
     ? {
-        id: booking.requestId,
+        id: booking.requestId!,
         orderNumber: null,
         type: service,
-        status: booking.requestStatus,
-        pickupLabel: booking.origin?.description ?? "",
-        dropoffLabel: booking.destination?.description ?? "",
-        pickupLocation: booking.origin?.location,
-        dropoffLocation: booking.destination?.location,
+        status: booking.requestStatus!,
+        pickupLabel: origin?.description ?? "",
+        dropoffLabel: destination?.description ?? "",
+        pickupLocation: origin?.location ?? null,
+        dropoffLocation: destination?.location ?? null,
         fareAmd: 0,
         createdAt: null,
         driverName: booking.driver?.name ?? null,
@@ -123,7 +125,6 @@ export default function Activity() {
       void Promise.resolve()
         .then(() => {
           if (cancelled) return;
-          setHistoryLoading(true);
           setRefreshing(true);
           return Promise.all([
             fetchServerTripHistory()
@@ -146,7 +147,6 @@ export default function Activity() {
         })
         .finally(() => {
           if (!cancelled) {
-            setHistoryLoading(false);
             setRefreshing(false);
           }
         });
@@ -181,10 +181,6 @@ export default function Activity() {
   }, [serverHistory, history]);
 
   const pastHistory = useMemo(() => displayHistory.slice(0, 20), [displayHistory]);
-
-  const historyNeedsLoading =
-    displayHistory.length === 0 &&
-    (historyLoading || connectionState !== "online");
 
   const entryServiceLabel = (entry: UnifiedHistoryEntry): string => {
     if (entry.kind === "store") {
@@ -337,7 +333,7 @@ export default function Activity() {
                 </TouchableOpacity>
               </Link>
             )}
-            {isActive && !activeOrder ? (
+            {isActive && !activeOrder && (
               <View style={styles.emptyActive}>
                 <View style={styles.emptyIcon}>
                   <Ionicons name="navigate-outline" size={23} color={tokens.colors.blue} />

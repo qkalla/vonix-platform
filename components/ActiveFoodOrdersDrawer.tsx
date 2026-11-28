@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Image, Modal, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
-import { useAppTheme } from "@/services/theme";
+
 import { useConnectivity } from "@/services/connectivity";
 import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 import { OrderTrackingCard } from "@/components/OrderTrackingCard";
@@ -57,11 +57,10 @@ const formatAmd = (amount: number) =>
 export function ActiveFoodOrdersDrawer({
   mode = "store",
 }: {
-  mode?: "store" | "personal";
+  mode?: "store" | "personal" | "account";
 }) {
   const dispatch = useDispatch();
   const { t } = useLanguage();
-  const { darkMode } = useAppTheme();
   const { state: connectionState, retry } = useConnectivity();
   const tokens = useTokens();
   const styles = createStyles(tokens);
@@ -489,34 +488,7 @@ export function ActiveFoodOrdersDrawer({
 
   return (
     <>
-      {mode === "store" ? (
-        <TouchableOpacity
-          accessibilityLabel={t("food.orders")}
-          accessibilityRole="button"
-          onPress={() => {
-            setHistoryExpanded(false);
-            setVisible(true);
-            void refresh().then((loaded) => {
-              const firstActive = loaded?.find(
-                (order) =>
-                  activeStatuses.has(order.status) &&
-                  !isStandaloneServiceOrder(order),
-              );
-              setSelectedOrderId(firstActive?.id ?? null);
-            });
-          }}
-          style={[styles.floatingButton, { bottom: insets.bottom + 20 }]}
-        >
-          <Ionicons name="receipt-outline" size={23} color={tokens.colors.onPrimary} />
-          {activeOrders.length ? (
-            <View style={styles.orderBadge}>
-              <Text style={styles.orderBadgeText}>
-                {activeOrders.length > 9 ? "9+" : activeOrders.length}
-              </Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
-      ) : (
+      {mode === "personal" || mode === "account" ? (
         <TouchableOpacity
           accessibilityRole="button"
           onPress={() => {
@@ -549,7 +521,7 @@ export function ActiveFoodOrdersDrawer({
           </View>
           <Ionicons name="chevron-forward" size={19} color={tokens.colors.muted} />
         </TouchableOpacity>
-      )}
+      ) : null}
       <Modal
         animationType="slide"
         onRequestClose={() =>
@@ -849,31 +821,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   accountOrdersCopy: { flex: 1, gap: tokens.spacing.xxs },
   accountOrdersTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   accountOrdersDescription: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
-  floatingButton: {
-    position: "absolute",
-    right: 18,
-    zIndex: 10,
-    width: 56,
-    height: 56,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.card,
-    backgroundColor: tokens.colors.blue,
-    ...tokens.shadows.floating,
-  },
-  orderBadge: {
-    position: "absolute",
-    top: -4,
-    right: -4,
-    minWidth: 20,
-    height: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-    paddingHorizontal: 4,
-    backgroundColor: tokens.colors.blue,
-  },
-  orderBadgeText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
   modalRoot: {
     flex: 1,
     flexDirection: "row",

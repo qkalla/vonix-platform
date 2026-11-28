@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
   Easing,
@@ -30,6 +30,7 @@ export function TapScale({
   accessibilityState,
   style,
   contentStyle,
+  hitSlop,
 }: {
   children: ReactNode;
   onPress?: () => void;
@@ -43,17 +44,33 @@ export function TapScale({
   accessibilityState?: { selected?: boolean; disabled?: boolean; checked?: boolean };
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
+  /** Extra touch target padding; compact `+ / -` steppers use this. */
+  hitSlop?: number | { top?: number; bottom?: number; left?: number; right?: number };
 }) {
   const [scale] = useState(() => new Animated.Value(1));
 
+  // Reuse a single animation handle so rapid presses (steppers) never queue
+  // competing timings on the JS thread.
+  const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+
   const animateTo = (toValue: number) => {
-    Animated.timing(scale, {
+    animationRef.current?.stop();
+    animationRef.current = Animated.timing(scale, {
       toValue,
       duration,
       easing: Easing.out(Easing.quad),
       useNativeDriver: true,
-    }).start();
+    });
+    animationRef.current.start();
   };
+
+  useEffect(
+    () => () => {
+      animationRef.current?.stop();
+      animationRef.current = null;
+    },
+    [],
+  );
 
   return (
     <Pressable
@@ -69,12 +86,42 @@ export function TapScale({
       }}
       onPressOut={() => animateTo(1)}
       style={style}
+      hitSlop={
+        disabled
+          ? undefined
+          : typeof hitSlop === "number"
+            ? hitSlop
+            : hitSlop ?? { top: 6, bottom: 6, left: 6, right: 6 }
+      }
     >
       <Animated.View style={[contentStyle, { transform: [{ scale }] }]}>
         {children}
       </Animated.View>
     </Pressable>
   );
+}
+
+/**
+ * Fire-and-forget scale bump on an `Animated.Value` (native driver). Used by the
+ * sticky cart bar so a quantity change reads instantly without re-layout.
+ */
+export function bumpValue(value: Animated.Value, peak = 1.04, duration = 120) {
+  value.stopAnimation(() => {
+    Animated.sequence([
+      Animated.timing(value, {
+        toValue: peak,
+        duration,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(value, {
+        toValue: 1,
+        duration,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  });
 }
 
 /** Values produced by the splash choreography, ready to spread into styles. */

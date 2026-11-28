@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Image, StyleSheet, View } from "react-native";
+import { AppText as Text } from "@/components/ui";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
@@ -67,42 +68,28 @@ export function MapPin({
           : service === "cargo"
             ? "cube"
             : "car";
+
   if (kind === "pickup" || kind === "destination") {
-    if (kind === "pickup" && service !== "cargo") {
-      return (
-        <View
-          accessible
-          accessibilityLabel="Pickup location"
-          style={styles.pin}
-        >
-          <View
-            style={[
-              styles.pickupBadge,
-              darkMode && styles.darkMarkerOutline,
-            ]}
-          >
-            <PassengerHailingIcon />
-          </View>
-          <View style={[styles.tip, styles.pickupTip]} />
-          <View style={styles.anchor} />
-        </View>
-      );
-    }
-    const source =
-      kind === "destination"
-        ? pinAssets.destination
-        : pinAssets.cargoPickup;
+    const isA = kind === "pickup";
+    const pinColor = isA ? tokens.colors.blue : "#10B981";
+    const label = isA ? "A" : "B";
+
     return (
       <View
         accessible
-        accessibilityLabel={pickup ? "Pickup location" : "Destination"}
+        accessibilityLabel={isA ? "Departure A" : "Destination B"}
         style={styles.pin}
       >
-        <Image
-          source={source}
-          resizeMode="contain"
-          style={styles.pinImage}
-        />
+        <View
+          style={[
+            styles.pickupBadge,
+            { backgroundColor: pinColor },
+            darkMode && styles.darkMarkerOutline,
+          ]}
+        >
+          <Text style={styles.letterPinText}>{label}</Text>
+        </View>
+        <View style={[styles.tip, { borderTopColor: pinColor }]} />
         <View style={styles.anchor} />
       </View>
     );
@@ -196,19 +183,26 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     elevation: 4,
   },
   pickupBadge: {
-    width: 42,
-    height: 42,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: tokens.radii.pill,
-    borderWidth: 2,
+    borderWidth: 2.5,
     borderColor: "#FFFFFF",
     backgroundColor: tokens.colors.blue,
     shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.35,
     shadowRadius: 5,
     elevation: 5,
+  },
+  letterPinText: {
+    color: "#FFFFFF",
+    fontSize: 18,
+    fontWeight: "900",
+    letterSpacing: -0.5,
+    textAlign: "center",
   },
   darkMarkerOutline: { borderColor: "#FFFFFF" },
   cargoBadge: { backgroundColor: tokens.colors.burgundy },

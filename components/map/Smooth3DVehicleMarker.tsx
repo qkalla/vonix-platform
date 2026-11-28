@@ -46,6 +46,7 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
   description,
   etaLabel,
   interpolationMs = 2000,
+  onPress,
 }: {
   coordinate: Coordinate;
   category?: SmoothMarkerCategory;
@@ -59,6 +60,7 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
   etaLabel?: string;
   interpolationMs?: number;
   deadReckoning?: boolean;
+  onPress?: () => void;
 }) {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
@@ -176,6 +178,7 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
       anchor={isVehicle ? "center" : "bottom"}
       accessibilityLabel={title}
       accessibilityHint={description}
+      onPress={onPress}
     >
       {isVehicle ? (
         <View

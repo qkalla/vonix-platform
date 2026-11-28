@@ -25,6 +25,12 @@ type CheckoutLine = FoodOrderLine & {
 };
 type HandoffMode = "leaveDoor" | "meetOutside" | "callArrival" | null;
 
+const HANDOFF_CHIPS: { key: Exclude<HandoffMode, null>; labelKey: string }[] = [
+  { key: "leaveDoor", labelKey: "food.handoff.leaveDoor" },
+  { key: "meetOutside", labelKey: "food.handoff.meetOutside" },
+  { key: "callArrival", labelKey: "food.handoff.callArrival" },
+];
+
 export function CheckoutScreen({
   restaurantName,
   lines,
@@ -234,18 +240,18 @@ export function CheckoutScreen({
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>{t("food.handoff.title")}</Text>
             <View style={styles.handoffChips}>
-              {[["leaveDoor", "food.handoff.leaveDoor"], ["meetOutside", "food.handoff.meetOutside"], ["callArrival", "food.handoff.callArrival"]] as [string, string][]}.map(([key, labelKey]) => {
+              {HANDOFF_CHIPS.map(({ key, labelKey }) => {
                 const selected = handoff === key;
                 return (
                   <TouchableOpacity
                     key={key}
                     accessibilityRole="button"
                     accessibilityState={{ checked: selected }}
-                    onPress={() => setHandoff(selected ? null : (key as HandoffMode))}
+                    onPress={() => setHandoff(selected ? null : key)}
                     style={[styles.handoffChip, selected && styles.handoffChipActive]}
                   >
                     <Ionicons
-                      name={selected ? "checkmark-circle" : "circle-outline"}
+                      name={selected ? "checkmark-circle" : "ellipse"}
                       size={18}
                       color={selected ? tokens.colors.blue : tokens.colors.textMuted}
                     />
