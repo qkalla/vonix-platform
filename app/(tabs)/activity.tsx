@@ -1,13 +1,21 @@
 import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import { Link, useFocusEffect } from "expo-router";
-import React, { useCallback, useState } from "react";
-import { ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Link, useFocusEffect, useRouter } from "expo-router";
+import React, { useCallback, useMemo, useState } from "react";
+import {
+  RefreshControl,
+  ScrollView,
+  Share,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useTokens } from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { MobilityArtwork } from "@/components/MobilityArtwork";
+import { LiveOrderTimeline } from "@/components/LiveOrderTimeline";
 import { useDispatch, useSelector } from "react-redux";
 import {
   mergeStoredTripHistory,
@@ -31,6 +39,7 @@ import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
 import { ServiceLoadingState } from "@/components/ServiceLoadingState";
+import type { CustomerOrderSummary } from "@/services/vonixApi";
 
 const serviceKey: Record<ServiceType, string> = {
   taxi: "service.start",
@@ -69,13 +78,6 @@ const storeCategoryIcon = (
   }
 };
 
-const formatAmd = (amount: number) =>
-  new Intl.NumberFormat("hy-AM", {
-    style: "currency",
-    currency: "AMD",
-    maximumFractionDigits: 0,
-  }).format(amount);
-
 export default function Activity() {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
@@ -87,8 +89,29 @@ export default function Activity() {
   const history = useSelector(selectTripHistory);
   const [serverHistory, setServerHistory] = useState<UnifiedHistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [tab, setTab] = useState<"active" | "past">("active");
+  const router = useRouter();
   const dispatch = useDispatch();
   const isActive = Boolean(booking.requestId && booking.requestStatus);
+
+  const activeOrder: CustomerOrderSummary | null = isActive
+    ? {
+        id: booking.requestId,
+        orderNumber: null,
+        type: service,
+        status: booking.requestStatus,
+        pickupLabel: booking.origin?.description ?? "",
+        dropoffLabel: booking.destination?.description ?? "",
+        pickupLocation: booking.origin?.location,
+        dropoffLocation: booking.destination?.location,
+        fareAmd: 0,
+        createdAt: null,
+        driverName: booking.driver?.name ?? null,
+        vehicleLabel: booking.driver?.vehicle ?? null,
+      }
+    : null;
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
@@ -101,6 +124,7 @@ export default function Activity() {
         .then(() => {
           if (cancelled) return;
           setHistoryLoading(true);
+          setRefreshing(true);
           return Promise.all([
             fetchServerTripHistory()
               .then((trips) => {
@@ -121,13 +145,17 @@ export default function Activity() {
           ]);
         })
         .finally(() => {
-          if (!cancelled) setHistoryLoading(false);
+          if (!cancelled) {
+            setHistoryLoading(false);
+            setRefreshing(false);
+          }
         });
       return () => {
         cancelled = true;
       };
     }, [connectionState, dispatch]),
   );
+
   const displayHistory = React.useMemo<UnifiedHistoryEntry[]>(() => {
     const merged = [...serverHistory];
     const seen = new Set(merged.map((entry) => entry.id));
@@ -151,9 +179,13 @@ export default function Activity() {
       (left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp),
     );
   }, [serverHistory, history]);
+
+  const pastHistory = useMemo(() => displayHistory.slice(0, 20), [displayHistory]);
+
   const historyNeedsLoading =
     displayHistory.length === 0 &&
     (historyLoading || connectionState !== "online");
+
   const entryServiceLabel = (entry: UnifiedHistoryEntry): string => {
     if (entry.kind === "store") {
       if (entry.merchantName) return entry.merchantName;
@@ -174,6 +206,7 @@ export default function Activity() {
     }
     return entry.service ? t(serviceKey[entry.service]) : t("activity.title");
   };
+
   const entryStatusLabel = (entry: UnifiedHistoryEntry): string => {
     if (entry.kind === "ride") {
       return entry.status === "CANCELLED"
@@ -190,6 +223,7 @@ export default function Activity() {
       return entry.status === "CANCELLED" ? t("status.cancelled") : t("status.completed");
     }
   };
+
   const shareReceipt = async (entry: UnifiedHistoryEntry) => {
     const locale =
       language === "ru"
@@ -201,7 +235,7 @@ export default function Activity() {
             : "en-US";
     const message = [
       t("activity.receiptTitle"),
-      `${entryServiceLabel(entry)} · ${formatAmd(entry.fareAmd)}`,
+      `${entryServiceLabel(entry)}`,
       `${t("booking.pickup")}: ${entry.originLabel}`,
       `${t("booking.dropoff")}: ${entry.destinationLabel}`,
       `${t("activity.receiptDate")}: ${new Date(entry.timestamp).toLocaleString(locale)}`,
@@ -216,150 +250,208 @@ export default function Activity() {
     }
   };
 
+  const handleReorder = (entry: UnifiedHistoryEntry) => {
+    selectionHaptic();
+    if (entry.kind === "store" && entry.merchantName) {
+      router.push(`/services/food?store=${encodeURIComponent(entry.merchantName)}` as never);
+    } else {
+      router.push("/" as never);
+    }
+  };
+
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader
-        title={t("activity.title")}
-      />
-      <ScrollView contentContainerStyle={styles.content}>
-        {isActive ? (
-          <Link href="/map" asChild>
-            <TouchableOpacity style={styles.activeCard}>
-              <View style={styles.activeHeading}>
-                <View style={styles.serviceIcon}>
-                  <MobilityArtwork type={service} size={32} />
-                </View>
-                <View style={styles.activeTitleGroup}>
-                  <Text style={styles.activeService}>
-                    {t(serviceKey[service])}
-                  </Text>
-                  <Text style={styles.activeStatus}>
-                    {t(statusKey(booking.requestStatus!, service))}
-                  </Text>
-                </View>
-                <View style={styles.livePill}>
-                  <View style={styles.liveDot} />
-                  <Text style={styles.liveText}>{t("activity.live")}</Text>
-                </View>
-              </View>
-              {booking.driver ? (
-                <View style={styles.driverRow}>
-                  <Ionicons name="person-circle-outline" size={19} color={tokens.colors.muted} />
-                  <Text style={styles.driverText}>
-                    {booking.driver.name} · {booking.driver.vehicle}
-                    {booking.driver.rating === null
-                      ? ""
-                      : ` · ${t("driver.rating")} ${booking.driver.rating.toFixed(1)}`}
-                  </Text>
-                </View>
-              ) : null}
-              <View style={styles.activeFooter}>
-                <Text style={styles.activeFooterText}>{t("activity.track")}</Text>
-                <Ionicons name="arrow-forward" size={17} color={tokens.colors.blue} />
-              </View>
-            </TouchableOpacity>
-          </Link>
-        ) : (
-          <View style={styles.emptyActive}>
-            <View style={styles.emptyIcon}>
-              <Ionicons name="navigate-outline" size={23} color={tokens.colors.blue} />
-            </View>
-            <Text style={styles.emptyTitle}>{t("activity.noTrips")}</Text>
-            <Link href="/" asChild>
-              <TouchableOpacity style={styles.planButton}>
-                <Text style={styles.planButtonText}>{t("activity.planTrip")}</Text>
-              </TouchableOpacity>
-            </Link>
-          </View>
-        )}
+      <ScreenHeader title={t("activity.title")} />
 
-        <View style={styles.historyHeading}>
-          <Text style={styles.sectionTitle}>{t("activity.recent")}</Text>
-          <Text style={styles.countText}>
-            {displayHistory.length ? `${displayHistory.length} ${t("activity.savedCount")}` : t("activity.session")}
+      <View style={styles.tabBar}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ checked: tab === "active" }}
+          onPress={() => setTab("active")}
+          style={[styles.tabButton, tab === "active" && styles.tabButtonActive]}
+        >
+          <Text style={[styles.tabLabel, tab === "active" && styles.tabLabelActive]}>
+            {t("activity.tabActive")}
           </Text>
-        </View>
-        {historyNeedsLoading ? (
-          <ServiceLoadingState
-            compact
-            offline={connectionState === "offline"}
-            onRetry={() => void retry()}
-          />
-        ) : displayHistory.length ? (
-          displayHistory.map((entry) => (
-            <View key={entry.id} style={styles.tripCard}>
-              <View style={styles.tripIcon}>
-                {entry.kind === "store" ? (
-                  <Ionicons
-                    name={storeCategoryIcon(entry.storeCategory)}
-                    size={24}
-                    color={tokens.colors.blue}
-                  />
-                ) : (
-                  <MobilityArtwork type={entry.service ?? "taxi"} size={27} />
-                )}
-              </View>
-              <View style={styles.tripMain}>
-                <View style={styles.tripTop}>
-                  <Text style={styles.tripService} numberOfLines={1}>
-                    {entryServiceLabel(entry)}
-                  </Text>
-                  <Text style={styles.tripFare}>{formatAmd(entry.fareAmd)}</Text>
-                </View>
-                {entry.kind === "store" ? (
-                  <Text numberOfLines={1} style={styles.tripStatus}>
-                    {entryStatusLabel(entry)}
-                  </Text>
-                ) : null}
-                <Text numberOfLines={1} style={styles.tripLocation}>
-                  {entry.originLabel}
-                </Text>
-                <Text numberOfLines={1} style={styles.tripLocation}>
-                  {entry.destinationLabel}
-                </Text>
-                <Text style={styles.tripDate}>
-                  {new Date(entry.timestamp).toLocaleString(
-                    language === "ru"
-                      ? "ru-RU"
-                      : language === "hy"
-                        ? "hy-AM"
-                        : language === "fr"
-                          ? "fr-FR"
-                          : "en-US",
-                    {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    },
-                  )}
-                </Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={t("activity.shareReceipt")}
-                  onPress={() => void shareReceipt(entry)}
-                  style={styles.receiptAction}
-                >
-                  <Ionicons
-                    name="document-text-outline"
-                    size={15}
-                    color={tokens.colors.blue}
-                  />
-                  <Text style={styles.receiptActionText}>
-                    {t("activity.shareReceipt")}
-                  </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ checked: tab === "past" }}
+          onPress={() => setTab("past")}
+          style={[styles.tabButton, tab === "past" && styles.tabButtonActive]}
+        >
+          <Text style={[styles.tabLabel, tab === "past" && styles.tabLabelActive]}>
+            {t("activity.tabPast")}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => void retry()} />
+        }
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {tab === "active" ? (
+          <>
+            {activeOrder ? (
+              <LiveOrderTimeline order={activeOrder} onPress={() => router.push("/map" as never)} />
+            ) : (
+              <Link href="/map" asChild>
+                <TouchableOpacity style={styles.activeCard}>
+                  <View style={styles.activeHeading}>
+                    <View style={styles.serviceIcon}>
+                      <MobilityArtwork type={service} size={32} />
+                    </View>
+                    <View style={styles.activeTitleGroup}>
+                      <Text style={styles.activeService}>
+                        {t(serviceKey[service])}
+                      </Text>
+                      <Text style={styles.activeStatus}>
+                        {t(statusKey(booking.requestStatus!, service))}
+                      </Text>
+                    </View>
+                    <View style={styles.livePill}>
+                      <View style={styles.liveDot} />
+                      <Text style={styles.liveText}>{t("activity.live")}</Text>
+                    </View>
+                  </View>
+                  {booking.driver ? (
+                    <View style={styles.driverRow}>
+                      <Ionicons name="person-circle-outline" size={19} color={tokens.colors.muted} />
+                      <Text style={styles.driverText}>
+                        {booking.driver.name} · {booking.driver.vehicle}
+                        {booking.driver.rating === null
+                          ? ""
+                          : ` · ${t("driver.rating")} ${booking.driver.rating.toFixed(1)}`}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View style={styles.activeFooter}>
+                    <Text style={styles.activeFooterText}>{t("activity.track")}</Text>
+                    <Ionicons name="arrow-forward" size={17} color={tokens.colors.blue} />
+                  </View>
                 </TouchableOpacity>
+              </Link>
+            )}
+            {isActive && !activeOrder ? (
+              <View style={styles.emptyActive}>
+                <View style={styles.emptyIcon}>
+                  <Ionicons name="navigate-outline" size={23} color={tokens.colors.blue} />
+                </View>
+                <Text style={styles.emptyTitle}>{t("activity.noTrips")}</Text>
+                <Link href="/" asChild>
+                  <TouchableOpacity style={styles.planButton}>
+                    <Text style={styles.planButtonText}>{t("activity.planTrip")}</Text>
+                  </TouchableOpacity>
+                </Link>
               </View>
-            </View>
-          ))
+            )}
+          </>
         ) : (
-          <View style={styles.emptyHistory}>
-            <Ionicons name="time-outline" size={19} color={tokens.colors.blue} />
-            <Text style={styles.emptyHistoryText}>
-              {t("activity.completedList")}
-            </Text>
-          </View>
+          pastHistory.length ? (
+            pastHistory.map((entry) => (
+              <View key={entry.id} style={styles.tripCard}>
+                <View style={styles.tripIcon}>
+                  {entry.kind === "store" ? (
+                    <Ionicons
+                      name={storeCategoryIcon(entry.storeCategory)}
+                      size={24}
+                      color={tokens.colors.blue}
+                    />
+                  ) : (
+                    <MobilityArtwork type={entry.service ?? "taxi"} size={27} />
+                  )}
+                </View>
+                <View style={styles.tripMain}>
+                  <View style={styles.tripTop}>
+                    <Text style={styles.tripService} numberOfLines={1}>
+                      {entryServiceLabel(entry)}
+                    </Text>
+                    <Text style={styles.tripFare}>
+                      {entry.fareAmd
+                        ? new Intl.NumberFormat("hy-AM", {
+                            style: "currency",
+                            currency: "AMD",
+                            maximumFractionDigits: 0,
+                          }).format(entry.fareAmd)
+                        : "—"}
+                    </Text>
+                  </View>
+                  {entry.kind === "store" ? (
+                    <Text numberOfLines={1} style={styles.tripStatus}>
+                      {entryStatusLabel(entry)}
+                    </Text>
+                  ) : null}
+                  <Text numberOfLines={1} style={styles.tripLocation}>
+                    {entry.originLabel}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.tripLocation}>
+                    {entry.destinationLabel}
+                  </Text>
+                  <Text style={styles.tripDate}>
+                    {new Date(entry.timestamp).toLocaleString(
+                      language === "ru"
+                        ? "ru-RU"
+                        : language === "hy"
+                          ? "hy-AM"
+                          : language === "fr"
+                            ? "fr-FR"
+                            : "en-US",
+                      {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      },
+                    )}
+                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4 }}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={t("activity.shareReceipt")}
+                      onPress={() => void shareReceipt(entry)}
+                      style={styles.receiptAction}
+                    >
+                      <Ionicons
+                        name="document-text-outline"
+                        size={15}
+                        color={tokens.colors.blue}
+                      />
+                      <Text style={styles.receiptActionText}>
+                        {t("activity.shareReceipt")}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Reorder"
+                      onPress={() => handleReorder(entry)}
+                      style={[styles.receiptAction, { backgroundColor: tokens.colors.blueSoft }]}
+                    >
+                      <Ionicons
+                        name="repeat-outline"
+                        size={15}
+                        color={tokens.colors.blue}
+                      />
+                      <Text style={[styles.receiptActionText, { color: tokens.colors.blue, fontWeight: "700" }]}>
+                        Reorder
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            ))
+          ) : (
+            <View style={styles.emptyHistory}>
+              <Ionicons name="time-outline" size={19} color={tokens.colors.blue} />
+              <Text style={styles.emptyHistoryText}>
+                {t("activity.completedList")}
+              </Text>
+            </View>
+          )
         )}
         <Text style={styles.disclaimer}>
           {t("activity.sessionNote")}
@@ -392,6 +484,28 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     lineHeight: tokens.typography.label.lineHeight,
     marginTop: 5,
   },
+  tabBar: {
+    flexDirection: "row",
+    paddingHorizontal: tokens.spacing.screen,
+    marginTop: tokens.spacing.sm,
+    gap: 1,
+  },
+  tabButton: {
+    flex: 1,
+    minHeight: tokens.sizes.touchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: tokens.spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: tokens.colors.divider,
+    backgroundColor: tokens.colors.surface,
+  },
+  tabButtonActive: {
+    borderBottomColor: tokens.colors.blue,
+    borderBottomWidth: 2,
+  },
+  tabLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  tabLabelActive: { color: tokens.colors.blue },
   activeCard: {
     padding: tokens.spacing.md,
     borderRadius: tokens.radii.card,
@@ -459,7 +573,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: 13,
     backgroundColor: tokens.colors.blueSoft,
   },
-  emptyCopy: { flex: 1 },
   emptyTitle: { color: tokens.colors.text, fontSize: 13, fontWeight: "700" },
   emptyText: { color: tokens.colors.muted, fontSize: 11, lineHeight: 16, marginTop: 4 },
   planButton: {
@@ -472,14 +585,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.blue,
   },
   planButtonText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  historyHeading: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 8,
-  },
-  sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
-  countText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
   tripCard: {
     flexDirection: "row",
     gap: tokens.spacing.sm,

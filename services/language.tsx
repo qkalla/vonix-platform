@@ -613,6 +613,8 @@ const messages: Record<AppLanguage, Record<string, string>> = {
     "activity.title": "Activity",
     "activity.subtitle": "Live trips and recent journeys",
     "activity.live": "LIVE",
+    "activity.tabActive": "Active",
+    "activity.tabPast": "Past",
     "activity.noTrips": "No active trips",
     "activity.planTrip": "Plan a trip",
     "activity.recent": "Recent journeys",
