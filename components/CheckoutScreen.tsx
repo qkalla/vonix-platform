@@ -10,6 +10,7 @@ import { selectionHaptic } from "@/services/haptics";
 import { useConnectivity } from "@/services/connectivity";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLockedPress } from "@/components/useLockedPress";
+import { formatAmd, buildSpecialInstructions } from "@/services/orderTotals";
 import type {
   FoodCheckoutQuote,
   FoodMenuItem,
@@ -22,9 +23,7 @@ type CheckoutLine = FoodOrderLine & {
   item: FoodMenuItem;
   addons: { id: string; label: string; priceAmd: number }[];
 };
-
-const formatAmd = (amount: number) =>
-  `${new Intl.NumberFormat("hy-AM").format(amount)} ֏`;
+type HandoffMode = "leaveDoor" | "meetOutside" | "callArrival" | null;
 
 export function CheckoutScreen({
   restaurantName,
@@ -73,6 +72,8 @@ export function CheckoutScreen({
   const [apartment, setApartment] = useState("");
   const [floor, setFloor] = useState("");
   const [entrance, setEntrance] = useState("");
+  const [handoff, setHandoff] = useState<HandoffMode>(null);
+  const [doorCode, setDoorCode] = useState("");
 
   useEffect(() => {
     if (!quote && !quoteLoading && lines.length > 0 && deliveryPlace) {
@@ -85,14 +86,19 @@ export function CheckoutScreen({
     !!quote &&
     lines.length > 0 &&
     !placing;
-  const specialInstructions = [
-    !cutlery ? t("food.noCutlery") : "",
-    allergies.trim()
-      ? `${t("food.allergies")}: ${allergies.trim()}`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(". ");
+  const specialInstructions = buildSpecialInstructions({
+    handoffLabel: handoff ? t(`food.handoff.${handoff}`) : undefined,
+    entrance,
+    floor,
+    apartment,
+    doorCode,
+    comment: [
+      !cutlery ? t("food.noCutlery") : "",
+      allergies.trim() ? `${t("food.allergies")}: ${allergies.trim()}` : "",
+    ]
+      .filter(Boolean)
+      .join(". ") || undefined,
+  });
   const placeOrderPress = useLockedPress(async () => {
     selectionHaptic();
     onPlaceOrder(specialInstructions);
@@ -137,9 +143,9 @@ export function CheckoutScreen({
             <Text numberOfLines={2} style={styles.addressValue}>
               {deliveryPlace?.description ?? t("food.chooseAddress")}
             </Text>
-            {deliveryPlace && (apartment || entrance || floor) ? (
+            {deliveryPlace && (apartment || entrance || floor || doorCode) ? (
               <Text style={styles.addressMeta}>
-                {[apartment, entrance, floor].filter(Boolean).join(" · ")}
+                {[apartment, entrance, floor, doorCode].filter(Boolean).join(" · ")}
               </Text>
             ) : null}
             <View style={styles.detailInputs}>
@@ -165,6 +171,14 @@ export function CheckoutScreen({
                 placeholderTextColor={tokens.colors.textMuted}
                 value={floor}
                 onChangeText={setFloor}
+                style={styles.detailInput}
+              />
+              <TextInput
+                accessibilityLabel="Door code"
+                placeholder="Door code"
+                placeholderTextColor={tokens.colors.textMuted}
+                value={doorCode}
+                onChangeText={setDoorCode}
                 style={styles.detailInput}
               />
             </View>
@@ -217,6 +231,32 @@ export function CheckoutScreen({
               <View style={[styles.switchThumb, cutlery && styles.switchThumbOn]} />
             </View>
           </TouchableOpacity>
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>{t("food.handoff.title")}</Text>
+            <View style={styles.handoffChips}>
+              {[["leaveDoor", "food.handoff.leaveDoor"], ["meetOutside", "food.handoff.meetOutside"], ["callArrival", "food.handoff.callArrival"]] as [string, string][]}.map(([key, labelKey]) => {
+                const selected = handoff === key;
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityState={{ checked: selected }}
+                    onPress={() => setHandoff(selected ? null : (key as HandoffMode))}
+                    style={[styles.handoffChip, selected && styles.handoffChipActive]}
+                  >
+                    <Ionicons
+                      name={selected ? "checkmark-circle" : "circle-outline"}
+                      size={18}
+                      color={selected ? tokens.colors.blue : tokens.colors.textMuted}
+                    />
+                    <Text style={[styles.handoffChipLabel, selected && styles.handoffChipLabelActive]}>
+                      {t(labelKey)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
           <TextInput
             accessibilityLabel={t("food.allergies")}
             maxLength={500}
@@ -366,6 +406,22 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   itemDivider: { height: StyleSheet.hairlineWidth, backgroundColor: tokens.colors.divider },
   plainRow: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   plainRowLabel: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "500" },
+  handoffChips: { flexDirection: "row", gap: tokens.spacing.xs, flexWrap: "wrap" },
+  handoffChip: {
+    minHeight: tokens.sizes.touchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+  },
+  handoffChipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
+  handoffChipLabel: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
+  handoffChipLabelActive: { color: tokens.colors.blue },
   section: { gap: tokens.spacing.xs },
   sectionLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   sectionHint: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },

@@ -49,3 +49,8 @@ No API keys, secrets, credentials, database URLs, or environment values belong i
 ## Localization & Protected Services (`services/language.tsx`)
 
 - **Plural rules in `services/language.tsx`**: `services/language.tsx` (protected) currently ships `en | ru | hy | fr` flat key lookup without ICU plural rules. Add pluralized keys (e.g. `1 item` vs `2 items`) in `services/language.tsx`. UI code handles plurals via `formatCountLabel` for the existing supported languages in the meantime.
+
+## UI Features Hidden Pending Backend Fields
+
+- **Tip UI**: Not implemented. Backend has no `tipAmd` field on checkout payload and no `POST /orders/:id/tip` endpoint. Tip rows/chips are omitted from CheckoutScreen.
+- **Self pick-up UI**: Not implemented. Backend has no `supportsPickup` field on store detail and no pickup-mode checkout flow. Only delivery mode is shown; pickup toggle is omitted.
