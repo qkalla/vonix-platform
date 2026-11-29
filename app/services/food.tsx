@@ -692,24 +692,43 @@ export default function FoodScreen() {
   ]);
   const menuCategories = useMemo(() => {
     const activeRetail = restaurant?.retailCategory ?? retailCategories[0];
+    const present = [...new Set(menu.map((item) => item.sectionName?.trim()).filter(Boolean))] as string[];
+    // Retail storefronts (Sweet House, boutiques, groceries…): the pills must
+    // come from the store's own menu sections — never the hardcoded
+    // SHOP/PHARMACY/BEAUTY vertical lists, which leaked Skincare/Makeup into
+    // unrelated stores.
+    if (activeRetail && present.length > 0) {
+      const seen = new Set<string>();
+      const ordered: string[] = [];
+      for (const label of present) {
+        const key = normalizeMerchantCategory(label);
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          ordered.push(label);
+        }
+      }
+      return ["All", ...ordered];
+    }
     const verticalSections = activeRetail
       ? (SHOP_VERTICALS.find((vertical) => vertical.id === activeRetail)?.subcategories ?? [])
           .map((sub) => sub.label)
       : [];
-    const standard = activeRetail
-      ? [
-          ...verticalSections,
-          ...(retailCatalogCategories[
-            (activeRetail === "shop"
-              ? "SHOP"
-              : activeRetail === "pharmacy"
-                ? "PHARMACY"
-                : "BEAUTY") as keyof typeof retailCatalogCategories
-          ] ?? []),
-        ]
-      : restaurant?.category === "grocery"
-        ? merchantCatalogCategories.grocery
-        : merchantCatalogCategories.restaurant;
+    const standard = activeRetail === "grocery"
+      ? merchantCatalogCategories.grocery
+      : activeRetail
+        ? [
+            ...verticalSections,
+            ...(retailCatalogCategories[
+              (activeRetail === "shop"
+                ? "SHOP"
+                : activeRetail === "pharmacy"
+                  ? "PHARMACY"
+                  : "BEAUTY") as keyof typeof retailCatalogCategories
+            ] ?? []),
+          ]
+        : restaurant?.category === "grocery"
+          ? merchantCatalogCategories.grocery
+          : merchantCatalogCategories.restaurant;
     // Deduplicate labels: dedupe across (vertical sections ∪ catalog) so every
     // pill is 100% unique, and never let a custom section collide with one.
     const seenKeys = new Set<string>();
@@ -723,7 +742,6 @@ export default function FoodScreen() {
     standard.forEach((label) => {
       if (push(label)) ordered.push(label);
     });
-    const present = [...new Set(menu.map((item) => item.sectionName?.trim()).filter(Boolean))] as string[];
     present.forEach((label) => {
       if (push(label)) ordered.push(label);
     });
