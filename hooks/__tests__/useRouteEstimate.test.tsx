@@ -78,7 +78,7 @@ function RouteEstimateProbe() {
 
 function MopedRouteEstimateProbe() {
   useRouteEstimate(undefined, 0, "start", {
-    packageType: "small_box",
+    packageType: "medium_box",
     packageWeightKg: 2,
   });
   return null;

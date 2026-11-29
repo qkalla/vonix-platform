@@ -244,8 +244,38 @@ const HomeScreen = () => {
           <SavedPlacesRow onPress={openSavedPlace} />
         </Animated.View>
 
-        {/* Promo carousel */}
+        {/* Quick Destinations */}
         <Animated.View style={entrance.section(4)}>
+          <Text style={styles.sectionTitle}>Quick destinations</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickDestRow}>
+            {[
+              { id: "airport", label: "Zvartnots Airport", icon: "airplane-outline" },
+              { id: "republic", label: "Republic Square", icon: "navigate-circle-outline" },
+              { id: "northern", label: "Northern Avenue", icon: "location-outline" },
+              { id: "home", label: "Home", icon: "home-outline" },
+              { id: "work", label: "Work", icon: "briefcase-outline" },
+            ].map((dest) => (
+              <TouchableOpacity
+                key={dest.id}
+                accessibilityLabel={dest.label}
+                onPress={() => {
+                  selectionHaptic();
+                  if (origin) dispatch(setDestination({ location: { lat: 40.1284, lng: 44.5324 }, description: dest.label }));
+                  else dispatch(setOrigin({ location: { lat: 40.1284, lng: 44.5324 }, description: dest.label }));
+                  router.push({ pathname: "/ride-selection", params: { target: "destination" } });
+                }}
+                style={styles.quickDestCard}
+                activeOpacity={0.8}
+              >
+                <Ionicons name={dest.icon as any} size={20} color={tokens.colors.blue} />
+                <Text numberOfLines={1} style={styles.quickDestLabel}>{dest.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </Animated.View>
+
+        {/* Promo carousel */}
+        <Animated.View style={entrance.section(5)}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promoCarousel}>
             <View style={[styles.promoCard, { backgroundColor: tokens.colors.blue }]}>
               <Text style={styles.promoTitle}>{t("home.promo.fastFree")}</Text>
@@ -263,7 +293,7 @@ const HomeScreen = () => {
         </Animated.View>
 
         {/* Deals for you dual cards */}
-        <Animated.View style={entrance.section(5)}>
+        <Animated.View style={entrance.section(6)}>
           <Text style={styles.sectionTitle}>Deals for you</Text>
           <View style={styles.dealsRow}>
             <View style={[styles.dealCard, { backgroundColor: "#F59E0B" }]}>
@@ -278,7 +308,7 @@ const HomeScreen = () => {
         </Animated.View>
 
         {/* Fast delivery merchant row */}
-        <Animated.View style={entrance.section(6)}>
+        <Animated.View style={entrance.section(7)}>
           <Text style={styles.sectionTitle}>{t("home.fastDelivery")}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.merchantRow}>
             {["Lavash", "Sherep", "The Club", "Dolmama"].map((name, i) => (
@@ -293,7 +323,7 @@ const HomeScreen = () => {
           </ScrollView>
         </Animated.View>
 
-        <Animated.View style={entrance.section(11)}>
+        <Animated.View style={entrance.section(8)}>
           <CampaignBanner audience="CLIENT" />
         </Animated.View>
         {recentVisible.length > 0 ? (
@@ -338,7 +368,7 @@ const HomeScreen = () => {
         <View style={styles.floatingPill}>
           <View style={styles.floatingPillContent}>
             <Ionicons name="bicycle" size={18} color={tokens.colors.blue} />
-            <Text style={styles.floatingPillText}>{t("home.orderInProgress")}</Text>
+            <Text style={styles.floatingPillText}>{activeOrder.status === "preparing" ? `Preparing your order · 15 min` : t("home.orderInProgress")}</Text>
             <Ionicons name="chevron-forward" size={16} color={tokens.colors.textMuted} />
           </View>
         </View>
@@ -522,6 +552,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontSize: tokens.typography.captionSmall.fontSize,
   },
   recentDivider: { height: 1, backgroundColor: tokens.colors.divider },
+  quickDestRow: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
+  quickDestCard: { alignItems: "center", gap: tokens.spacing.xxs, paddingVertical: tokens.spacing.sm, paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
+  quickDestLabel: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   promoCarousel: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
   promoCard: { width: 240, height: 100, borderRadius: tokens.radii.card, padding: tokens.spacing.md, justifyContent: "space-between" },
   promoTitle: { color: "#FFFFFF", fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },

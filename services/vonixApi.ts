@@ -42,7 +42,7 @@ export type BookingRequest = {
 export type DeliveryBookingDetails =
   | {
       service: "moped";
-      packageType: "envelope" | "small_box" | "thermal_bag";
+      packageType: "envelope" | "medium_box" | "large_parcel";
       packageWeightKg?: number;
       packageDimensionsCm?: {
         length: number;

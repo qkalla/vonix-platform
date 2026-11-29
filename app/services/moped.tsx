@@ -11,17 +11,21 @@ import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
 
-type PackageType = "envelope" | "small_box" | "thermal_bag";
+type PackageType = "envelope" | "medium_box" | "large_parcel";
+type DeliveryMode = "send" | "receive";
 
 const packageOptions: {
   id: PackageType;
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   detail: string;
+  maxKg: number;
+  baseFareAmd: number;
+  etaMinutes: number;
 }[] = [
-  { id: "envelope", icon: "mail-outline", title: "Envelope / documents", detail: "Fast documents & keys" },
-  { id: "small_box", icon: "cube-outline", title: "Small box", detail: "Up to 5 kg · electronics, gifts" },
-  { id: "thermal_bag", icon: "fast-food-outline", title: "Thermal food bag", detail: "Temperature-controlled food" },
+  { id: "envelope", icon: "mail-outline", title: "Envelope / Docs", detail: "Up to 2 kg", maxKg: 2, baseFareAmd: 1500, etaMinutes: 20 },
+  { id: "medium_box", icon: "cube-outline", title: "Medium Box", detail: "Up to 10 kg", maxKg: 10, baseFareAmd: 3500, etaMinutes: 30 },
+  { id: "large_parcel", icon: "archive-outline", title: "Large Parcel", detail: "Up to 20 kg", maxKg: 20, baseFareAmd: 6000, etaMinutes: 45 },
 ];
 
 export default function MopedScreen() {
@@ -29,23 +33,29 @@ export default function MopedScreen() {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("send");
   const [packageType, setPackageType] = useState<PackageType>("envelope");
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("+374");
-  const [apartment, setApartment] = useState("");
-  const [doorToDoor, setDoorToDoor] = useState(true);
+  const [note, setNote] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card">("cash");
+
+  const selectedPackage = packageOptions.find((p) => p.id === packageType);
+  const estimatedFare = selectedPackage?.baseFareAmd ?? 0;
+  const estimatedEta = selectedPackage?.etaMinutes ?? 20;
 
   const deliveryDetails = useMemo<DeliveryBookingDetails>(() => ({
     service: "moped",
     packageType,
     recipientName: recipientName.trim(),
     recipientPhone: normalizePhoneInput(recipientPhone),
-    apartment: apartment.trim(),
-    doorToDoor,
-  }), [apartment, doorToDoor, packageType, recipientName, recipientPhone]);
+    apartment: note.trim(),
+    doorToDoor: true,
+  }), [note, packageType, recipientName, recipientPhone]);
   const deliveryValid =
-    recipientName.trim().length > 1 &&
-    isValidE164Phone(recipientPhone);
+    deliveryMode === "send"
+      ? recipientName.trim().length > 1 && isValidE164Phone(recipientPhone)
+      : true;
 
   return (
     <ServiceBookingScreen
@@ -72,6 +82,26 @@ export default function MopedScreen() {
       }
       deliveryOptions={(fareAmd, etaMinutes) => (
         <View style={styles.section}>
+          {/* Send vs Receive toggle */}
+          <View style={styles.modeRow}>
+            <TouchableOpacity
+              accessibilityLabel="Send a package"
+              onPress={() => setDeliveryMode("send")}
+              style={[styles.modePill, deliveryMode === "send" && styles.modePillActive]}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.modeLabel, deliveryMode === "send" && styles.modeLabelActive]}>Send a package</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityLabel="Receive a package"
+              onPress={() => setDeliveryMode("receive")}
+              style={[styles.modePill, deliveryMode === "receive" && styles.modePillActive]}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.modeLabel, deliveryMode === "receive" && styles.modeLabelActive]}>Receive a package</Text>
+            </TouchableOpacity>
+          </View>
+
           <Text style={styles.sectionTitle}>{t("delivery.packageSize")}</Text>
           <ScrollView
             horizontal
@@ -95,74 +125,88 @@ export default function MopedScreen() {
                   <View style={styles.optionIcon}>
                     <Ionicons
                       name={option.icon}
-                      size={20}
+                      size={24}
                       color={selected ? tokens.colors.blue : tokens.colors.muted}
                     />
                   </View>
                   <Text numberOfLines={1} style={styles.optionTitle}>
-                    {t(`delivery.package.${option.id}`)}
+                    {option.title}
                   </Text>
                   <Text numberOfLines={1} style={styles.optionDetail}>
-                    {t(`delivery.packageDetail.${option.id}`)}
+                    {option.detail}
                   </Text>
-                  {selected && fareAmd !== undefined ? (
-                    <Text style={styles.optionFare}>
-                      {new Intl.NumberFormat("hy-AM", {
-                        style: "currency",
-                        currency: "AMD",
-                        maximumFractionDigits: 0,
-                      }).format(fareAmd)}
-                    </Text>
-                  ) : null}
-                  {selected && etaMinutes !== undefined ? (
-                    <Text style={styles.optionEta}>
-                      {etaMinutes} {t("vehicle.minutesAway")}
-                    </Text>
-                  ) : null}
+                  <Text style={styles.optionFare}>
+                    {new Intl.NumberFormat("hy-AM", {
+                      style: "currency",
+                      currency: "AMD",
+                      maximumFractionDigits: 0,
+                    }).format(option.baseFareAmd)}
+                  </Text>
+                  <Text style={styles.optionEta}>
+                    {option.etaMinutes} {t("vehicle.minutesAway")}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
           </ScrollView>
 
-          <Text style={styles.sectionTitle}>{t("delivery.recipient")}</Text>
-          <TextInput
-            accessibilityLabel={t("delivery.recipientName")}
-            autoCapitalize="words"
-            onChangeText={setRecipientName}
-            placeholder={t("delivery.recipientName")}
-            placeholderTextColor={tokens.colors.muted}
-            style={[styles.input, darkMode && styles.darkFrame]}
-            value={recipientName}
-          />
-          <PhoneNumberInput
-            accessibilityLabel={t("delivery.recipientPhone")}
-            autoComplete="tel"
-            onChangeText={setRecipientPhone}
-            placeholder="+374 XXXXXXXXX"
-            placeholderTextColor={tokens.colors.muted}
-            style={[styles.input, darkMode && styles.darkFrame]}
-            value={recipientPhone}
-          />
-          <TextInput
-            accessibilityLabel={t("delivery.apartment")}
-            onChangeText={setApartment}
-            placeholder={t("delivery.apartment")}
-            placeholderTextColor={tokens.colors.muted}
-            style={[styles.input, darkMode && styles.darkFrame]}
-            value={apartment}
-          />
-          <View style={[styles.doorCard, darkMode && styles.darkFrame]}>
-            <View style={styles.optionCopy}>
-              <Text style={styles.optionTitle}>{t("delivery.doorToDoor")}</Text>
-              <Text style={styles.optionDetail}>{t("delivery.doorToDoorDetail")}</Text>
-            </View>
-            <Switch
-              accessibilityLabel={t("delivery.doorToDoor")}
-              onValueChange={setDoorToDoor}
-              trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
-              value={doorToDoor}
-            />
+          {deliveryMode === "send" ? (
+            <>
+              <Text style={styles.sectionTitle}>{t("delivery.recipient")}</Text>
+              <TextInput
+                accessibilityLabel={t("delivery.recipientName")}
+                autoCapitalize="words"
+                onChangeText={setRecipientName}
+                placeholder={t("delivery.recipientName")}
+                placeholderTextColor={tokens.colors.muted}
+                style={[styles.input, darkMode && styles.darkFrame]}
+                value={recipientName}
+              />
+              <PhoneNumberInput
+                accessibilityLabel={t("delivery.recipientPhone")}
+                autoComplete="tel"
+                onChangeText={setRecipientPhone}
+                placeholder="+374 XXXXXXXXX"
+                placeholderTextColor={tokens.colors.muted}
+                style={[styles.input, darkMode && styles.darkFrame]}
+                value={recipientPhone}
+              />
+              <TextInput
+                accessibilityLabel="Note"
+                onChangeText={setNote}
+                placeholder="Note (optional)"
+                placeholderTextColor={tokens.colors.muted}
+                style={[styles.input, darkMode && styles.darkFrame]}
+                value={note}
+              />
+            </>
+          ) : (
+            <Text style={styles.helper}>Provide pickup location when confirming</Text>
+          )}
+
+          {/* Payment method selector */}
+          <Text style={styles.sectionTitle}>Payment method</Text>
+          <View style={styles.paymentRow}>
+            <TouchableOpacity
+              accessibilityLabel="Cash"
+              onPress={() => setPaymentMethod("cash")}
+              style={[styles.paymentPill, paymentMethod === "cash" && styles.paymentPillActive]}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="cash-outline" size={20} color={paymentMethod === "cash" ? tokens.colors.blue : tokens.colors.muted} />
+              <Text style={[styles.paymentLabel, paymentMethod === "cash" && styles.paymentLabelActive]}>Cash</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityLabel="Card"
+              onPress={() => setPaymentMethod("card")}
+              style={[styles.paymentPill, paymentMethod === "card" && styles.paymentPillActive]}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="card-outline" size={20} color={paymentMethod === "card" ? tokens.colors.blue : tokens.colors.muted} />
+              <Text style={[styles.paymentLabel, paymentMethod === "card" && styles.paymentLabelActive]}>Card</Text>
+            </TouchableOpacity>
           </View>
+
           {!deliveryValid ? (
             <Text style={styles.helper}>{t("delivery.recipientRequired")}</Text>
           ) : null}
@@ -208,6 +252,11 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     flexShrink: 1,
   },
   section: { gap: tokens.spacing.sm, marginBottom: tokens.spacing.md },
+  modeRow: { flexDirection: "row", gap: tokens.spacing.sm, marginBottom: tokens.spacing.sm },
+  modePill: { flex: 1, paddingVertical: tokens.spacing.sm, borderRadius: tokens.radii.pill, borderWidth: 1, borderColor: tokens.colors.border, alignItems: "center", backgroundColor: tokens.colors.surfaceMuted },
+  modePillActive: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
+  modeLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.body.fontSize, fontWeight: "500" },
+  modeLabelActive: { color: tokens.colors.onPrimary, fontWeight: "600" },
   sectionTitle: {
     color: tokens.colors.text,
     fontSize: tokens.typography.label.fontSize,
@@ -220,8 +269,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingHorizontal: tokens.spacing.xxs,
   },
   packageTier: {
-    width: 164,
-    minHeight: 130,
+    width: 180,
+    minHeight: 150,
     alignItems: "flex-start",
     justifyContent: "center",
     gap: tokens.spacing.xs,
@@ -281,16 +330,11 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surface,
     fontSize: tokens.typography.label.fontSize,
   },
-  doorCard: {
-    minHeight: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: tokens.spacing.md,
-    borderRadius: tokens.radii.card,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
-  },
+  paymentRow: { flexDirection: "row", gap: tokens.spacing.sm },
+  paymentPill: { flex: 1, flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, paddingVertical: tokens.spacing.sm, paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.pill, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surfaceMuted },
+  paymentPillActive: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
+  paymentLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.body.fontSize, fontWeight: "500" },
+  paymentLabelActive: { color: tokens.colors.onPrimary, fontWeight: "600" },
   helper: {
     color: tokens.colors.danger,
     fontSize: tokens.typography.captionSmall.fontSize,

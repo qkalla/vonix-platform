@@ -29,35 +29,35 @@ const CATEGORIES: readonly HomeServiceCategory[] = [
     labelKey: "home.cat.ride",
     subtitleKey: "home.catSub.ride",
     icon: require("@/assets/3d/ride_start.png"),
-    imageSize: 92,
-  },
-  {
-    id: "cargo",
-    labelKey: "home.cat.cargo",
-    subtitleKey: "home.catSub.cargo",
-    icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
-    imageSize: 84,
+    imageSize: 115,
   },
   {
     id: "food",
     labelKey: "home.cat.food",
     subtitleKey: "home.catSub.food",
     icon: require("@/assets/3d/food_pizza.png"),
-    imageSize: 78,
+    imageSize: 98,
+  },
+  {
+    id: "cargo",
+    labelKey: "home.cat.cargo",
+    subtitleKey: "home.catSub.cargo",
+    icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
+    imageSize: 105,
   },
   {
     id: "market",
     labelKey: "home.cat.market",
     subtitleKey: "home.catSub.market",
     icon: require("@/assets/categories/food/hub_groceries.png"),
-    imageSize: 72,
+    imageSize: 90,
   },
   {
     id: "delivery",
     labelKey: "home.cat.delivery",
     subtitleKey: "home.catSub.delivery",
     icon: require("@/assets/3d/delivery_moped.png"),
-    imageSize: 80,
+    imageSize: 100,
   },
 ];
 
@@ -78,30 +78,44 @@ export function ServicesGrid({ onPress }: Props) {
     [onPress],
   );
 
-  const grid = CATEGORIES.map((category, index) => ({
-    category,
-    fullWidth: index === CATEGORIES.length - 1,
-  }));
+  // Row 1: Ride (left) + Food (right) — wide cards
+  const row1 = [CATEGORIES[0], CATEGORIES[1]];
+  // Row 2: Cargo (left) + Market (center) + Delivery (right) — compact cards
+  const row2 = [CATEGORIES[2], CATEGORIES[3], CATEGORIES[4]];
 
   return (
     <View style={styles.grid}>
-      {grid.map(({ category, fullWidth }) => (
-        <CategoryCard
-          key={category.id}
-          category={category}
-          fullWidth={fullWidth}
-          tokens={tokens}
-          styles={styles}
-          onPress={handlePress}
-        />
-      ))}
+      <View style={styles.row}>
+        {row1.map((category) => (
+          <CategoryCard
+            key={category.id}
+            category={category}
+            tokens={tokens}
+            styles={styles}
+            onPress={handlePress}
+            variant="wide"
+          />
+        ))}
+      </View>
+      <View style={styles.row}>
+        {row2.map((category) => (
+          <CategoryCard
+            key={category.id}
+            category={category}
+            tokens={tokens}
+            styles={styles}
+            onPress={handlePress}
+            variant="compact"
+          />
+        ))}
+      </View>
     </View>
   );
 }
 
 type CategoryCardProps = {
   category: HomeServiceCategory;
-  fullWidth: boolean;
+  variant: "wide" | "compact";
   tokens: DesignTokens;
   styles: ReturnType<typeof createStyles>;
   onPress: (categoryId: HomeServiceCategoryId) => void;
@@ -109,7 +123,7 @@ type CategoryCardProps = {
 
 function CategoryCard({
   category,
-  fullWidth,
+  variant,
   tokens,
   styles,
   onPress,
@@ -144,7 +158,7 @@ function CategoryCard({
       onPressIn={pressIn}
       onPressOut={pressOut}
       hitSlop={8}
-      style={[styles.touchWrap, fullWidth && styles.touchWrapFull]}
+      style={[styles.touchWrap, variant === "wide" ? styles.touchWrapWide : styles.touchWrapCompact]}
     >
       <Animated.View
         style={[
@@ -157,7 +171,7 @@ function CategoryCard({
             ...border,
           },
           styles.card,
-          fullWidth && styles.cardFull,
+          variant === "wide" ? styles.cardWide : styles.cardCompact,
         ]}
       >
         {/* Specular top rim — only in dark mode */}
@@ -169,18 +183,17 @@ function CategoryCard({
             style={styles.specularRim}
           />
         )}
-        <View style={[styles.imageLayer, fullWidth && styles.imageLayerFull]}>
+        <View style={[styles.imageLayer, variant === "wide" ? styles.imageLayerWide : styles.imageLayerCompact]}>
           <Image
             source={category.icon}
             resizeMode="contain"
             style={[
               styles.categoryImage,
               { width: category.imageSize ?? 66, height: category.imageSize ?? 66 },
-              fullWidth && { width: 84, height: 84 },
             ]}
           />
         </View>
-        <View style={[styles.copy, fullWidth && styles.copyFull]}>
+        <View style={[styles.copy, variant === "wide" ? styles.copyWide : styles.copyCompact]}>
           <Text
             variant="cardTitleCompact"
             weight="semibold"
@@ -206,20 +219,22 @@ function CategoryCard({
 function createStyles(tokens: DesignTokens) {
   return StyleSheet.create({
     grid: {
-      flexDirection: "row",
-      flexWrap: "wrap",
       gap: tokens.spacing.sm,
-      justifyContent: "space-between",
+    },
+    row: {
+      flexDirection: "row",
+      gap: tokens.spacing.sm,
     },
     touchWrap: {
-      width: "48%",
-      aspectRatio: 1 / 1.12,
-      minHeight: 164,
+      flex: 1,
     },
-    touchWrapFull: {
-      width: "100%",
-      aspectRatio: 2.6 / 1,
-      minHeight: 96,
+    touchWrapWide: {
+      aspectRatio: 1.4 / 1,
+      minHeight: 140,
+    },
+    touchWrapCompact: {
+      aspectRatio: 1 / 1,
+      minHeight: 130,
     },
     cardBase: {
       position: "relative",
@@ -228,21 +243,19 @@ function createStyles(tokens: DesignTokens) {
       flex: 1,
     },
     card: {
-      width: "48%",
-      aspectRatio: 1 / 1.12,
-      minHeight: 164,
+      flex: 1,
       flexDirection: "column",
       justifyContent: "space-between",
       padding: tokens.spacing.md,
       gap: tokens.spacing.xs,
     },
-    cardFull: {
-      width: "100%",
-      aspectRatio: 2.6 / 1,
-      minHeight: 96,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: tokens.spacing.md,
+    cardWide: {
+      aspectRatio: 1.4 / 1,
+      minHeight: 140,
+    },
+    cardCompact: {
+      aspectRatio: 1 / 1,
+      minHeight: 130,
     },
     specularRim: {
       position: "absolute",
@@ -254,44 +267,32 @@ function createStyles(tokens: DesignTokens) {
     },
     imageLayer: {
       position: "relative",
-      height: 92,
       alignItems: "center",
       justifyContent: "center",
       zIndex: 1,
     },
-    imageLayerFull: {
-      height: "100%",
-      width: 120,
+    imageLayerWide: {
+      height: 90,
+    },
+    imageLayerCompact: {
+      height: 75,
     },
     categoryImage: {
       width: 66,
       height: 66,
-    },
-    badgeWrap: {
-      position: "absolute",
-      top: tokens.spacing.xs,
-      right: tokens.spacing.xs,
-      zIndex: 3,
-    },
-    badge: {
-      width: 12,
-      height: 12,
-      borderRadius: CadreTokens.radiusPill / 4,
     },
     copy: {
       flex: 1,
       justifyContent: "flex-end",
       gap: tokens.spacing.xxs,
       paddingTop: tokens.spacing.xs,
-      // Reserve room for title + subtitle on every tile so no card can
-      // collapse its copy block (e.g. when artwork differs in aspect).
+      minHeight: 40,
+    },
+    copyWide: {
       minHeight: 44,
     },
-    copyFull: {
-      flex: 1,
-      justifyContent: "center",
-      paddingTop: 0,
-      minHeight: 0,
+    copyCompact: {
+      minHeight: 36,
     },
     title: {
       fontSize: tokens.typography.cardTitleCompact.fontSize,
@@ -300,12 +301,6 @@ function createStyles(tokens: DesignTokens) {
     subtitle: {
       fontSize: tokens.typography.captionSmall.fontSize,
       lineHeight: tokens.typography.captionSmall.lineHeight,
-    },
-    icon: {
-      position: "absolute",
-      top: tokens.spacing.xs,
-      left: tokens.spacing.xs,
-      zIndex: 3,
     },
   });
 }
