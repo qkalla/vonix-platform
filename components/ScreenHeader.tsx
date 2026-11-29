@@ -82,7 +82,8 @@ export function ScreenHeader({
 
 const styles = StyleSheet.create({
   container: {
-    minHeight: 56,
+    minHeight: 64,
+    paddingTop: 8,
     flexDirection: "row",
     alignItems: "center",
     borderBottomWidth: StyleSheet.hairlineWidth,

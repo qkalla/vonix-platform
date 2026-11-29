@@ -234,7 +234,9 @@ const HomeScreen = () => {
                       ? "meals"
                       : categoryId === "delivery"
                         ? "express"
-                        : "markets";
+                        : categoryId === "market"
+                          ? "markets"
+                          : "freight";
                 openService(mode);
               }}
             />

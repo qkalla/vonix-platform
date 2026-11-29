@@ -71,6 +71,69 @@ export default function MarketsScreen() {
           onClear={() => setSearchQuery("")}
           style={styles.searchBar}
         />
+        {/* Voucher & Plus cards */}
+        <View style={styles.voucherRow}>
+          <View style={[styles.voucherCard, { backgroundColor: "#F59E0B" }]}>
+            <Text style={styles.voucherAmount}>2 000 ֏ off</Text>
+            <Text style={styles.voucherCode}>SHOP20</Text>
+          </View>
+          <View style={[styles.voucherCard, { backgroundColor: "#8B5CF6" }]}>
+            <Text style={styles.voucherTitle}>Free delivery</Text>
+            <Text style={styles.voucherSubtitle}>with Plus</Text>
+          </View>
+        </View>
+        {/* 3D retail category icons */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
+          <TouchableOpacity accessibilityLabel="All" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
+            <View style={styles.categoryIconWrap}>
+              <Ionicons name="grid-outline" size={22} color={tokens.colors.textMuted} />
+            </View>
+            <Text style={styles.categoryLabel}>All</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityLabel="Supermarkets" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
+            <View style={styles.categoryIconWrap}>
+              <Image source={require("@/assets/categories/food/hub_groceries.png")} resizeMode="contain" style={styles.categoryIcon} />
+            </View>
+            <Text style={styles.categoryLabel}>Supermarkets</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityLabel="Pharmacies" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
+            <View style={styles.categoryIconWrap}>
+              <Image source={require("@/assets/categories/food/pharmacy.png")} resizeMode="contain" style={styles.categoryIcon} />
+            </View>
+            <Text style={styles.categoryLabel}>Pharmacies</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityLabel="Flowers" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
+            <View style={styles.categoryIconWrap}>
+              <Image source={require("@/assets/categories/food/sub_roses.png")} resizeMode="contain" style={styles.categoryIcon} />
+            </View>
+            <Text style={styles.categoryLabel}>Flowers</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityLabel="Bakery" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
+            <View style={styles.categoryIconWrap}>
+              <Image source={require("@/assets/categories/food/sub_bakery.png")} resizeMode="contain" style={styles.categoryIcon} />
+            </View>
+            <Text style={styles.categoryLabel}>Bakery</Text>
+          </TouchableOpacity>
+        </ScrollView>
+        {/* Top items shelf */}
+        <View style={styles.topItemsSection}>
+          <Text style={styles.topItemsTitle}>Top items for 100 ֏</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.topItemsRow}>
+            {markets.slice(0, 4).map((market) => (
+              <TouchableOpacity key={market.id} onPress={() => openMarket(market)} style={styles.topItemCard} activeOpacity={0.8}>
+                <View style={styles.topItemImageWrap}>
+                  {market.photoAsset ? (
+                    <Image source={market.photoAsset} resizeMode="contain" style={styles.topItemImage} />
+                  ) : (
+                    <Ionicons name="basket-outline" size={32} color={tokens.colors.textMuted} />
+                  )}
+                </View>
+                <Text numberOfLines={1} style={styles.topItemName}>{market.name}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+        <Text style={styles.popularTitle}>Magasins populaires</Text>
         <ScrollView
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
           contentContainerStyle={styles.marketGrid}
@@ -106,6 +169,11 @@ export default function MarketsScreen() {
                   <View style={styles.deliveryPill}>
                     <Text style={styles.deliveryText}>{market.deliveryMinutes} min</Text>
                   </View>
+                  {market.promoBadge && (
+                    <View style={styles.promoBadge}>
+                      <Text style={styles.promoBadgeText}>{market.promoBadge}</Text>
+                    </View>
+                  )}
                 </View>
                 <View style={styles.marketCopy}>
                   <Text numberOfLines={1} style={styles.marketName}>{market.name}</Text>
@@ -133,6 +201,25 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   locationRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, marginBottom: tokens.spacing.sm },
   locationText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   searchBar: { marginBottom: tokens.spacing.sm },
+  voucherRow: { flexDirection: "row", gap: tokens.spacing.sm, marginBottom: tokens.spacing.sm },
+  voucherCard: { flex: 1, height: 80, borderRadius: tokens.radii.card, padding: tokens.spacing.sm, justifyContent: "center" },
+  voucherAmount: { color: "#FFFFFF", fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
+  voucherCode: { color: "#FFFFFF", fontSize: tokens.typography.body.fontSize, fontWeight: "600", marginTop: tokens.spacing.xxs },
+  voucherTitle: { color: "#FFFFFF", fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  voucherSubtitle: { color: "#FFFFFF", fontSize: tokens.typography.captionSmall.fontSize, marginTop: tokens.spacing.xxs },
+  categoryRow: { paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.sm, gap: tokens.spacing.md },
+  categoryItem: { alignItems: "center", gap: tokens.spacing.xxs },
+  categoryIconWrap: { width: 52, height: 52, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
+  categoryIcon: { width: 32, height: 32 },
+  categoryLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
+  topItemsSection: { marginTop: tokens.spacing.sm },
+  topItemsTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700", marginBottom: tokens.spacing.sm },
+  topItemsRow: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
+  topItemCard: { width: 100, alignItems: "center", gap: tokens.spacing.xxs },
+  topItemImageWrap: { width: 80, height: 80, borderRadius: tokens.radii.card, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
+  topItemImage: { width: 48, height: 48 },
+  topItemName: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500", textAlign: "center" },
+  popularTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700", marginTop: tokens.spacing.md, marginBottom: tokens.spacing.sm },
   marketGrid: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
   marketCard: { backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border, borderRadius: tokens.radii.card, overflow: "hidden", shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 },
   marketImageWrap: { width: "100%", height: 150, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
@@ -142,6 +229,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   ratingText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   deliveryPill: { position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,102,255,0.9)" },
   deliveryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  promoBadge: { position: "absolute", bottom: 10, right: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "#10B981" },
+  promoBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   marketCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
   marketName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
   marketMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },

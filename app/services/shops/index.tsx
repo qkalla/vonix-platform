@@ -124,6 +124,11 @@ export default function ShopsScreen() {
                   <View style={styles.deliveryPill}>
                     <Text style={styles.deliveryText}>{shop.deliveryMinutes} min</Text>
                   </View>
+                  {shop.promoBadge && (
+                    <View style={styles.promoBadge}>
+                      <Text style={styles.promoBadgeText}>{shop.promoBadge}</Text>
+                    </View>
+                  )}
                 </View>
                 <View style={styles.shopCopy}>
                   <Text numberOfLines={1} style={styles.shopName}>{shop.name}</Text>
@@ -164,6 +169,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   ratingText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   deliveryPill: { position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,102,255,0.9)" },
   deliveryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  promoBadge: { position: "absolute", bottom: 10, right: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "#10B981" },
+  promoBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   shopCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
   shopName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
   shopMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },

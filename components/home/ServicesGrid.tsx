@@ -1,7 +1,6 @@
 import { AppText as Text } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useCallback, useState, type ComponentProps } from "react";
+import { useCallback, useState } from "react";
 import { Animated, Image, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -13,15 +12,15 @@ import {
 } from "@/constants/tokens";
 import { selectionHaptic } from "@/services/haptics";
 
-export type HomeServiceCategoryId = "ride" | "food" | "delivery" | "market";
+export type HomeServiceCategoryId = "ride" | "cargo" | "food" | "delivery" | "market";
 
 type HomeServiceCategory = {
   id: HomeServiceCategoryId;
   labelKey: string;
   subtitleKey: string;
   icon: number; // Metro require() of a local image asset
-  iconName: ComponentProps<typeof Ionicons>["name"];
-  accent: string;
+  /** Per-tile artwork box — lets hero renders (car) breathe larger. */
+  imageSize?: number;
 };
 
 const CATEGORIES: readonly HomeServiceCategory[] = [
@@ -30,32 +29,35 @@ const CATEGORIES: readonly HomeServiceCategory[] = [
     labelKey: "home.cat.ride",
     subtitleKey: "home.catSub.ride",
     icon: require("@/assets/3d/ride_start.png"),
-    iconName: "car-outline",
-    accent: "#0066FF",
+    imageSize: 92,
+  },
+  {
+    id: "cargo",
+    labelKey: "home.cat.cargo",
+    subtitleKey: "home.catSub.cargo",
+    icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
+    imageSize: 84,
   },
   {
     id: "food",
     labelKey: "home.cat.food",
     subtitleKey: "home.catSub.food",
-    icon: require("@/assets/3d/food_ramen.png"),
-    iconName: "restaurant-outline",
-    accent: "#D34252",
-  },
-  {
-    id: "delivery",
-    labelKey: "home.cat.delivery",
-    subtitleKey: "home.catSub.delivery",
-    icon: require("@/assets/3d/delivery_moped.png"),
-    iconName: "rocket-outline",
-    accent: "#15803D",
+    icon: require("@/assets/3d/food_pizza.png"),
+    imageSize: 78,
   },
   {
     id: "market",
     labelKey: "home.cat.market",
     subtitleKey: "home.catSub.market",
     icon: require("@/assets/categories/food/hub_groceries.png"),
-    iconName: "basket-outline",
-    accent: "#7C3AED",
+    imageSize: 72,
+  },
+  {
+    id: "delivery",
+    labelKey: "home.cat.delivery",
+    subtitleKey: "home.catSub.delivery",
+    icon: require("@/assets/3d/delivery_moped.png"),
+    imageSize: 80,
   },
 ];
 
@@ -76,12 +78,18 @@ export function ServicesGrid({ onPress }: Props) {
     [onPress],
   );
 
+  const grid = CATEGORIES.map((category, index) => ({
+    category,
+    fullWidth: index === CATEGORIES.length - 1,
+  }));
+
   return (
     <View style={styles.grid}>
-      {CATEGORIES.map((category) => (
+      {grid.map(({ category, fullWidth }) => (
         <CategoryCard
           key={category.id}
           category={category}
+          fullWidth={fullWidth}
           tokens={tokens}
           styles={styles}
           onPress={handlePress}
@@ -93,6 +101,7 @@ export function ServicesGrid({ onPress }: Props) {
 
 type CategoryCardProps = {
   category: HomeServiceCategory;
+  fullWidth: boolean;
   tokens: DesignTokens;
   styles: ReturnType<typeof createStyles>;
   onPress: (categoryId: HomeServiceCategoryId) => void;
@@ -100,6 +109,7 @@ type CategoryCardProps = {
 
 function CategoryCard({
   category,
+  fullWidth,
   tokens,
   styles,
   onPress,
@@ -134,7 +144,7 @@ function CategoryCard({
       onPressIn={pressIn}
       onPressOut={pressOut}
       hitSlop={8}
-      style={styles.touchWrap}
+      style={[styles.touchWrap, fullWidth && styles.touchWrapFull]}
     >
       <Animated.View
         style={[
@@ -142,30 +152,35 @@ function CategoryCard({
           { transform: [{ scale }] },
           {
             backgroundColor: tokens.colors.surface,
-            borderColor: darkMode ? tokens.colors.border : tokens.colors.border,
+            borderColor: tokens.colors.border,
             ...createElevatedShadow(tokens.colors.shadow),
             ...border,
           },
           styles.card,
+          fullWidth && styles.cardFull,
         ]}
       >
-        {/* Specular top rim — the "3D" specular highlight on a physical tile. */}
-        <LinearGradient
-          colors={[
-            darkMode ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.42)",
-            "transparent",
-          ]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
-          style={styles.specularRim}
-        />
-        <View style={styles.imageLayer}>
-          <Image source={category.icon} resizeMode="contain" style={styles.categoryImage} />
-          <View style={styles.badgeWrap}>
-            <View style={[styles.badge, { backgroundColor: category.accent }]} />
-          </View>
+        {/* Specular top rim — only in dark mode */}
+        {darkMode && (
+          <LinearGradient
+            colors={["rgba(255,255,255,0.18)", "transparent"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={styles.specularRim}
+          />
+        )}
+        <View style={[styles.imageLayer, fullWidth && styles.imageLayerFull]}>
+          <Image
+            source={category.icon}
+            resizeMode="contain"
+            style={[
+              styles.categoryImage,
+              { width: category.imageSize ?? 66, height: category.imageSize ?? 66 },
+              fullWidth && { width: 84, height: 84 },
+            ]}
+          />
         </View>
-        <View style={styles.copy}>
+        <View style={[styles.copy, fullWidth && styles.copyFull]}>
           <Text
             variant="cardTitleCompact"
             weight="semibold"
@@ -182,12 +197,6 @@ function CategoryCard({
           >
             {t(category.subtitleKey)}
           </Text>
-          <Ionicons
-            name={category.iconName}
-            size={16}
-            color={tokens.colors.textSubtle}
-            style={styles.icon}
-          />
         </View>
       </Animated.View>
     </TouchableOpacity>
@@ -207,10 +216,16 @@ function createStyles(tokens: DesignTokens) {
       aspectRatio: 1 / 1.12,
       minHeight: 164,
     },
+    touchWrapFull: {
+      width: "100%",
+      aspectRatio: 2.6 / 1,
+      minHeight: 96,
+    },
     cardBase: {
       position: "relative",
       overflow: "hidden",
       borderRadius: CadreTokens.radiusCard,
+      flex: 1,
     },
     card: {
       width: "48%",
@@ -220,6 +235,14 @@ function createStyles(tokens: DesignTokens) {
       justifyContent: "space-between",
       padding: tokens.spacing.md,
       gap: tokens.spacing.xs,
+    },
+    cardFull: {
+      width: "100%",
+      aspectRatio: 2.6 / 1,
+      minHeight: 96,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.md,
     },
     specularRim: {
       position: "absolute",
@@ -235,6 +258,10 @@ function createStyles(tokens: DesignTokens) {
       alignItems: "center",
       justifyContent: "center",
       zIndex: 1,
+    },
+    imageLayerFull: {
+      height: "100%",
+      width: 120,
     },
     categoryImage: {
       width: 66,
@@ -259,6 +286,12 @@ function createStyles(tokens: DesignTokens) {
       // Reserve room for title + subtitle on every tile so no card can
       // collapse its copy block (e.g. when artwork differs in aspect).
       minHeight: 44,
+    },
+    copyFull: {
+      flex: 1,
+      justifyContent: "center",
+      paddingTop: 0,
+      minHeight: 0,
     },
     title: {
       fontSize: tokens.typography.cardTitleCompact.fontSize,

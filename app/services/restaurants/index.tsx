@@ -66,15 +66,19 @@ export default function RestaurantsScreen() {
   }, [router]);
 
   const cuisineOptions = useMemo(() => [
-    { id: "pizza", label: t("food.category.pizza") },
-    { id: "burgers", label: t("food.category.burgers") },
-    { id: "khachapuri", label: t("food.category.khachapuri") },
-    { id: "shawarma", label: t("food.category.shawarma") },
-    { id: "kebab", label: t("food.category.kebab") },
-    { id: "chicken", label: t("food.category.chicken") },
-    { id: "pasta", label: t("food.category.pasta") },
-    { id: "sushi", label: t("food.category.sushi") },
+    { id: "pizza", label: t("food.category.pizza"), icon: require("@/assets/categories/food/pizza.png") },
+    { id: "burgers", label: t("food.category.burgers"), icon: require("@/assets/categories/food/burgers.png") },
+    { id: "shawarma", label: t("food.category.shawarma"), icon: require("@/assets/categories/food/shawarma.png") },
+    { id: "kebab", label: t("food.category.kebab"), icon: require("@/assets/categories/food/kebab.png") },
+    { id: "chicken", label: t("food.category.chicken"), icon: require("@/assets/categories/food/chicken.png") },
+    { id: "sushi", label: t("food.category.sushi"), icon: require("@/assets/categories/food/poke.png") },
   ], [t]);
+
+  const promoBanners = useMemo(() => [
+    { id: "rolls", title: "Rolls for ֏ 999", badge: "30%", color: "#F59E0B" },
+    { id: "blackfriday", title: "Black Friday 40% off", badge: "40%", color: "#EF4444" },
+    { id: "faves", title: "Your favourites 50% off", badge: "50%", color: "#8B5CF6" },
+  ], []);
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
@@ -93,24 +97,45 @@ export default function RestaurantsScreen() {
           onClear={() => setSearchQuery("")}
           style={styles.searchBar}
         />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.browseRow}>
-          <TouchableOpacity accessibilityLabel="All" onPress={() => setCuisineFilter(null)} style={styles.browseItem} activeOpacity={0.8}>
-            <View style={[styles.categoryPill, !cuisineFilter && styles.categoryPillActive]}>
-              <Text style={[styles.browseLabel, !cuisineFilter && styles.browseLabelActive]}>All</Text>
-              {!cuisineFilter && <View style={styles.browseUnderline} />}
+        {/* Promo banners carousel */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promoRow}>
+          {promoBanners.map((banner) => (
+            <View key={banner.id} style={[styles.promoCard, { backgroundColor: banner.color }]}>
+              <Text style={styles.promoTitle}>{banner.title}</Text>
+              <View style={styles.promoBadgePill}>
+                <Text style={styles.promoBadgePillText}>{banner.badge}</Text>
+              </View>
             </View>
+          ))}
+        </ScrollView>
+        {/* 3D food category icons */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
+          <TouchableOpacity accessibilityLabel="All" onPress={() => setCuisineFilter(null)} style={styles.categoryItem} activeOpacity={0.8}>
+            <View style={[styles.categoryIconWrap, !cuisineFilter && styles.categoryIconWrapActive]}>
+              <Ionicons name="grid-outline" size={22} color={!cuisineFilter ? tokens.colors.blue : tokens.colors.textMuted} />
+            </View>
+            <Text style={[styles.categoryLabel, !cuisineFilter && styles.categoryLabelActive]}>All</Text>
           </TouchableOpacity>
           {cuisineOptions.map((option) => {
             const active = cuisineFilter === option.id;
             return (
-              <TouchableOpacity key={option.id} accessibilityLabel={option.label} onPress={() => setCuisineFilter(active ? null : option.id)} style={styles.browseItem} activeOpacity={0.8}>
-                <View style={[styles.categoryPill, active && styles.categoryPillActive]}>
-                  <Text style={[styles.browseLabel, active && styles.browseLabelActive]}>{option.label}</Text>
-                  {active && <View style={styles.browseUnderline} />}
+              <TouchableOpacity key={option.id} accessibilityLabel={option.label} onPress={() => setCuisineFilter(active ? null : option.id)} style={styles.categoryItem} activeOpacity={0.8}>
+                <View style={[styles.categoryIconWrap, active && styles.categoryIconWrapActive]}>
+                  <Image source={option.icon} resizeMode="contain" style={styles.categoryIcon} />
                 </View>
+                <Text style={[styles.categoryLabel, active && styles.categoryLabelActive]}>{option.label}</Text>
               </TouchableOpacity>
             );
           })}
+        </ScrollView>
+        {/* Filter pills */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          <TouchableOpacity accessibilityLabel="Note" style={styles.filterPill} activeOpacity={0.8}>
+            <Text style={styles.filterLabel}>Note</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityLabel="Offres" style={styles.filterPill} activeOpacity={0.8}>
+            <Text style={styles.filterLabel}>Offres</Text>
+          </TouchableOpacity>
         </ScrollView>
         <ScrollView
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
@@ -147,6 +172,11 @@ export default function RestaurantsScreen() {
                   <View style={styles.deliveryPill}>
                     <Text style={styles.deliveryText}>{restaurant.deliveryMinutes} min</Text>
                   </View>
+                  {restaurant.promoBadge && (
+                    <View style={styles.promoBadge}>
+                      <Text style={styles.promoBadgeText}>{restaurant.promoBadge}</Text>
+                    </View>
+                  )}
                 </View>
                 <View style={styles.restaurantCopy}>
                   <Text numberOfLines={1} style={styles.restaurantName}>{restaurant.name}</Text>
@@ -174,13 +204,21 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   locationRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, marginBottom: tokens.spacing.sm },
   locationText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   searchBar: { marginBottom: tokens.spacing.sm },
-  browseRow: { paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.md },
-  browseItem: { marginRight: tokens.spacing.xs },
-  categoryPill: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surfaceMuted },
-  categoryPillActive: { backgroundColor: tokens.colors.blue },
-  browseLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize, fontWeight: "500" },
-  browseLabelActive: { color: tokens.colors.onPrimary, fontWeight: "600" },
-  browseUnderline: { height: 2, width: 20, borderRadius: 1, backgroundColor: tokens.colors.onPrimary, marginTop: 4 },
+  promoRow: { paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.sm, gap: tokens.spacing.sm },
+  promoCard: { width: 200, height: 80, borderRadius: tokens.radii.card, padding: tokens.spacing.sm, justifyContent: "space-between" },
+  promoTitle: { color: "#FFFFFF", fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  promoBadgePill: { alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "rgba(255,255,255,0.25)" },
+  promoBadgePillText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  categoryRow: { paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.sm, gap: tokens.spacing.md },
+  categoryItem: { alignItems: "center", gap: tokens.spacing.xxs },
+  categoryIconWrap: { width: 52, height: 52, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
+  categoryIconWrapActive: { backgroundColor: tokens.colors.blueSoft, borderColor: tokens.colors.blue },
+  categoryIcon: { width: 32, height: 32 },
+  categoryLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
+  categoryLabelActive: { color: tokens.colors.text, fontWeight: "600" },
+  filterRow: { paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.sm, gap: tokens.spacing.xs },
+  filterPill: { paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
+  filterLabel: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   restaurantGrid: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
   restaurantCard: { backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border, borderRadius: tokens.radii.card, overflow: "hidden", shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 },
   restaurantImageWrap: { width: "100%", height: 150, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
@@ -190,6 +228,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   ratingText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   deliveryPill: { position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,102,255,0.9)" },
   deliveryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  promoBadge: { position: "absolute", bottom: 10, right: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "#10B981" },
+  promoBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   restaurantCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
   restaurantName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
   restaurantMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },

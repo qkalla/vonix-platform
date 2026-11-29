@@ -29,6 +29,9 @@ export type FoodRestaurant = {
   photoUrl?: string;
   photoAsset?: number;
   isSponsored?: boolean;
+  /** Emerald promo badge (e.g. "-20%") shown on cards; only set when the
+   * merchant/catalog actually advertises an offer. */
+  promoBadge?: string;
   rating: number;
   deliveryMinutes: number;
   minimumOrderAmd: number;
@@ -263,6 +266,7 @@ const bundledRestaurantData: readonly {
   retailCategory?: FoodRestaurant["retailCategory"];
   names: Record<AppLanguage, string>;
   photoAsset?: number;
+  promoBadge?: string;
 }[] = [
   {
     id: "lavash-yerevan",
@@ -274,6 +278,7 @@ const bundledRestaurantData: readonly {
       hy: "Լավաշ",
       fr: "Lavash",
     },
+    promoBadge: "-20%",
   },
   {
     id: "sherep-yerevan",
@@ -285,6 +290,7 @@ const bundledRestaurantData: readonly {
       hy: "Շերեփ",
       fr: "Sherep",
     },
+    promoBadge: "-40%",
   },
   {
     id: "tavern-yerevan",
@@ -413,6 +419,7 @@ function bundledRestaurants(language: AppLanguage): FoodRestaurant[] {
     category: restaurant.category ?? "restaurant",
     retailCategory: restaurant.retailCategory,
     photoAsset: restaurant.photoAsset,
+    promoBadge: restaurant.promoBadge,
     rating: 0,
     deliveryMinutes: 0,
     minimumOrderAmd: 0,
