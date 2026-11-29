@@ -386,7 +386,7 @@ export default function FoodScreen() {
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(
     hub === "grocery" || retailCategory || routeCategory === "grocery"
       ? "grocery"
-      : hub === "restaurants" || routeCategory === "restaurant"
+      : hub === "restaurants" || routeCategory === "restaurant" || !hub && !routeCategory && !retailCategory
         ? "restaurant"
         : "all",
   );
@@ -1276,24 +1276,26 @@ export default function FoodScreen() {
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader
-        title={title}
-        buttonMode="back"
-        onClose={handleStageBack}
-        right={
-          <IconButton
-            accessibilityLabel={t("tabs.orders")}
-            icon="receipt-outline"
-            tone="ghost"
-            iconSize={22}
-            iconColor={tokens.colors.text}
-            onPress={() => {
-              selectionHaptic();
-              router.push("/(tabs)/activity");
-            }}
-          />
-        }
-      />
+      {stage !== "checkout" && (
+        <ScreenHeader
+          title={title}
+          buttonMode="back"
+          onClose={handleStageBack}
+          right={
+            <IconButton
+              accessibilityLabel={t("tabs.orders")}
+              icon="receipt-outline"
+              tone="ghost"
+              iconSize={22}
+              iconColor={tokens.colors.text}
+              onPress={() => {
+                selectionHaptic();
+                router.push("/(tabs)/activity");
+              }}
+            />
+          }
+        />
+      )}
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 58 : 0}

@@ -1,0 +1,137 @@
+import { AppText as Text, SearchBar } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import React, { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
+import { ScreenHeader } from "@/components/ScreenHeader";
+import { useTokens } from "@/components/ui/useTokens";
+import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
+import { selectionHaptic } from "@/services/haptics";
+import { getCuratedRestaurants, type FoodRestaurant } from "@/services/foodOrders";
+import { selectDestination } from "@/store/vonixSlices";
+import { useSelector } from "react-redux";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+
+export default function MarketsScreen() {
+  const { language, t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
+  const router = useRouter();
+  const { origin: liveOrigin, label: liveOriginLabel, isResolved: liveOriginResolved } = useLiveOrigin();
+  const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [markets, setMarkets] = useState<FoodRestaurant[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        setLoading(true);
+        const catalog = await getCuratedRestaurants(language);
+        // STRICT: Only grocery (category === "grocery"), never restaurant/pharmacy/beauty
+        const filtered = catalog.restaurants.filter((r) => r.category === "grocery");
+        setMarkets(filtered);
+        setLoading(false);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Failed to load markets");
+        setLoading(false);
+      }
+    })();
+  }, [language]);
+
+  const visibleMarkets = useMemo(() => {
+    if (searchQuery.trim().length < 2) return markets;
+    const q = searchQuery.toLowerCase();
+    return markets.filter((m) => m.name.toLowerCase().includes(q));
+  }, [markets, searchQuery]);
+
+  const openMarket = (market: FoodRestaurant) => {
+    selectionHaptic();
+    router.push(`/store/${market.id}`);
+  };
+
+  return (
+    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+      <StatusBar style={darkMode ? "light" : "dark"} />
+      <ScreenHeader title={t("retail.title")} buttonMode="back" />
+      <View style={styles.content}>
+        <View style={styles.locationRow}>
+          <Ionicons name={liveOriginResolved || deliveryPlace?.description?.trim() ? "location" : "location-outline"} size={16} color={tokens.colors.blue} />
+          <Text numberOfLines={1} style={styles.locationText}>{deliveryPlace?.description?.trim() || liveOriginLabel}</Text>
+        </View>
+        <SearchBar
+          accessibilityLabel="Search groceries"
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search groceries"
+          onClear={() => setSearchQuery("")}
+          style={styles.searchBar}
+        />
+        <ScrollView
+          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+          contentContainerStyle={styles.marketGrid}
+          keyboardShouldPersistTaps="handled"
+        >
+          {loading ? (
+            <View style={styles.centerState}>
+              <ActivityIndicator color={tokens.colors.blue} />
+            </View>
+          ) : error ? (
+            <View style={styles.centerState}>
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : visibleMarkets.length === 0 ? (
+            <View style={styles.centerState}>
+              <Text style={styles.muted}>{t("retail.noPartners")}</Text>
+            </View>
+          ) : (
+            visibleMarkets.map((market: FoodRestaurant) => (
+              <TouchableOpacity key={market.id} accessibilityRole="button" onPress={() => openMarket(market)} style={styles.marketCard} activeOpacity={0.8}>
+                <View style={styles.marketImageWrap}>
+                  {market.photoUrl ? (
+                    <Image source={{ uri: market.photoUrl }} resizeMode="cover" style={styles.marketImage} />
+                  ) : (
+                    <View style={styles.marketImageFallback}>
+                      <Ionicons name="basket-outline" size={28} color={tokens.colors.textMuted} />
+                    </View>
+                  )}
+                </View>
+                <View style={styles.marketCopy}>
+                  <Text numberOfLines={1} style={styles.marketName}>{market.name}</Text>
+                  <Text numberOfLines={1} style={styles.marketMeta}>
+                    {[market.town, `${market.rating.toFixed(1)} ★`, `${market.deliveryMinutes} min`].filter(Boolean).join(" · ")}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={tokens.colors.textMuted} />
+              </TouchableOpacity>
+            ))
+          )}
+        </ScrollView>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
+  content: { flex: 1, paddingHorizontal: tokens.spacing.md },
+  locationRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, marginBottom: tokens.spacing.sm },
+  locationText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
+  searchBar: { marginBottom: tokens.spacing.sm },
+  marketGrid: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
+  marketCard: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border },
+  marketImageWrap: { width: 72, height: 72, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
+  marketImage: { width: "100%", height: "100%", resizeMode: "cover" },
+  marketImageFallback: { width: "100%", height: "100%", alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
+  marketCopy: { flex: 1, gap: 2 },
+  marketName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  marketMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
+  centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
+  errorText: { color: tokens.colors.danger, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
+  muted: { color: tokens.colors.muted, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
+});
