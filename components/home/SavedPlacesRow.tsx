@@ -71,7 +71,6 @@ export function SavedPlacesRow({ onPress }: Props) {
 
   return (
     <View style={styles.row}>
-      <Text style={styles.sectionTitle}>{t("home.savedPlaces")}</Text>
       <View style={styles.list}>
         {SAVED_PLACES.map((place) => (
           <SavedPlaceChip
@@ -143,11 +142,6 @@ function SavedPlaceChip({ place, tokens, styles, onPress }: SavedPlaceChipProps)
 function createStyles(tokens: DesignTokens) {
   return StyleSheet.create({
     row: { gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.md },
-    sectionTitle: {
-      color: tokens.colors.textMuted,
-      fontSize: tokens.typography.captionSmall.fontSize,
-      fontWeight: "600",
-    },
     list: {
       flexDirection: "row",
       gap: tokens.spacing.xs,

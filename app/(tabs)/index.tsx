@@ -224,7 +224,6 @@ const HomeScreen = () => {
         ) : null}
         <Animated.View style={entrance.section(3)}>
           <View style={styles.servicesSection}>
-            <Text style={styles.sectionTitle}>Explore services</Text>
             <ServicesGrid
               onPress={(categoryId) => {
                 const mode =
@@ -275,7 +274,6 @@ const HomeScreen = () => {
 
         {/* Deals for you dual cards */}
         <Animated.View style={entrance.section(5)}>
-          <Text style={styles.sectionTitle}>Deals for you</Text>
           <View style={styles.dealsRow}>
             <View style={[styles.dealCard, { backgroundColor: "#F59E0B" }]}>
               <Text style={styles.dealTitle}>{t("home.deal.weekend")}</Text>
@@ -301,7 +299,6 @@ const HomeScreen = () => {
 
         {/* Fast delivery merchant row */}
         <Animated.View style={entrance.section(7)}>
-          <Text style={styles.sectionTitle}>{t("home.fastDelivery")}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.merchantRow}>
             {["Lavash", "Sherep", "The Club", "Dolmama"].map((name, i) => (
               <TouchableOpacity key={name} onPress={() => {}} style={styles.merchantCard} activeOpacity={0.8}>

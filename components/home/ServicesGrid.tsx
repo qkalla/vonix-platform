@@ -29,33 +29,33 @@ const CATEGORIES: readonly HomeServiceCategory[] = [
     id: "ride",
     labelKey: "home.cat.ride",
     icon: require("@/assets/3d/ride_start.png"),
-    imageSize: 115,
+    imageSize: 128,
   },
   {
     id: "food",
     labelKey: "home.cat.food",
     icon: require("@/assets/images/resturent.png"),
-    imageSize: 98,
+    imageSize: 112,
     offerPill: "-20%",
   },
   {
     id: "cargo",
     labelKey: "home.cat.cargo",
     icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
-    imageSize: 105,
+    imageSize: 118,
   },
   {
     id: "market",
     labelKey: "home.cat.market",
     icon: require("@/assets/categories/food/hub_groceries.png"),
-    imageSize: 90,
-    offerPill: "0 ֏",
+    imageSize: 100,
+    offerPill: "-15%",
   },
   {
     id: "delivery",
     labelKey: "home.cat.delivery",
     icon: require("@/assets/3d/delivery_moped.png"),
-    imageSize: 100,
+    imageSize: 112,
   },
 ];
 
@@ -224,10 +224,10 @@ function createStyles(tokens: DesignTokens) {
       flex: 1,
     },
     touchWrapWide: {
-      height: 140,
+      height: 152,
     },
     touchWrapCompact: {
-      height: 112,
+      height: 120,
     },
     cardBase: {
       position: "relative",
@@ -240,7 +240,7 @@ function createStyles(tokens: DesignTokens) {
       justifyContent: "space-between",
     },
     cardWide: {
-      height: 140,
+      height: 152,
       borderRadius: 22,
       padding: 12,
       backgroundColor: tokens.darkMode ? "#1A1C20" : "#FFFFFF",
@@ -253,7 +253,7 @@ function createStyles(tokens: DesignTokens) {
       elevation: 4,
     },
     cardCompact: {
-      height: 112,
+      height: 120,
       borderRadius: 18,
       paddingVertical: 10,
       paddingHorizontal: 8,
