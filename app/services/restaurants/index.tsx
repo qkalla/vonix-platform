@@ -1,7 +1,7 @@
-import { AppText as Text, SearchBar } from "@/components/ui";
+import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -35,7 +35,6 @@ export default function RestaurantsScreen() {
       try {
         setLoading(true);
         const catalog = await getCuratedRestaurants(language);
-        // STRICT: Only restaurants (category === "restaurant"), never grocery/pharmacy/beauty
         const filtered = catalog.restaurants.filter((r) => r.category === "restaurant");
         setRestaurants(filtered);
         setLoading(false);
@@ -61,12 +60,12 @@ export default function RestaurantsScreen() {
     return list;
   }, [restaurants, searchQuery, cuisineFilter]);
 
-  const openRestaurant = (restaurant: FoodRestaurant) => {
+  const openRestaurant = useCallback((restaurant: FoodRestaurant) => {
     selectionHaptic();
     router.push(`/store/${restaurant.id}`);
-  };
+  }, [router]);
 
-  const cuisineOptions = [
+  const cuisineOptions = useMemo(() => [
     { id: "pizza", label: t("food.category.pizza") },
     { id: "burgers", label: t("food.category.burgers") },
     { id: "khachapuri", label: t("food.category.khachapuri") },
@@ -75,7 +74,7 @@ export default function RestaurantsScreen() {
     { id: "chicken", label: t("food.category.chicken") },
     { id: "pasta", label: t("food.category.pasta") },
     { id: "sushi", label: t("food.category.sushi") },
-  ];
+  ], [t]);
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
@@ -96,7 +95,7 @@ export default function RestaurantsScreen() {
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.browseRow}>
           <TouchableOpacity accessibilityLabel="All" onPress={() => setCuisineFilter(null)} style={styles.browseItem} activeOpacity={0.8}>
-            <View style={styles.categoryPill}>
+            <View style={[styles.categoryPill, !cuisineFilter && styles.categoryPillActive]}>
               <Text style={[styles.browseLabel, !cuisineFilter && styles.browseLabelActive]}>All</Text>
               {!cuisineFilter && <View style={styles.browseUnderline} />}
             </View>
@@ -105,7 +104,7 @@ export default function RestaurantsScreen() {
             const active = cuisineFilter === option.id;
             return (
               <TouchableOpacity key={option.id} accessibilityLabel={option.label} onPress={() => setCuisineFilter(active ? null : option.id)} style={styles.browseItem} activeOpacity={0.8}>
-                <View style={styles.categoryPill}>
+                <View style={[styles.categoryPill, active && styles.categoryPillActive]}>
                   <Text style={[styles.browseLabel, active && styles.browseLabelActive]}>{option.label}</Text>
                   {active && <View style={styles.browseUnderline} />}
                 </View>
@@ -131,7 +130,7 @@ export default function RestaurantsScreen() {
               <Text style={styles.muted}>{t("food.catalogEmpty")}</Text>
             </View>
           ) : (
-              visibleRestaurants.map((restaurant: FoodRestaurant) => (
+            visibleRestaurants.map((restaurant: FoodRestaurant) => (
               <TouchableOpacity key={restaurant.id} accessibilityRole="button" onPress={() => openRestaurant(restaurant)} style={styles.restaurantCard} activeOpacity={0.8}>
                 <View style={styles.restaurantImageWrap}>
                   {restaurant.photoUrl ? (
@@ -141,17 +140,25 @@ export default function RestaurantsScreen() {
                       <Ionicons name="storefront-outline" size={28} color={tokens.colors.textMuted} />
                     </View>
                   )}
-                  <View style={styles.statusBadge}>
-                    <Text style={styles.statusText}>{restaurant.deliveryMinutes} min</Text>
+                  <View style={styles.ratingPill}>
+                    <Ionicons name="star" size={12} color="#FFD700" />
+                    <Text style={styles.ratingText}>{restaurant.rating.toFixed(1)} ★</Text>
+                  </View>
+                  <View style={styles.deliveryPill}>
+                    <Text style={styles.deliveryText}>{restaurant.deliveryMinutes} min</Text>
                   </View>
                 </View>
                 <View style={styles.restaurantCopy}>
                   <Text numberOfLines={1} style={styles.restaurantName}>{restaurant.name}</Text>
-                  <Text numberOfLines={1} style={styles.restaurantMeta}>
-                    {[restaurant.town, `${restaurant.rating.toFixed(1)} ★`, `${restaurant.deliveryMinutes} min`].filter(Boolean).join(" · ")}
-                  </Text>
+                  <View style={styles.restaurantMetaRow}>
+                    <Text numberOfLines={1} style={styles.restaurantMeta}>{restaurant.town}</Text>
+                    <Text numberOfLines={1} style={styles.restaurantMeta}>{`${restaurant.rating.toFixed(1)} ★`}</Text>
+                    <Text numberOfLines={1} style={styles.restaurantMeta}>{`${restaurant.deliveryMinutes} min`}</Text>
+                  </View>
                 </View>
-                <Ionicons name="chevron-forward" size={16} color={tokens.colors.textMuted} />
+                <View style={styles.favoriteWrap}>
+                  <Ionicons name="heart-outline" size={20} color={tokens.colors.textMuted} />
+                </View>
               </TouchableOpacity>
             ))
           )}
@@ -167,22 +174,27 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   locationRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, marginBottom: tokens.spacing.sm },
   locationText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   searchBar: { marginBottom: tokens.spacing.sm },
-  browseRow: { paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.sm },
+  browseRow: { paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.md },
   browseItem: { marginRight: tokens.spacing.xs },
   categoryPill: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surfaceMuted },
+  categoryPillActive: { backgroundColor: tokens.colors.blue },
   browseLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize, fontWeight: "500" },
-  browseLabelActive: { color: tokens.colors.blue },
-  browseUnderline: { height: 2, width: 20, borderRadius: 1, backgroundColor: tokens.colors.blue, marginTop: 4 },
+  browseLabelActive: { color: tokens.colors.onPrimary, fontWeight: "600" },
+  browseUnderline: { height: 2, width: 20, borderRadius: 1, backgroundColor: tokens.colors.onPrimary, marginTop: 4 },
   restaurantGrid: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  restaurantCard: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border },
-  restaurantImageWrap: { width: 72, height: 72, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
-  restaurantImage: { width: "100%", height: "100%", resizeMode: "cover" },
-  restaurantImageFallback: { width: "100%", height: "100%", alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
-  statusBadge: { position: "absolute", top: 6, right: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: "rgba(0,0,0,0.6)" },
-  statusText: { color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
-  restaurantCopy: { flex: 1, gap: 2 },
-  restaurantName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  restaurantCard: { backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border, borderRadius: tokens.radii.card, overflow: "hidden", shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 },
+  restaurantImageWrap: { width: "100%", height: 150, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
+  restaurantImage: { width: "100%", height: 150, resizeMode: "cover" },
+  restaurantImageFallback: { width: "100%", height: 150, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
+  ratingPill: { position: "absolute", top: 10, left: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,0,0,0.7)" },
+  ratingText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  deliveryPill: { position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,102,255,0.9)" },
+  deliveryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  restaurantCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
+  restaurantName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  restaurantMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },
   restaurantMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
+  favoriteWrap: { padding: tokens.spacing.xxs },
   centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
   errorText: { color: tokens.colors.danger, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
   muted: { color: tokens.colors.muted, fontSize: tokens.typography.body.fontSize, textAlign: "center" },

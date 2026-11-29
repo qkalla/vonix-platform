@@ -1,7 +1,7 @@
-import { AppText as Text, SearchBar } from "@/components/ui";
+import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -14,7 +14,7 @@ import { getCuratedRestaurants, type FoodRestaurant } from "@/services/foodOrder
 import { selectDestination } from "@/store/vonixSlices";
 import { useSelector } from "react-redux";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
-import { SHOP_VERTICALS, getShopVertical, type ShopVerticalId } from "@/constants/shopCatalog";
+import { SHOP_VERTICALS, getShopVertical } from "@/constants/shopCatalog";
 
 export default function ShopsVerticalScreen() {
   const { language, t } = useLanguage();
@@ -38,8 +38,7 @@ export default function ShopsVerticalScreen() {
       try {
         setLoading(true);
         const catalog = await getCuratedRestaurants(language);
-        // STRICT: Filter by retailCategory ONLY
-        const filtered = catalog.restaurants.filter((r) => r.retailCategory === verticalParam);
+        const filtered = catalog.restaurants.filter((r) => r.retailCategory === verticalParam?.id);
         setShops(filtered);
         setLoading(false);
       } catch (cause) {
@@ -55,10 +54,10 @@ export default function ShopsVerticalScreen() {
     return shops.filter((s) => s.name.toLowerCase().includes(q));
   }, [shops, searchQuery]);
 
-  const openShop = (shop: FoodRestaurant) => {
+  const openShop = useCallback((shop: FoodRestaurant) => {
     selectionHaptic();
     router.push(`/store/${shop.id}`);
-  };
+  }, [router]);
 
   const title = verticalDef?.label ?? t("retail.title");
 
@@ -97,7 +96,7 @@ export default function ShopsVerticalScreen() {
               <Text style={styles.muted}>{t("retail.noPartners")}</Text>
             </View>
           ) : (
-            visibleShops.map((shop) => (
+            visibleShops.map((shop: FoodRestaurant) => (
               <TouchableOpacity key={shop.id} accessibilityRole="button" onPress={() => openShop(shop)} style={styles.shopCard} activeOpacity={0.8}>
                 <View style={styles.shopImageWrap}>
                   {shop.photoUrl ? (
@@ -107,14 +106,25 @@ export default function ShopsVerticalScreen() {
                       <Ionicons name="bag-handle-outline" size={28} color={tokens.colors.textMuted} />
                     </View>
                   )}
+                  <View style={styles.ratingPill}>
+                    <Ionicons name="star" size={12} color="#FFD700" />
+                    <Text style={styles.ratingText}>{shop.rating.toFixed(1)} ★</Text>
+                  </View>
+                  <View style={styles.deliveryPill}>
+                    <Text style={styles.deliveryText}>{shop.deliveryMinutes} min</Text>
+                  </View>
                 </View>
                 <View style={styles.shopCopy}>
                   <Text numberOfLines={1} style={styles.shopName}>{shop.name}</Text>
-                  <Text numberOfLines={1} style={styles.shopMeta}>
-                    {[shop.town, `${shop.rating.toFixed(1)} ★`, `${shop.deliveryMinutes} min`].filter(Boolean).join(" · ")}
-                  </Text>
+                  <View style={styles.shopMetaRow}>
+                    <Text numberOfLines={1} style={styles.shopMeta}>{shop.town}</Text>
+                    <Text numberOfLines={1} style={styles.shopMeta}>{`${shop.rating.toFixed(1)} ★`}</Text>
+                    <Text numberOfLines={1} style={styles.shopMeta}>{`${shop.deliveryMinutes} min`}</Text>
+                  </View>
                 </View>
-                <Ionicons name="chevron-forward" size={16} color={tokens.colors.textMuted} />
+                <View style={styles.favoriteWrap}>
+                  <Ionicons name="heart-outline" size={20} color={tokens.colors.textMuted} />
+                </View>
               </TouchableOpacity>
             ))
           )}
@@ -131,13 +141,19 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   locationText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   searchBar: { marginBottom: tokens.spacing.sm },
   shopGrid: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  shopCard: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border },
-  shopImageWrap: { width: 72, height: 72, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
-  shopImage: { width: "100%", height: "100%", resizeMode: "cover" },
-  shopImageFallback: { width: "100%", height: "100%", alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
-  shopCopy: { flex: 1, gap: 2 },
-  shopName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  shopCard: { backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border, borderRadius: tokens.radii.card, overflow: "hidden", shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 },
+  shopImageWrap: { width: "100%", height: 150, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
+  shopImage: { width: "100%", height: 150, resizeMode: "cover" },
+  shopImageFallback: { width: "100%", height: 150, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
+  ratingPill: { position: "absolute", top: 10, left: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,0,0,0.7)" },
+  ratingText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  deliveryPill: { position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,102,255,0.9)" },
+  deliveryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  shopCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
+  shopName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  shopMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },
   shopMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
+  favoriteWrap: { padding: tokens.spacing.xxs },
   centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
   errorText: { color: tokens.colors.danger, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
   muted: { color: tokens.colors.muted, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
