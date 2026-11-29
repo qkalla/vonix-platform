@@ -1,7 +1,7 @@
 import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useState } from "react";
-import { Animated, ScrollView, StyleSheet, View } from "react-native";
+import { Animated, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import {
   InlineOfflineBanner,
   TapScale,
@@ -243,6 +243,56 @@ const HomeScreen = () => {
           </View>
           <SavedPlacesRow onPress={openSavedPlace} />
         </Animated.View>
+
+        {/* Promo carousel */}
+        <Animated.View style={entrance.section(4)}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promoCarousel}>
+            <View style={[styles.promoCard, { backgroundColor: tokens.colors.blue }]}>
+              <Text style={styles.promoTitle}>{t("home.promo.fastFree")}</Text>
+              <View style={styles.promoBadge}>
+                <Text style={styles.promoBadgeText}>PROMO15</Text>
+              </View>
+            </View>
+            <View style={[styles.promoCard, { backgroundColor: "#10B981" }]}>
+              <Text style={styles.promoTitle}>{t("home.promo.welcome")}</Text>
+              <View style={styles.promoBadge}>
+                <Text style={styles.promoBadgeText}>WELCOME50</Text>
+              </View>
+            </View>
+          </ScrollView>
+        </Animated.View>
+
+        {/* Deals for you dual cards */}
+        <Animated.View style={entrance.section(5)}>
+          <Text style={styles.sectionTitle}>Deals for you</Text>
+          <View style={styles.dealsRow}>
+            <View style={[styles.dealCard, { backgroundColor: "#F59E0B" }]}>
+              <Text style={styles.dealTitle}>{t("home.deal.weekend")}</Text>
+              <Text style={styles.dealSubtitle}>{t("home.deal.weekendSub")}</Text>
+            </View>
+            <View style={[styles.dealCard, { backgroundColor: "#8B5CF6" }]}>
+              <Text style={styles.dealTitle}>{t("home.deal.sweet")}</Text>
+              <Text style={styles.dealSubtitle}>{t("home.deal.sweetSub")}</Text>
+            </View>
+          </View>
+        </Animated.View>
+
+        {/* Fast delivery merchant row */}
+        <Animated.View style={entrance.section(6)}>
+          <Text style={styles.sectionTitle}>{t("home.fastDelivery")}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.merchantRow}>
+            {["Lavash", "Sherep", "The Club", "Dolmama"].map((name, i) => (
+              <TouchableOpacity key={name} onPress={() => {}} style={styles.merchantCard} activeOpacity={0.8}>
+                <View style={styles.merchantImage} />
+                <Text numberOfLines={1} style={styles.merchantName}>{name}</Text>
+                <View style={styles.merchantBadge}>
+                  <Text style={styles.merchantBadgeText}>{["-20%", "-40%", "-15%", "-25%"][i]}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </Animated.View>
+
         <Animated.View style={entrance.section(11)}>
           <CampaignBanner audience="CLIENT" />
         </Animated.View>
@@ -282,6 +332,18 @@ const HomeScreen = () => {
           </View>
         ) : null}
       </ScrollView>
+
+      {/* Floating live order tracking pill */}
+      {activeOrder ? (
+        <View style={styles.floatingPill}>
+          <View style={styles.floatingPillContent}>
+            <Ionicons name="bicycle" size={18} color={tokens.colors.blue} />
+            <Text style={styles.floatingPillText}>{t("home.orderInProgress")}</Text>
+            <Ionicons name="chevron-forward" size={16} color={tokens.colors.textMuted} />
+          </View>
+        </View>
+      ) : null}
+
       <PostRideSupportCard trips={tripHistory} />
     </SafeAreaView>
   );
@@ -460,5 +522,23 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontSize: tokens.typography.captionSmall.fontSize,
   },
   recentDivider: { height: 1, backgroundColor: tokens.colors.divider },
+  promoCarousel: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
+  promoCard: { width: 240, height: 100, borderRadius: tokens.radii.card, padding: tokens.spacing.md, justifyContent: "space-between" },
+  promoTitle: { color: "#FFFFFF", fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
+  promoBadge: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "rgba(255,255,255,0.25)" },
+  promoBadgeText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+  dealsRow: { flexDirection: "row", gap: tokens.spacing.sm },
+  dealCard: { flex: 1, height: 100, borderRadius: tokens.radii.card, padding: tokens.spacing.md, justifyContent: "center" },
+  dealTitle: { color: "#FFFFFF", fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  dealSubtitle: { color: "#FFFFFF", fontSize: tokens.typography.captionSmall.fontSize, marginTop: tokens.spacing.xxs },
+  merchantRow: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
+  merchantCard: { width: 140, gap: tokens.spacing.xxs },
+  merchantImage: { width: 140, height: 100, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
+  merchantName: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  merchantBadge: { position: "absolute", top: 8, right: 8, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "#10B981" },
+  merchantBadgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
+  floatingPill: { position: "absolute", bottom: 80, left: tokens.spacing.md, right: tokens.spacing.md },
+  floatingPillContent: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, paddingHorizontal: tokens.spacing.md, paddingVertical: tokens.spacing.sm, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surface, borderWidth: 1, borderColor: tokens.colors.border, shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 },
+  floatingPillText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
 });
 export default HomeScreen;
