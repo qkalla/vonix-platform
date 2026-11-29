@@ -1,15 +1,27 @@
 import { useRouter } from "expo-router";
+import { useDispatch } from "react-redux";
 import { AppText as Text, useTokens } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Image, Keyboard, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, Image, Keyboard, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { TapScale } from "@/components/ui/VonixMotion";
 
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
+import {
+  getFrequentPlaces,
+  getRecentSearches,
+  getReorderableMerchants,
+  recordSearch,
+  reorderMerchantToCart,
+  type HabitPlaceVisit,
+  type HabitSearch,
+  type ReorderableMerchant,
+} from "@/services/habits";
+import { setDestination } from "@/store/vonixSlices";
 import { API_BASE_URL } from "@/config";
 import {
   addSearchItemToBasket,
@@ -48,6 +60,7 @@ function itemToRows(items: SearchItem[]): Row[] {
 
 export default function UnifiedSearchScreen() {
   const router = useRouter();
+  const dispatch = useDispatch();
   const { t, language } = useLanguage();
   const { darkMode } = useAppTheme();
   const [query, setQuery] = useState("");
@@ -55,10 +68,63 @@ export default function UnifiedSearchScreen() {
   const [searching, setSearching] = useState(false);
   const [failed, setFailed] = useState(false);
   const [addedKeys, setAddedKeys] = useState<Set<string>>(new Set());
+  const [recentSearches, setRecentSearches] = useState<HabitSearch[]>([]);
+  const [frequentPlaces, setFrequentPlaces] = useState<HabitPlaceVisit[]>([]);
+  const [reorderMerchants, setReorderMerchants] = useState<ReorderableMerchant[]>([]);
+  const [reorderingId, setReorderingId] = useState<string | null>(null);
   const locationRef = useRef<{ lat: number; lng: number } | null>(null);
   const inputRef = useRef<TextInput>(null);
 
   const normalized = query.trim();
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      getRecentSearches(8),
+      getFrequentPlaces(4),
+      getReorderableMerchants("restaurants", 4).then((food) =>
+        getReorderableMerchants("magasins", 4).then((retail) =>
+          [...food, ...retail].slice(0, 6),
+        ),
+      ),
+    ])
+      .then(([searches, places, merchants]) => {
+        if (!active) return;
+        setRecentSearches(searches);
+        setFrequentPlaces(places);
+        setReorderMerchants(merchants);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const openFrequentPlace = (place: HabitPlaceVisit) => {
+    selectionHaptic();
+    Keyboard.dismiss();
+    dispatch(setDestination(place.place));
+    router.push({ pathname: "/ride-selection", params: { target: "destination" } });
+  };
+
+  const reorderMerchant = async (merchant: ReorderableMerchant) => {
+    if (reorderingId) return;
+    selectionHaptic();
+    Keyboard.dismiss();
+    setReorderingId(merchant.merchantId);
+    try {
+      const ready = await reorderMerchantToCart(merchant, language);
+      if (!ready) return;
+      router.push({
+        pathname: "/services/food",
+        params: merchant.retailCategory
+          ? { store: merchant.merchantId }
+          : { merchantId: merchant.merchantId },
+      });
+    } finally {
+      setReorderingId(null);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -102,7 +168,10 @@ export default function UnifiedSearchScreen() {
       setFailed(false);
       fetchUnifiedSearch(normalized, controller.signal, locationRef.current ?? undefined, language)
         .then((data) => {
-          if (!controller.signal.aborted) setResult(data);
+          if (!controller.signal.aborted) {
+            setResult(data);
+            void recordSearch(normalized).catch(() => undefined);
+          }
         })
         .catch((cause: unknown) => {
           if (controller.signal.aborted) return;
@@ -381,12 +450,15 @@ export default function UnifiedSearchScreen() {
             ))}
           </View>
 
-          {/* Recent Searches */}
+          {/* Recent searches (real user history) */}
           <Text style={{ fontSize: 13, fontWeight: "700", color: palette.text, marginBottom: 8 }}>
-            Popular Searches
+            Recent searches
           </Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {["Karas Burger", "Matsoni", "Vitamin C", "Umbrella", "Lavash", "Churchkhela"].map((term) => (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+            {(recentSearches.length
+              ? recentSearches.map((entry) => entry.query)
+              : ["Karas Burger", "Matsoni", "Vitamin C", "Umbrella", "Lavash", "Churchkhela"]
+            ).map((term) => (
               <TapScale
                 key={term}
                 onPress={() => {
@@ -394,6 +466,9 @@ export default function UnifiedSearchScreen() {
                   changeQuery(term);
                 }}
                 style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
                   paddingHorizontal: 12,
                   paddingVertical: 7,
                   borderRadius: 12,
@@ -402,12 +477,95 @@ export default function UnifiedSearchScreen() {
                   borderColor: palette.border,
                 }}
               >
+                <Ionicons name="time-outline" size={13} color={palette.muted} />
                 <Text style={{ fontSize: 12, color: palette.muted }}>
                   {term}
                 </Text>
               </TapScale>
             ))}
           </View>
+
+          {/* Most-visited places */}
+          {frequentPlaces.length > 0 ? (
+            <>
+              <Text style={{ fontSize: 13, fontWeight: "700", color: palette.text, marginBottom: 8 }}>
+                Frequent places
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+                {frequentPlaces.map((entry) => (
+                  <TapScale
+                    key={entry.key}
+                    onPress={() => openFrequentPlace(entry)}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      paddingHorizontal: 12,
+                      paddingVertical: 7,
+                      borderRadius: 12,
+                      backgroundColor: palette.surface,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                    }}
+                  >
+                    <Ionicons name="location" size={13} color={palette.accent} />
+                    <Text numberOfLines={1} style={{ fontSize: 12, color: palette.text, maxWidth: 160 }}>
+                      {entry.label}
+                    </Text>
+                    {entry.visitCount > 1 ? (
+                      <Text style={{ fontSize: 10, color: palette.muted }}>×{entry.visitCount}</Text>
+                    ) : null}
+                  </TapScale>
+                ))}
+              </View>
+            </>
+          ) : null}
+
+          {/* Quick reorder */}
+          {reorderMerchants.length > 0 ? (
+            <>
+              <Text style={{ fontSize: 13, fontWeight: "700", color: palette.text, marginBottom: 8 }}>
+                Order again
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {reorderMerchants.map((merchant) => {
+                  const busy = reorderingId === merchant.merchantId;
+                  return (
+                    <TapScale
+                      key={merchant.merchantId}
+                      disabled={busy}
+                      onPress={() => void reorderMerchant(merchant)}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        borderRadius: 12,
+                        backgroundColor: palette.surface,
+                        borderWidth: 1,
+                        borderColor: palette.border,
+                        opacity: busy ? 0.6 : 1,
+                      }}
+                    >
+                      {busy ? (
+                        <ActivityIndicator size="small" color={palette.accent} />
+                      ) : (
+                        <Ionicons
+                          name={merchant.retailCategory ? "bag-handle-outline" : "restaurant-outline"}
+                          size={13}
+                          color={palette.accent}
+                        />
+                      )}
+                      <Text numberOfLines={1} style={{ fontSize: 12, color: palette.text, maxWidth: 140 }}>
+                        {merchant.merchantName}
+                      </Text>
+                    </TapScale>
+                  );
+                })}
+              </View>
+            </>
+          ) : null}
         </View>
       ) : (
         <FlatList

@@ -28,6 +28,11 @@ import {
   getRecentPlaces,
   rememberRecentPlace,
 } from "@/services/recentPlaces";
+import {
+  getFrequentPlaces,
+  recordPlaceVisit,
+  type HabitPlaceVisit,
+} from "@/services/habits";
 
 export type SearchTarget = "origin" | "destination";
 
@@ -113,11 +118,19 @@ export default function SearchBar({
   const [savedPlaces, setSavedPlaces] = useState<
     Awaited<ReturnType<typeof getSavedPlaces>>
   >([]);
+  const [frequentPlaces, setFrequentPlaces] = useState<HabitPlaceVisit[]>([]);
   const blurTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const normalizedQuery = query.trim();
   const suggestions =
     searchResult.query === normalizedQuery ? searchResult.suggestions : [];
   const localSuggestions: PlaceSearchResult[] = [
+    ...frequentPlaces.map((entry) => ({
+      id: `frequent-${entry.key}`,
+      placeId: entry.key,
+      label: entry.label,
+      subtitle: `Frequent · ${entry.place.description}`,
+      location: entry.place.location,
+    })),
     ...recentPlaces.map((entry) => ({
       id: `recent-${entry.id}`,
       placeId: entry.id,
@@ -207,11 +220,12 @@ export default function SearchBar({
 
   useEffect(() => {
     let active = true;
-    void Promise.all([getRecentPlaces(), getSavedPlaces()])
-      .then(([recent, saved]) => {
+    void Promise.all([getRecentPlaces(), getSavedPlaces(), getFrequentPlaces(4)])
+      .then(([recent, saved, frequent]) => {
         if (!active) return;
         setRecentPlaces(recent);
         setSavedPlaces(saved);
+        setFrequentPlaces(frequent);
       })
       .catch((cause: unknown) => {
         console.warn("Recent and saved search locations could not be loaded.", cause);
@@ -240,6 +254,7 @@ export default function SearchBar({
       } catch (cause) {
         console.warn("The selected search location could not be saved to history.", cause);
       }
+      void recordPlaceVisit(cleanResult.label, place).catch(() => undefined);
       selectionHaptic();
       if (stopIndex !== undefined) {
         dispatch(setRouteStop({ index: stopIndex, place }));

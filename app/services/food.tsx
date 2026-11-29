@@ -41,6 +41,7 @@ import {
   findDraftBasket,
   saveDraftBasket,
 } from "@/services/draftBaskets";
+import { recordHabitOrder } from "@/services/habits";
 import { shouldApplyFoodOrderUpdate } from "@/services/foodOrderTracking";
 import {
   foodOrderLiveActivityState,
@@ -1135,6 +1136,16 @@ export default function FoodScreen() {
       setCart([]);
       setCheckoutQuote(null);
       void deleteDraftBasket(restaurant.id).catch(() => undefined);
+      void recordHabitOrder({
+        vertical: restaurant.retailCategory ? "magasins" : "restaurants",
+        merchantId: restaurant.id,
+        merchantName: restaurant.name,
+        merchantImageUrl: restaurant.photoUrl ?? null,
+        storeCategory: restaurant.category,
+        retailCategory: restaurant.retailCategory ?? null,
+        deliveryMinutes: restaurant.deliveryMinutes,
+        items: cart,
+      }).catch(() => undefined);
       setStage("tracking");
     } catch (cause) {
       if (

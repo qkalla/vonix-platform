@@ -29,6 +29,8 @@ export type FoodRestaurant = {
   photoUrl?: string;
   photoAsset?: number;
   isSponsored?: boolean;
+  /** Dashboard-controlled sponsored ordering (lower = shown earlier). */
+  sponsoredRank?: number;
   /** Emerald promo badge (e.g. "-20%") shown on cards; only set when the
    * merchant/catalog actually advertises an offer. */
   promoBadge?: string;
@@ -602,6 +604,11 @@ function parseRestaurant(value: unknown): FoodRestaurant {
       : { photoUrl: imageUrl(item.photoUrl) }),
     ...(typeof item.isSponsored === "boolean"
       ? { isSponsored: item.isSponsored }
+      : {}),
+    ...(typeof item.sponsoredRank === "number" &&
+    Number.isFinite(item.sponsoredRank) &&
+    item.sponsoredRank >= 0
+      ? { sponsoredRank: item.sponsoredRank }
       : {}),
     rating: item.rating,
     deliveryMinutes: item.deliveryMinutes,

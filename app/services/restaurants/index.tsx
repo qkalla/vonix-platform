@@ -11,6 +11,12 @@ import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { selectionHaptic } from "@/services/haptics";
 import { getCuratedRestaurants, type FoodRestaurant } from "@/services/foodOrders";
+import { OrderAgainShelf } from "@/components/OrderAgainShelf";
+import {
+  applySponsoredConfig,
+  ensureRemoteConfig,
+  syncAppConfigFromBackend,
+} from "@/services/promotions";
 import { selectDestination } from "@/store/vonixSlices";
 import { useSelector } from "react-redux";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
@@ -34,8 +40,12 @@ export default function RestaurantsScreen() {
     void (async () => {
       try {
         setLoading(true);
+        await ensureRemoteConfig();
+        void syncAppConfigFromBackend();
         const catalog = await getCuratedRestaurants(language);
-        const filtered = catalog.restaurants.filter((r) => r.category === "restaurant");
+        const filtered = applySponsoredConfig(
+          catalog.restaurants.filter((r) => r.category === "restaurant"),
+        );
         setRestaurants(filtered);
         setLoading(false);
       } catch (cause) {
@@ -62,7 +72,10 @@ export default function RestaurantsScreen() {
 
   const openRestaurant = useCallback((restaurant: FoodRestaurant) => {
     selectionHaptic();
-    router.push(`/store/${restaurant.id}`);
+    router.push({
+      pathname: "/services/food",
+      params: { merchantId: restaurant.id },
+    });
   }, [router]);
 
   const cuisineOptions = useMemo(() => [
@@ -137,6 +150,7 @@ export default function RestaurantsScreen() {
             <Text style={styles.filterLabel}>Offres</Text>
           </TouchableOpacity>
         </ScrollView>
+        {!searchQuery.trim() ? <OrderAgainShelf vertical="restaurants" /> : null}
         <ScrollView
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
           contentContainerStyle={styles.restaurantGrid}
@@ -179,7 +193,14 @@ export default function RestaurantsScreen() {
                   )}
                 </View>
                 <View style={styles.restaurantCopy}>
-                  <Text numberOfLines={1} style={styles.restaurantName}>{restaurant.name}</Text>
+                  <View style={styles.restaurantNameRow}>
+                    <Text numberOfLines={1} style={styles.restaurantName}>{restaurant.name}</Text>
+                    {restaurant.isSponsored ? (
+                      <View style={styles.sponsoredTag}>
+                        <Text style={styles.sponsoredTagText}>Sponsored</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   <View style={styles.restaurantMetaRow}>
                     <Text numberOfLines={1} style={styles.restaurantMeta}>{restaurant.town}</Text>
                     <Text numberOfLines={1} style={styles.restaurantMeta}>{`${restaurant.rating.toFixed(1)} ★`}</Text>
@@ -231,7 +252,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   promoBadge: { position: "absolute", bottom: 10, right: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "#10B981" },
   promoBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   restaurantCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
-  restaurantName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  restaurantNameRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
+  restaurantName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", flexShrink: 1 },
+  sponsoredTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surfaceMuted, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border },
+  sponsoredTagText: { color: tokens.colors.textMuted, fontSize: 10, fontWeight: "700", letterSpacing: 0.3 },
   restaurantMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },
   restaurantMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
   favoriteWrap: { padding: tokens.spacing.xxs },

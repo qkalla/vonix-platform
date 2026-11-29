@@ -11,6 +11,12 @@ import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { selectionHaptic } from "@/services/haptics";
 import { getCuratedRestaurants, type FoodRestaurant } from "@/services/foodOrders";
+import { OrderAgainShelf } from "@/components/OrderAgainShelf";
+import {
+  applySponsoredConfig,
+  ensureRemoteConfig,
+  syncAppConfigFromBackend,
+} from "@/services/promotions";
 import { selectDestination } from "@/store/vonixSlices";
 import { useSelector } from "react-redux";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
@@ -38,8 +44,12 @@ export default function ShopsScreen() {
     void (async () => {
       try {
         setLoading(true);
+        await ensureRemoteConfig();
+        void syncAppConfigFromBackend();
         const catalog = await getCuratedRestaurants(language);
-        const filtered = catalog.restaurants.filter((r) => Boolean(r.retailCategory));
+        const filtered = applySponsoredConfig(
+          catalog.restaurants.filter((r) => Boolean(r.retailCategory)),
+        );
         setShops(filtered);
         setLoading(false);
       } catch (cause) {
@@ -57,7 +67,10 @@ export default function ShopsScreen() {
 
   const openShop = useCallback((shop: FoodRestaurant) => {
     selectionHaptic();
-    router.push(`/store/${shop.id}`);
+    router.push({
+      pathname: "/services/food",
+      params: { store: shop.id },
+    });
   }, [router]);
 
   return (
@@ -89,6 +102,7 @@ export default function ShopsScreen() {
             ))}
           </View>
         ) : null}
+        {!searchQuery.trim() ? <OrderAgainShelf vertical="magasins" /> : null}
         <ScrollView
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
           contentContainerStyle={styles.shopGrid}
@@ -131,7 +145,14 @@ export default function ShopsScreen() {
                   )}
                 </View>
                 <View style={styles.shopCopy}>
-                  <Text numberOfLines={1} style={styles.shopName}>{shop.name}</Text>
+                  <View style={styles.shopNameRow}>
+                    <Text numberOfLines={1} style={styles.shopName}>{shop.name}</Text>
+                    {shop.isSponsored ? (
+                      <View style={styles.sponsoredTag}>
+                        <Text style={styles.sponsoredTagText}>Sponsored</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   <View style={styles.shopMetaRow}>
                     <Text numberOfLines={1} style={styles.shopMeta}>{shop.town}</Text>
                     <Text numberOfLines={1} style={styles.shopMeta}>{`${shop.rating.toFixed(1)} ★`}</Text>
@@ -172,7 +193,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   promoBadge: { position: "absolute", bottom: 10, right: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "#10B981" },
   promoBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   shopCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
-  shopName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  shopNameRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
+  shopName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", flexShrink: 1 },
+  sponsoredTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surfaceMuted, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border },
+  sponsoredTagText: { color: tokens.colors.textMuted, fontSize: 10, fontWeight: "700", letterSpacing: 0.3 },
   shopMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },
   shopMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
   favoriteWrap: { padding: tokens.spacing.xxs },

@@ -27,7 +27,12 @@ import { PostRideSupportCard } from "@/components/PostRideSupportCard";
 import { ServicesGrid } from "@/components/home/ServicesGrid";
 import { SavedPlacesRow } from "@/components/home/SavedPlacesRow";
 import { PromoCarousel } from "@/components/home/PromoCarousel";
-import { getActivePromos } from "@/services/promotions";
+import {
+  ensureRemoteConfig,
+  getActivePromos,
+  refreshDashboardConfig,
+  type PromoCode,
+} from "@/services/promotions";
 import { useUiText } from "@/components/ui/i18n";
 import { useConnectivity } from "@/services/connectivity";
 
@@ -48,6 +53,21 @@ const HomeScreen = () => {
   const [dismissedRecentPlaces, setDismissedRecentPlaces] = useState<Set<string>>(() => new Set());
 
   const [activeOrders, setActiveOrders] = useState<CustomerOrderSummary[]>([]);
+  const [promos, setPromos] = useState<PromoCode[]>(() => getActivePromos());
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void (async () => {
+        await ensureRemoteConfig();
+        if (active) setPromos(getActivePromos());
+        await refreshDashboardConfig();
+        if (active) setPromos(getActivePromos());
+      })();
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
@@ -246,7 +266,7 @@ const HomeScreen = () => {
 
         {/* Launch Promo Banner Carousel */}
         <Animated.View style={entrance.section(4)}>
-          <PromoCarousel promos={getActivePromos()} onPromoPress={(code) => {
+          <PromoCarousel promos={promos} onPromoPress={(code) => {
             // Copy promo code to clipboard or navigate to checkout
             router.push({ pathname: "/checkout", params: { promoCode: code } });
           }} />

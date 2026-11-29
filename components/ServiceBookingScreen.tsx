@@ -22,6 +22,7 @@ import { CenterPin } from "@/components/map/CenterPin";
 import { PinpointPanel } from "@/components/PinpointPanel";
 import { PlaceCard, type PlaceCardCandidate, type PlaceCardTarget } from "@/components/PlaceCard";
 import { rememberRecentPlace } from "@/services/recentPlaces";
+import { recordPlaceVisit } from "@/services/habits";
 import { SectionIntroTransition } from "@/components/SectionIntroTransition";
 import { sectionArtwork } from "@/constants/sectionArtwork";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
@@ -534,6 +535,7 @@ export function ServiceBookingScreen({
       setEntranceNote(note);
     }
     void rememberRecentPlace(place.description, place).catch(() => undefined);
+    void recordPlaceVisit(place.description, place).catch(() => undefined);
     focusCameraOnPlace(place, chosen);
     setPlaceCard(null);
   };

@@ -1,6 +1,6 @@
 import { AppText as Text, PrimaryButton, TopBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -26,6 +26,7 @@ export default function CheckoutScreen() {
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const router = useRouter();
+  const { promoCode: promoParam } = useLocalSearchParams<{ promoCode?: string }>();
   const deliveryPlace = useSelector(selectDestination);
 
   const [basket, setBasket] = useState<any>(null);
@@ -47,12 +48,16 @@ export default function CheckoutScreen() {
         const active = baskets[0];
         setBasket(active);
         if (active) {
+          const subtotal = active.totalAmd ?? 0;
           setQuote({
-            itemSubtotalAmd: active.totalAmd,
-            totalAmd: active.totalAmd + 500,
+            itemSubtotalAmd: subtotal,
+            totalAmd: subtotal + 500,
             deliveryFeeAmd: 500,
             currency: "AMD",
           });
+          if (typeof promoParam === "string" && promoParam.trim()) {
+            setPromoCode(promoParam.trim().toUpperCase());
+          }
         }
         setLoading(false);
       } catch {
@@ -68,7 +73,7 @@ export default function CheckoutScreen() {
     quantity: item.quantity,
   })) ?? [];
 
-  const totalAmd = quote?.totalAmd ?? basket.totalAmd ?? 0;
+  const totalAmd = quote?.totalAmd ?? basket?.totalAmd ?? 0;
   const discountAmd = appliedPromo?.discountAmd ?? 0;
   const finalTotalAmd = totalAmd - discountAmd;
 
@@ -77,10 +82,11 @@ export default function CheckoutScreen() {
     setPromoLoading(true);
     setPromoError(null);
     try {
+      const vertical = basket?.retailCategory ? "magasins" : "restaurants";
       const result = applyPromo(
         promoCode,
-        basket.totalAmd,
-        "restaurants", // Default to restaurants for food orders
+        basket?.totalAmd ?? 0,
+        vertical,
         quote?.deliveryFeeAmd ?? 500
       );
       if (result.success && result.appliedPromo) {
