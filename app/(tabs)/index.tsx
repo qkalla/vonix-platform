@@ -26,6 +26,13 @@ import { dismissCompletedRideRating, selectBooking, selectDestination, selectTri
 import { PostRideSupportCard } from "@/components/PostRideSupportCard";
 import { useUiText } from "@/components/ui/i18n";
 import { useConnectivity } from "@/services/connectivity";
+const getTimeGreeting = (t: (key: string) => string): string => {
+  const hour = new Date().getHours();
+  if (hour < 12) return t("home.goodMorning");
+  if (hour < 18) return t("home.goodAfternoon");
+  return t("home.goodEvening");
+};
+
 const HomeScreen = () => {
   const { t } = useLanguage();
   const { tt } = useUiText();
@@ -212,7 +219,18 @@ const HomeScreen = () => {
             </TapScale>
           </View>
         ) : null}
-          <View style={styles.servicesSection}>
+          <Animated.View style={entrance.section(10)}>
+          <View style={styles.greetingRow}>
+            <View style={styles.greetingCopy}>
+              <Text style={styles.greetingTime}>{getTimeGreeting(t)}</Text>
+              <Text style={styles.greetingName}>{t("home.welcomeBack")}</Text>
+            </View>
+            <View style={styles.greetingAvatar}>
+              <Ionicons name="person-circle-outline" size={32} color={tokens.colors.blue} />
+            </View>
+          </View>
+        </Animated.View>
+        <View style={styles.servicesSection}>
             <Text style={styles.sectionTitle}>Explore services</Text>
             <View style={styles.largeTileRow}>
               <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(3)]}>
@@ -356,6 +374,32 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontWeight: "500",
   },
   searchRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
+  greetingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+  },
+  greetingCopy: { gap: 2 },
+  greetingTime: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  greetingName: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "500",
+  },
+  greetingAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: tokens.colors.blueSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   destinationSearch: {
     flex: 1,
     borderRadius: tokens.radii.input,
