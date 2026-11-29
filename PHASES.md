@@ -1,57 +1,48 @@
-# Vonix Mobile Apps Overhaul — PHASES.md
+# Vonix — Complete Execution PHASES.md
 
-## Phase 1: Design Token Migration (Complete ✅)
-- [x] Core tokens & primitives (`constants/tokens.ts`, `components/ui/useTokens.ts`, `components/ui/overlays.tsx`)
-- [x] Home screen & dynamic bottom-sheet drag motion (`app/(tabs)/index.tsx`)
-- [x] Food, Restaurants, Grocery/Markets/Shops, Pharmacy screens (`app/services/food.tsx`, `retail.tsx`, `meals-hub.tsx`)
-- [x] Cart, Checkout, Live Order Tracking, Orders tab/subpages (`components/CartScreen.tsx`, `CheckoutScreen.tsx`, `app/order-tracking.tsx`, `app/(tabs)/activity.tsx`)
-- [x] Ride, Moped, Cargo, Express (`app/services/moped.tsx`, `rides.tsx`, `cargo.tsx`, `components/ServiceBookingScreen.tsx`)
-- [x] Customer auth screens (`app/welcome.tsx`, `app/whatsapp-otp.tsx`, `app/auth/email.tsx`, `app/location-picker.tsx`, `app/reserve.tsx`, `app/map.tsx`)
-- [x] Partner auth core (`components/PartnerOnboarding.tsx`, `PartnerAccessGate.tsx`, `PartnerProfileMenuButton.tsx`, `DriverStaleBadge.tsx`)
-- [x] Shared/components: `TripRatingSheet.tsx`, `NavigationVoiceSettings.tsx`, `ServiceLoadingState.tsx`, `AnimatedSplash.tsx`, `RestaurantDashboard.tsx`, `PartnerVerificationBlock.tsx`, `BusinessDemoBanner.tsx`, `HeaderLogo.tsx`, `MetallicFrame.tsx`, `VonixLogo.tsx`
-- [x] Delegated batch: `MobilityArtwork.tsx`, `PinpointPanel.tsx`, `NavigateCard.tsx`, `VehicleOptionCard.tsx`, `ActiveFoodOrdersDrawer.tsx`, `ServicePicker.tsx`, `FoodDiscovery.tsx`, `RestaurantKitchenTerminal.tsx`, `RideOptionsSheet.tsx`, `PostRideSupportCard.tsx`, `DriverStatusCard.tsx`, `AIAssistantSheet.tsx`, `RestaurantBusinessOnboarding.tsx`, `InteractiveSheet.tsx`, `NativeDatePickerField.tsx`, `PartnerOfflineSandbox.tsx`, `IdentityVerification.tsx`, `MapVehicleMarker.tsx`, `PartnerDashboardDetail.tsx`, `CampaignBanner.tsx`, `OrderRatingScreen.tsx`, `NavigationArrowMarker.tsx`, `FoodCategoryArtwork.tsx`, `PartnerDashboardLinks.tsx`, `RestaurantMenuManager.tsx`, `RideMap.tsx`, `OrderTrackingCard.tsx`, `DeliveryVehicleArtwork.tsx`, `ActiveOrdersStack.tsx`, `SearchBar.tsx`, `RouteStopsSheet.tsx`, `VonixRoute.tsx`, `CenterPin.tsx`, `Smooth3DVehicleMarker.tsx`
-- [x] App screens: `app/search.tsx`, `app/admin-dispatch.tsx`, `app/driver/profile.tsx`, `app/admin-verification.tsx`, `app/auth/email.tsx`, `app/driver/index.tsx`, `app/(tabs)/services.tsx`, `app/+not-found.tsx`, `app/dashboard/index.tsx`, `app/whatsapp-otp.tsx`, `app/moped/index.tsx`
-- [x] Verify all `Theme.` references eliminated (except `useAppTheme` for darkMode boolean, and protected `services/` directory infrastructure)
+Branch: `ui-redesign` (base: `main` at `c21498d`)
+Target physical device: iPhone 15 Pro (`I1@`, iOS 27.0, UDID `00008130-0012214126F8001C`)
 
-## Phase 2: 3D Category Models & Vertical Storefronts
-- [ ] Replace duplicated food icons with dedicated 3D isometric models (`.webp`)
-- [ ] Restaurants: Pizza, Adjarian Khachapuri, Burger, Shawarma, Khorovats, Sushi, Salad, Coffee, Desserts
-- [ ] Supermarkets: Produce, Dairy, Bakery, Beverages, Snacks, Meat/Deli, Household, Baby/Pet
-- [ ] Pharmacy: Medicine, First-Aid, Thermometer, Skincare, Mother/Baby, Vitamins
-- [ ] Shops/Retail/Flowers: Bouquet, Gift box, Electronics, Beauty
-- [ ] Smart storefront differentiation per vertical (intent filters, aisle nav, symptom tiles, etc.)
+## Phase 0 — Environment & Baseline Verification
+- [x] Verify `git status` clean (all frontend/backend code preserved)
+- [x] Verify physical device `11@` (iPhone 15 Pro) connected via `xcrun devicectl`
+- [x] Verify iOS workspace/scheme: `ios/Vonix.xcworkspace`, scheme `Vonix`
 
-## Phase 3: Yandex-Grade Map & Pin System
-- [ ] Clean high-detail vector map with street labels, building numbers, POI icons
-- [ ] Redesigned pickup pin (A) - circular blue with GPS halo + ETA pill
-- [ ] Redesigned destination pin (B) - dark/accented with target/flag icon
-- [ ] Live route polyline with traffic tint, ETA badge, bearing-interpolated vehicle icons
-- [ ] Tap/drag pin → Yandex-style Place & Grade callout (address, venue, rating, actions)
+## Phase 1 — Home Screen Architecture & Design
+- [x] Top location bar: current address + "Where to?" search + `Now` time pill
+- [x] Primary Row: Rides (Fast pickup + 3D car) + Meals (Restaurants + 3D meal)
+- [x] Secondary 3-col row: Markets, Pharmacy, Express (balanced grid)
+- [x] Wide bottom card: Cargo (Moving & transport + 3D cargo van)
+- [x] NO category filter strip on Home screen
+- [x] NO overflowing images outside card boundaries (`overflow: 'hidden'`)
+- [x] NO white/grey frames around 3D assets
+- [x] Dark Mode text contrast fix (#0B0B0F surfaces, high-contrast titles/subtitles/prices/badges)
+- [x] Bottom Nav labels: Home / Orders / Account (replace `tabs.home`, `tabs.orders`, `tabs.account`)
 
-## Phase 4: Offline Ride Resilience
-- [ ] Compact non-blocking offline strip (top banner)
-- [ ] Cached vehicle classes with base estimates (tabular-nums)
-- [ ] Smart offline action bar (auto-retry on reconnect)
-- [ ] Offline vector tile & geocoding cache
+## Phase 2 — Smart Activity & Category Resolver + 3D Model Library
+- [ ] Smart Activity & Category Resolver (merchant activity + product catalog → category pills)
+- [ ] Fix Sweet House · Candy & Chocolates: candy/sweets categories, not beauty
+- [ ] 3D model registry for all categories (oils, sweets, chocolates, cakes, nuts, dishes, market, grocery, pharmacy, express, cargo)
+- [ ] Zero broken `X` placeholders, zero duplicated mismatched categories
+- [ ] Storefront product cards: titles not colliding with +/- controls, graceful truncation, AMD prices
 
-## Phase 5: Checkout & Order Pages Overhaul
-- [ ] Zero overlapping FABs (respect SafeArea + sticky footer)
-- [ ] Auto-calculated live quote breakdown (subtotal, delivery, service, promo, total)
-- [ ] Interactive delivery address mini-map with entrance/floor/intercom/note
-- [ ] Clean payment selector (Cash, Card, Idram, Apple/Google Pay)
-- [ ] Courier tip chips + full-width primary CTA
+## Phase 3 — Remaining Screen & UX Fixes
+- [ ] Ride Booking Sheet: "Confirm ride" button layout (no squished/wrapped text)
+- [ ] Shops/Pharmacy/Beauty: remove empty black void between strip and filter chips
+- [ ] Replace broken `X` icons with real 3D/vector icons
+- [ ] Fix ugly truncation where labels fit cleanly
+- [ ] Empty category states intentional/helpful/clean
+- [ ] Yandex-grade map pins + reverse-geocoded place/street/grade info
+- [ ] Checkout: zero overlapping floating buttons, clean AMD totals
+- [ ] Dynamic order progress bar (service type × stage × vehicle: moped/car/cargo/kitchen/prep)
 
-## Phase 6: Dynamic Service/Vehicle-Aware Progress Bar + Live Activity
-- [ ] State-machine progress bar across In-App, Home Banner, iOS Live Activity, Android Notification
-- [ ] Food: Restaurant → Kitchen → Moped/Car → Doorstep
-- [ ] Market/Pharmacy/Shop: Basket → Package → Moped/Car
-- [ ] Rides: Pulsing Pin → Car moving along track
-- [ ] Courier: Parcel → Moped moving along track
-- [ ] Cargo: Crate → Van/Truck moving along track
+## Phase 4 — Standalone Release Build & Install on iPhone 15 Pro
+- [ ] Build `Release` configuration `.app` with embedded JS bundle + assets
+- [ ] Verify `main.jsbundle` exists inside `Vonix.app`
+- [ ] Uninstall old dev-client build, install Release `.app` on `11@`
+- [ ] Launch app, verify no "Development Build" / "Searching for development servers..." screen
+- [ ] Clean up temp build artifacts
 
-## Phase 7: Verification & Build
-- [ ] TypeScript typecheck (`npx tsc --noEmit`)
-- [ ] ESLint (`npm run lint`)
-- [ ] Jest tests (`npm test`)
-- [ ] Expo prebuild verification (no native identity changes)
-- [ ] Dev client smoke test
+## Phase 5 — Final Verification & Report
+- [ ] `git status` clean (no lost code)
+- [ ] Report exact modified files and verification results
