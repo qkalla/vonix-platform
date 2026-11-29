@@ -256,6 +256,9 @@ function createStyles(tokens: DesignTokens) {
       justifyContent: "flex-end",
       gap: tokens.spacing.xxs,
       paddingTop: tokens.spacing.xs,
+      // Reserve room for title + subtitle on every tile so no card can
+      // collapse its copy block (e.g. when artwork differs in aspect).
+      minHeight: 44,
     },
     title: {
       fontSize: tokens.typography.cardTitleCompact.fontSize,
