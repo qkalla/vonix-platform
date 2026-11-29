@@ -1197,7 +1197,7 @@ export function ServiceBookingScreen({
               styles.confirmFooter,
               {
                 backgroundColor: uiDark
-                  ? "rgba(10,10,10,0.96)"
+                  ? tokens.colors.background
                   : tokens.colors.onPrimary,
               },
               uiDark && styles.darkConfirmFooter,
@@ -1578,14 +1578,15 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     gap: tokens.spacing.sm,
   },
-  confirmMain: { flex: 7 },
+  confirmMain: { flex: 1 },
   paymentButton: {
-    flex: 3,
+    flex: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: tokens.spacing.xs,
     minHeight: 56,
+    minWidth: 96,
     paddingHorizontal: tokens.spacing.sm,
     borderRadius: tokens.radii.button,
     backgroundColor: tokens.colors.soft,
@@ -1912,11 +1913,12 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   confirmDisabled: {
     borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
+    backgroundColor: tokens.colors.surfaceMuted,
+    opacity: 0.6,
   },
   confirmText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   confirmFare: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  confirmTextDisabled: { color: tokens.colors.muted },
+  confirmTextDisabled: { color: tokens.colors.textMuted },
   prohibitedGoodsCard: {
     flexDirection: "row",
     alignItems: "flex-start",
