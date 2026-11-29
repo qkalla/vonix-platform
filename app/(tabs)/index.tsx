@@ -263,7 +263,7 @@ const HomeScreen = () => {
             </View>
             <View style={[styles.promoCard, { backgroundColor: "#F59E0B", width: 260, height: 120 }]}>
               <View style={styles.promoCardContent}>
-                <Text style={styles.promoTitle}>2 000 ֏ Off Magasins</Text>
+                <Text style={styles.promoTitle}>2 000 ֏ Off Stores</Text>
                 <View style={styles.promoBadge}>
                   <Text style={styles.promoBadgeText}>SHOP20</Text>
                 </View>
@@ -374,7 +374,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   homeContent: {
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.xs,
-    gap: 18,
+    gap: 16,
     paddingBottom: tokens.spacing.lg,
   },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
@@ -545,8 +545,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   quickDestRow: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
   quickDestCard: { alignItems: "center", gap: tokens.spacing.xxs, paddingVertical: tokens.spacing.sm, paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
   quickDestLabel: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  promoCarousel: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  promoCard: { borderRadius: tokens.radii.card, padding: tokens.spacing.md, justifyContent: "space-between" },
+  promoCarousel: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xs },
+  promoCard: { borderRadius: 20, padding: tokens.spacing.md, justifyContent: "space-between" },
   promoCardContent: { gap: tokens.spacing.xs },
   promoTitle: { color: "#FFFFFF", fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
   promoBadge: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "rgba(255,255,255,0.25)" },

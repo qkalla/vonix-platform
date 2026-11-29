@@ -42,20 +42,20 @@ const CATEGORIES: readonly HomeServiceCategory[] = [
     id: "cargo",
     labelKey: "home.cat.cargo",
     icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
-    imageSize: 118,
+    imageSize: 128,
   },
   {
     id: "market",
     labelKey: "home.cat.market",
     icon: require("@/assets/categories/food/hub_groceries.png"),
-    imageSize: 100,
+    imageSize: 108,
     offerPill: "-15%",
   },
   {
     id: "delivery",
     labelKey: "home.cat.delivery",
     icon: require("@/assets/3d/delivery_moped.png"),
-    imageSize: 112,
+    imageSize: 120,
   },
 ];
 
@@ -224,10 +224,10 @@ function createStyles(tokens: DesignTokens) {
       flex: 1,
     },
     touchWrapWide: {
-      height: 152,
+      height: 148,
     },
     touchWrapCompact: {
-      height: 120,
+      height: 118,
     },
     cardBase: {
       position: "relative",
@@ -240,31 +240,32 @@ function createStyles(tokens: DesignTokens) {
       justifyContent: "space-between",
     },
     cardWide: {
-      height: 152,
+      height: 148,
       borderRadius: 22,
       padding: 12,
       backgroundColor: tokens.darkMode ? "#1A1C20" : "#FFFFFF",
       borderTopColor: tokens.darkMode ? "transparent" : "#FFFFFF",
       borderTopWidth: 1,
       shadowColor: tokens.colors.textMuted,
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.08,
-      shadowRadius: 12,
-      elevation: 4,
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.06,
+      shadowRadius: 10,
+      elevation: 3,
     },
     cardCompact: {
-      height: 120,
+      height: 118,
       borderRadius: 18,
-      paddingVertical: 10,
+      paddingTop: 10,
+      paddingBottom: 10,
       paddingHorizontal: 8,
       alignItems: "center",
-      backgroundColor: tokens.darkMode ? "#1A1C20" : "#F6F7F9",
+      backgroundColor: tokens.darkMode ? "#1A1C20" : "#F8F9FA",
       borderTopColor: tokens.darkMode ? "transparent" : "#FFFFFF",
       borderTopWidth: 1,
       shadowColor: tokens.colors.textMuted,
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.06,
-      shadowRadius: 8,
+      shadowRadius: 10,
       elevation: 3,
     },
     specularRim: {
@@ -282,22 +283,22 @@ function createStyles(tokens: DesignTokens) {
       zIndex: 1,
     },
     imageLayerWide: {
-      height: 82,
+      height: 88,
     },
     imageLayerCompact: {
-      height: 54,
+      height: 60,
     },
     categoryImage: {
       width: 66,
       height: 66,
     },
     categoryImageWide: {
-      width: 98,
-      height: 82,
+      width: 104,
+      height: 88,
     },
     categoryImageCompact: {
-      width: 54,
-      height: 54,
+      width: 64,
+      height: 60,
     },
     offerPill: {
       position: "absolute",
@@ -330,6 +331,7 @@ function createStyles(tokens: DesignTokens) {
     titleWide: {
       fontSize: 16,
       fontWeight: "700",
+      letterSpacing: -0.2,
     },
     titleCompact: {
       fontSize: 13,
