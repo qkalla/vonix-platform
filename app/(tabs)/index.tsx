@@ -207,30 +207,36 @@ const HomeScreen = () => {
             <Text style={styles.sectionTitle}>Explore services</Text>
             <View style={styles.largeTileRow}>
               <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(3)]}>
-                <TapScale accessibilityLabel="Rides, fast pickup" onPress={() => openService("ride")} contentStyle={styles.tileTouch}>
-                  <Text style={styles.serviceTileTitle}>Rides</Text>
+                <TapScale accessibilityLabel="Rides, fast pickup" onPress={() => openService("ride")} contentStyle={styles.largeTileTouch}>
+                  <View style={styles.largeTileCopy}>
+                    <Text style={styles.serviceTileTitle}>Rides</Text>
+                    <Text numberOfLines={1} style={styles.tileSubtitle}>Fast pickup</Text>
+                  </View>
                   <Image source={require("@/assets/3d/ride_start.png")} resizeMode="contain" style={styles.largeTileImage} />
-                  <Text numberOfLines={1} style={styles.tileSubtitle}>Fast pickup</Text>
                 </TapScale>
               </Animated.View>
               <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(4)]}>
-                <TapScale accessibilityLabel="Meals, restaurants" onPress={() => openService("meals")} contentStyle={styles.tileTouch}>
-                  <Text style={styles.serviceTileTitle}>Meals</Text>
+                <TapScale accessibilityLabel="Meals, restaurants" onPress={() => openService("meals")} contentStyle={styles.largeTileTouch}>
+                  <View style={styles.largeTileCopy}>
+                    <Text style={styles.serviceTileTitle}>Meals</Text>
+                    <Text numberOfLines={1} style={styles.tileSubtitle}>Restaurants</Text>
+                  </View>
                   <Image source={require("@/assets/images/resturent.png")} resizeMode="contain" style={styles.largeTileImage} />
-                  <Text numberOfLines={1} style={styles.tileSubtitle}>Restaurants</Text>
                 </TapScale>
               </Animated.View>
               <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(9)]}>
-                <TapScale accessibilityLabel="Shops, 15+ retail categories" onPress={() => openService("shops")} contentStyle={styles.tileTouch}>
-                  <Text style={styles.serviceTileTitle}>Shops</Text>
+                <TapScale accessibilityLabel="Shops, 15+ retail categories" onPress={() => openService("shops")} contentStyle={styles.largeTileTouch}>
+                  <View style={styles.largeTileCopy}>
+                    <Text style={styles.serviceTileTitle}>Shops</Text>
+                    <Text numberOfLines={1} style={styles.tileSubtitle}>Retail categories</Text>
+                  </View>
                   <Image source={require("@/assets/images/shop.png")} resizeMode="contain" style={styles.largeTileImage} />
-                  <Text numberOfLines={1} style={styles.tileSubtitle}>15+ retail categories</Text>
                 </TapScale>
               </Animated.View>
             </View>
             <View style={styles.smallTileRow}>
               <Animated.View style={[styles.serviceTile, styles.smallTile, entrance.section(5)]}>
-                <TapScale accessibilityLabel="Markets" onPress={() => openService("markets")} contentStyle={styles.tileTouch}>
+                <TapScale accessibilityLabel="Markets" onPress={() => openService("markets")} contentStyle={styles.smallTileTouch}>
                   <View style={styles.smallTileCopy}>
                     <Text numberOfLines={1} style={styles.serviceTileTitle}>Markets</Text>
                   </View>
@@ -241,7 +247,7 @@ const HomeScreen = () => {
                 <TapScale
                   accessibilityLabel="Pharmacy"
                   onPress={() => router.push({ pathname: "/services/retail", params: { vertical: "pharmacy" } })}
-                  contentStyle={styles.tileTouch}
+                  contentStyle={styles.smallTileTouch}
                 >
                   <View style={styles.smallTileCopy}>
                     <Text numberOfLines={1} style={styles.serviceTileTitle}>Pharmacy</Text>
@@ -250,7 +256,7 @@ const HomeScreen = () => {
                 </TapScale>
               </Animated.View>
               <Animated.View style={[styles.serviceTile, styles.smallTile, entrance.section(7)]}>
-                <TapScale accessibilityLabel="Express" onPress={() => openService("express")} contentStyle={styles.tileTouch}>
+                <TapScale accessibilityLabel="Express" onPress={() => openService("express")} contentStyle={styles.smallTileTouch}>
                   <View style={styles.smallTileCopy}>
                     <Text numberOfLines={1} style={styles.serviceTileTitle}>Express</Text>
                   </View>
@@ -408,10 +414,13 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     ...tokens.shadows.floating,
   },
   tileTouch: { flex: 1, justifyContent: "space-between" },
+  largeTileTouch: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: tokens.spacing.md },
+  smallTileTouch: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: tokens.spacing.md },
   cargoTouch: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   largeTile: { flex: 1, minHeight: 176 },
   smallTile: { flex: 1, minHeight: 148, paddingHorizontal: tokens.spacing.sm },
-  smallTileCopy: { flex: 1, justifyContent: "center" },
+  largeTileCopy: { flex: 1, gap: 2, minWidth: 0 },
+  smallTileCopy: { flex: 1, minWidth: 0 },
   serviceTileTitle: {
     color: tokens.colors.text,
     fontSize: tokens.typography.cardTitleCompact.fontSize,
@@ -424,18 +433,16 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontWeight: "400",
   },
   largeTileImage: {
-    position: "absolute",
-    right: tokens.spacing.xs,
-    top: 34,
-    width: 132,
-    height: 92,
+    resizeMode: "contain",
+    width: 110,
+    height: 110,
+    alignSelf: "center",
   },
   smallTileImage: {
-    position: "absolute",
-    right: tokens.spacing.xs,
-    top: tokens.spacing.xs,
-    width: 84,
-    height: 84,
+    resizeMode: "contain",
+    width: 64,
+    height: 64,
+    alignSelf: "center",
   },
   cargoTile: {
     minHeight: 120,
