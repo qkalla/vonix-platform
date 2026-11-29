@@ -190,7 +190,7 @@ const HomeScreen = () => {
             editable={false}
             onPress={() => router.push({ pathname: "/ride-selection", params: { target: "destination" } })}
             placeholder={tt("home.whereTo", "Where to?")}
-            value={destination?.description ?? ""}
+            value={destination?.description?.trim() ? destination.description : ""}
             style={styles.destinationSearch}
           />
           <TapScale
@@ -244,38 +244,8 @@ const HomeScreen = () => {
           <SavedPlacesRow onPress={openSavedPlace} />
         </Animated.View>
 
-        {/* Quick Destinations */}
-        <Animated.View style={entrance.section(4)}>
-          <Text style={styles.sectionTitle}>Quick destinations</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickDestRow}>
-            {[
-              { id: "airport", label: "Zvartnots Airport", icon: "airplane-outline" },
-              { id: "republic", label: "Republic Square", icon: "navigate-circle-outline" },
-              { id: "northern", label: "Northern Avenue", icon: "location-outline" },
-              { id: "home", label: "Home", icon: "home-outline" },
-              { id: "work", label: "Work", icon: "briefcase-outline" },
-            ].map((dest) => (
-              <TouchableOpacity
-                key={dest.id}
-                accessibilityLabel={dest.label}
-                onPress={() => {
-                  selectionHaptic();
-                  if (origin) dispatch(setDestination({ location: { lat: 40.1284, lng: 44.5324 }, description: dest.label }));
-                  else dispatch(setOrigin({ location: { lat: 40.1284, lng: 44.5324 }, description: dest.label }));
-                  router.push({ pathname: "/ride-selection", params: { target: "destination" } });
-                }}
-                style={styles.quickDestCard}
-                activeOpacity={0.8}
-              >
-                <Ionicons name={dest.icon as any} size={20} color={tokens.colors.blue} />
-                <Text numberOfLines={1} style={styles.quickDestLabel}>{dest.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </Animated.View>
-
         {/* Promo carousel */}
-        <Animated.View style={entrance.section(5)}>
+        <Animated.View style={entrance.section(4)}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promoCarousel}>
             <View style={[styles.promoCard, { backgroundColor: tokens.colors.blue }]}>
               <Text style={styles.promoTitle}>{t("home.promo.fastFree")}</Text>

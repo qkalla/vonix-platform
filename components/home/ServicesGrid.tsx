@@ -17,45 +17,43 @@ export type HomeServiceCategoryId = "ride" | "cargo" | "food" | "delivery" | "ma
 type HomeServiceCategory = {
   id: HomeServiceCategoryId;
   labelKey: string;
-  subtitleKey: string;
-  icon: number; // Metro require() of a local image asset
+  icon: number;
   /** Per-tile artwork box — lets hero renders (car) breathe larger. */
   imageSize?: number;
+  /** Optional floating offer pill (e.g. "-20%", "0 ֏"). */
+  offerPill?: string;
 };
 
 const CATEGORIES: readonly HomeServiceCategory[] = [
   {
     id: "ride",
     labelKey: "home.cat.ride",
-    subtitleKey: "home.catSub.ride",
     icon: require("@/assets/3d/ride_start.png"),
     imageSize: 115,
   },
   {
     id: "food",
     labelKey: "home.cat.food",
-    subtitleKey: "home.catSub.food",
-    icon: require("@/assets/3d/food_pizza.png"),
+    icon: require("@/assets/images/resturent.png"),
     imageSize: 98,
+    offerPill: "-20%",
   },
   {
     id: "cargo",
     labelKey: "home.cat.cargo",
-    subtitleKey: "home.catSub.cargo",
     icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
     imageSize: 105,
   },
   {
     id: "market",
     labelKey: "home.cat.market",
-    subtitleKey: "home.catSub.market",
     icon: require("@/assets/categories/food/hub_groceries.png"),
     imageSize: 90,
+    offerPill: "0 ֏",
   },
   {
     id: "delivery",
     labelKey: "home.cat.delivery",
-    subtitleKey: "home.catSub.delivery",
     icon: require("@/assets/3d/delivery_moped.png"),
     imageSize: 100,
   },
@@ -135,7 +133,7 @@ function CategoryCard({
   const pressIn = useCallback(() => {
     Animated.spring(scale, {
       ...PressTokens.spring,
-      toValue: PressTokens.scale,
+      toValue: 0.96,
       useNativeDriver: true,
     }).start();
   }, [scale]);
@@ -177,7 +175,7 @@ function CategoryCard({
         {/* Specular top rim — only in dark mode */}
         {darkMode && (
           <LinearGradient
-            colors={["rgba(255,255,255,0.18)", "transparent"]}
+            colors={["rgba(255,255,255,0.10)", "transparent"]}
             start={{ x: 0, y: 0 }}
             end={{ x: 0, y: 1 }}
             style={styles.specularRim}
@@ -192,6 +190,11 @@ function CategoryCard({
               { width: category.imageSize ?? 66, height: category.imageSize ?? 66 },
             ]}
           />
+          {category.offerPill && (
+            <View style={styles.offerPill}>
+              <Text style={styles.offerPillText}>{category.offerPill}</Text>
+            </View>
+          )}
         </View>
         <View style={[styles.copy, variant === "wide" ? styles.copyWide : styles.copyCompact]}>
           <Text
@@ -201,14 +204,6 @@ function CategoryCard({
             style={[styles.title, { color: tokens.colors.text }]}
           >
             {t(category.labelKey)}
-          </Text>
-          <Text
-            variant="captionSmall"
-            weight="medium"
-            numberOfLines={1}
-            style={[styles.subtitle, { color: tokens.colors.textMuted }]}
-          >
-            {t(category.subtitleKey)}
           </Text>
         </View>
       </Animated.View>
@@ -229,17 +224,14 @@ function createStyles(tokens: DesignTokens) {
       flex: 1,
     },
     touchWrapWide: {
-      aspectRatio: 1.4 / 1,
-      minHeight: 140,
+      height: 144,
     },
     touchWrapCompact: {
-      aspectRatio: 1 / 1,
-      minHeight: 130,
+      height: 108,
     },
     cardBase: {
       position: "relative",
       overflow: "hidden",
-      borderRadius: CadreTokens.radiusCard,
       flex: 1,
     },
     card: {
@@ -250,19 +242,35 @@ function createStyles(tokens: DesignTokens) {
       gap: tokens.spacing.xs,
     },
     cardWide: {
-      aspectRatio: 1.4 / 1,
-      minHeight: 140,
+      height: 144,
+      borderRadius: 24,
+      backgroundColor: tokens.darkMode ? "#1A1C20" : "#FFFFFF",
+      borderTopColor: tokens.darkMode ? "transparent" : "#FFFFFF",
+      borderTopWidth: 1,
+      shadowColor: tokens.colors.textMuted,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.08,
+      shadowRadius: 12,
+      elevation: 4,
     },
     cardCompact: {
-      aspectRatio: 1 / 1,
-      minHeight: 130,
+      height: 108,
+      borderRadius: 20,
+      backgroundColor: tokens.darkMode ? "#1A1C20" : "#F6F7F9",
+      borderTopColor: tokens.darkMode ? "transparent" : "#FFFFFF",
+      borderTopWidth: 1,
+      shadowColor: tokens.colors.textMuted,
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.06,
+      shadowRadius: 8,
+      elevation: 3,
     },
     specularRim: {
       position: "absolute",
       top: 0,
       left: 0,
       right: 0,
-      height: 24,
+      height: 1,
       zIndex: 2,
     },
     imageLayer: {
@@ -272,35 +280,43 @@ function createStyles(tokens: DesignTokens) {
       zIndex: 1,
     },
     imageLayerWide: {
-      height: 90,
+      height: 100,
     },
     imageLayerCompact: {
-      height: 75,
+      height: 65,
     },
     categoryImage: {
       width: 66,
       height: 66,
     },
+    offerPill: {
+      position: "absolute",
+      top: 8,
+      right: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 12,
+      backgroundColor: "#10B981",
+    },
+    offerPillText: {
+      color: "#FFFFFF",
+      fontSize: 11,
+      fontWeight: "700",
+    },
     copy: {
       flex: 1,
       justifyContent: "flex-end",
-      gap: tokens.spacing.xxs,
       paddingTop: tokens.spacing.xs,
-      minHeight: 40,
     },
     copyWide: {
-      minHeight: 44,
+      minHeight: 36,
     },
     copyCompact: {
-      minHeight: 36,
+      minHeight: 28,
     },
     title: {
       fontSize: tokens.typography.cardTitleCompact.fontSize,
       lineHeight: tokens.typography.cardTitleCompact.lineHeight,
-    },
-    subtitle: {
-      fontSize: tokens.typography.captionSmall.fontSize,
-      lineHeight: tokens.typography.captionSmall.lineHeight,
     },
   });
 }
