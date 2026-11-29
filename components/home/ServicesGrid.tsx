@@ -187,7 +187,7 @@ function CategoryCard({
             resizeMode="contain"
             style={[
               styles.categoryImage,
-              { width: category.imageSize ?? 66, height: category.imageSize ?? 66 },
+              variant === "wide" ? styles.categoryImageWide : styles.categoryImageCompact,
             ]}
           />
           {category.offerPill && (
@@ -201,7 +201,7 @@ function CategoryCard({
             variant="cardTitleCompact"
             weight="semibold"
             numberOfLines={1}
-            style={[styles.title, { color: tokens.colors.text }]}
+            style={[styles.title, variant === "wide" ? styles.titleWide : styles.titleCompact, { color: tokens.colors.text }]}
           >
             {t(category.labelKey)}
           </Text>
@@ -224,10 +224,10 @@ function createStyles(tokens: DesignTokens) {
       flex: 1,
     },
     touchWrapWide: {
-      height: 144,
+      height: 140,
     },
     touchWrapCompact: {
-      height: 108,
+      height: 112,
     },
     cardBase: {
       position: "relative",
@@ -238,12 +238,11 @@ function createStyles(tokens: DesignTokens) {
       flex: 1,
       flexDirection: "column",
       justifyContent: "space-between",
-      padding: tokens.spacing.md,
-      gap: tokens.spacing.xs,
     },
     cardWide: {
-      height: 144,
-      borderRadius: 24,
+      height: 140,
+      borderRadius: 22,
+      padding: 12,
       backgroundColor: tokens.darkMode ? "#1A1C20" : "#FFFFFF",
       borderTopColor: tokens.darkMode ? "transparent" : "#FFFFFF",
       borderTopWidth: 1,
@@ -254,8 +253,11 @@ function createStyles(tokens: DesignTokens) {
       elevation: 4,
     },
     cardCompact: {
-      height: 108,
-      borderRadius: 20,
+      height: 112,
+      borderRadius: 18,
+      paddingVertical: 10,
+      paddingHorizontal: 8,
+      alignItems: "center",
       backgroundColor: tokens.darkMode ? "#1A1C20" : "#F6F7F9",
       borderTopColor: tokens.darkMode ? "transparent" : "#FFFFFF",
       borderTopWidth: 1,
@@ -280,14 +282,22 @@ function createStyles(tokens: DesignTokens) {
       zIndex: 1,
     },
     imageLayerWide: {
-      height: 100,
+      height: 82,
     },
     imageLayerCompact: {
-      height: 65,
+      height: 54,
     },
     categoryImage: {
       width: 66,
       height: 66,
+    },
+    categoryImageWide: {
+      width: 98,
+      height: 82,
+    },
+    categoryImageCompact: {
+      width: 54,
+      height: 54,
     },
     offerPill: {
       position: "absolute",
@@ -304,19 +314,26 @@ function createStyles(tokens: DesignTokens) {
       fontWeight: "700",
     },
     copy: {
-      flex: 1,
       justifyContent: "flex-end",
-      paddingTop: tokens.spacing.xs,
     },
     copyWide: {
-      minHeight: 36,
+      minHeight: 24,
     },
     copyCompact: {
-      minHeight: 28,
+      minHeight: 20,
+      alignItems: "center",
     },
     title: {
       fontSize: tokens.typography.cardTitleCompact.fontSize,
       lineHeight: tokens.typography.cardTitleCompact.lineHeight,
+    },
+    titleWide: {
+      fontSize: 16,
+      fontWeight: "700",
+    },
+    titleCompact: {
+      fontSize: 13,
+      fontWeight: "700",
     },
   });
 }

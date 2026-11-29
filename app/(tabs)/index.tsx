@@ -241,40 +241,62 @@ const HomeScreen = () => {
               }}
             />
           </View>
-          <SavedPlacesRow onPress={openSavedPlace} />
         </Animated.View>
 
-        {/* Promo carousel */}
+        {/* Launch Promo Banner Carousel */}
         <Animated.View style={entrance.section(4)}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promoCarousel}>
-            <View style={[styles.promoCard, { backgroundColor: tokens.colors.blue }]}>
-              <Text style={styles.promoTitle}>{t("home.promo.fastFree")}</Text>
-              <View style={styles.promoBadge}>
-                <Text style={styles.promoBadgeText}>PROMO15</Text>
+            <View style={[styles.promoCard, { backgroundColor: tokens.colors.blue, width: 260, height: 120 }]}>
+              <View style={styles.promoCardContent}>
+                <Text style={styles.promoTitle}>Fast & Free Delivery</Text>
+                <View style={styles.promoBadge}>
+                  <Text style={styles.promoBadgeText}>PROMO15</Text>
+                </View>
               </View>
             </View>
-            <View style={[styles.promoCard, { backgroundColor: "#10B981" }]}>
-              <Text style={styles.promoTitle}>{t("home.promo.welcome")}</Text>
-              <View style={styles.promoBadge}>
-                <Text style={styles.promoBadgeText}>WELCOME50</Text>
+            <View style={[styles.promoCard, { backgroundColor: "#10B981", width: 260, height: 120 }]}>
+              <View style={styles.promoCardContent}>
+                <Text style={styles.promoTitle}>40% Off First 3 Orders</Text>
+                <View style={styles.promoBadge}>
+                  <Text style={styles.promoBadgeText}>WELCOME40</Text>
+                </View>
+              </View>
+            </View>
+            <View style={[styles.promoCard, { backgroundColor: "#F59E0B", width: 260, height: 120 }]}>
+              <View style={styles.promoCardContent}>
+                <Text style={styles.promoTitle}>2 000 ֏ Off Magasins</Text>
+                <View style={styles.promoBadge}>
+                  <Text style={styles.promoBadgeText}>SHOP20</Text>
+                </View>
               </View>
             </View>
           </ScrollView>
         </Animated.View>
 
         {/* Deals for you dual cards */}
-        <Animated.View style={entrance.section(6)}>
+        <Animated.View style={entrance.section(5)}>
           <Text style={styles.sectionTitle}>Deals for you</Text>
           <View style={styles.dealsRow}>
             <View style={[styles.dealCard, { backgroundColor: "#F59E0B" }]}>
               <Text style={styles.dealTitle}>{t("home.deal.weekend")}</Text>
               <Text style={styles.dealSubtitle}>{t("home.deal.weekendSub")}</Text>
+              <View style={styles.dealBadge}>
+                <Text style={styles.dealBadgeText}>Claim</Text>
+              </View>
             </View>
             <View style={[styles.dealCard, { backgroundColor: "#8B5CF6" }]}>
               <Text style={styles.dealTitle}>{t("home.deal.sweet")}</Text>
               <Text style={styles.dealSubtitle}>{t("home.deal.sweetSub")}</Text>
+              <View style={styles.dealBadge}>
+                <Text style={styles.dealBadgeText}>Claim</Text>
+              </View>
             </View>
           </View>
+        </Animated.View>
+
+        {/* Saved places strip */}
+        <Animated.View style={entrance.section(6)}>
+          <SavedPlacesRow onPress={openSavedPlace} />
         </Animated.View>
 
         {/* Fast delivery merchant row */}
@@ -355,7 +377,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   homeContent: {
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.xs,
-    gap: tokens.spacing.md,
+    gap: 18,
     paddingBottom: tokens.spacing.lg,
   },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
@@ -431,6 +453,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.textMuted,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
+    paddingHorizontal: tokens.spacing.md,
   },
   largeTileRow: { flexDirection: "row", gap: tokens.spacing.sm },
   smallTileRow: { flexDirection: "row", gap: tokens.spacing.xs },
@@ -526,14 +549,17 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   quickDestCard: { alignItems: "center", gap: tokens.spacing.xxs, paddingVertical: tokens.spacing.sm, paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
   quickDestLabel: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   promoCarousel: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  promoCard: { width: 240, height: 100, borderRadius: tokens.radii.card, padding: tokens.spacing.md, justifyContent: "space-between" },
+  promoCard: { borderRadius: tokens.radii.card, padding: tokens.spacing.md, justifyContent: "space-between" },
+  promoCardContent: { gap: tokens.spacing.xs },
   promoTitle: { color: "#FFFFFF", fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
   promoBadge: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "rgba(255,255,255,0.25)" },
   promoBadgeText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
   dealsRow: { flexDirection: "row", gap: tokens.spacing.sm },
-  dealCard: { flex: 1, height: 100, borderRadius: tokens.radii.card, padding: tokens.spacing.md, justifyContent: "center" },
+  dealCard: { flex: 1, height: 120, borderRadius: tokens.radii.card, padding: tokens.spacing.md, justifyContent: "space-between" },
   dealTitle: { color: "#FFFFFF", fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
   dealSubtitle: { color: "#FFFFFF", fontSize: tokens.typography.captionSmall.fontSize, marginTop: tokens.spacing.xxs },
+  dealBadge: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "rgba(255,255,255,0.25)" },
+  dealBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   merchantRow: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
   merchantCard: { width: 140, gap: tokens.spacing.xxs },
   merchantImage: { width: 140, height: 100, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },

@@ -142,7 +142,7 @@ function SavedPlaceChip({ place, tokens, styles, onPress }: SavedPlaceChipProps)
 
 function createStyles(tokens: DesignTokens) {
   return StyleSheet.create({
-    row: { gap: tokens.spacing.xs },
+    row: { gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.md },
     sectionTitle: {
       color: tokens.colors.textMuted,
       fontSize: tokens.typography.captionSmall.fontSize,
