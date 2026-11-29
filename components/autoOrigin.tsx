@@ -8,6 +8,14 @@ import type { VonixPlace } from "@/type";
 
 const LAST_ORIGIN_KEY = "vonix.passenger.lastOrigin";
 
+/** Shown instead of raw "lat, lng" coordinates when no address resolves. */
+const CURRENT_LOCATION_LABEL: Record<AppLanguage, string> = {
+  en: "My current location",
+  ru: "Моё местоположение",
+  hy: "Իմ ընթացիկ վայրը",
+  fr: "Ma position actuelle",
+};
+
 export type AutoOriginStatus = "idle" | "locating" | "ready" | "denied" | "unavailable";
 
 type AutoOriginState = {
@@ -21,6 +29,8 @@ function isUsablePlace(value: unknown): value is VonixPlace {
   return (
     typeof candidate?.description === "string" &&
     candidate.description.trim().length > 0 &&
+    // Never reuse a cached raw "lat, lng" fallback as an address label.
+    !/^\s*-?\d{1,2}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$/.test(candidate.description) &&
     typeof point?.lat === "number" &&
     Number.isFinite(point.lat) &&
     typeof point?.lng === "number" &&
@@ -138,12 +148,33 @@ export function useAutoOrigin({
         reverseGeocode(coords, languageRef.current).catch(() => null),
         4_000,
       );
-      const place: VonixPlace = resolved && isUsablePlace(resolved)
-        ? resolved
-        : {
-            location: coords,
-            description: `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`,
-          };
+      let place: VonixPlace | null =
+        resolved && isUsablePlace(resolved) ? resolved : null;
+      if (!place) {
+        // Native geocoder is offline-capable — better than raw coordinates.
+        const nativeResults = await withTimeout(
+          Location.reverseGeocodeAsync({
+            latitude: coords.lat,
+            longitude: coords.lng,
+          }).catch(() => null),
+          3_000,
+        );
+        const native = nativeResults?.[0];
+        const nativeLabel = [native?.name, native?.street, native?.city]
+          .map((part) => part?.trim())
+          .filter(Boolean)
+          .join(", ");
+        if (nativeLabel) {
+          place = { location: coords, description: nativeLabel };
+        }
+      }
+      if (!place) {
+        place = {
+          location: coords,
+          description:
+            CURRENT_LOCATION_LABEL[languageRef.current] ?? "My current location",
+        };
+      }
       publish({ place, status: "ready" });
       void rememberOrigin(place);
       resolvedRef.current?.(place);
