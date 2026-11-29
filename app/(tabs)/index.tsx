@@ -1,7 +1,7 @@
 import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useState } from "react";
-import { Animated, Image, ScrollView, StyleSheet, View } from "react-native";
+import { Animated, ScrollView, StyleSheet, View } from "react-native";
 import {
   InlineOfflineBanner,
   TapScale,
@@ -24,6 +24,8 @@ import { getRecentPlaces, type RecentPlace } from "@/services/recentPlaces";
 import type { AppDispatch } from "@/store/store";
 import { dismissCompletedRideRating, selectBooking, selectDestination, selectTripHistory, setDestination, setOrigin, setService } from "@/store/vonixSlices";
 import { PostRideSupportCard } from "@/components/PostRideSupportCard";
+import { ServicesGrid } from "@/components/home/ServicesGrid";
+import { SavedPlacesRow } from "@/components/home/SavedPlacesRow";
 import { useUiText } from "@/components/ui/i18n";
 import { useConnectivity } from "@/services/connectivity";
 
@@ -103,6 +105,20 @@ const HomeScreen = () => {
       router.push("/cargo");
     }
   };
+
+  const openSavedPlace = useCallback(
+    (place: { id: string; labelKey: string; location: { lat: number; lng: number } }) => {
+      selectionHaptic();
+      const placeForStore = { location: place.location, description: t(place.labelKey) };
+      if (origin) {
+        dispatch(setDestination(placeForStore));
+      } else {
+        dispatch(setOrigin(placeForStore));
+      }
+      void router.push("/map");
+    },
+    [origin, dispatch, router, t],
+  );
 
   const recentVisible = recentPlaces.filter((place) => !dismissedRecentPlaces.has(place.id));
   const entrance = useChoreographedSplashEntrance();
@@ -209,76 +225,21 @@ const HomeScreen = () => {
         <Animated.View style={entrance.section(3)}>
           <View style={styles.servicesSection}>
             <Text style={styles.sectionTitle}>Explore services</Text>
-            {/* Row 1 — Two equal-width hero cards side by side */}
-            <View style={styles.largeTileRow}>
-              <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(4)]}>
-                <TapScale accessibilityLabel="Rides, fast pickup" onPress={() => openService("ride")} contentStyle={styles.largeTileTouch}>
-                  <View style={styles.largeTileCopy}>
-                    <Text numberOfLines={1} style={styles.serviceTileTitle}>Rides</Text>
-                    <Text numberOfLines={1} style={styles.tileSubtitle}>Fast pickup</Text>
-                  </View>
-                  <Image source={require("@/assets/3d/ride_start.png")} resizeMode="contain" style={styles.largeTileImage} />
-                </TapScale>
-              </Animated.View>
-              <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(5)]}>
-                <TapScale accessibilityLabel="Meals, restaurants" onPress={() => openService("meals")} contentStyle={styles.largeTileTouch}>
-                  <View style={styles.largeTileCopy}>
-                    <Text numberOfLines={1} style={styles.serviceTileTitle}>Meals</Text>
-                    <Text numberOfLines={1} style={styles.tileSubtitle}>Restaurants</Text>
-                  </View>
-                  <Image source={require("@/assets/3d/food_ramen.png")} resizeMode="contain" style={styles.largeTileImage} />
-                </TapScale>
-              </Animated.View>
-            </View>
-            {/* Row 2 — Three compact vertical cards */}
-            <View style={styles.smallTileRow}>
-              <Animated.View style={[styles.serviceTile, styles.smallTile, styles.marketTile, entrance.section(6)]}>
-                <TapScale accessibilityLabel="Markets" onPress={() => openService("markets")} contentStyle={styles.smallTileTouch}>
-                  <View style={styles.smallTileCopy}>
-                    <Text numberOfLines={1} style={styles.serviceTileTitle}>Markets</Text>
-                  </View>
-                  <Image source={require("@/assets/categories/food/hub_groceries.png")} resizeMode="contain" style={styles.smallTileImage} />
-                </TapScale>
-              </Animated.View>
-              <Animated.View style={[styles.serviceTile, styles.smallTile, styles.pharmacyTile, entrance.section(7)]}>
-                <TapScale accessibilityLabel="Pharmacy" onPress={() => router.push("/services/pharmacy")} contentStyle={styles.smallTileTouch}>
-                  <View style={styles.smallTileCopy}>
-                    <Text numberOfLines={1} style={styles.serviceTileTitle}>Pharmacy</Text>
-                  </View>
-                  <Image source={require("@/assets/categories/food/pharmacy.png")} resizeMode="contain" style={styles.smallTileImage} />
-                </TapScale>
-              </Animated.View>
-              <Animated.View style={[styles.serviceTile, styles.smallTile, styles.expressTile, entrance.section(8)]}>
-                <TapScale accessibilityLabel="Express" onPress={() => openService("express")} contentStyle={styles.smallTileTouch}>
-                  <View style={styles.smallTileCopy}>
-                    <Text numberOfLines={1} style={styles.serviceTileTitle}>Express</Text>
-                  </View>
-                  <Image source={require("@/assets/3d/delivery_moped.png")} resizeMode="contain" style={styles.smallTileImage} />
-                </TapScale>
-              </Animated.View>
-            </View>
-            {/* Row 3 — Two cards side by side: Shops + Cargo */}
-            <View style={styles.largeTileRow}>
-              <Animated.View style={[styles.serviceTile, styles.largeTile, styles.shopsTile, entrance.section(9)]}>
-                <TapScale accessibilityLabel="Shops, retail categories" onPress={() => openService("shops")} contentStyle={styles.largeTileTouch}>
-                  <View style={styles.largeTileCopy}>
-                    <Text numberOfLines={1} style={styles.serviceTileTitle}>Shops</Text>
-                    <Text numberOfLines={1} style={styles.tileSubtitle}>Retail categories</Text>
-                  </View>
-                  <Image source={require("@/assets/categories/food/hub_boutiques.png")} resizeMode="contain" style={styles.largeTileImage} />
-                </TapScale>
-              </Animated.View>
-              <Animated.View style={[styles.serviceTile, styles.cargoTile, entrance.section(10)]}>
-                <TapScale accessibilityLabel="Freight & Cargo" onPress={() => openService("freight")} contentStyle={styles.cargoTouch}>
-                  <View style={styles.cargoCopy}>
-                    <Text style={styles.serviceTileTitle}>Freight & Cargo</Text>
-                    <Text numberOfLines={1} style={styles.tileSubtitle}>Vans & trucks across Armenia</Text>
-                  </View>
-                  <Image source={require("@/assets/3d/cargo_transit.png")} resizeMode="contain" style={styles.cargoImage} />
-                </TapScale>
-              </Animated.View>
-            </View>
+            <ServicesGrid
+              onPress={(categoryId) => {
+                const mode =
+                  categoryId === "ride"
+                    ? "ride"
+                    : categoryId === "food"
+                      ? "meals"
+                      : categoryId === "delivery"
+                        ? "express"
+                        : "markets";
+                openService(mode);
+              }}
+            />
           </View>
+          <SavedPlacesRow onPress={openSavedPlace} />
         </Animated.View>
         <Animated.View style={entrance.section(11)}>
           <CampaignBanner audience="CLIENT" />

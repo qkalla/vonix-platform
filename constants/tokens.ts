@@ -4,7 +4,7 @@ const BRAND_BLUE = "#0066FF";
 const BRAND_BLUE_LIGHT = "#3385FF";
 const BRAND_BLUE_PRESSED = "#0052CC";
 const PURE_WHITE = "#FFFFFF";
-const DARK_CANVAS = "#0B0B0F";
+const DARK_CANVAS = "#0F1012";
 const LIGHT_INK = "#0F172A";
 
 export const LightPalette = {
@@ -53,8 +53,8 @@ export const LightPalette = {
 
 export const DarkPalette = {
   background: DARK_CANVAS,
-  surface: "#151821",
-  surfaceMuted: "#1E222E",
+  surface: "#1A1C20",
+  surfaceMuted: "#24272F",
   white: "#151821",
   soft: "#1E222E",
   text: "#F5F7FA",
@@ -228,6 +228,66 @@ export const BrandTokens = {
   ink: LIGHT_INK,
   darkCanvas: DARK_CANVAS,
 } as const;
+
+/** Tactile press animation config — shared scale + spring for every pressable
+ * surface across the app (cards, buttons, chips, category tiles). */
+export const PressTokens = {
+  scale: 0.95,
+  duration: 120,
+  spring: { damping: 18, stiffness: 240, mass: 0.9 },
+} as const;
+
+/** Refined "cadre" borders — crisp, high-contrast borders that frame cards and
+ * surfaces without looking like heavy boxes. Used for layered 3D-styled cards. */
+export const CadreTokens = {
+  width: 1,
+  widthPressed: 2,
+  colorLight: "rgba(0, 0, 0, 0.08)",
+  colorDark: "rgba(255, 255, 255, 0.10)",
+  radiusCard: RadiiTokens.card,
+  radiusSheet: RadiiTokens.sheet,
+  radiusPill: RadiiTokens.pill,
+} as const;
+
+/** Depth shadow factories for layered 3D-styled cards. */
+export function createElevatedShadow(shadowColor: string): ViewStyle {
+  return {
+    shadowColor,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: Platform.OS === "ios" ? 0.14 : 0.10,
+    shadowRadius: 16,
+    elevation: 8,
+  };
+}
+
+export function createRaisableShadow(shadowColor: string): ViewStyle {
+  return {
+    shadowColor,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: Platform.OS === "ios" ? 0.10 : 0.08,
+    shadowRadius: 10,
+    elevation: 4,
+  };
+}
+
+export function createOverlayShadow(shadowColor: string): ViewStyle {
+  return {
+    shadowColor,
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: Platform.OS === "ios" ? 0.22 : 0.18,
+    shadowRadius: 28,
+    elevation: 16,
+  };
+}
+
+/** Specular cadre for 3D-look layered cards: a thin light rim plus a softly
+ * elevated shadow that makes the card read as a physical tile. */
+export function specularCadre(darkMode: boolean): ViewStyle {
+  return {
+    borderWidth: CadreTokens.width,
+    borderColor: darkMode ? CadreTokens.colorDark : CadreTokens.colorLight,
+  };
+}
 
 export type DesignTokens = {
   colors: ColorTokens;

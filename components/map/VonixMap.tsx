@@ -10,7 +10,18 @@ import { createVonixMapStyle } from "@/constants/mapStyle";
 import { useLanguage } from "@/services/language";
 import type { Coordinate } from "@/type";
 
-const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.5151 };
+const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.4991 };
+
+/** Minimal fallback style used if the custom Carto style fails to build, so the
+ * map still renders instead of aborting launch. */
+const FALLBACK_MAP_STYLE: import("@maplibre/maplibre-react-native").StyleSpecification = {
+  version: 8,
+  name: "Vonix Fallback",
+  sources: {},
+  layers: [
+    { id: "background", type: "background", paint: { "background-color": "#F3F5F8" } },
+  ],
+};
 
 export function VonixMap({
   children,
@@ -46,10 +57,17 @@ export function VonixMap({
   rotateEnabled?: boolean;
 }) {
   const { language } = useLanguage();
-  const mapStyle = useMemo(
-    () => createVonixMapStyle(darkMode, language),
-    [darkMode, language],
-  );
+  const mapStyle = useMemo(() => {
+    try {
+      return createVonixMapStyle(darkMode, language);
+    } catch (cause) {
+      console.error(
+        "Could not build the custom map style; using the fallback style.",
+        cause,
+      );
+      return FALLBACK_MAP_STYLE;
+    }
+  }, [darkMode, language]);
 
   return (
     <Map

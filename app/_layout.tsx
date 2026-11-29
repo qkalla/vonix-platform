@@ -20,6 +20,13 @@ import { View } from "react-native";
 import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
+import { installGlobalErrorHandler } from "@/services/errorHandler";
+import { initializeFirebaseSafely } from "@/services/firebase";
+
+/* Install the global JS error handler before anything renders so an uncaught
+ * mount-time exception is reported non-fatally instead of being forwarded to
+ * RCTExceptionsManager.reportFatal, which aborts the process with SIGABRT. */
+installGlobalErrorHandler();
 
 const STARTUP_FAILSAFE_MS = 3_000;
 
@@ -41,7 +48,9 @@ void SplashScreen.preventAutoHideAsync().catch((cause: unknown) => {
 export default function RootLayout() {
   return (
     <Layout>
-      <StartupFlow />
+      <VonixErrorBoundary>
+        <StartupFlow />
+      </VonixErrorBoundary>
     </Layout>
   );
 }
@@ -80,6 +89,16 @@ function StartupFlow() {
     if (appearanceLoaded && (fontsLoaded || fontError)) {
       hideNativeSplash();
       void registerTripPushToken();
+      // Firebase is configured natively (FirebaseApp.configure in AppDelegate
+      // reads GoogleService-Info.plist). The JS-side init below is defensive:
+      // it never throws, so a missing/delayed native config cannot abort launch.
+      void (async () => {
+        try {
+          await initializeFirebaseSafely();
+        } catch (cause) {
+          console.error("Firebase initialization is unavailable; continuing without it.", cause);
+        }
+      })();
     }
   }, [appearanceLoaded, fontError, fontsLoaded]);
 
