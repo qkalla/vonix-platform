@@ -186,7 +186,7 @@ function RideTariffCard({
             numberOfLines={1}
             style={[styles.tariffFare, active && { color: tokens.colors.blue }]}
           >
-            {fareAmd === undefined ? "~600 ֏ est." : amd(fareAmd)}
+            {fareAmd === undefined ? "—" : amd(fareAmd)}
           </Text>
           {fareDiscountAmd > 0 ? (
             <Text style={styles.tariffDiscountText} numberOfLines={1}>
