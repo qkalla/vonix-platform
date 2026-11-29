@@ -138,13 +138,22 @@ const HomeScreen = () => {
         ) : null}
         <Animated.View style={[styles.topRow, entrance.logo()]}>
           <HeaderLogo />
-          <IconButton
-            accessibilityLabel={tt("home.profile", "Open profile")}
-            icon="person-circle-outline"
-            tone="ghost"
-            iconSize={27}
-            onPress={() => router.push("/profile")}
-          />
+          <View style={styles.headerActions}>
+            <IconButton
+              accessibilityLabel={t("tabs.orders")}
+              icon="receipt-outline"
+              tone="ghost"
+              iconSize={27}
+              onPress={() => router.push("/(tabs)/activity")}
+            />
+            <IconButton
+              accessibilityLabel={t("tabs.account")}
+              icon="person-circle-outline"
+              tone="ghost"
+              iconSize={27}
+              onPress={() => router.push("/profile")}
+            />
+          </View>
         </Animated.View>
         <Animated.View style={entrance.section(1)}>
           <TapScale
@@ -325,9 +334,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.xs,
     gap: tokens.spacing.md,
-    paddingBottom: 112,
+    paddingBottom: tokens.spacing.lg,
   },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  headerActions: { flexDirection: "row", gap: tokens.spacing.xs },
   locationTouch: { alignSelf: "flex-start", maxWidth: "100%" },
   locationPill: {
     minHeight: 40,
