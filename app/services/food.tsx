@@ -92,6 +92,16 @@ const cuisineKeywords: Record<string, string[]> = {
   cafes: ["cafe", "coffee"],
   bars: ["bar", "cocktail", "pub"],
 };
+
+/** Grocery rail chips → store-name keywords (same haystack as cuisine filters). */
+const groceryKeywords: Record<string, string[]> = {
+  dairy: ["dairy", "կաթ"],
+  fruits: ["fruit"],
+  vegetables: ["vegetable", "green"],
+  beverages: ["beverage", "drink"],
+  meat: ["meat", "butcher"],
+  bakery: ["bakery", "bread"],
+};
 type CartLine = FoodOrderLine & {
   key: string;
   item: FoodMenuItem;
@@ -144,7 +154,7 @@ type BrowseCategory =
   | "cosmetics" | "gifts" | "bouquets" | "occasions"
   | "organic" | "plants" | "allergy"
   | "vegetables" | "meat" | "seafood" | "dairy"
-  | "beverages" | "snacks" | "sweets" | "bakery";
+  | "beverages" | "snacks" | "sweets" | "bakery" | "fruits";
 
 const browseCategoryArt: Record<BrowseCategory, number> = {
   pizza: require("@/assets/categories/food/pizza.png"),
@@ -185,7 +195,8 @@ const browseCategoryArt: Record<BrowseCategory, number> = {
   beverages: require("@/assets/categories/food/poke.png"),
   snacks: require("@/assets/categories/food/sub_snacks.png"),
   sweets: require("@/assets/categories/food/sub_snacks.png"),
-  bakery: require("@/assets/categories/food/burgers.png"),
+  bakery: require("@/assets/categories/food/sub_bakery.png"),
+  fruits: require("@/assets/categories/food/sub_organic.png"),
 };
 
 type CategoryArtRule = readonly [readonly string[], number];
@@ -295,8 +306,12 @@ const browseCategories: readonly {
   { id: "poke", category: "restaurant" },
   { id: "cafes", category: "restaurant" },
   { id: "bars", category: "restaurant" },
-  { id: "pharmacy", category: "grocery" },
-  { id: "grocery", category: "grocery" },
+  { id: "dairy", category: "grocery" },
+  { id: "fruits", category: "grocery" },
+  { id: "vegetables", category: "grocery" },
+  { id: "beverages", category: "grocery" },
+  { id: "meat", category: "grocery" },
+  { id: "bakery", category: "grocery" },
 ];
 
 
@@ -656,8 +671,11 @@ export default function FoodScreen() {
         if (categoryFilter === "grocery" && item.retailCategory) return false;
       }
       if (query && !item.name.toLowerCase().includes(query)) return false;
-      if (cuisineFilter && hub === "restaurants") {
-        const keywords = cuisineKeywords[cuisineFilter] ?? [];
+      if (cuisineFilter && (hub === "restaurants" || categoryFilter === "grocery")) {
+        const keywords =
+          categoryFilter === "grocery"
+            ? (groceryKeywords[cuisineFilter] ?? [])
+            : (cuisineKeywords[cuisineFilter] ?? []);
         const haystack = `${item.name} ${item.town}`.toLowerCase();
         if (!keywords.some((keyword) => haystack.includes(keyword))) return false;
       }
@@ -1349,7 +1367,11 @@ export default function FoodScreen() {
 
           <FlatList
             horizontal
-            data={browseCategories.filter((category) => retailCategories.length === 0 && category.category === "restaurant")}
+            data={browseCategories.filter(
+              (category) =>
+                retailCategories.length === 0 &&
+                category.category === (categoryFilter === "grocery" ? "grocery" : "restaurant"),
+            )}
             keyExtractor={(category) => category.id}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.browseRow}
@@ -1379,7 +1401,7 @@ export default function FoodScreen() {
                   haptic={false}
                   onPress={() => {
                     setCuisineFilter((current) => current === category.id ? null : category.id);
-                    setCategoryFilter("restaurant");
+                    setCategoryFilter(category.category);
                   }}
                   style={styles.browseItem}
                 >
