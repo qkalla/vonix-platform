@@ -337,7 +337,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   sectionHeading: { gap: tokens.spacing.xxs },
   sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.screenTitle.fontSize, fontWeight: "700" },
   sectionHint: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
-  recommendationRow: { gap: tokens.spacing.sm, paddingRight: tokens.spacing.xxs },
+  recommendationRow: { gap: tokens.spacing.sm, paddingRight: tokens.spacing.md },
   recommendationCard: { width: 152, gap: tokens.spacing.xs },
   recommendationImage: {
     position: "relative",
