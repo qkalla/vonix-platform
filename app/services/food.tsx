@@ -1702,7 +1702,7 @@ export default function FoodScreen() {
                           <Text numberOfLines={1} style={styles.unitLabel}>{item.unitLabel}</Text>
                         ) : null}
                         <View style={styles.gridPriceRow}>
-                          <Text style={styles.gridPrice}>{formatAmd(item.priceAmd)}</Text>
+                          <Text numberOfLines={1} style={styles.gridPrice}>{formatAmd(item.priceAmd)}</Text>
                           {stepper}
                         </View>
                       </View>
@@ -2527,6 +2527,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     marginTop: 2,
   },
   gridPrice: {
+    flexShrink: 1,
     color: tokens.colors.text,
     fontSize: tokens.typography.body.fontSize,
     fontWeight: "700",
@@ -2639,6 +2640,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surface,
   },
   stepperCompact: {
+    flexShrink: 0,
     gap: 2,
     paddingHorizontal: 2,
   },
