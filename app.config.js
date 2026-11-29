@@ -62,7 +62,10 @@ module.exports = {
   ...baseConfig,
   owner: "vonixllc",
   name: isBusiness ? "Vonix Business" : "Vonix",
-  runtimeVersion: { policy: "appVersion" },
+  // Bare workflow (ios/ + android/ checked in) does not support runtime
+  // version policies — expo-updates throws at launch otherwise. Keep it a
+  // static string matching the app version.
+  runtimeVersion: "1.0.0",
   updates: {
     url: `https://u.expo.dev/${isBusiness ? BUSINESS_EAS_PROJECT_ID : VONIX_EAS_PROJECT_ID}`,
     fallbackToCacheTimeout: 0,

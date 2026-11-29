@@ -1,4 +1,24 @@
 import { ErrorUtils } from "react-native";
+import { File, Paths } from "expo-file-system";
+
+/** Persists the last uncaught error so it can be pulled from the app container
+ * after a fatal launch crash (device syslog is not always reachable). */
+function persistFatalError(error: unknown, isFatal?: boolean): void {
+  try {
+    const cause = error instanceof Error ? error : new Error(String(error));
+    const record = {
+      at: new Date().toISOString(),
+      message: cause.message,
+      stack: cause.stack ?? null,
+      wasFatal: isFatal === true,
+    };
+    new File(Paths.document, "vonix-last-error.txt").write(
+      JSON.stringify(record, null, 2),
+    );
+  } catch {
+    // Never let diagnostics crash the handler itself.
+  }
+}
 
 /**
  * Installs a global JavaScript error handler at the root of the app so that
@@ -26,6 +46,7 @@ export function installGlobalErrorHandler(): void {
       stack: cause.stack,
       wasFatal: isFatal === true,
     });
+    persistFatalError(cause, isFatal);
   });
 }
 
