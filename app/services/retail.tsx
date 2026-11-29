@@ -20,6 +20,7 @@ import {
 } from "@/services/foodOrders";
 import { selectDestination } from "@/store/vonixSlices";
 import { SHOP_VERTICALS, getShopVertical, matchShopVertical, type ShopVerticalId } from "@/constants/shopCatalog";
+import { resolveStorefrontCategories, getActivityDefinition } from "@/constants/activityCategories";
 import { getIconForText } from "@/constants/categoryIcons";
 import type { ImageSourcePropType } from "react-native";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
@@ -52,6 +53,7 @@ export default function RetailServiceScreen() {
   const [stores, setStores] = useState<FoodRestaurant[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [catalogTerms, setCatalogTerms] = useState<string[]>([]);
 
   // A vertical passed in the route always wins over the local selection.
   const verticalParam: RetailCategory | null = isShopVerticalId(vertical) ? vertical : null;
@@ -126,14 +128,6 @@ export default function RetailServiceScreen() {
         ...(vertical ? { retailCategory: vertical.id } : { hub: "market" }),
         ...(subcategory ? { subcategory } : {}),
       },
-    });
-  };
-
-  const openSubcategory = (verticalId: ShopVerticalId, subId: string) => {
-    selectionHaptic();
-    router.push({
-      pathname: "/services/food",
-      params: { category: "grocery", retailCategory: verticalId, subcategory: subId },
     });
   };
 
@@ -256,26 +250,36 @@ export default function RetailServiceScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {activeVertical && activeVertical.subcategories.length ? (
-          <ScrollView
-            horizontal
-            contentContainerStyle={styles.pillRow}
-            showsHorizontalScrollIndicator={false}
-          >
-            {activeVertical.subcategories.map((sub) => (
-              <TapScale
-                key={sub.id}
-                accessibilityLabel={sub.label}
-                haptic={false}
-                onPress={() => openSubcategory(activeVertical.id, sub.id)}
-                style={[styles.pill, { backgroundColor: tokens.colors.surfaceMuted }]}
-              >
-                <Text numberOfLines={1} style={[styles.pillText, { color: tokens.colors.text }]}>
-                  {sub.label}
-                </Text>
-              </TapScale>
-            ))}
-          </ScrollView>
+        {activeVertical ? (
+          <View style={styles.pillSection}>
+            <Text style={styles.sectionSubtitle}>
+              {getActivityDefinition(activeVertical.id)?.label ?? activeVertical.label}
+            </Text>
+            <ScrollView
+              horizontal
+              contentContainerStyle={styles.pillRow}
+              showsHorizontalScrollIndicator={false}
+            >
+              {resolveStorefrontCategories(activeVertical.id as any, catalogTerms).map((cat) => (
+                <TapScale
+                  key={cat.id}
+                  accessibilityLabel={cat.label}
+                  haptic={false}
+                  onPress={() => {
+                    selectionHaptic();
+                    setCatalogTerms((prev) =>
+                      prev.includes(cat.id) ? prev.filter((id) => id !== cat.id) : [...prev, cat.id],
+                    );
+                  }}
+                  style={[styles.pill, cat.id === "all" ? styles.pillActive : {}]}
+                >
+                  <Text numberOfLines={1} style={[styles.pillText, { color: tokens.colors.text }]}>
+                    {cat.label}
+                  </Text>
+                </TapScale>
+              ))}
+            </ScrollView>
+          </View>
         ) : null}
         <View style={styles.sectionHeading}>
           <Text style={styles.sectionTitle}>
@@ -431,6 +435,13 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   browseLabel: { maxWidth: 68, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500", textAlign: "center" },
   browseLabelActive: { color: tokens.colors.blue },
   browseUnderline: { width: 30, height: 2, borderRadius: 1, backgroundColor: tokens.colors.blue },
+  pillSection: { marginHorizontal: tokens.spacing.md, marginTop: tokens.spacing.xs },
+  sectionSubtitle: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+    marginBottom: tokens.spacing.xs,
+  },
   sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.cardTitle.fontSize, fontWeight: "600" },
   seeAll: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
@@ -442,6 +453,13 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     justifyContent: "center",
     paddingHorizontal: tokens.spacing.sm,
     borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.surfaceMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.divider,
+  },
+  pillActive: {
+    backgroundColor: tokens.colors.blue,
+    borderColor: tokens.colors.blue,
   },
   pillText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   storeCard: { gap: tokens.spacing.xxs },

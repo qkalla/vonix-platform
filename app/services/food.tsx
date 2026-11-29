@@ -2497,7 +2497,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     gap: tokens.spacing.md,
     padding: tokens.spacing.md,
     borderRadius: tokens.radii.card,
-    borderCurve: "continuous",
     backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
@@ -2646,13 +2645,14 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   menuHeading: {
     flexDirection: "row",
     gap: tokens.spacing.sm,
-    alignItems: "flex-start",
+    alignItems: "center",
   },
   flex: { flex: 1, gap: tokens.spacing.xs },
   menuName: {
     color: tokens.colors.text,
     fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
+    flex: 1,
   },
   menuDescription: {
     color: tokens.colors.muted,
