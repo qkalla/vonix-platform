@@ -10,7 +10,11 @@ import { selectionHaptic } from "@/services/haptics";
 import { useConnectivity } from "@/services/connectivity";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLockedPress } from "@/components/useLockedPress";
-import { formatAmd, buildSpecialInstructions } from "@/services/orderTotals";
+import {
+  cartSubtotalAmd,
+  formatAmd,
+  buildSpecialInstructions,
+} from "@/services/orderTotals";
 import type {
   FoodCheckoutQuote,
   FoodMenuItem,
@@ -86,10 +90,19 @@ export function CheckoutScreen({
       onRefreshQuote();
     }
   }, [deliveryPlace, lines.length, onRefreshQuote, quote, quoteLoading]);
+  const localSubtotalAmd = cartSubtotalAmd(
+    lines.map((line) => ({
+      priceAmd: line.item.priceAmd + line.addons.reduce((sum, addon) => sum + addon.priceAmd, 0),
+      quantity: line.quantity,
+    })),
+  );
+  const estimatedDeliveryFeeAmd = 500;
+  const localTotalAmd = localSubtotalAmd + estimatedDeliveryFeeAmd;
+  const hasQuote = !!quote;
   const canSubmit =
     !!deliveryPlace &&
     paymentConfirmed &&
-    !!quote &&
+    (hasQuote || localTotalAmd > 0) &&
     lines.length > 0 &&
     !placing;
   const specialInstructions = buildSpecialInstructions({
@@ -293,9 +306,10 @@ export function CheckoutScreen({
           <Text style={styles.sectionLabel}>{t("food.receipt")}</Text>
           {quoteLoading || (connectionState !== "online" && !quote) ? (
             <>
-              <View style={styles.skeletonRow} />
-              <View style={styles.skeletonRow} />
-              <View style={styles.skeletonRow} />
+              <ReceiptRow styles={styles} label={t("food.itemsSubtotal")} value={formatAmd(localSubtotalAmd)} />
+              <ReceiptRow styles={styles} label={t("food.deliveryFee")} value={`+${formatAmd(estimatedDeliveryFeeAmd)} (est.)`} />
+              <View style={styles.receiptDivider} />
+              <ReceiptRow styles={styles} bold label={t("food.orderTotal")} value={formatAmd(localTotalAmd)} />
             </>
           ) : quote ? (
             <>
@@ -337,7 +351,9 @@ export function CheckoutScreen({
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, tokens.spacing.md) }]}>
         <View style={styles.footerTotal}>
           <Text style={styles.footerLabel}>{t("food.orderTotal")}</Text>
-          <Text style={styles.footerAmount}>{quote ? formatAmd(quote.totalAmd) : "—"}</Text>
+          <Text style={styles.footerAmount}>
+            {hasQuote ? formatAmd(quote.totalAmd) : formatAmd(localTotalAmd)}
+          </Text>
         </View>
         <PrimaryButton
           label={t("food.placeOrder")}
