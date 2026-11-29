@@ -209,7 +209,7 @@ const HomeScreen = () => {
               <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(3)]}>
                 <TapScale accessibilityLabel="Rides, fast pickup" onPress={() => openService("ride")} contentStyle={styles.largeTileTouch}>
                   <View style={styles.largeTileCopy}>
-                    <Text style={styles.serviceTileTitle}>Rides</Text>
+                    <Text numberOfLines={1} style={styles.serviceTileTitle}>Rides</Text>
                     <Text numberOfLines={1} style={styles.tileSubtitle}>Fast pickup</Text>
                   </View>
                   <Image source={require("@/assets/3d/ride_start.png")} resizeMode="contain" style={styles.largeTileImage} />
@@ -218,7 +218,7 @@ const HomeScreen = () => {
               <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(4)]}>
                 <TapScale accessibilityLabel="Meals, restaurants" onPress={() => openService("meals")} contentStyle={styles.largeTileTouch}>
                   <View style={styles.largeTileCopy}>
-                    <Text style={styles.serviceTileTitle}>Meals</Text>
+                    <Text numberOfLines={1} style={styles.serviceTileTitle}>Meals</Text>
                     <Text numberOfLines={1} style={styles.tileSubtitle}>Restaurants</Text>
                   </View>
                   <Image source={require("@/assets/images/resturent.png")} resizeMode="contain" style={styles.largeTileImage} />
@@ -227,10 +227,10 @@ const HomeScreen = () => {
               <Animated.View style={[styles.serviceTile, styles.largeTile, entrance.section(9)]}>
                 <TapScale accessibilityLabel="Shops, 15+ retail categories" onPress={() => openService("shops")} contentStyle={styles.largeTileTouch}>
                   <View style={styles.largeTileCopy}>
-                    <Text style={styles.serviceTileTitle}>Shops</Text>
+                    <Text numberOfLines={1} style={styles.serviceTileTitle}>Shops</Text>
                     <Text numberOfLines={1} style={styles.tileSubtitle}>Retail categories</Text>
                   </View>
-                  <Image source={require("@/assets/images/shop.png")} resizeMode="contain" style={styles.largeTileImage} />
+                  <Image source={require("@/assets/categories/food/hub_boutiques.png")} resizeMode="contain" style={styles.largeTileImage} />
                 </TapScale>
               </Animated.View>
             </View>
@@ -240,7 +240,7 @@ const HomeScreen = () => {
                   <View style={styles.smallTileCopy}>
                     <Text numberOfLines={1} style={styles.serviceTileTitle}>Markets</Text>
                   </View>
-                  <Image source={require("@/assets/images/shop.png")} resizeMode="contain" style={styles.smallTileImage} />
+                  <Image source={require("@/assets/categories/food/hub_groceries.png")} resizeMode="contain" style={styles.smallTileImage} />
                 </TapScale>
               </Animated.View>
               <Animated.View style={[styles.serviceTile, styles.smallTile, entrance.section(6)]}>
@@ -252,7 +252,7 @@ const HomeScreen = () => {
                   <View style={styles.smallTileCopy}>
                     <Text numberOfLines={1} style={styles.serviceTileTitle}>Pharmacy</Text>
                   </View>
-                  <Image source={require("@/assets/images/pharmacy.jpeg")} resizeMode="contain" style={styles.smallTileImage} />
+                  <Image source={require("@/assets/categories/food/hub_pharmacy_beauty.png")} resizeMode="contain" style={styles.smallTileImage} />
                 </TapScale>
               </Animated.View>
               <Animated.View style={[styles.serviceTile, styles.smallTile, entrance.section(7)]}>
