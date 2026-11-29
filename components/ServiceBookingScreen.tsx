@@ -1233,6 +1233,7 @@ export function ServiceBookingScreen({
                         styles.confirmText,
                         actionDisabled && styles.confirmTextDisabled,
                       ]}
+                      numberOfLines={1}
                     >
                       {requiresCargoUpgrade
                           ? t("booking.upgradeToCargo")
@@ -1905,7 +1906,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderColor: "transparent",
     backgroundColor: tokens.colors.blue,
   },
-  confirmCopy: { flex: 1, gap: 2 },
+  confirmCopy: { flex: 1, gap: 2, minWidth: 0 },
   confirmCategory: {
     color: tokens.colors.onPrimary,
     fontSize: tokens.typography.captionSmall.fontSize,
