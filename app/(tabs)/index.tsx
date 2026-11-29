@@ -92,11 +92,11 @@ const HomeScreen = () => {
         params: { target: originResolved ? "destination" : "origin" },
       });
     } else if (nextMode === "meals") {
-      router.push("/services/food");
+      router.push("/services/restaurants");
     } else if (nextMode === "markets") {
-      router.push("/services/retail");
+      router.push("/services/markets");
     } else if (nextMode === "shops") {
-      router.push({ pathname: "/services/retail", params: { vertical: "shop" } });
+      router.push("/services/shops");
     } else if (nextMode === "express") {
       router.push("/delivery");
     } else {
@@ -107,7 +107,6 @@ const HomeScreen = () => {
   const recentVisible = recentPlaces.filter((place) => !dismissedRecentPlaces.has(place.id));
   const entrance = useChoreographedSplashEntrance();
 
-  // Active ride/delivery tracking bar when an order is in progress
   const activeOrder = activeOrders.length > 0 ? activeOrders[0] : null;
 
   return (
@@ -227,11 +226,11 @@ const HomeScreen = () => {
                     <Text numberOfLines={1} style={styles.serviceTileTitle}>Meals</Text>
                     <Text numberOfLines={1} style={styles.tileSubtitle}>Restaurants</Text>
                   </View>
-                  <Image source={require("@/assets/categories/food/hub_restaurants.png")} resizeMode="contain" style={styles.largeTileImage} />
+                  <Image source={require("@/assets/3d/food_ramen.png")} resizeMode="contain" style={styles.largeTileImage} />
                 </TapScale>
               </Animated.View>
             </View>
-            {/* Row 2 — Compact vertical cards (no flexDirection row inside narrow cards) */}
+            {/* Row 2 — Three compact vertical cards */}
             <View style={styles.smallTileRow}>
               <Animated.View style={[styles.serviceTile, styles.smallTile, styles.marketTile, entrance.section(6)]}>
                 <TapScale accessibilityLabel="Markets" onPress={() => openService("markets")} contentStyle={styles.smallTileTouch}>
@@ -242,7 +241,7 @@ const HomeScreen = () => {
                 </TapScale>
               </Animated.View>
               <Animated.View style={[styles.serviceTile, styles.smallTile, styles.pharmacyTile, entrance.section(7)]}>
-                <TapScale accessibilityLabel="Pharmacy" onPress={() => router.push({ pathname: "/services/retail", params: { vertical: "pharmacy" } })} contentStyle={styles.smallTileTouch}>
+                <TapScale accessibilityLabel="Pharmacy" onPress={() => router.push("/services/pharmacy")} contentStyle={styles.smallTileTouch}>
                   <View style={styles.smallTileCopy}>
                     <Text numberOfLines={1} style={styles.serviceTileTitle}>Pharmacy</Text>
                   </View>
@@ -257,25 +256,28 @@ const HomeScreen = () => {
                   <Image source={require("@/assets/3d/delivery_moped.png")} resizeMode="contain" style={styles.smallTileImage} />
                 </TapScale>
               </Animated.View>
-              <Animated.View style={[styles.serviceTile, styles.smallTile, styles.shopsTile, entrance.section(9)]}>
-                <TapScale accessibilityLabel="Shops, retail categories" onPress={() => openService("shops")} contentStyle={styles.smallTileTouch}>
-                  <View style={styles.smallTileCopy}>
+            </View>
+            {/* Row 3 — Two cards side by side: Shops + Cargo */}
+            <View style={styles.largeTileRow}>
+              <Animated.View style={[styles.serviceTile, styles.largeTile, styles.shopsTile, entrance.section(9)]}>
+                <TapScale accessibilityLabel="Shops, retail categories" onPress={() => openService("shops")} contentStyle={styles.largeTileTouch}>
+                  <View style={styles.largeTileCopy}>
                     <Text numberOfLines={1} style={styles.serviceTileTitle}>Shops</Text>
+                    <Text numberOfLines={1} style={styles.tileSubtitle}>Retail categories</Text>
                   </View>
-                  <Image source={require("@/assets/categories/food/hub_boutiques.png")} resizeMode="contain" style={styles.smallTileImage} />
+                  <Image source={require("@/assets/categories/food/hub_boutiques.png")} resizeMode="contain" style={styles.largeTileImage} />
+                </TapScale>
+              </Animated.View>
+              <Animated.View style={[styles.serviceTile, styles.cargoTile, entrance.section(10)]}>
+                <TapScale accessibilityLabel="Freight & Cargo" onPress={() => openService("freight")} contentStyle={styles.cargoTouch}>
+                  <View style={styles.cargoCopy}>
+                    <Text style={styles.serviceTileTitle}>Freight & Cargo</Text>
+                    <Text numberOfLines={1} style={styles.tileSubtitle}>Vans & trucks across Armenia</Text>
+                  </View>
+                  <Image source={require("@/assets/3d/cargo_transit.png")} resizeMode="contain" style={styles.cargoImage} />
                 </TapScale>
               </Animated.View>
             </View>
-            {/* Row 3 — Full-width Cargo card */}
-            <Animated.View style={[styles.serviceTile, styles.cargoTile, entrance.section(10)]}>
-              <TapScale accessibilityLabel="Freight & Cargo" onPress={() => openService("freight")} contentStyle={styles.cargoTouch}>
-                <View style={styles.cargoCopy}>
-                  <Text style={styles.serviceTileTitle}>Freight & Cargo</Text>
-                  <Text numberOfLines={1} style={styles.tileSubtitle}>Vans & trucks across Armenia</Text>
-                </View>
-                <Image source={require("@/assets/3d/cargo_transit.png")} resizeMode="contain" style={styles.cargoImage} />
-              </TapScale>
-            </Animated.View>
           </View>
         </Animated.View>
         <Animated.View style={entrance.section(11)}>
@@ -351,32 +353,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontWeight: "500",
   },
   searchRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
-  greetingRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: tokens.spacing.md,
-    paddingVertical: tokens.spacing.xs,
-  },
-  greetingCopy: { gap: 2 },
-  greetingTime: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.body.fontSize,
-    fontWeight: "600",
-  },
-  greetingName: {
-    color: tokens.colors.textMuted,
-    fontSize: tokens.typography.label.fontSize,
-    fontWeight: "500",
-  },
-  greetingAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: tokens.colors.blueSoft,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   destinationSearch: {
     flex: 1,
     borderRadius: tokens.radii.input,
