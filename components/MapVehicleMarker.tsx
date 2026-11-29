@@ -1,3 +1,4 @@
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import React from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, View } from "react-native";
@@ -12,32 +13,34 @@ const vehicleIcons: Record<ServiceType, React.ComponentProps<typeof Ionicons>["n
 
 export function MapVehicleMarker({ service }: { service: ServiceType }) {
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   return (
     <View
       accessible
       accessibilityLabel={`${service} vehicle`}
       style={[styles.marker, darkMode && styles.darkMarker]}
     >
-      <Ionicons name={vehicleIcons[service]} size={29} color="#FFFFFF" />
+      <Ionicons name={vehicleIcons[service]} size={29} color={tokens.colors.onPrimary} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   marker: {
-    width: 58,
-    height: 48,
+    width: 56,
+    height: 52,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 18,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: "#FFFFFF",
-    backgroundColor: "#111827",
+    borderColor: tokens.colors.onPrimary,
+    backgroundColor: tokens.colors.blue,
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.35,
-    shadowRadius: 5,
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
     elevation: 5,
   },
-  darkMarker: { borderColor: "#2A3242" },
+  darkMarker: { borderColor: "#FFFFFF" },
 });

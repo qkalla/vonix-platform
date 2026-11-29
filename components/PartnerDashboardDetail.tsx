@@ -1,19 +1,13 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { CampaignBanner } from "@/components/CampaignBanner";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import {
   fetchDriverDashboard,
   fetchDriverHistory,
@@ -93,6 +87,7 @@ function dataKind(role: WorkspaceRole): DataKind {
 }
 
 function DriverHistoryList({ icon }: { icon: keyof typeof Ionicons.glyphMap }) {
+  const { tokens, styles } = usePartnerStyles();
   const [trips, setTrips] = useState<RecentDriverTrip[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -130,7 +125,7 @@ function DriverHistoryList({ icon }: { icon: keyof typeof Ionicons.glyphMap }) {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={Theme.colors.blue} />
+        <ActivityIndicator color={tokens.colors.blue} />
       </View>
     );
   }
@@ -169,7 +164,7 @@ function DriverHistoryList({ icon }: { icon: keyof typeof Ionicons.glyphMap }) {
           disabled={loadingMore}
         >
           {loadingMore ? (
-            <ActivityIndicator color={Theme.colors.blue} />
+            <ActivityIndicator color={tokens.colors.blue} />
           ) : (
             <Text style={styles.loadMoreText}>Load older deliveries</Text>
           )}
@@ -186,6 +181,7 @@ export function PartnerDashboardDetail({
   roleValue: string;
   viewValue: string;
 }) {
+  const { tokens, styles } = usePartnerStyles();
   const router = useRouter();
   const [partnerRole, setPartnerRole] = useState<PartnerRole | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
@@ -276,7 +272,7 @@ export function PartnerDashboardDetail({
       <CampaignBanner audience="BUSINESS" />
       {loading ? (
         <View style={styles.loading}>
-          <ActivityIndicator size="large" color={Theme.colors.blue} />
+          <ActivityIndicator size="large" color={tokens.colors.blue} />
           <Text style={styles.muted}>Loading live partner data…</Text>
         </View>
       ) : (
@@ -301,7 +297,7 @@ export function PartnerDashboardDetail({
             <Ionicons
               name="information-circle-outline"
               size={17}
-              color={Theme.colors.muted}
+              color={tokens.colors.muted}
             />
             <Text style={styles.dataNoteText}>
               Metrics that are not currently exposed by the partner API are not
@@ -323,6 +319,7 @@ function WorkspaceContent({
   view: PartnerDashboardView;
   dashboard: DashboardData;
 }) {
+  const { styles } = usePartnerStyles();
   const router = useRouter();
   if (dataKind(role) === "driver" && "driver" in dashboard) {
     const driver = dashboard as DriverDashboardData;
@@ -686,6 +683,7 @@ function WorkspaceContent({
 }
 
 function SectionTitle({ title }: { title: string }) {
+  const { styles } = usePartnerStyles();
   return <Text style={styles.sectionTitle}>{title}</Text>;
 }
 
@@ -698,10 +696,11 @@ function MetricCard({
   value: string;
   icon: keyof typeof Ionicons.glyphMap;
 }) {
+  const { tokens, styles } = usePartnerStyles();
   return (
     <View style={styles.metricCard}>
       <View style={styles.metricIcon}>
-        <Ionicons name={icon} size={19} color={Theme.colors.blue} />
+        <Ionicons name={icon} size={19} color={tokens.colors.blue} />
       </View>
       <Text style={styles.metricValue}>{value}</Text>
       <Text style={styles.muted}>{label}</Text>
@@ -720,10 +719,11 @@ function DataRow({
   value: string;
   icon: keyof typeof Ionicons.glyphMap;
 }) {
+  const { tokens, styles } = usePartnerStyles();
   return (
     <View style={styles.dataRow}>
       <View style={styles.dataIcon}>
-        <Ionicons name={icon} size={18} color={Theme.colors.blue} />
+        <Ionicons name={icon} size={18} color={tokens.colors.blue} />
       </View>
       <View style={styles.dataCopy}>
         <Text style={[styles.rowTitle, styles.capacityHeaderTitle]}>{title}</Text>
@@ -745,12 +745,13 @@ function InfoCard({
   icon: keyof typeof Ionicons.glyphMap;
   danger?: boolean;
 }) {
+  const { tokens, styles } = usePartnerStyles();
   return (
     <View style={styles.infoCard}>
       <Ionicons
         name={icon}
         size={21}
-        color={danger ? Theme.colors.danger : Theme.colors.blue}
+        color={danger ? tokens.colors.danger : tokens.colors.blue}
       />
       <Text style={styles.infoTitle}>{title}</Text>
       <Text style={styles.muted}>{detail}</Text>
@@ -765,6 +766,7 @@ function PrimaryAction({
   label: string;
   onPress: () => void;
 }) {
+  const { tokens, styles } = usePartnerStyles();
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -772,7 +774,7 @@ function PrimaryAction({
       style={styles.primaryAction}
     >
       <Text style={styles.primaryActionText}>{label}</Text>
-      <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+      <Ionicons name="arrow-forward" size={17} color={tokens.colors.onPrimary} />
     </TouchableOpacity>
   );
 }
@@ -784,10 +786,11 @@ function CapacityCard({
   title: string;
   capacity: string;
 }) {
+  const { tokens, styles } = usePartnerStyles();
   return (
     <View style={styles.capacityCard}>
       <View style={styles.capacityHeader}>
-        <Ionicons name="cube-outline" size={18} color={Theme.colors.blue} />
+        <Ionicons name="cube-outline" size={18} color={tokens.colors.blue} />
         <Text style={styles.rowTitle}>{title}</Text>
         <Text style={styles.capacityValue}>{capacity}</Text>
       </View>
@@ -795,101 +798,106 @@ function CapacityCard({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { padding: 18, gap: 13, paddingBottom: 40 },
-  loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  pageIntro: { gap: 5, marginBottom: 5 },
-  eyebrow: { color: Theme.colors.blue, fontSize: 10, fontWeight: "900", letterSpacing: 1 },
-  pageTitle: { color: Theme.colors.text, fontSize: 23, fontWeight: "900" },
-  muted: { color: Theme.colors.muted, fontSize: 12, lineHeight: 18 },
-  sectionTitle: { marginTop: 6, color: Theme.colors.text, fontSize: 16, fontWeight: "800" },
+function usePartnerStyles() {
+  const tokens = useTokens();
+  return { tokens, styles: createStyles(tokens) };
+}
+
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
+  content: { padding: tokens.spacing.lg, gap: tokens.spacing.md, paddingBottom: 40 },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: tokens.spacing.md },
+  pageIntro: { gap: tokens.spacing.xs, marginBottom: tokens.spacing.xs },
+  eyebrow: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", letterSpacing: 0.4 },
+  pageTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
+  muted: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  sectionTitle: { marginTop: tokens.spacing.sm, color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   metricCard: {
-    minHeight: 120,
-    gap: 7,
-    padding: 16,
-    borderRadius: 24,
-    backgroundColor: Theme.surfaces.glass,
+    minHeight: 128,
+    gap: tokens.spacing.xs,
+    padding: tokens.spacing.lg,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.surfaces.glassBorder,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   metricIcon: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 11,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
-  metricValue: { color: Theme.colors.text, fontSize: 22, fontWeight: "900" },
+  metricValue: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700", fontVariant: ["tabular-nums"] },
   dataRow: {
-    minHeight: 68,
+    minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    padding: 12,
-    borderRadius: 16,
-    backgroundColor: Theme.surfaces.glass,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.surfaces.glassBorder,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   dataIcon: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 11,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
-  dataCopy: { flex: 1, gap: 3 },
-  rowTitle: { color: Theme.colors.text, fontSize: 13, fontWeight: "800" },
-  rowValue: { maxWidth: "38%", color: Theme.colors.text, fontSize: 12, fontWeight: "800", textAlign: "right" },
+  dataCopy: { flex: 1, gap: tokens.spacing.xxs },
+  rowTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  rowValue: { maxWidth: "42%", color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"], textAlign: "right" },
   infoCard: {
     alignItems: "flex-start",
-    gap: 8,
-    padding: 16,
-    borderRadius: 24,
-    backgroundColor: Theme.surfaces.glass,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.lg,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.surfaces.glassBorder,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
-  infoTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "800" },
-  dataNote: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingTop: 4 },
-  dataNoteText: { flex: 1, color: Theme.colors.muted, fontSize: 10, lineHeight: 15 },
+  infoTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  dataNote: { flexDirection: "row", alignItems: "flex-start", gap: tokens.spacing.sm, paddingTop: tokens.spacing.xs },
+  dataNoteText: { flex: 1, color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.captionSmall.lineHeight },
   primaryAction: {
-    minHeight: 48,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 9,
-    borderRadius: 13,
-    backgroundColor: Theme.colors.blue,
+    gap: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  primaryActionText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
+  primaryActionText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   capacityCard: {
-    gap: 9,
-    padding: 14,
-    borderRadius: 24,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.surfaces.glassBorder,
-    backgroundColor: Theme.surfaces.glass,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
-  centered: { paddingVertical: 32, alignItems: "center" },
+  centered: {   paddingVertical: tokens.spacing.xxl, alignItems: "center" },
   loadMoreButton: {
-    minHeight: 44,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
+    borderRadius: tokens.radii.button,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.surfaces.glassBorder,
-    backgroundColor: Theme.surfaces.glass,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  loadMoreText: { color: Theme.colors.blue, fontSize: 12, fontWeight: "800" },
-  capacityHeader: { flexDirection: "row", alignItems: "center", gap: 9 },
+  loadMoreText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  capacityHeader: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   capacityHeaderTitle: { flex: 1 },
-  capacityValue: { color: Theme.colors.blue, fontSize: 11, fontWeight: "800" },
+  capacityValue: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
 });

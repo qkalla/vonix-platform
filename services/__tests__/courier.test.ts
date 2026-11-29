@@ -25,7 +25,7 @@ describe("moped courier API errors", () => {
       status: 200,
       json: async () => ({
         deliveryId: "delivery-123456",
-        orderNumber: "A1B2C3D4E5F6",
+        orderNumber: "12345678",
         status: "en_route_pickup",
         fareAmd: 1200,
         driverPayoutAmd: 1080,
@@ -46,7 +46,7 @@ describe("moped courier API errors", () => {
 
     await expect(acceptMopedDelivery("delivery-123456")).resolves.toMatchObject({
       deliveryId: "delivery-123456",
-      orderNumber: "A1B2C3D4E5F6",
+      orderNumber: "12345678",
       status: "en_route_pickup",
     });
   });
@@ -57,7 +57,7 @@ describe("moped courier API errors", () => {
       status: 200,
       json: async () => ({
         deliveryId: "delivery-123456",
-        orderNumber: "A1B2C3D4E5F6",
+        orderNumber: "12345678",
         status: "en_route_pickup",
         fareAmd: 1200,
         driverPayoutAmd: 1080,

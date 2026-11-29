@@ -23,7 +23,8 @@ export type FoodRestaurant = {
   town: string;
   region: "Yerevan" | "Regional Armenia";
   category: "restaurant" | "grocery";
-  retailCategory?: "shop" | "pharmacy" | "beauty";
+  /** Merchant vertical: grocery or any of the 15 shop verticals. */
+  retailCategory?: RetailCategoryId;
   address?: string;
   photoUrl?: string;
   photoAsset?: number;
@@ -61,6 +62,8 @@ export type FoodMenuItem = {
   sectionIconUrl?: string;
   name: string;
   description: string;
+  /** Optional spec subtitle shown under the name: "500 g", "256 GB", "400mg · 20 tabs". */
+  unitLabel?: string;
   photoUrl?: string;
   photoAsset?: number;
   priceAmd: number;
@@ -103,6 +106,32 @@ export type FoodStoreCategory =
   | "shop"
   | "pharmacy"
   | "beauty";
+/** Every merchant vertical we accept from live + cached responses. */
+const RETAIL_CATEGORY_IDS = [
+  "grocery",
+  "shop",
+  "pharmacy",
+  "beauty",
+  "electronics",
+  "sports",
+  "shoes",
+  "gifts",
+  "books",
+  "fashion",
+  "jewelry",
+  "home",
+  "kids",
+  "pets",
+  "toys",
+  "flowers",
+] as const;
+export type RetailCategoryId = (typeof RETAIL_CATEGORY_IDS)[number];
+function toRetailCategoryId(value: unknown): RetailCategoryId | undefined {
+  return typeof value === "string" &&
+    (RETAIL_CATEGORY_IDS as readonly string[]).includes(value)
+    ? (value as RetailCategoryId)
+    : undefined;
+}
 export type CourierServiceType = "taxi" | "moped" | "cargo";
 
 export function foodOrderStatusTranslationKey(
@@ -350,7 +379,7 @@ const bundledRestaurantData: readonly {
     region: "Yerevan",
     town: "Yerevan",
     category: "grocery",
-    retailCategory: "shop",
+    retailCategory: "grocery",
     names: {
       en: "Yerevan City",
       ru: "Yerevan City",
@@ -364,7 +393,7 @@ const bundledRestaurantData: readonly {
     region: "Yerevan",
     town: "Yerevan",
     category: "grocery",
-    retailCategory: "shop",
+    retailCategory: "grocery",
     names: {
       en: "SAS Supermarket",
       ru: "Супермаркет SAS",
@@ -513,20 +542,11 @@ function parseRestaurant(value: unknown): FoodRestaurant {
   ) {
     throw new Error("Food service returned an invalid nearest branch.");
   }
-  const recordRetailCategory =
-    item.retailCategory === "shop" ||
-    item.retailCategory === "pharmacy" ||
-    item.retailCategory === "beauty"
-      ? item.retailCategory
-      : undefined;
+  const recordRetailCategory = toRetailCategoryId(item.retailCategory);
   const categoryRetailCategory: FoodRestaurant["retailCategory"] =
-    item.category === "shop"
-      ? "shop"
-      : item.category === "pharmacy"
-        ? "pharmacy"
-        : item.category === "beauty"
-          ? "beauty"
-          : undefined;
+    item.category === "restaurant"
+      ? undefined
+      : toRetailCategoryId(item.category);
   const retailCategory = recordRetailCategory ?? categoryRetailCategory;
   if (
     !text(item.id) ||
@@ -726,6 +746,7 @@ function parseMenuItem(value: unknown): FoodMenuItem {
       : {}),
     name: item.name,
     description: item.description,
+    ...(text(item.unitLabel) ? { unitLabel: item.unitLabel } : {}),
     ...(item.photoUrl === undefined || item.photoUrl === null
       ? {}
       : { photoUrl: imageUrl(item.photoUrl) }),

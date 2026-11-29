@@ -8,6 +8,12 @@ import {
 } from "@/modules/vonix-live-activities";
 import type { FoodOrder, FoodOrderStatus } from "@/services/foodOrders";
 import type { RequestStatus } from "@/type";
+import {
+  resolveOrderProgressVisual,
+  type OrderProgressStatus,
+  type OrderServiceType,
+  type CourierVehicleType,
+} from "@/services/orderProgressState";
 
 const statusProgress: Record<FoodOrderStatus, number> = {
   placed: 0,
@@ -206,11 +212,53 @@ export function foodOrderLiveActivityState(
     order.serviceType,
   );
   const etaMinutes = liveActivityEtaMinutes(order.etaAt);
+
+  const mappedService: OrderServiceType =
+    order.serviceType === "taxi"
+      ? "ride"
+      : order.serviceType === "moped"
+        ? "moped"
+        : order.serviceType === "cargo"
+          ? "cargo"
+          : order.storeCategory === "pharmacy"
+            ? "pharmacy"
+            : order.storeCategory === "grocery"
+              ? "grocery"
+              : order.storeCategory === "shop" || order.storeCategory === "beauty"
+                ? "retail"
+                : "restaurant";
+
+  const mappedStatus: OrderProgressStatus =
+    order.status === "placed"
+      ? "searching"
+      : order.status === "confirmed"
+        ? "confirmed"
+        : order.status === "preparing"
+          ? "preparing"
+          : order.status === "picked_up"
+            ? "packed"
+            : order.status === "delivering"
+              ? "on_the_way"
+              : order.status === "delivered"
+                ? "arrived"
+                : "searching";
+
+  const mappedVehicle: CourierVehicleType =
+    order.courierProfile?.vehicleType?.toLowerCase().includes("car")
+      ? "car"
+      : order.courierProfile?.vehicleType?.toLowerCase().includes("van")
+        ? "van"
+        : order.serviceType === "moped"
+          ? "moped"
+          : "unknown";
+
+  const visual = resolveOrderProgressVisual(mappedService, mappedStatus, mappedVehicle);
+
   return {
     orderStatus,
     progressRatio:
       order.routeProgress ??
-      (orderStatus === "IN_TRIP" ? 0.65 : statusProgress[order.status]),
+      (orderStatus === "IN_TRIP" ? 0.65 : visual.progress),
     ...(order.courierProfile?.fullName
       ? { driverName: order.courierProfile.fullName }
       : {}),

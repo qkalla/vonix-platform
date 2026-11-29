@@ -42,7 +42,17 @@ describe("driver dashboard cache", () => {
       JSON.stringify({ savedAt, dashboard }),
     );
 
-    await expect(loadDriverDashboardSnapshot()).resolves.toEqual(dashboard);
+    // Optional vehicle-detail fields are normalised to null on restore.
+    await expect(loadDriverDashboardSnapshot()).resolves.toEqual({
+      ...dashboard,
+      driver: {
+        ...dashboard.driver,
+        vehicleMake: null,
+        vehicleModel: null,
+        vehicleYear: null,
+        vehicleColor: null,
+      },
+    });
     await saveDriverDashboardSnapshot(dashboard);
     expect(AsyncStorage.setItem).toHaveBeenCalledWith(
       "vonix.driver.dashboard",

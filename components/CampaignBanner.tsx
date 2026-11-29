@@ -1,9 +1,11 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { api } from "@/services/api";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 
 type Banner = {
   id: string;
@@ -20,6 +22,9 @@ type Banner = {
 
 export function CampaignBanner({ audience }: { audience: "CLIENT" | "BUSINESS" }) {
   const { language } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [banner, setBanner] = useState<Banner | null>(null);
 
   useEffect(() => {
@@ -70,7 +75,7 @@ export function CampaignBanner({ audience }: { audience: "CLIENT" | "BUSINESS" }
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   card: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -80,7 +85,7 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   icon: {
     width: 36,
@@ -90,7 +95,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   copy: { flex: 1, gap: 4 },
-  title: { fontSize: 14, fontWeight: "800" },
+  title: { fontSize: 14, fontWeight: "700" },
   message: { fontSize: 12, lineHeight: 17 },
-  promo: { marginTop: 3, fontSize: 11, fontWeight: "800", letterSpacing: 1 },
+  promo: { marginTop: 3, fontSize: 11, fontWeight: "700", letterSpacing: 1 },
 });

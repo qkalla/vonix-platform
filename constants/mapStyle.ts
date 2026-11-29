@@ -1,3 +1,4 @@
+import { Theme } from "@/constants/Theme";
 import type { StyleSpecification } from "@maplibre/maplibre-react-native";
 import type { ExpressionSpecification, FilterSpecification } from "@maplibre/maplibre-gl-style-spec";
 
@@ -15,14 +16,14 @@ const cartoAttribution = "© OpenStreetMap contributors · © CARTO";
 const fontStack = ["Noto Sans Regular"];
 type MapLanguage = "en" | "ru" | "hy" | "fr";
 
-// Protomaps name model: `name` holds the local-script name (Armenian for AM),
-// `name:xx` holds per-language exonyms. `name:hy` does not exist, so the
-// Armenian UI naturally falls back to the local `name`.
 function localizedName(language: MapLanguage): ExpressionSpecification {
-  return (language === "hy"
-    ? ["coalesce", ["get", "name"], ["get", "name:en"]]
-    : ["coalesce", ["get", `name:${language}`], ["get", "name:en"], ["get", "name"]]
-  ) as ExpressionSpecification;
+  return [
+    "coalesce",
+    ["get", `name:${language}`],
+    ["get", "name:hy"],
+    ["get", "name:en"],
+    ["get", "name"],
+  ] as ExpressionSpecification;
 }
 
 const PARK_KINDS = [
@@ -79,7 +80,7 @@ export function createVonixMapStyle(
   language: MapLanguage = "hy",
 ): StyleSpecification {
   const land = darkMode ? "#0A0A0A" : "#F3F5F8";
-  const road = darkMode ? "#202020" : "#FFFFFF";
+  const road = darkMode ? "#202020" : Theme.brand.white;
   const roadOutline = darkMode ? "#353535" : "#BFC8D4";
   const text = darkMode ? "#F5F5F5" : "#202B3A";
   const mutedText = darkMode ? "#B8B8B8" : "#465568";
@@ -347,10 +348,10 @@ export function createVonixMapStyle(
             ["hospital", "clinic", "doctors", "pharmacy", "chemist", "dentist"],
             darkMode ? "#F87171" : "#DC2626",
             ["bus_stop", "station", "subway", "train_station", "tram_stop", "taxi", "parking", "fuel"],
-            darkMode ? "#60A5FA" : "#2563EB",
-            darkMode ? "#60A5FA" : "#2563EB",
+            darkMode ? Theme.brand.blueLight : Theme.brand.blue,
+            darkMode ? Theme.brand.blueLight : Theme.brand.blue,
           ]),
-          "circle-stroke-color": darkMode ? "#121820" : "#FFFFFF",
+          "circle-stroke-color": darkMode ? "#121820" : Theme.brand.white,
           "circle-stroke-width": 1.5,
         },
       },
@@ -391,7 +392,7 @@ export function createVonixMapStyle(
           "text-ignore-placement": true,
         },
         paint: {
-          "text-color": "#FFFFFF",
+          "text-color": Theme.brand.white,
           "text-halo-color": "rgba(0,0,0,0)",
           "text-halo-width": 0,
         },

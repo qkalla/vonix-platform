@@ -1,3 +1,5 @@
+import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, {
   type ReactNode,
@@ -5,26 +7,9 @@ import React, {
   useRef,
   useState,
 } from "react";
-import {
-  ActivityIndicator,
-  Keyboard,
-  Dimensions,
-  KeyboardAvoidingView,
-  Modal,
-  PanResponder,
-  Platform,
-  LayoutAnimation,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  UIManager,
-  View,
-} from "react-native";
+import { ActivityIndicator, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, LayoutAnimation, ScrollView, StyleSheet, TextInput, TouchableOpacity, UIManager, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { useRouter } from "expo-router";
 import { DriverStatusCard } from "@/components/DriverStatusCard";
 import SearchBar, { type SearchTarget } from "@/components/SearchBar";
 import { ServicePicker, type ServiceFilter, serviceTypeForFilter } from "@/components/ServicePicker";
@@ -35,6 +20,10 @@ import { TripRatingSheet } from "@/components/TripRatingSheet";
 import { RideMap } from "@/components/RideMap";
 import { CenterPin } from "@/components/map/CenterPin";
 import { PinpointPanel } from "@/components/PinpointPanel";
+import { PlaceCard, type PlaceCardCandidate, type PlaceCardTarget } from "@/components/PlaceCard";
+import { rememberRecentPlace } from "@/services/recentPlaces";
+import { SectionIntroTransition } from "@/components/SectionIntroTransition";
+import { sectionArtwork } from "@/constants/sectionArtwork";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useMapPinpoint } from "@/hooks/useMapPinpoint";
 import { useOrderLiveActivity } from "@/hooks/useOrderLiveActivity";
@@ -48,7 +37,7 @@ import {
   type RideFareClass,
 } from "@/services/vonixApi";
 import { API_BASE_URL } from "@/config";
-import { Theme } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { ModalAtmosphere } from "@/components/ModalAtmosphere";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "@/store/store";
@@ -74,8 +63,11 @@ import type { Coordinate, RideOptions, RouteQuote, ServiceType, VonixPlace } fro
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
+import { useConnectivity } from "@/services/connectivity";
+import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 import { reverseGeocode } from "@/services/locationSearch";
 import { useCurrentLocation } from "@/hooks/useCurrentLocation";
+import { TapScale } from "@/components/ui/VonixMotion";
 import {
   getStoredPaymentMethod,
   setStoredPaymentMethod,
@@ -149,13 +141,16 @@ export function ServiceBookingScreen({
   const router = useRouter();
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const uiDark = darkMode && !isRide;
+  const { state: connectionState } = useConnectivity();
+  const uiDark = darkMode;
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const insets = useSafeAreaInsets();
   const [windowHeight] = useState(() => Dimensions.get("window").height);
   const [rideContentHeight, setRideContentHeight] = useState(0);
   const [confirmFooterHeight, setConfirmFooterHeight] = useState(0);
   const [deliverySheetExpanded, setDeliverySheetExpanded] = useState(false);
-  const maxRideSheetHeight = Math.round(windowHeight * 0.55);
+  const maxRideSheetHeight = Math.round(windowHeight * 0.68);
   const measuredRideSheetHeight =
     rideContentHeight + confirmFooterHeight + insets.bottom + 1;
   const isDeliveryBooking =
@@ -181,13 +176,23 @@ export function ServiceBookingScreen({
   const quoteStatus = useSelector(selectQuoteStatus);
   const bookingState = useSelector(selectBooking);
   const booking = useBookingFlow();
+  const [placeCard, setPlaceCard] = useState<{
+    target: PlaceCardTarget;
+    coordinate: Coordinate;
+    description: string | null;
+    resolving: boolean;
+  } | null>(null);
+  const [entranceNote, setEntranceNote] = useState("");
   const [target, setTarget] = useState<SearchTarget>(
     initialTarget ?? (origin ? "destination" : "origin"),
   );
   const destinationInputRef = useRef<TextInput>(null);
   const focusDestinationAfterPickup = useRef(false);
   const [searchStopIndex, setSearchStopIndex] = useState<number | null>(null);
-  const [searchFocused, setSearchFocused] = useState(Boolean(initialTarget));
+  const [rideIntroVisible, setRideIntroVisible] = useState(isRide);
+  const [searchFocused, setSearchFocused] = useState(
+    Boolean(initialTarget) && !isRide,
+  );
   const [rideOptionsVisible, setRideOptionsVisible] = useState(false);
   const [stopsSheetVisible, setStopsSheetVisible] = useState(false);
   const [cargoUpgradeVisible, setCargoUpgradeVisible] = useState(false);
@@ -214,7 +219,7 @@ export function ServiceBookingScreen({
     if (Platform.OS === "android") {
       UIManager.setLayoutAnimationEnabledExperimental?.(true);
     }
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.spring);
     setDeliverySheetExpanded((current) =>
       current === expanded ? current : expanded,
     );
@@ -222,10 +227,14 @@ export function ServiceBookingScreen({
   const [sheetHandlePanHandlers] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_event, gestureState) =>
-        Math.abs(gestureState.dy) > 5,
+        Math.abs(gestureState.dy) > 5 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
       onPanResponderRelease: (_event, gestureState) => {
-        if (gestureState.dy < -18) setDeliverySheetSnap(true);
-        else if (gestureState.dy > 18) setDeliverySheetSnap(false);
+        if (gestureState.dy < -18 || gestureState.vy < -0.5) {
+          setDeliverySheetSnap(true);
+        } else if (gestureState.dy > 18 || gestureState.vy > 0.5) {
+          setDeliverySheetSnap(false);
+        }
       },
     }).panHandlers,
   );
@@ -239,6 +248,14 @@ export function ServiceBookingScreen({
     accessibilityOptions: [],
   });
   const [quoteRetryCount, setQuoteRetryCount] = useState(0);
+  const previousConnectionState = useRef(connectionState);
+  useEffect(() => {
+    const restored =
+      previousConnectionState.current === "offline" &&
+      connectionState === "online";
+    previousConnectionState.current = connectionState;
+    if (restored) setQuoteRetryCount((count) => count + 1);
+  }, [connectionState]);
   const [selectedFilter, setSelectedFilter] = useState<ServiceFilter>(
     requestedService === "moped"
       ? "moped"
@@ -262,6 +279,7 @@ export function ServiceBookingScreen({
     id: string;
   } | null>(null);
   const mapSelectionSequence = useRef(0);
+  const placeCardSequence = useRef(0);
   const pinpoint = useMapPinpoint();
   const pinpointSheetHeight = Math.round(windowHeight * 0.34);
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
@@ -480,6 +498,46 @@ export function ServiceBookingScreen({
     setSearchStopIndex(null);
   };
 
+  /** Resolve a pressed pin's address, then show the real place card. */
+  const openPlaceCardAt = async (target: PlaceCardTarget, coordinate: Coordinate) => {
+    selectionHaptic();
+    const sequence = ++placeCardSequence.current;
+    setPlaceCard({ target, coordinate, description: null, resolving: true });
+    try {
+      const description = (await reverseGeocode(coordinate, language)).description;
+      if (sequence === placeCardSequence.current) {
+        setPlaceCard({ target, coordinate, description, resolving: false });
+      }
+    } catch (cause) {
+      console.warn("Could not resolve the address for the pinned point.", cause);
+      if (sequence === placeCardSequence.current) {
+        setPlaceCard({ target, coordinate, description: null, resolving: false });
+      }
+    }
+  };
+
+  const confirmPlaceCard = (chosen: PlaceCardTarget, note: string) => {
+    if (!placeCard) return;
+    const place: VonixPlace = {
+      location: placeCard.coordinate,
+      description:
+        placeCard.description ?? t("search.pinnedLocation"),
+    };
+    if (chosen === "stop") {
+      dispatch(addRouteStop());
+      dispatch(setRouteStop({ index: stops.length, place }));
+    } else if (chosen === "origin") {
+      dispatch(setOrigin(place));
+      setEntranceNote(note);
+    } else {
+      dispatch(setDestination(place));
+      setEntranceNote(note);
+    }
+    void rememberRecentPlace(place.description, place).catch(() => undefined);
+    focusCameraOnPlace(place, chosen);
+    setPlaceCard(null);
+  };
+
   const applyDeviceLocationToSearch = async () => {
     const coordinate = await getCurrentLocation();
     if (!coordinate) return;
@@ -595,6 +653,11 @@ export function ServiceBookingScreen({
     requestAnimationFrame(() => destinationInputRef.current?.focus());
   }, [searchFocused, target]);
 
+  useEffect(() => {
+    if (!rideIntroVisible) return;
+    Keyboard.dismiss();
+  }, [rideIntroVisible]);
+
   const selectedOfferOption =
     offers.find((offer) => offer.id === selectedOfferId) ?? null;
   const estimatedEtaMinutes =
@@ -660,7 +723,7 @@ export function ServiceBookingScreen({
         style={[
           styles.backButton,
           uiDark && {
-            backgroundColor: Theme.search.surface,
+            backgroundColor: tokens.colors.surface,
             borderWidth: 0,
             borderColor: "transparent",
           },
@@ -669,7 +732,7 @@ export function ServiceBookingScreen({
         <Ionicons
           name="arrow-back"
           size={20}
-          color={uiDark ? Theme.search.text : Theme.colors.blue}
+          color={uiDark ? tokens.colors.text : tokens.colors.blue}
         />
       </TouchableOpacity>
       {isDeliveryBooking ? (
@@ -688,7 +751,7 @@ export function ServiceBookingScreen({
           <Ionicons
             name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
             size={18}
-            color={uiDark ? "#FFFFFF" : Theme.colors.blue}
+            color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
           />
         </TouchableOpacity>
       ) : null}
@@ -696,10 +759,35 @@ export function ServiceBookingScreen({
   );
 
   return (
+    <SectionIntroTransition
+      onIntroVisibilityChange={(visible) => {
+        setRideIntroVisible(visible);
+      }}
+      section={
+        requestedService === "taxi"
+          ? "rides"
+          : requestedService === "cargo"
+            ? "cargo"
+            : "moped"
+      }
+      title={title}
+      artwork={
+        requestedService === "taxi"
+          ? sectionArtwork.rides
+          : requestedService === "cargo"
+            ? sectionArtwork.cargo
+            : sectionArtwork.moped
+      }
+    >
     <View style={styles.screen}>
       <View pointerEvents={searchFocused ? "none" : "auto"} style={StyleSheet.absoluteFill}>
         <RideMap
           onMapPress={selectMapPoint}
+          onPinPress={(pin) => {
+            const point = pin === "A" ? origin?.location : destination?.location;
+            if (!point) return;
+            void openPlaceCardAt(pin === "A" ? "origin" : "destination", point);
+          }}
           pickupEtaMinutes={estimatedEtaMinutes}
           deliveryPins={requestedService !== "taxi"}
           showMetrics={!pinpoint.active}
@@ -729,9 +817,7 @@ export function ServiceBookingScreen({
               height: searchFocused ? undefined : activeSheetHeight,
               paddingTop: searchFocused ? insets.top + 6 : 0,
               paddingBottom: insets.bottom,
-              backgroundColor: uiDark
-                ? "rgba(10,10,10,0.96)"
-                : "#FFFFFF",
+              backgroundColor: tokens.colors.surface,
             },
             uiDark && styles.darkSheet,
           ]}
@@ -789,7 +875,7 @@ export function ServiceBookingScreen({
               }
               disabled={booking.isSubmitting}
               forceDark={uiDark}
-              autoFocus={searchFocused}
+              autoFocus={searchFocused && !rideIntroVisible}
               inputRef={
                 target === "destination" && searchStopIndex === null
                   ? destinationInputRef
@@ -872,7 +958,7 @@ export function ServiceBookingScreen({
                 {origin?.description ?? t("booking.chooseStop")}
               </Text>
             </View>
-            <Ionicons name="search-outline" size={17} color={Theme.search.muted} />
+            <Ionicons name="search-outline" size={17} color={tokens.colors.muted} />
           </TouchableOpacity>
           <View style={styles.routePointRow}>
             <TouchableOpacity
@@ -900,7 +986,7 @@ export function ServiceBookingScreen({
               style={styles.addStopIconButton}
               hitSlop={6}
             >
-              <Ionicons name="add" size={20} color={Theme.search.accent} />
+              <Ionicons name="add" size={20} color={tokens.colors.blue} />
             </TouchableOpacity>
           </View>
           {stops.length ? (
@@ -919,9 +1005,17 @@ export function ServiceBookingScreen({
             </View>
           ) : null}
         </View>
+        {entranceNote ? (
+          <View style={styles.entranceNoteRow}>
+            <Ionicons name="key-outline" size={15} color={tokens.colors.textMuted} />
+            <Text numberOfLines={2} style={styles.entranceNoteText}>
+              {entranceNote}
+            </Text>
+          </View>
+        ) : null}
         {scheduledPickupAt ? (
           <View style={[styles.scheduledNotice, uiDark && { borderColor: "transparent" }]}>
-            <Ionicons name="calendar-outline" size={17} color={Theme.colors.amber} />
+            <Ionicons name="calendar-outline" size={17} color={tokens.colors.blue} />
             <Text style={styles.scheduledNoticeText}>
               {t("booking.scheduledFor")}{" "}
               {new Intl.DateTimeFormat(undefined, {
@@ -947,7 +1041,7 @@ export function ServiceBookingScreen({
             <Ionicons
               name={prohibitedGoodsConfirmed ? "checkbox" : "square-outline"}
               size={22}
-              color={prohibitedGoodsConfirmed ? Theme.colors.blue : Theme.colors.muted}
+              color={prohibitedGoodsConfirmed ? tokens.colors.blue : tokens.colors.muted}
             />
             <View style={styles.prohibitedGoodsCopy}>
               <Text style={[styles.prohibitedGoodsTitle, uiDark && styles.prohibitedGoodsTextDark]}>
@@ -961,7 +1055,7 @@ export function ServiceBookingScreen({
         ) : null}
         {!isRide && !deliveryOptionsContent ? (
           <View style={[styles.cargoType, uiDark && { borderColor: "transparent" }]}>
-            <Ionicons name="cube-outline" size={19} color={Theme.colors.blue} />
+            <Ionicons name="cube-outline" size={19} color={tokens.colors.blue} />
             <View style={styles.cargoCopy}>
               <Text style={styles.cargoTitle}>
                 {requestedService === "moped"
@@ -976,13 +1070,17 @@ export function ServiceBookingScreen({
             </View>
           </View>
         ) : null}
-        {quoteStatus === "loading" ? (
-          <View style={styles.statusRow}>
-            <ActivityIndicator color={Theme.colors.amber} size="small" />
-            <Text style={styles.statusText}>{t("booking.calculating")}</Text>
-          </View>
+        {quoteStatus === "loading" && connectionState !== "offline" ? (
+          <ServiceLoadingState compact />
         ) : null}
-        {quoteStatus === "failed" && quoteError ? (
+        {connectionState === "offline" ? (
+          <Text style={styles.offlineNote} numberOfLines={1}>
+            {t("connectivity.offline")} · cached estimates
+          </Text>
+        ) : null}
+        {quoteStatus === "failed" &&
+        quoteError &&
+        connectionState !== "offline" ? (
           <View accessibilityRole="alert" style={[styles.routeError, uiDark && { borderColor: "transparent" }]}>
             <Text style={styles.errorText}>
               {!API_BASE_URL
@@ -998,7 +1096,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name="refresh-outline"
                   size={14}
-                  color={Theme.search.accent}
+                  color={tokens.colors.blue}
                 />
                 <Text style={styles.retryText}>{t("booking.retry")}</Text>
               </TouchableOpacity>
@@ -1006,10 +1104,7 @@ export function ServiceBookingScreen({
           </View>
         ) : null}
         {!isRide && offersStatus === "loading" ? (
-          <View style={styles.statusRow}>
-            <ActivityIndicator color={Theme.colors.amber} size="small" />
-            <Text style={styles.statusText}>{t("booking.checkingVehicles")}</Text>
-          </View>
+          <ServiceLoadingState compact />
         ) : null}
         {!isRide && offersStatus === "ready" && offers.length ? (
           <ScrollView
@@ -1102,8 +1197,8 @@ export function ServiceBookingScreen({
               styles.confirmFooter,
               {
                 backgroundColor: uiDark
-                  ? "rgba(10,10,10,0.96)"
-                  : "#FFFFFF",
+                  ? tokens.colors.background
+                  : tokens.colors.onPrimary,
               },
               uiDark && styles.darkConfirmFooter,
             ]}
@@ -1112,25 +1207,24 @@ export function ServiceBookingScreen({
             }}
           >
             <View style={styles.confirmRow}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityState={{
-                disabled: actionDisabled,
-                busy: booking.isSubmitting,
-              }}
+            <TapScale
+              accessibilityLabel={t("booking.confirm")}
               disabled={actionDisabled}
               onPress={() => {
                 selectionHaptic();
                 beginBooking();
               }}
-              style={[
-                styles.confirm,
-                styles.confirmMain,
-                actionDisabled && styles.confirmDisabled,
-              ]}
+              style={styles.confirmTouch}
             >
+              <View
+                style={[
+                  styles.confirm,
+                  styles.confirmMain,
+                  actionDisabled && styles.confirmDisabled,
+                ]}
+              >
               {booking.isSubmitting ? (
-                <ActivityIndicator color={Theme.colors.text} />
+                <ActivityIndicator color={tokens.colors.text} />
               ) : (
                 <>
                   <View style={styles.confirmCopy}>
@@ -1174,7 +1268,8 @@ export function ServiceBookingScreen({
                   </Text>
                 </>
               )}
-            </TouchableOpacity>
+              </View>
+            </TapScale>
             <TouchableOpacity
               accessibilityLabel={t("payment.selectMethod")}
               accessibilityRole="button"
@@ -1187,13 +1282,13 @@ export function ServiceBookingScreen({
               <Ionicons
                 name={paymentMethodIcons[paymentMethod]}
                 size={18}
-                color={uiDark ? "#FFFFFF" : Theme.colors.blue}
+                color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
               />
               <Text
                 numberOfLines={1}
                 style={[
                   styles.paymentButtonText,
-                  uiDark && { color: "#FFFFFF" },
+                  uiDark && { color: tokens.colors.onPrimary },
                 ]}
               >
                 {t(`payment.${paymentMethod}`)}
@@ -1204,6 +1299,22 @@ export function ServiceBookingScreen({
         ) : null}
         </View>
       </KeyboardAvoidingView>
+      <PlaceCard
+        allowStop={stops.length < 6}
+        onClose={() => setPlaceCard(null)}
+        onConfirm={confirmPlaceCard}
+        place={
+          placeCard
+            ? ({
+                coordinate: placeCard.coordinate,
+                description: placeCard.description,
+                resolving: placeCard.resolving,
+              } satisfies PlaceCardCandidate)
+            : null
+        }
+        target={placeCard?.target ?? "origin"}
+        visible={placeCard !== null}
+      />
       <RideOptionsSheet
         visible={isRide && rideOptionsVisible}
         value={rideOptions}
@@ -1220,7 +1331,7 @@ export function ServiceBookingScreen({
           <ModalAtmosphere />
           <View style={styles.upgradeCard}>
             <View style={styles.upgradeIcon}>
-              <Ionicons name="cube" size={25} color="#FFFFFF" />
+              <Ionicons name="cube" size={25} color={tokens.colors.onPrimary} />
             </View>
             <Text style={[styles.upgradeTitle, uiDark && styles.prohibitedGoodsTextDark]}>
               {t("booking.cargoUpgradeTitle")}
@@ -1296,7 +1407,7 @@ export function ServiceBookingScreen({
           >
             <View style={styles.paymentSheetHandle} />
             <Text
-              style={[styles.paymentSheetTitle, uiDark && { color: "#FFFFFF" }]}
+              style={[styles.paymentSheetTitle, uiDark && { color: tokens.colors.onPrimary }]}
             >
               {t("payment.selectMethod")}
             </Text>
@@ -1322,14 +1433,14 @@ export function ServiceBookingScreen({
                     name={paymentMethodIcons[method]}
                     size={20}
                     color={
-                      paymentMethod === method ? "#FFFFFF" : Theme.colors.blue
+                      paymentMethod === method ? tokens.colors.onPrimary : tokens.colors.blue
                     }
                   />
                 </View>
                 <Text
                   style={[
                     styles.paymentOptionTitle,
-                    uiDark && { color: "#FFFFFF" },
+                    uiDark && { color: tokens.colors.onPrimary },
                   ]}
                 >
                   {t(`payment.${method}`)}
@@ -1338,7 +1449,7 @@ export function ServiceBookingScreen({
                   <Ionicons
                     name="checkmark-circle"
                     size={22}
-                    color={Theme.colors.blue}
+                    color={tokens.colors.blue}
                   />
                 ) : null}
               </TouchableOpacity>
@@ -1348,11 +1459,32 @@ export function ServiceBookingScreen({
       </Modal>
       </View>
     </View>
+    </SectionIntroTransition>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.search.background },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  confirmTouch: { flex: 1 },
+  entranceNoteRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xxs,
+  },
+  entranceNoteText: {
+    flex: 1,
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+  },
+  offlineNote: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xxs,
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+  },
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   overlay: {
     position: "absolute",
     top: 0,
@@ -1372,11 +1504,11 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     overflow: "hidden",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: Theme.search.border,
+    borderColor: tokens.colors.border,
   },
   darkBookingScroll: {
     borderWidth: 0,
@@ -1390,11 +1522,11 @@ const styles = StyleSheet.create({
     zIndex: 10,
     minHeight: 0,
     overflow: "hidden",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: Theme.search.border,
+    borderColor: tokens.colors.border,
   },
   darkSheet: {
     borderWidth: 0,
@@ -1413,28 +1545,28 @@ const styles = StyleSheet.create({
   activeSearch: {
     flex: 1,
     minHeight: 0,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingTop: tokens.spacing.md,
+    paddingBottom: tokens.spacing.sm,
   },
   content: {
     flexGrow: 1,
-    paddingHorizontal: 12,
-    paddingTop: 4,
-    paddingBottom: 4,
-    gap: 6,
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.xs,
+    paddingBottom: tokens.spacing.xs,
+    gap: tokens.spacing.sm,
     backgroundColor: "transparent",
   },
   compactRideContent: { flexGrow: 0 },
   confirmFooter: {
-    paddingHorizontal: 12,
-    paddingTop: 4,
-    paddingBottom: 6,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.xs,
+    paddingBottom: tokens.spacing.sm,
+    borderBottomLeftRadius: tokens.radii.sheet,
+    borderBottomRightRadius: tokens.radii.sheet,
     borderWidth: 1,
     borderTopWidth: 0,
-    borderColor: Theme.search.border,
+    borderColor: tokens.colors.border,
     backgroundColor: "transparent",
   },
   darkConfirmFooter: {
@@ -1444,27 +1576,28 @@ const styles = StyleSheet.create({
   confirmRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: tokens.spacing.sm,
   },
-  confirmMain: { flex: 7 },
+  confirmMain: { flex: 1 },
   paymentButton: {
-    flex: 3,
+    flex: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    minHeight: 52,
-    paddingHorizontal: 8,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.soft,
+    gap: tokens.spacing.xs,
+    minHeight: 56,
+    minWidth: 96,
+    paddingHorizontal: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.soft,
   },
   paymentButtonDark: {
-    backgroundColor: "#171717",
+    backgroundColor: tokens.colors.background,
   },
   paymentButtonText: {
-    color: Theme.colors.blue,
-    fontSize: 12,
-    fontWeight: "800",
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "600",
   },
   paymentOverlay: {
     flex: 1,
@@ -1472,16 +1605,16 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.55)",
   },
   paymentSheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 28,
-    gap: 10,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
+    backgroundColor: tokens.colors.onPrimary,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingTop: tokens.spacing.md,
+    paddingBottom: tokens.spacing.xl,
+    gap: tokens.spacing.sm,
   },
   paymentSheetDark: {
-    backgroundColor: "#0A0A0A",
+    backgroundColor: tokens.colors.background,
   },
   paymentSheetHandle: {
     alignSelf: "center",
@@ -1492,78 +1625,79 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   paymentSheetTitle: {
-    color: Theme.search.text,
-    fontSize: 17,
-    fontWeight: "900",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
+    lineHeight: tokens.typography.cardTitle.lineHeight,
+    fontWeight: "700",
     marginBottom: 4,
   },
   paymentOption: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.soft,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.soft,
   },
   paymentOptionDark: {
-    backgroundColor: "#171717",
+    backgroundColor: tokens.colors.background,
   },
   paymentOptionActive: {
     backgroundColor: "rgba(37,99,235,0.12)",
     borderWidth: 1.5,
-    borderColor: Theme.colors.blue,
+    borderColor: tokens.colors.blue,
   },
   paymentOptionIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
+    width: 44,
+    height: 44,
+    borderRadius: tokens.radii.inner,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(37,99,235,0.12)",
   },
   paymentOptionIconActive: {
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
   paymentOptionCopy: { flex: 1 },
   paymentOptionTitle: {
-    color: Theme.search.text,
-    fontSize: 14,
-    fontWeight: "800",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "600",
   },
   bookingHeading: {
-    minHeight: 30,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: tokens.spacing.sm,
   },
   searchHeading: { paddingHorizontal: 12, paddingTop: 4 },
   backButton: {
-    width: 30,
-    height: 30,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 11,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: Theme.search.border,
-    backgroundColor: Theme.search.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   bookingTitle: {
     flex: 1,
-    color: Theme.search.text,
+    color: tokens.colors.text,
     fontSize: 15,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   sheetSnapButton: {
-    width: 30,
-    height: 30,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 11,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.soft,
   },
   sheetSnapButtonDark: {
-    backgroundColor: "#171717",
+    backgroundColor: tokens.colors.background,
     borderWidth: 0,
   },
   sheetGrabberArea: {
@@ -1591,12 +1725,12 @@ const styles = StyleSheet.create({
     paddingTop: 2,
     borderRadius: 15,
     borderWidth: 1,
-    borderColor: Theme.search.border,
-    backgroundColor: Theme.search.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   darkRouteCard: {
-    backgroundColor: "#121212",
+    backgroundColor: tokens.colors.background,
     borderWidth: 0,
     borderColor: "transparent",
     shadowColor: "#000000",
@@ -1610,22 +1744,22 @@ const styles = StyleSheet.create({
   },
   routePointFlex: { flex: 1, minWidth: 0 },
   addStopIconButton: {
-    width: 34,
-    height: 40,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
+    borderRadius: tokens.radii.button,
     backgroundColor: "rgba(37, 99, 235, 0.08)",
   },
   routePoint: {
-    minHeight: 34,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: tokens.spacing.sm,
   },
   routeRail: {
-    width: 18,
-    height: 34,
+    width: 22,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1633,26 +1767,26 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: Theme.search.accent,
+    backgroundColor: tokens.colors.blue,
     borderWidth: 2,
-    borderColor: Theme.search.surface,
+    borderColor: tokens.colors.surface,
   },
   destinationDot: {
     width: 11,
     height: 11,
     borderRadius: 3,
-    backgroundColor: Theme.search.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 2,
-    borderColor: Theme.colors.amber,
+    borderColor: tokens.colors.blue,
   },
   routeLine: {
     position: "absolute",
-    top: 21,
-    height: 13,
+    top: 26,
+    height: 18,
     width: 1,
     borderLeftWidth: 1,
     borderStyle: "dashed",
-    borderColor: Theme.search.muted,
+    borderColor: tokens.colors.muted,
     opacity: 0.65,
   },
   stopNumber: {
@@ -1661,131 +1795,130 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 9,
-    backgroundColor: Theme.search.accent,
+    backgroundColor: tokens.colors.blue,
   },
-  stopNumberText: { color: "#FFFFFF", fontSize: 9, fontWeight: "900" },
+  stopNumberText: { color: tokens.colors.onPrimary, fontSize: 9, fontWeight: "700" },
   routePointCopy: { flex: 1, minWidth: 0, justifyContent: "center", gap: 1 },
   routePointLabel: {
-    color: Theme.search.muted,
-    fontSize: 8,
-    fontWeight: "800",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
   },
-  routePointValue: { color: Theme.search.text, fontSize: 11, fontWeight: "700" },
+  routePointValue: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   removeStopButton: {
-    width: 32,
-    height: 40,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
   routeActions: {
-    minHeight: 23,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
     marginTop: 0,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.search.border,
+    borderColor: tokens.colors.border,
   },
   addStopButton: {
-    minHeight: 22,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     paddingHorizontal: 1,
   },
-  addStopText: { color: Theme.search.accent, fontSize: 10, fontWeight: "800" },
+  addStopText: { color: tokens.colors.blue, fontSize: 10, fontWeight: "700" },
   manageStopsButton: {
-    minHeight: 22,
+    minHeight: tokens.sizes.touchTarget,
     justifyContent: "center",
     paddingHorizontal: 3,
   },
   manageStopsText: {
-    color: Theme.search.muted,
-    fontSize: 9,
-    fontWeight: "700",
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
   },
   cargoType: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    padding: 12,
-    borderRadius: 16,
-    backgroundColor: Theme.search.surface,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: Theme.search.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   cargoCopy: { flex: 1, gap: 3 },
-  cargoTitle: { color: Theme.search.text, fontSize: 12, fontWeight: "800" },
-  cargoSubtitle: { color: Theme.search.muted, fontSize: 10, lineHeight: 14 },
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 36 },
-  statusText: { color: Theme.search.muted, fontSize: 11 },
-  offerRow: { gap: 10, paddingVertical: 4 },
-  infoText: { color: Theme.search.muted, fontSize: 11, lineHeight: 16 },
+  cargoTitle: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  cargoSubtitle: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.captionSmall.lineHeight },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, minHeight: tokens.sizes.touchTarget },
+  statusText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
+  offerRow: { gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xs },
+  infoText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
   scheduledNotice: {
-    minHeight: 46,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
-    paddingHorizontal: 13,
-    borderRadius: 16,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: Theme.search.border,
-    backgroundColor: Theme.search.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  scheduledNoticeText: { flex: 1, color: Theme.search.text, fontSize: 12, fontWeight: "700" },
-  errorText: { color: Theme.search.danger, fontSize: 11 },
+  scheduledNoticeText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  errorText: { color: tokens.colors.danger, fontSize: tokens.typography.label.fontSize },
   routeError: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
-    backgroundColor: Theme.search.surface,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: Theme.search.border,
+    borderColor: tokens.colors.border,
   },
   retryButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingVertical: 5,
+    gap: tokens.spacing.xxs,
+    minHeight: tokens.sizes.touchTarget,
   },
   retryText: {
-    color: Theme.search.accent,
-    fontSize: 11,
-    fontWeight: "800",
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "600",
   },
   confirm: {
     position: "relative",
     overflow: "hidden",
-    minHeight: 46,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 14,
-    borderRadius: 24,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.pill,
     borderWidth: 0,
     borderColor: "transparent",
-    backgroundColor: Theme.search.accent,
+    backgroundColor: tokens.colors.blue,
   },
   confirmCopy: { flex: 1, gap: 2 },
   confirmCategory: {
-    color: "rgba(255,255,255,0.78)",
-    fontSize: 9,
-    fontWeight: "700",
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
   },
   confirmDisabled: {
-    borderColor: Theme.search.border,
-    backgroundColor: Theme.search.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surfaceMuted,
+    opacity: 0.6,
   },
-  confirmText: { color: "#FFFFFF", fontSize: 12, fontWeight: "900" },
-  confirmFare: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
-  confirmTextDisabled: { color: Theme.search.muted },
+  confirmText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  confirmFare: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  confirmTextDisabled: { color: tokens.colors.textMuted },
   prohibitedGoodsCard: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -1793,21 +1926,21 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: Theme.search.border,
-    backgroundColor: Theme.search.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   prohibitedGoodsCardDark: {
-    backgroundColor: "#121212",
+    backgroundColor: tokens.colors.background,
     borderColor: "transparent",
   },
   prohibitedGoodsCopy: { flex: 1, gap: 4 },
   prohibitedGoodsTitle: {
-    color: Theme.search.text,
+    color: tokens.colors.text,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   prohibitedGoodsDescription: {
-    color: Theme.search.muted,
+    color: tokens.colors.muted,
     fontSize: 11,
     lineHeight: 16,
   },
@@ -1826,7 +1959,7 @@ const styles = StyleSheet.create({
     gap: 12,
     padding: 24,
     borderRadius: 24,
-    backgroundColor: Theme.search.surface,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
     borderColor: "rgba(59,130,246,0.3)",
     shadowColor: "#020617",
@@ -1841,16 +1974,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 18,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
   upgradeTitle: {
-    color: Theme.search.text,
+    color: tokens.colors.text,
     fontSize: 19,
-    fontWeight: "900",
+    fontWeight: "700",
     textAlign: "center",
   },
   upgradeDescription: {
-    color: Theme.search.muted,
+    color: tokens.colors.muted,
     fontSize: 13,
     lineHeight: 19,
     textAlign: "center",
@@ -1861,12 +1994,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
-    backgroundColor: Theme.colors.blue,
+    backgroundColor: tokens.colors.blue,
   },
-  upgradePrimaryText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
+  upgradePrimaryText: { color: tokens.colors.onPrimary, fontSize: 14, fontWeight: "700" },
   upgradeSecondary: { paddingVertical: 8, paddingHorizontal: 14 },
   upgradeSecondaryText: {
-    color: Theme.search.text,
+    color: tokens.colors.text,
     fontSize: 13,
     fontWeight: "700",
   },

@@ -1,26 +1,21 @@
+import {
+  AppText as Text,
+  DangerButton,
+  Dialog,
+  PrimaryButton,
+  SecondaryButton,
+} from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import type { CameraRef } from "@maplibre/maplibre-react-native";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Animated,
-  Image,
-  Linking,
-  PanResponder,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { ActivityIndicator, Animated, Image, Linking, PanResponder, ScrollView, StyleSheet, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute } from "@/components/map/VonixRoute";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
-import { Theme } from "@/constants/Theme";
+import { OrderStatusIcon, isCompletedStatus } from "@/components/OrderStatusIcon";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import {
@@ -39,6 +34,11 @@ import {
   requestOSRMRoute,
   type OSRMRoute,
 } from "@/services/mapRouting";
+import {
+  resolveOrderProgressVisual,
+  type OrderProgressStatus,
+  type OrderServiceType,
+} from "@/services/orderProgressState";
 
 const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.5151 };
 const PREP_ESTIMATE_MINUTES = 15;
@@ -96,28 +96,35 @@ function timelineIcon(
   stage: number,
   storeCategory: FoodOrder["storeCategory"],
 ): React.ComponentProps<typeof Ionicons>["name"] {
-  if (serviceType === "taxi") {
-    const rideIcons: React.ComponentProps<typeof Ionicons>["name"][] = [
-      "receipt-outline",
-      "car-outline",
-      "navigate-outline",
-      "location-outline",
-      "car-outline",
-      "checkmark-done-outline",
-    ];
-    return rideIcons[stage] ?? "receipt-outline";
-  }
-  if (stage === 0) return "receipt-outline";
-  if (stage === 1 && !serviceType) {
-    if (storeCategory === "pharmacy") return "medkit-outline";
-    if (storeCategory === "grocery") return "basket-outline";
-    if (storeCategory === "beauty") return "sparkles-outline";
-    if (storeCategory === "shop") return "bag-outline";
-    return "restaurant-outline";
-  }
-  if (stage === 3) return "bag-check-outline";
-  if (stage === 5) return "checkmark-done-outline";
-  return "bicycle-outline";
+  const mappedService: OrderServiceType =
+    serviceType === "taxi"
+      ? "ride"
+      : serviceType === "moped"
+        ? "moped"
+        : serviceType === "cargo"
+          ? "cargo"
+          : storeCategory === "pharmacy"
+            ? "pharmacy"
+            : storeCategory === "grocery"
+              ? "grocery"
+              : storeCategory === "shop" || storeCategory === "beauty"
+                ? "retail"
+                : "restaurant";
+
+  const mappedStatus: OrderProgressStatus =
+    stage === 0
+      ? "searching"
+      : stage === 1
+        ? "preparing"
+        : stage === 2
+          ? "picking"
+          : stage === 3
+            ? "packed"
+            : stage === 4
+              ? "on_the_way"
+              : "arrived";
+
+  return resolveOrderProgressVisual(mappedService, mappedStatus).icon;
 }
 
 export function OrderTrackingCard({
@@ -137,26 +144,28 @@ export function OrderTrackingCard({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const palette = darkMode
     ? {
         surface: "#0A0A0A",
         card: "#121212",
-        text: "#FFFFFF",
+        text: tokens.colors.onPrimary,
         muted: "#A1A1AA",
         border: "#2A3242",
-        blue: "#60A5FA",
+        blue: tokens.colors.blue,
         blueText: "#93C5FD",
         blueSoft: "#17243A",
         control: "#171717",
       }
     : {
-        surface: "#FFFFFF",
-        card: "#FFFFFF",
-        text: "#0F172A",
+        surface: tokens.colors.white,
+        card: tokens.colors.white,
+        text: tokens.colors.text,
         muted: "#475569",
         border: "#E2E8F0",
-        blue: "#2563EB",
-        blueText: "#1D4ED8",
+        blue: tokens.colors.blue,
+        blueText: tokens.colors.primaryPressed,
         blueSoft: "#EFF6FF",
         control: "rgba(255,255,255,0.94)",
       };
@@ -192,6 +201,13 @@ export function OrderTrackingCard({
   const [prepStartedAt, setPrepStartedAt] = useState<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [canceling, setCanceling] = useState(false);
+  const [dialog, setDialog] = useState<{
+    title: string;
+    description: string;
+    confirmLabel?: string;
+    onConfirm?: () => void;
+  } | null>(null);
+  const cancelActionInFlight = useRef(false);
   const [autoFollow, setAutoFollow] = useState(true);
   const [mapZoom, setMapZoom] = useState(16);
   const [courierRoute, setCourierRoute] = useState<{
@@ -416,6 +432,8 @@ export function OrderTrackingCard({
       : null;
 
   const confirmCancel = () => {
+    if (cancelActionInFlight.current) return;
+    cancelActionInFlight.current = true;
     setCanceling(true);
     void getFoodOrderCancellationPreview(order.id)
       .then(({ cancellationFeeAmd }) => {
@@ -429,41 +447,41 @@ export function OrderTrackingCard({
               }).format(cancellationFeeAmd),
             )
           : t("food.cancelOrderConfirm");
-        Alert.alert(t("food.cancelOrder"), message, [
-          {
-            text: t("food.keepOrder"),
-            style: "cancel",
-            onPress: () => setCanceling(false),
+        setDialog({
+          title: t("food.cancelOrder"),
+          description: message,
+          confirmLabel: t("food.cancelOrder"),
+          onConfirm: () => {
+            if (cancelActionInFlight.current) return;
+            cancelActionInFlight.current = true;
+            setDialog(null);
+            setCanceling(true);
+            void cancelFoodOrder(order.id)
+              .then(onOrderUpdated)
+              .catch((cause: unknown) => {
+                console.error("Could not cancel the food order.", cause);
+                setDialog({
+                  title: t("food.cancelOrder"),
+                  description: t("food.cancelOrderFailed"),
+                });
+              })
+              .finally(() => {
+                cancelActionInFlight.current = false;
+                setCanceling(false);
+              });
           },
-          {
-            text: t("food.cancelOrder"),
-            style: "destructive",
-            onPress: () => {
-              void cancelFoodOrder(order.id)
-                .then(onOrderUpdated)
-                .catch((cause: unknown) => {
-                  console.error("Could not cancel the food order.", cause);
-                  Alert.alert(
-                    t("food.cancelOrder"),
-                    cause instanceof Error
-                      ? cause.message
-                      : t("food.cancelOrderFailed"),
-                  );
-                })
-                .finally(() => setCanceling(false));
-            },
-          },
-        ]);
+        });
       })
       .catch((cause: unknown) => {
         console.error("Could not calculate the food-order cancellation fee.", cause);
+        setDialog({
+          title: t("food.cancelOrder"),
+          description: t("food.cancelOrderFailed"),
+        });
+      })
+      .finally(() => {
+        cancelActionInFlight.current = false;
         setCanceling(false);
-        Alert.alert(
-          t("food.cancelOrder"),
-          cause instanceof Error
-            ? cause.message
-            : t("food.cancelOrderFailed"),
-        );
       });
   };
 
@@ -560,7 +578,10 @@ export function OrderTrackingCard({
 
   const contactCourier = async (method: "call" | "text") => {
     if (!order.courierPhone) {
-      Alert.alert(t("food.contactCourier"), t("food.courierContactUnavailable"));
+      setDialog({
+        title: t("food.contactCourier"),
+        description: t("food.courierContactUnavailable"),
+      });
       return;
     }
     try {
@@ -569,20 +590,29 @@ export function OrderTrackingCard({
       );
     } catch (cause) {
       console.error(`Could not ${method} the food courier.`, cause);
-      Alert.alert(t("food.contactCourier"), t("food.courierContactFailed"));
+      setDialog({
+        title: t("food.contactCourier"),
+        description: t("food.courierContactFailed"),
+      });
     }
   };
 
   const contactMerchant = async () => {
     if (!order.merchantPhone) {
-      Alert.alert(t("food.callMerchant"), t("food.merchantContactUnavailable"));
+      setDialog({
+        title: t("food.callMerchant"),
+        description: t("food.merchantContactUnavailable"),
+      });
       return;
     }
     try {
       await Linking.openURL(`tel:${order.merchantPhone}`);
     } catch (cause) {
       console.error("Could not call the order merchant.", cause);
-      Alert.alert(t("food.callMerchant"), t("food.courierContactFailed"));
+      setDialog({
+        title: t("food.callMerchant"),
+        description: t("food.courierContactFailed"),
+      });
     }
   };
 
@@ -591,14 +621,20 @@ export function OrderTrackingCard({
       ? `mailto:${validSupportEmail}?subject=${encodeURIComponent(`Vonix order ${order.id}`)}`
       : validSupportUrl;
     if (!url) {
-      Alert.alert(t("account.contact"), t("account.contactUnavailable"));
+      setDialog({
+        title: t("account.contact"),
+        description: t("account.contactUnavailable"),
+      });
       return;
     }
     try {
       await Linking.openURL(url);
     } catch (cause) {
       console.error("Could not open Vonix order support.", cause);
-      Alert.alert(t("account.contact"), t("account.contactUnavailable"));
+      setDialog({
+        title: t("account.contact"),
+        description: t("account.contactUnavailable"),
+      });
     }
   };
 
@@ -723,7 +759,7 @@ export function OrderTrackingCard({
           <VonixRoute
             id={`customer-courier-${order.id}`}
             coordinates={activeCourierRoute.coordinates}
-            color="#2563EB"
+            color={tokens.colors.blue}
           />
         ) : null}
         {order.courierLocation ? (
@@ -883,9 +919,18 @@ export function OrderTrackingCard({
         </View> : null}
         <View style={styles.sheetTitleRow}>
           <View style={styles.sheetTitleCopy}>
-            <Text numberOfLines={2} style={[styles.sheetTitle, { color: palette.text }]}>
-              {trackingLabel}
-            </Text>
+            <View style={styles.sheetStatusRow}>
+              <OrderStatusIcon
+                orderType={order.serviceType ? `ride_` : order.storeCategory ?? "food_delivery"}
+                status={order.status}
+                color={palette.blue}
+                active={!isCompletedStatus(order.status)}
+                size={17}
+              />
+              <Text numberOfLines={2} style={[styles.sheetTitle, { color: palette.text }]}>
+                {trackingLabel}
+              </Text>
+            </View>
             <Text style={[styles.sheetSubtitle, { color: palette.muted }]}>
               {order.deliveryAddress}
             </Text>
@@ -1008,14 +1053,14 @@ export function OrderTrackingCard({
                           ? "checkmark"
                           : timelineIcon(order.serviceType, index, order.storeCategory)}
                         size={11}
-                        color={complete || current ? "#FFFFFF" : palette.muted}
+                        color={complete || current ? tokens.colors.onPrimary : palette.muted}
                       />
                     </View>
                     <Text
                       style={[
                         styles.timelineLabel,
                         { color: palette.muted },
-                        (complete || current) && { color: palette.text, fontWeight: "800" },
+                        (complete || current) && { color: palette.text, fontWeight: "700" },
                       ]}
                       numberOfLines={2}
                     >
@@ -1112,7 +1157,7 @@ export function OrderTrackingCard({
                       {item.quantity} × {item.name}
                     </Text>
                     {item.availability === "OUT_OF_STOCK" ? (
-                      <Text style={[styles.receiptItem, { color: Theme.colors.danger }]}>
+                      <Text style={[styles.receiptItem, { color: tokens.colors.danger }]}>
                         {t("food.itemOutOfStock")}
                       </Text>
                     ) : null}
@@ -1188,7 +1233,7 @@ export function OrderTrackingCard({
                 onPress={() => void contactMerchant()}
                 style={[styles.merchantCallButton, { backgroundColor: palette.blue }]}
               >
-                <Ionicons name="call-outline" size={17} color="#FFFFFF" />
+                <Ionicons name="call-outline" size={17} color={tokens.colors.onPrimary} />
                 <Text style={styles.contactButtonText}>{t("food.callMerchant")}</Text>
               </TouchableOpacity>
             ) : (
@@ -1207,7 +1252,7 @@ export function OrderTrackingCard({
                     onPress={() => void contactCourier("call")}
                     style={[styles.contactButton, { backgroundColor: palette.blue }]}
                   >
-                    <Ionicons name="call-outline" size={17} color="#FFFFFF" />
+                    <Ionicons name="call-outline" size={17} color={tokens.colors.onPrimary} />
                     <Text style={styles.contactButtonText}>{t("food.callCourier")}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -1260,6 +1305,37 @@ export function OrderTrackingCard({
           </View>
         ) : null}
       </Animated.View>
+      <Dialog
+        visible={dialog !== null}
+        title={dialog?.title ?? ""}
+        description={dialog?.description}
+        onClose={() => {
+          setDialog(null);
+          if (!dialog?.onConfirm) setCanceling(false);
+        }}
+      >
+        <View style={{ flexDirection: "row", gap: tokens.spacing.sm, marginTop: tokens.spacing.md }}>
+          {dialog?.onConfirm ? (
+            <>
+              <SecondaryButton
+                label={t("food.keepOrder")}
+                onPress={() => {
+                  setDialog(null);
+                  setCanceling(false);
+                }}
+                style={{ flex: 1 }}
+              />
+              <DangerButton
+                label={dialog.confirmLabel ?? t("food.cancelOrder")}
+                onPress={dialog.onConfirm}
+                style={{ flex: 1 }}
+              />
+            </>
+          ) : (
+            <PrimaryButton label={t("nav.close")} onPress={() => setDialog(null)} />
+          )}
+        </View>
+      </Dialog>
     </View>
   );
 }
@@ -1277,8 +1353,8 @@ function fallbackStage(status: FoodOrder["status"]): number {
   }
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   staleBadgeWrap: {
     position: "absolute",
     top: 120,
@@ -1291,8 +1367,8 @@ const styles = StyleSheet.create({
     right: 12,
     zIndex: 21,
     elevation: 21,
-    width: 44,
-    height: 44,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
@@ -1300,7 +1376,7 @@ const styles = StyleSheet.create({
   },
   liveIndicator: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
   liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#16A34A" },
-  liveLabel: { color: "#15803D", fontSize: 8, fontWeight: "900", letterSpacing: 0.6 },
+  liveLabel: { color: "#15803D", fontSize: 8, fontWeight: "700", letterSpacing: 0.6 },
   mapControls: { position: "absolute", right: 13, zIndex: 3, gap: 8 },
   controlButton: {
     width: 40,
@@ -1309,8 +1385,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   contactRow: {
     flexDirection: "row",
@@ -1318,57 +1394,57 @@ const styles = StyleSheet.create({
   },
   contactButton: {
     flex: 1,
-    minHeight: 42,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
-    borderRadius: 13,
+    gap: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
     borderColor: "transparent",
   },
   merchantCallButton: {
-    minHeight: 44,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    borderRadius: 13,
+    gap: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
   },
   contactButtonText: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "800",
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
   },
   contactUnavailable: {
     fontSize: 11,
     lineHeight: 16,
   },
   supportButton: {
-    minHeight: 40,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
-    borderRadius: 13,
+    gap: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
   },
-  supportButtonText: { fontSize: 11, fontWeight: "800" },
+  supportButtonText: { fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   sheet: {
     position: "absolute",
     zIndex: 2,
     right: 0,
     bottom: 0,
     left: 0,
-    gap: 8,
+    gap: tokens.spacing.sm,
     overflow: "hidden",
-    paddingHorizontal: 17,
-    paddingBottom: 20,
-    borderTopLeftRadius: 25,
-    borderTopRightRadius: 25,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.lg,
+    borderTopLeftRadius: tokens.radii.sheet,
+    borderTopRightRadius: tokens.radii.sheet,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.background,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
   },
   sheetScroll: { flex: 1 },
   dragHandleArea: {
@@ -1381,32 +1457,33 @@ const styles = StyleSheet.create({
     width: 42,
     height: 5,
     borderRadius: 3,
-    backgroundColor: Theme.colors.muted,
+    backgroundColor: tokens.colors.muted,
     opacity: 0.55,
   },
   merchantHeader: {
-    minHeight: 66,
+    minHeight: 72,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    padding: 10,
-    borderRadius: 15,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.sm,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
   },
   merchantLogo: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    borderRadius: 13,
+    borderRadius: tokens.radii.inner,
     borderWidth: 1,
   },
   merchantLogoImage: { width: "100%", height: "100%" },
   merchantHeaderCopy: { flex: 1, minWidth: 0 },
-  merchantName: { fontSize: 14, lineHeight: 19, fontWeight: "900" },
+  merchantName: { fontSize: 14, lineHeight: 19, fontWeight: "700" },
   sheetTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   sheetTitleCopy: { flex: 1, gap: 4, minWidth: 0 },
+  sheetStatusRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   expandButton: {
     width: 35,
     height: 35,
@@ -1416,20 +1493,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   sheetTitle: {
-    color: Theme.colors.text,
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: "900",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    lineHeight: tokens.typography.body.lineHeight,
+    fontWeight: "700",
     flexShrink: 1,
   },
-  sheetSubtitle: { color: Theme.colors.muted, fontSize: 10, lineHeight: 15 },
-  orderReference: { fontSize: 9, lineHeight: 13, fontWeight: "700" },
+  sheetSubtitle: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  orderReference: { fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.captionSmall.lineHeight, fontWeight: "600" },
   prepRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 18,
-    paddingBottom: 10,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.xl,
+    paddingBottom: tokens.spacing.sm,
   },
   prepTrack: {
     flex: 1,
@@ -1438,69 +1515,69 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   prepFill: { height: "100%", borderRadius: 999 },
-  prepText: { fontSize: 11, fontWeight: "700" },
+  prepText: { fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   etaBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.blueSoft,
+    gap: tokens.spacing.xxs,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  etaText: { color: Theme.colors.blue, fontSize: 11, fontWeight: "900" },
+  etaText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   trackingMessage: {
-    color: Theme.colors.blue,
-    fontSize: 10,
-    lineHeight: 15,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.captionSmall.lineHeight,
   },
   cancelButton: {
-    minHeight: 42,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.danger,
-    backgroundColor: Theme.colors.surface,
+    borderColor: tokens.colors.danger,
+    backgroundColor: tokens.colors.surface,
   },
   cancelButtonDisabled: { opacity: 0.65 },
   cancelButtonText: {
-    color: Theme.colors.danger,
-    fontSize: 12,
-    fontWeight: "800",
+    color: tokens.colors.danger,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
   },
-  sheetContent: { flexGrow: 1, gap: 14, paddingBottom: 24 },
+  sheetContent: { flexGrow: 1, gap: tokens.spacing.md, paddingBottom: tokens.spacing.lg },
   timelineScroller: { flexGrow: 0 },
   timeline: {
     position: "relative",
     flexDirection: "row",
     alignItems: "flex-start",
     paddingHorizontal: 8,
-    paddingVertical: 14,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.surface,
+    paddingVertical: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   timelineStep: {
     flex: 1,
     minWidth: 0,
     alignItems: "center",
-    gap: 7,
+    gap: tokens.spacing.xs,
     paddingHorizontal: 1,
   },
   timelineDot: {
     zIndex: 1,
     width: 22,
-    height: 22,
+    height: 24,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.surface,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
-  timelineDotActive: { borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blue },
+  timelineDotActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.blue },
   timelineTrack: {
     position: "absolute",
     top: 24,
@@ -1515,62 +1592,62 @@ const styles = StyleSheet.create({
   timelineLabel: {
     minHeight: 26,
     alignSelf: "stretch",
-    color: Theme.colors.muted,
-    fontSize: 8,
-    lineHeight: 11,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.captionSmall.lineHeight,
     textAlign: "center",
   },
-  timelineLabelActive: { color: Theme.colors.text, fontWeight: "800" },
-  timelineEta: { color: Theme.colors.blue, fontSize: 9, fontWeight: "800" },
-  holdNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 11, borderRadius: 12, borderWidth: 1 },
-  holdNoticeText: { flex: 1, fontSize: 11, fontWeight: "800" },
-  orderActions: { flexDirection: "row", gap: 7, paddingTop: 10, borderTopWidth: 1 },
-  orderActionButton: { flex: 1, minHeight: 42, alignItems: "center", justifyContent: "center", paddingHorizontal: 5, borderWidth: 1, borderRadius: 12 },
-  orderActionText: { fontSize: 10, fontWeight: "800", textAlign: "center" },
+  timelineLabelActive: { color: tokens.colors.text, fontWeight: "700" },
+  timelineEta: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  holdNotice: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.md, borderRadius: tokens.radii.button, borderWidth: 1 },
+  holdNoticeText: { flex: 1, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  orderActions: { flexDirection: "row", gap: tokens.spacing.xs, paddingTop: tokens.spacing.sm, borderTopWidth: 1 },
+  orderActionButton: { flex: 1, minHeight: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", paddingHorizontal: tokens.spacing.xs, borderWidth: 1, borderRadius: tokens.radii.button },
+  orderActionText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", textAlign: "center" },
   cancelActionButton: {
-    backgroundColor: Theme.colors.dangerSoft,
-    borderColor: Theme.colors.danger,
+    backgroundColor: tokens.colors.dangerSoft,
+    borderColor: tokens.colors.danger,
   },
   editItemRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 7 },
-  quantityButton: { width: 28, height: 28, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 9 },
-  notesInput: { minHeight: 66, borderWidth: 1, borderRadius: 11, padding: 10, textAlignVertical: "top", fontSize: 11 },
+  quantityButton: { width: tokens.sizes.touchTarget, height: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: tokens.radii.button },
+  notesInput: { minHeight: 72, borderWidth: 1, borderRadius: tokens.radii.button, padding: tokens.spacing.md, textAlignVertical: "top", fontSize: tokens.typography.caption.fontSize },
   courierCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 13,
-    borderRadius: 16,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
   },
   courierAvatar: {
-    width: 42,
-    height: 42,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 21,
   },
   courierDetails: { flex: 1, gap: 4 },
-  courierName: { fontSize: 13, fontWeight: "900" },
-  courierMeta: { flexDirection: "row", alignItems: "center", gap: 5 },
-  courierMetaText: { fontSize: 10, fontWeight: "700", textTransform: "capitalize" },
-  courierRegistration: { fontSize: 10, fontWeight: "600" },
+  courierName: { fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  courierMeta: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xxs },
+  courierMetaText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", textTransform: "capitalize" },
+  courierRegistration: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   receiptCard: {
-    gap: 10,
-    padding: 13,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.surface,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   receiptHeading: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingBottom: 7,
     borderBottomWidth: 1,
-    borderBottomColor: Theme.colors.border,
+    borderBottomColor: tokens.colors.border,
   },
-  receiptTitle: { color: Theme.colors.text, fontSize: 11, fontWeight: "900" },
+  receiptTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   receiptRow: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
-  receiptItem: { flex: 1, color: Theme.colors.muted, fontSize: 10 },
-  receiptPrice: { color: Theme.colors.text, fontSize: 10, fontWeight: "800" },
+  receiptItem: { flex: 1, color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
+  receiptPrice: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
 });

@@ -1,21 +1,16 @@
+import {
+  AppText as Text,
+  Dialog,
+  PrimaryButton,
+} from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, ApiError } from "@/services/api";
+import { api } from "@/services/api";
 import { useAppTheme } from "@/services/theme";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 
 type QueueDocument = {
   type: string;
@@ -43,10 +38,12 @@ const documentLabel = (type: string) =>
 
 export default function AdminVerificationScreen() {
   const { darkMode } = useAppTheme();
-  const background = darkMode ? "#0A0A0A" : Theme.colors.background;
-  const card = darkMode ? "#141414" : Theme.colors.surface;
-  const foreground = darkMode ? "#FFFFFF" : Theme.colors.text;
-  const muted = darkMode ? "#999999" : Theme.colors.muted;
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
+  const background = tokens.colors.background;
+  const card = tokens.colors.surface;
+  const foreground = tokens.colors.text;
+  const muted = tokens.colors.muted;
 
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [reviewer, setReviewer] = useState<Reviewer | null>(null);
@@ -56,6 +53,7 @@ export default function AdminVerificationScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [dialogMessage, setDialogMessage] = useState<{ title: string; description: string } | null>(null);
 
   const reviewerId = useCallback(
     () => reviewer?.accountId ?? reviewer?.id ?? "",
@@ -73,12 +71,8 @@ export default function AdminVerificationScreen() {
       setQueue(queueData.queue);
       setReviewer(meData.user);
       setError(null);
-    } catch (cause) {
-      setError(
-        cause instanceof ApiError
-          ? cause.message
-          : "Could not load the verification queue.",
-      );
+    } catch {
+      setError("Could not load the verification queue.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -101,16 +95,16 @@ export default function AdminVerificationScreen() {
         setQueue((current) =>
           current.filter((item) => item.applicationId !== entry.applicationId),
         );
-      } catch (cause) {
-        Alert.alert(
-          "Approval failed",
-          cause instanceof ApiError ? cause.message : "Try again.",
-        );
+      } catch {
+        setDialogMessage({
+          title: "Approval failed",
+          description: "The application could not be approved. Try again.",
+        });
       } finally {
         setBusyId(null);
       }
     },
-    [busyId, reviewerId],
+    [busyId, reviewerId, setDialogMessage],
   );
 
   const reject = useCallback(
@@ -118,7 +112,10 @@ export default function AdminVerificationScreen() {
       if (!entry.accountId || busyId) return;
       const reason = rejectReason.trim();
       if (reason.length < 3) {
-        Alert.alert("Reason required", "Describe why this application is rejected.");
+        setDialogMessage({
+          title: "Reason required",
+          description: "Describe why this application is rejected.",
+        });
         return;
       }
       setBusyId(entry.applicationId);
@@ -133,22 +130,22 @@ export default function AdminVerificationScreen() {
         );
         setRejectingId(null);
         setRejectReason("");
-      } catch (cause) {
-        Alert.alert(
-          "Rejection failed",
-          cause instanceof ApiError ? cause.message : "Try again.",
-        );
+      } catch {
+        setDialogMessage({
+          title: "Rejection failed",
+          description: "The application could not be rejected. Try again.",
+        });
       } finally {
         setBusyId(null);
       }
     },
-    [busyId, rejectReason, reviewerId],
+    [busyId, rejectReason, reviewerId, setDialogMessage],
   );
 
   if (loading) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: background }]}>
-        <ActivityIndicator color="#0066FF" size="large" />
+        <ActivityIndicator color={tokens.colors.blue} size="large" />
         <Text style={[styles.loadingText, { color: muted }]}>Loading review queue…</Text>
       </SafeAreaView>
     );
@@ -161,7 +158,7 @@ export default function AdminVerificationScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            tintColor="#0066FF"
+            tintColor={tokens.colors.blue}
             onRefresh={() => {
               setRefreshing(true);
               void load(true);
@@ -180,7 +177,7 @@ export default function AdminVerificationScreen() {
               onPress={() => router.push("/admin-dispatch")}
               style={[styles.iconButton, { backgroundColor: card }]}
             >
-              <Ionicons name="map" size={20} color="#0066FF" />
+              <Ionicons name="map" size={20} color={tokens.colors.blue} />
             </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
@@ -191,7 +188,7 @@ export default function AdminVerificationScreen() {
               }}
               style={[styles.iconButton, { backgroundColor: card }]}
             >
-              <Ionicons name="refresh" size={20} color="#0066FF" />
+              <Ionicons name="refresh" size={20} color={tokens.colors.blue} />
             </TouchableOpacity>
           </View>
         </View>
@@ -204,7 +201,7 @@ export default function AdminVerificationScreen() {
 
         {queue.length === 0 && !error ? (
           <View style={[styles.card, { backgroundColor: card }]}>
-            <Ionicons name="checkmark-done-circle" size={40} color="#0066FF" />
+            <Ionicons name="checkmark-done-circle" size={40} color={tokens.colors.blue} />
             <Text style={[styles.emptyTitle, { color: foreground }]}>Queue is clear</Text>
             <Text style={[styles.muted, { color: muted }]}>
               In-office verification requests from drivers and merchants will appear here.
@@ -218,7 +215,7 @@ export default function AdminVerificationScreen() {
                   <Ionicons
                     name={entry.kind === "driver" ? "car" : "storefront"}
                     size={13}
-                    color="#FFFFFF"
+                    color={tokens.colors.onPrimary}
                   />
                   <Text style={styles.badgeText}>
                     {entry.kind === "driver" ? "DRIVER" : "MERCHANT"}
@@ -268,7 +265,7 @@ export default function AdminVerificationScreen() {
                     onChangeText={setRejectReason}
                     style={[
                       styles.input,
-                      { color: foreground, borderColor: Theme.colors.border },
+                      { color: foreground, borderColor: tokens.colors.border },
                     ]}
                   />
                   <View style={styles.actionRow}>
@@ -298,10 +295,10 @@ export default function AdminVerificationScreen() {
                     accessibilityRole="button"
                     disabled={busyId === entry.applicationId}
                     onPress={() => approve(entry)}
-                    style={[styles.approveButton, { backgroundColor: "#0066FF" }]}
+                    style={[styles.approveButton, { backgroundColor: tokens.colors.blue }]}
                   >
                     {busyId === entry.applicationId ? (
-                      <ActivityIndicator color="#FFFFFF" size="small" />
+                      <ActivityIndicator color={tokens.colors.onPrimary} size="small" />
                     ) : (
                       <Text style={styles.actionText}>Approve & verify</Text>
                     )}
@@ -320,76 +317,169 @@ export default function AdminVerificationScreen() {
           ))
         )}
       </ScrollView>
+      <Dialog
+        visible={dialogMessage !== null}
+        title={dialogMessage?.title ?? ""}
+        description={dialogMessage?.description}
+        onClose={() => setDialogMessage(null)}
+      >
+        <PrimaryButton label="Okay" onPress={() => setDialogMessage(null)} />
+      </Dialog>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   safeArea: { flex: 1 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  loadingText: { fontSize: 14 },
-  content: { padding: 20, paddingBottom: 48, gap: 14 },
-  header: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
-  headerActions: { flexDirection: "row", gap: 8 },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: tokens.spacing.md,
+  },
+  loadingText: { fontSize: tokens.typography.caption.fontSize },
+  content: {
+    padding: tokens.spacing.screen,
+    paddingBottom: tokens.spacing.xxl,
+    gap: tokens.spacing.md,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+  },
+  headerActions: { flexDirection: "row", gap: tokens.spacing.xs },
   iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
+    borderRadius: tokens.radii.button,
     alignItems: "center",
     justifyContent: "center",
   },
-  eyebrow: { color: "#0066FF", fontSize: 12, fontWeight: "700", letterSpacing: 1.4 },
-  title: { fontSize: 26, fontWeight: "800", marginTop: 4 },
-  card: { borderRadius: 12, padding: 16, gap: 8 },
+  eyebrow: {
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+    letterSpacing: 1,
+  },
+  title: {
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    lineHeight: tokens.typography.sectionTitle.lineHeight,
+    fontWeight: "700",
+    marginTop: tokens.spacing.xs,
+  },
+  card: {
+    borderRadius: tokens.radii.card,
+    padding: tokens.spacing.md,
+    gap: tokens.spacing.sm,
+  },
   cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   badge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    backgroundColor: "#0066FF",
-    borderRadius: 9999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    gap: tokens.spacing.xs,
+    backgroundColor: tokens.colors.blue,
+    borderRadius: tokens.radii.pill,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
   },
-  badgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800", letterSpacing: 0.6 },
-  statusPill: { fontSize: 12, fontWeight: "600" },
-  entryName: { fontSize: 17, fontWeight: "700" },
-  muted: { fontSize: 13 },
-  docRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
-  docChip: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
-  docChipText: { fontSize: 11, fontWeight: "600" },
-  actionRow: { flexDirection: "row", gap: 10, marginTop: 8 },
+  badgeText: {
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.4,
+  },
+  statusPill: {
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+  },
+  entryName: {
+    fontSize: tokens.typography.cardTitle.fontSize,
+    fontWeight: "600",
+  },
+  muted: { fontSize: tokens.typography.caption.fontSize },
+  docRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: tokens.spacing.xs,
+    marginTop: tokens.spacing.xs,
+  },
+  docChip: {
+    minHeight: tokens.sizes.touchTarget,
+    justifyContent: "center",
+    borderRadius: tokens.radii.small,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+  },
+  docChipText: {
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.sm,
+  },
   approveButton: {
     flex: 1,
-    borderRadius: 12,
-    paddingVertical: 12,
+    minHeight: 52,
+    borderRadius: tokens.radii.button,
+    paddingVertical: tokens.spacing.sm,
     alignItems: "center",
     justifyContent: "center",
   },
   rejectOutline: {
     flex: 1,
-    borderRadius: 12,
+    minHeight: 52,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    paddingVertical: 12,
+    paddingVertical: tokens.spacing.sm,
     alignItems: "center",
     justifyContent: "center",
   },
-  rejectBox: { gap: 8, marginTop: 8 },
-  rejectButton: { flex: 1, borderRadius: 12, paddingVertical: 12, alignItems: "center" },
-  neutralButton: { flex: 1, borderRadius: 12, paddingVertical: 12, alignItems: "center" },
-  actionText: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
+  rejectBox: { gap: tokens.spacing.xs, marginTop: tokens.spacing.xs },
+  rejectButton: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: tokens.radii.button,
+    paddingVertical: tokens.spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  neutralButton: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: tokens.radii.button,
+    paddingVertical: tokens.spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  actionText: {
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
   input: {
+    minHeight: 52,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14,
+    borderRadius: tokens.radii.input,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    fontSize: tokens.typography.caption.fontSize,
   },
   errorBanner: {
-    backgroundColor: "rgba(185,28,28,0.15)",
-    borderRadius: 12,
-    padding: 12,
+    backgroundColor: tokens.colors.dangerSoft,
+    borderRadius: tokens.radii.input,
+    padding: tokens.spacing.md,
   },
-  errorText: { color: "#F87171", fontSize: 13, fontWeight: "600" },
-  emptyTitle: { fontSize: 17, fontWeight: "700", marginTop: 8 },
+  errorText: {
+    color: tokens.colors.danger,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  emptyTitle: {
+    fontSize: tokens.typography.cardTitle.fontSize,
+    fontWeight: "600",
+    marginTop: tokens.spacing.xs,
+  },
 });

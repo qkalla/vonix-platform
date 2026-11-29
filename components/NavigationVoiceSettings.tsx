@@ -1,7 +1,8 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Theme } from "@/constants/Theme";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import {
   loadVoiceSettings,
   saveVoiceSettings,
@@ -14,6 +15,7 @@ import {
 } from "@/services/navigationVoice";
 import { selectionHaptic } from "@/services/haptics";
 import { playVonixOrderChime } from "@/services/orderChime";
+import { useAppTheme } from "@/services/theme";
 
 const TEST_LABELS: Record<string, string> = {
   turn: "Turn / Bridge",
@@ -32,6 +34,9 @@ const LANGUAGE_LABELS: Record<VoiceLanguage, string> = {
 };
 
 export function NavigationVoiceSettings() {
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [settings, setSettings] = useState<VoiceSettings | null>(null);
 
   useEffect(() => {
@@ -50,7 +55,7 @@ export function NavigationVoiceSettings() {
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <Ionicons name="volume-high-outline" size={18} color={Theme.colors.blue} />
+        <Ionicons name="volume-high-outline" size={18} color={tokens.colors.blue} />
         <Text style={styles.title}>Navigation voice</Text>
       </View>
       <View style={styles.row}>
@@ -91,8 +96,8 @@ export function NavigationVoiceSettings() {
               size={14}
               color={
                 settings.gender === gender
-                  ? "#FFFFFF"
-                  : Theme.colors.muted
+                  ? tokens.colors.onPrimary
+                  : tokens.colors.muted
               }
             />
             <Text
@@ -116,7 +121,7 @@ export function NavigationVoiceSettings() {
           <Ionicons
             name={settings.muted ? "volume-mute-outline" : "volume-high-outline"}
             size={14}
-            color={settings.muted ? "#FFFFFF" : Theme.colors.muted}
+            color={settings.muted ? tokens.colors.onPrimary : tokens.colors.muted}
           />
           <Text
             style={[
@@ -137,11 +142,11 @@ export function NavigationVoiceSettings() {
         }}
         style={styles.chimeTestChip}
       >
-        <Ionicons name="musical-notes-outline" size={14} color={Theme.colors.blue} />
+        <Ionicons name="musical-notes-outline" size={14} color={tokens.colors.blue} />
         <Text style={styles.chimeTestText}>Test Vonix Order Sound</Text>
       </TouchableOpacity>
       <View style={styles.testHeader}>
-        <Ionicons name="play-circle-outline" size={14} color={Theme.colors.muted} />
+        <Ionicons name="play-circle-outline" size={14} color={tokens.colors.muted} />
         <Text style={styles.testTitle}>Test sound</Text>
       </View>
       <View style={styles.row}>
@@ -158,7 +163,7 @@ export function NavigationVoiceSettings() {
             }}
             style={styles.testChip}
           >
-            <Ionicons name="volume-high" size={13} color={Theme.colors.blue} />
+            <Ionicons name="volume-high" size={13} color={tokens.colors.blue} />
             <Text style={styles.testChipText}>{TEST_LABELS[scenario.id]}</Text>
           </TouchableOpacity>
         ))}
@@ -167,58 +172,89 @@ export function NavigationVoiceSettings() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   card: {
-    borderRadius: 16,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
-    padding: 14,
-    gap: 10,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+    padding: tokens.spacing.md,
+    gap: tokens.spacing.sm,
+    ...tokens.shadows.floating,
   },
-  header: { flexDirection: "row", alignItems: "center", gap: 8 },
-  title: { color: Theme.colors.text, fontSize: 14, fontWeight: "800" },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
+  header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.background,
+    gap: tokens.spacing.xs,
   },
-  chipActive: { backgroundColor: Theme.colors.blue, borderColor: Theme.colors.blue },
-  chipText: { color: Theme.colors.muted, fontSize: 12, fontWeight: "700" },
-  chipTextActive: { color: "#FFFFFF" },
+  title: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.xs },
+  chip: {
+    minHeight: tokens.sizes.touchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
+  },
+  chipActive: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
+  chipText: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  chipTextActive: { color: tokens.colors.onPrimary },
   chimeTestChip: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
+    gap: tokens.spacing.xs,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
     borderWidth: 1,
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.background,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.background,
   },
-  chimeTestText: { color: Theme.colors.blue, fontSize: 12, fontWeight: "800" },
-  testHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
-  testTitle: { color: Theme.colors.muted, fontSize: 11, fontWeight: "700" },
-  testChip: {
+  chimeTestText: {
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  testHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.background,
+    gap: tokens.spacing.xs,
   },
-  testChipText: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
+  testTitle: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  testChip: {
+    minHeight: tokens.sizes.touchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
+  },
+  testChipText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
 });

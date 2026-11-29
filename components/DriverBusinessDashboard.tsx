@@ -1,26 +1,16 @@
+import {
+  AppText as Text,
+  DangerButton,
+  Dialog,
+  PrimaryButton,
+  SecondaryButton,
+} from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import {
-  Alert,
-  ActivityIndicator,
-  Modal,
-  KeyboardAvoidingView,
-  LayoutAnimation,
-  Linking,
-  Platform,
-  RefreshControl,
-  Share,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Modal, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, RefreshControl, Share, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useFocusEffect, useRouter } from "expo-router";
 import Animated, {
@@ -81,8 +71,9 @@ import {
 } from "@/services/driverLocation";
 import type { Coordinate, RideOptions } from "@/type";
 import {
-  Theme,
-} from "@/constants/Theme";
+  useTokens,
+  type DesignTokens,
+} from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { PartnerDashboardLinks } from "@/components/PartnerDashboardLinks";
@@ -131,12 +122,6 @@ import {
   setDriverNavigationMinimized,
 } from "@/store/vonixSlices";
 
-const SLATE = Theme.colors.background;
-const SURFACE = Theme.colors.white;
-const TEXT = Theme.colors.text;
-const BORDER = Theme.colors.border;
-const BLUE = Theme.colors.blue;
-const MUTED = Theme.colors.muted;
 const serviceDetails = {
   taxi: { label: "service.start", artwork: "taxi" as const },
   moped: { label: "service.moped", artwork: "moped" as const },
@@ -297,6 +282,7 @@ function formatWaitDuration(seconds: number): string {
 }
 
 function OfferRadar() {
+  const { tokens, styles } = useDriverTheme();
   const pulseOne = useSharedValue(0);
   const pulseTwo = useSharedValue(0);
   const pulseThree = useSharedValue(0);
@@ -339,7 +325,7 @@ function OfferRadar() {
       <Animated.View style={[styles.radarRing, ringTwoStyle]} />
       <Animated.View style={[styles.radarRing, ringThreeStyle]} />
       <View style={styles.radarCore}>
-        <Ionicons name="navigate" size={22} color="#FFFFFF" />
+        <Ionicons name="navigate" size={22} color={tokens.colors.onPrimary} />
       </View>
     </View>
   );
@@ -347,6 +333,7 @@ function OfferRadar() {
 
 function PickupWaitTimer({ startedAt }: { startedAt: string }) {
   const { t } = useLanguage();
+  const { tokens, styles } = useDriverTheme();
   const [now, setNow] = useState<number | null>(null);
   const startedAtMs = Date.parse(startedAt);
 
@@ -385,7 +372,7 @@ function PickupWaitTimer({ startedAt }: { startedAt: string }) {
       <Ionicons
         name="time-outline"
         size={16}
-        color={freeSecondsRemaining === 0 ? "#2563EB" : BLUE}
+        color={freeSecondsRemaining === 0 ? tokens.colors.blue : tokens.colors.blue}
       />
       <Text style={styles.pickupWaitTimerText}>{label}</Text>
     </View>
@@ -402,6 +389,8 @@ function RidePhaseSlider({
   disabled: boolean;
   onComplete: () => Promise<boolean>;
 }) {
+  const { styles } = useDriverTheme();
+  const tokens = useTokens();
   const translateX = useSharedValue(0);
   const trackWidth = useSharedValue(0);
   const thumbWidth = 54;
@@ -484,7 +473,7 @@ function RidePhaseSlider({
           {label}
         </Text>
         <Animated.View style={[styles.phaseSliderThumb, thumbStyle]}>
-          <Ionicons name="chevron-forward" size={23} color="#FFFFFF" />
+          <Ionicons name="chevron-forward" size={23} color={tokens.colors.onPrimary} />
         </Animated.View>
       </View>
     </GestureDetector>
@@ -505,6 +494,7 @@ function PickupQrScanner({
   onClose: () => void;
   onScan: (payload: string) => Promise<void>;
 }) {
+  const { tokens, styles } = useDriverTheme();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanHandled, setScanHandled] = useState(false);
 
@@ -531,7 +521,7 @@ function PickupQrScanner({
               onPress={onClose}
               style={styles.navigationIconButton}
             >
-              <Ionicons name="close" size={22} color={TEXT} />
+              <Ionicons name="close" size={22} color={tokens.colors.text} />
             </TouchableOpacity>
           </View>
           {permission?.granted ? (
@@ -550,7 +540,7 @@ function PickupQrScanner({
             />
           ) : (
             <View style={styles.pickupScannerPermission}>
-              <Ionicons name="camera-outline" size={35} color={BLUE} />
+              <Ionicons name="camera-outline" size={35} color={tokens.colors.blue} />
               <Text style={styles.pickupScannerSubtitle}>
                 Camera access is needed to verify store pickups.
               </Text>
@@ -563,7 +553,7 @@ function PickupQrScanner({
               </TouchableOpacity>
             </View>
           )}
-          {busy ? <ActivityIndicator color={BLUE} /> : null}
+          {busy ? <ActivityIndicator color={tokens.colors.blue} /> : null}
           {error ? <Text accessibilityRole="alert" style={styles.pickupScannerError}>{error}</Text> : null}
         </View>
       </View>
@@ -577,6 +567,7 @@ function SignIn({
   onSignedIn: () => Promise<void>;
 }) {
   const { t } = useLanguage();
+  const { tokens, styles } = useDriverTheme();
   const insets = useSafeAreaInsets();
   const [phone, setPhone] = useState("+374");
   const [code, setCode] = useState("");
@@ -657,7 +648,7 @@ function SignIn({
       style={styles.signInWrap}
     >
       <View style={styles.brandMark}>
-        <Ionicons name="navigate" size={23} color={TEXT} />
+        <Ionicons name="navigate" size={23} color={tokens.colors.text} />
       </View>
       <Text style={styles.signInTitle}>{t("driver.signIn")}</Text>
       <Text style={styles.signInDescription}>
@@ -679,7 +670,7 @@ function SignIn({
               setError(null);
             }}
             placeholder="driver.e2e@vonix.local"
-            placeholderTextColor={MUTED}
+            placeholderTextColor={tokens.colors.muted}
             style={styles.input}
             value={email}
           />
@@ -695,7 +686,7 @@ function SignIn({
               setError(null);
             }}
             placeholder="Local test password"
-            placeholderTextColor={MUTED}
+            placeholderTextColor={tokens.colors.muted}
             secureTextEntry
             style={styles.input}
             value={password}
@@ -712,7 +703,7 @@ function SignIn({
             editable={!challenge && !busy}
             onChangeText={setPhone}
             placeholder="+374 XXXXXXXXX"
-            placeholderTextColor={MUTED}
+            placeholderTextColor={tokens.colors.muted}
             style={styles.input}
             value={phone}
           />
@@ -734,7 +725,7 @@ function SignIn({
                 maxLength={6}
                 onChangeText={setCode}
                 placeholder="000000"
-                placeholderTextColor={MUTED}
+                placeholderTextColor={tokens.colors.muted}
                 style={styles.input}
                 value={code}
               />
@@ -756,7 +747,7 @@ function SignIn({
         style={[styles.primaryButton, busy && styles.buttonBusy]}
       >
         {busy ? (
-          <ActivityIndicator color="#FFFFFF" />
+          <ActivityIndicator color={tokens.colors.onPrimary} />
         ) : (
           <Text style={styles.primaryButtonText}>
             {__DEV__
@@ -786,7 +777,7 @@ function SignIn({
 }
 
 const SECTOR_BADGE_COLORS: Record<string, string> = {
-  "0094": "#2563EB",
+  "0094": "#0066FF",
   "0095": "#EA580C",
   "0096": "#16A34A",
   "0097": "#7C3AED",
@@ -796,7 +787,7 @@ const SECTOR_BADGE_COLORS: Record<string, string> = {
 };
 
 function sectorBadgeColor(orderNumber: string): string {
-  return SECTOR_BADGE_COLORS[orderNumber.slice(0, 4)] ?? BLUE;
+  return SECTOR_BADGE_COLORS[orderNumber.slice(0, 4)] ?? "#0066FF";
 }
 
 function OfferCard({
@@ -811,6 +802,8 @@ function OfferCard({
   onReject: (offer: DriverOffer) => Promise<boolean>;
 }) {
   const { t } = useLanguage();
+  const { styles } = useDriverTheme();
+  const tokens = useTokens();
   const [secondsLeft, setSecondsLeft] = useState(30);
   const expiryAt = useRef<{ requestId: string; timestamp: number } | null>(null);
   const actionTaken = useRef(false);
@@ -966,6 +959,8 @@ function OfferCard({
 
 function OfferMapPreview({ offer }: { offer: DriverOffer }) {
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const cameraRef = useRef<CameraRef>(null);
   const [mapReady, setMapReady] = useState(false);
   const [route, setRoute] = useState<OSRMRoute | null>(null);
@@ -1064,6 +1059,8 @@ export function DriverDashboardScreen({
 } = {}) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const router = useRouter();
   const dispatch = useDispatch<AppDispatch>();
   const navigationMinimized = useSelector(selectDriverNavigationMinimized);
@@ -1123,6 +1120,12 @@ export function DriverDashboardScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [actionRequestId, setActionRequestId] = useState<string | null>(null);
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
+  const [dialog, setDialog] = useState<{
+    title: string;
+    description: string;
+    confirmLabel?: string;
+    onConfirm?: () => void;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locationRetryVersion, setLocationRetryVersion] = useState(0);
@@ -1137,7 +1140,8 @@ export function DriverDashboardScreen({
   const socketRef = useRef<WebSocket | null>(null);
   const socketReadyRef = useRef(false);
   const driverSocketUpdateVersion = useRef(0);
-  const acceptingOfferIdRef = useRef<string | null>(null);
+  const processingOfferIdRef = useRef<string | null>(null);
+  const availabilityActionInFlightRef = useRef(false);
   const confirmedOfferIdsRef = useRef(new Set<string>());
   const heartbeatTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastPongAtRef = useRef(0);
@@ -1290,7 +1294,7 @@ export function DriverDashboardScreen({
   const trafficSegments = useMemo(() => {
     if (!routeColors || !remainingRoute) return null;
     const colors = remainingRoute.sourceIndexes.map(
-      (index) => routeColors[index] ?? "#2563EB",
+      (index) => routeColors[index] ?? tokens.colors.blue,
     );
     const segments = segmentsFromColors(remainingRoute.coordinates, colors);
     return segments.length > 0 ? segments : null;
@@ -1469,7 +1473,10 @@ export function DriverDashboardScreen({
     try {
       const csv = await exportDriverCashReceiptSummaries();
       if (csv.trim().split(/\r?\n/).length < 2) {
-        Alert.alert("No cash summaries", "There are no completed cash trips to export yet.");
+        setDialog({
+          title: "No cash summaries",
+          description: "There are no completed cash trips to export yet.",
+        });
         return;
       }
       await Share.share({
@@ -1478,16 +1485,14 @@ export function DriverDashboardScreen({
       });
     } catch (cause) {
       console.error("Could not export driver cash receipt summaries.", cause);
-      Alert.alert(
-        "Export unavailable",
-        cause instanceof Error
-          ? cause.message
-          : "Could not export your cash trip summaries.",
-      );
+      setDialog({
+        title: "Export unavailable",
+        description: "Could not export your cash trip summaries. Please try again.",
+      });
     } finally {
       setCashReceiptExporting(false);
     }
-  }, []);
+  }, [setDialog]);
 
   const refreshDashboard = useCallback(async (showLoader = false) => {
     if (dashboardRequestInFlight.current) return;
@@ -1550,14 +1555,12 @@ export function DriverDashboardScreen({
       if (router.canGoBack()) router.back();
       else router.replace("/driver/dashboard");
     } catch (cause) {
-      const message =
-        cause instanceof Error
-          ? cause.message
-          : "Unable to return to the driver dashboard.";
+      console.error("Could not return to the driver dashboard.", cause);
+      const message = "Unable to return to the driver dashboard. Please try again.";
       setError(message);
-      Alert.alert("Dashboard unavailable", message);
+      setDialog({ title: "Dashboard unavailable", description: message });
     }
-  }, [dispatch, router]);
+  }, [dispatch, router, setDialog]);
 
   const openActiveRide = useCallback(() => {
     if (!dashboard?.activeJob) return;
@@ -1871,12 +1874,12 @@ export function DriverDashboardScreen({
             if (event.type === "driver.ready") {
               setOffers(
                 event.offers.filter(
-                  (offer) => offer.requestId !== acceptingOfferIdRef.current,
+                  (offer) => offer.requestId !== processingOfferIdRef.current,
                 ),
               );
               if (event.activeJob !== undefined) {
                 if (
-                  event.activeJob?.requestId === acceptingOfferIdRef.current
+                  event.activeJob?.requestId === processingOfferIdRef.current
                 ) {
                   confirmedOfferIdsRef.current.add(event.activeJob.requestId);
                   activeJobRef.current = event.activeJob;
@@ -1886,7 +1889,7 @@ export function DriverDashboardScreen({
                       : current,
                   );
                 } else if (
-                  activeJobRef.current?.requestId !== acceptingOfferIdRef.current
+                  activeJobRef.current?.requestId !== processingOfferIdRef.current
                 ) {
                   activeJobRef.current = event.activeJob;
                   setDashboard((current) =>
@@ -1898,7 +1901,7 @@ export function DriverDashboardScreen({
               }
               if (event.queuedJob !== undefined) {
                 if (
-                  event.queuedJob?.requestId === acceptingOfferIdRef.current
+                  event.queuedJob?.requestId === processingOfferIdRef.current
                 ) {
                   confirmedOfferIdsRef.current.add(event.queuedJob.requestId);
                   chainedJobRef.current = event.queuedJob;
@@ -1908,7 +1911,7 @@ export function DriverDashboardScreen({
                       : current,
                   );
                 } else if (
-                  chainedJobRef.current?.requestId !== acceptingOfferIdRef.current
+                  chainedJobRef.current?.requestId !== processingOfferIdRef.current
                 ) {
                   chainedJobRef.current = event.queuedJob;
                   setDashboard((current) =>
@@ -1919,7 +1922,7 @@ export function DriverDashboardScreen({
                 }
               }
             } else if (event.type === "offer.created") {
-              if (event.offer.requestId === acceptingOfferIdRef.current) return;
+              if (event.offer.requestId === processingOfferIdRef.current) return;
               playControlChime();
               if (dashboardRef.current?.activeJob) {
                 void speakGuidance("newOrder");
@@ -1936,7 +1939,7 @@ export function DriverDashboardScreen({
                 current.filter((offer) => offer.requestId !== event.requestId)
               );
             } else if (event.type === "job.updated") {
-              if (event.job.requestId === acceptingOfferIdRef.current) {
+              if (event.job.requestId === processingOfferIdRef.current) {
                 confirmedOfferIdsRef.current.add(event.job.requestId);
               }
               if (
@@ -2303,7 +2306,8 @@ export function DriverDashboardScreen({
   ]);
 
   const handleAvailability = async (online: boolean) => {
-    if (!dashboard || availabilityBusy) return;
+    if (!dashboard || availabilityActionInFlightRef.current) return;
+    availabilityActionInFlightRef.current = true;
     setAvailabilityBusy(true);
     setError(null);
     setLocationError(null);
@@ -2349,26 +2353,19 @@ export function DriverDashboardScreen({
     } catch (cause) {
       if (online) {
         console.warn("Driver could not go online because location is unavailable.", cause);
-        setLocationError(
-          cause instanceof Error
-            ? cause.message
-            : driverLocationErrorMessage(cause),
-        );
+        setLocationError(driverLocationErrorMessage(cause));
       } else {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Unable to update your availability."
-        );
+        setError("Unable to update your availability. Please try again.");
       }
     } finally {
+      availabilityActionInFlightRef.current = false;
       setAvailabilityBusy(false);
     }
   };
 
   const handleAccept = async (offer: DriverOffer): Promise<boolean> => {
-    if (acceptingOfferIdRef.current) return false;
-    acceptingOfferIdRef.current = offer.requestId;
+    if (processingOfferIdRef.current) return false;
+    processingOfferIdRef.current = offer.requestId;
     confirmedOfferIdsRef.current.delete(offer.requestId);
     const previousActiveJob = activeJobRef.current;
     const previousQueuedJob = chainedJobRef.current;
@@ -2429,7 +2426,7 @@ export function DriverDashboardScreen({
         });
       }
       return true;
-    } catch (cause) {
+    } catch {
       if (confirmedOfferIdsRef.current.has(offer.requestId)) {
         confirmedOfferIdsRef.current.delete(offer.requestId);
         if (dashboard) {
@@ -2481,18 +2478,18 @@ export function DriverDashboardScreen({
           ? current
           : [offer, ...current],
       );
-      setError(
-        cause instanceof Error ? cause.message : "Unable to accept this job."
-      );
+      setError("Unable to accept this job. Refresh and try again.");
       return false;
     } finally {
-      acceptingOfferIdRef.current = null;
+      processingOfferIdRef.current = null;
       confirmedOfferIdsRef.current.delete(offer.requestId);
       setActionRequestId(null);
     }
   };
 
   const handleReject = async (offer: DriverOffer): Promise<boolean> => {
+    if (processingOfferIdRef.current) return false;
+    processingOfferIdRef.current = offer.requestId;
     setActionRequestId(offer.requestId);
     setError(null);
     try {
@@ -2501,12 +2498,11 @@ export function DriverDashboardScreen({
         current.filter((item) => item.requestId !== offer.requestId)
       );
       return true;
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Unable to reject this job."
-      );
+    } catch {
+      setError("Unable to reject this job. Please try again.");
       return false;
     } finally {
+      processingOfferIdRef.current = null;
       setActionRequestId(null);
     }
   };
@@ -2523,7 +2519,10 @@ export function DriverDashboardScreen({
       }
       await refreshDashboard();
       if (statuses.some((status) => status === "COMPLETED" || status === "DELIVERED")) {
-        Alert.alert(t("driver.completeTrip"), formatAmd(job.fareAmd));
+        setDialog({
+          title: t("driver.completeTrip"),
+          description: formatAmd(job.fareAmd),
+        });
       }
       return true;
     } catch (cause) {
@@ -2640,29 +2639,30 @@ export function DriverDashboardScreen({
       osrmRoute?.durationSeconds ??
       navigationJob.pickupEtaSeconds;
     const cancelNavigationJob = () => {
-      Alert.alert(
-        "Cancel ride",
-        "Are you sure you want to cancel this ride?",
-        [
-          { text: "Keep Ride", style: "cancel" },
-          {
-            text: "Confirm Cancellation",
-            style: "destructive",
-            onPress: () => {
-              void handleNavigationPhase(navigationJob, ["CANCELLED"]);
-            },
-          },
-        ],
-      );
+      setDialog({
+        title: "Cancel ride",
+        description: "Are you sure you want to cancel this ride?",
+        confirmLabel: "Confirm cancellation",
+        onConfirm: () => {
+          setDialog(null);
+          void handleNavigationPhase(navigationJob, ["CANCELLED"]);
+        },
+      });
     };
     const callPassenger = () => {
       if (!passengerPhone) {
-        Alert.alert("Contact unavailable", "No passenger phone number is available for this trip.");
+        setDialog({
+          title: "Contact unavailable",
+          description: "No passenger phone number is available for this trip.",
+        });
         return;
       }
       void Linking.openURL(`tel:${passengerPhone}`).catch((cause: unknown) => {
         console.error("Could not open the passenger call action.", cause);
-        Alert.alert("Unable to call", "Your device could not start a call.");
+        setDialog({
+          title: "Unable to call",
+          description: "Your device could not start a call.",
+        });
       });
     };
     const maneuver = navigationProgress?.nextManeuver;
@@ -2729,14 +2729,14 @@ export function DriverDashboardScreen({
               onPress={() => void returnToDashboard()}
               style={styles.navigationBackButton}
             >
-              <Ionicons name="arrow-back" size={21} color={TEXT} />
+              <Ionicons name="arrow-back" size={21} color={tokens.colors.text} />
             </TouchableOpacity>
             <View style={styles.navigationManeuver}>
                 <View style={styles.navigationManeuverIcon}>
                 <Ionicons
                   name={maneuverIcon(maneuver?.modifier, maneuver?.type)}
                   size={28}
-                  color={BLUE}
+                  color={tokens.colors.blue}
                 />
               </View>
               <View style={styles.navigationManeuverCopy}>
@@ -2782,7 +2782,7 @@ export function DriverDashboardScreen({
                 <Ionicons
                   name={navigationMapDark ? "sunny-outline" : "moon-outline"}
                   size={20}
-                  color={TEXT}
+                  color={tokens.colors.text}
                 />
               </TouchableOpacity>
             </View>
@@ -2794,7 +2794,7 @@ export function DriverDashboardScreen({
             onPress={recenterDriverMap}
             style={styles.navigationRecenter}
           >
-            <Ionicons name="locate-outline" size={21} color={TEXT} />
+            <Ionicons name="locate-outline" size={21} color={tokens.colors.text} />
           </TouchableOpacity>
 
           <View style={styles.navigationBottomCard}>
@@ -2850,7 +2850,7 @@ export function DriverDashboardScreen({
                 <Ionicons
                   name={tripDetailsExpanded ? "chevron-down" : "chevron-up"}
                   size={18}
-                  color={MUTED}
+                  color={tokens.colors.muted}
                 />
               </View>
             </TouchableOpacity>
@@ -2892,12 +2892,12 @@ export function DriverDashboardScreen({
                     onPress={callPassenger}
                     style={styles.passengerContact}
                   >
-                    <Ionicons name="call-outline" size={18} color={TEXT} />
+                    <Ionicons name="call-outline" size={18} color={tokens.colors.text} />
                     <Text style={styles.passengerContactLabel}>
                       {passengerPhone ? "Call passenger" : "Passenger contact unavailable"}
                     </Text>
                     {passengerPhone ? (
-                      <Ionicons name="chevron-forward" size={16} color={MUTED} />
+                      <Ionicons name="chevron-forward" size={16} color={tokens.colors.muted} />
                     ) : null}
                   </TouchableOpacity>
                 ) : null}
@@ -2908,7 +2908,7 @@ export function DriverDashboardScreen({
                     onPress={cancelNavigationJob}
                     style={styles.cancelTripButton}
                   >
-                    <Ionicons name="close-circle-outline" size={18} color={TEXT} />
+                    <Ionicons name="close-circle-outline" size={18} color={tokens.colors.text} />
                     <Text style={styles.cancelTripLabel}>Cancel ride</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -2932,7 +2932,7 @@ export function DriverDashboardScreen({
                 onPress={() => setPickupScannerOrderId(navigationJob.requestId)}
                 style={styles.scanPickupButton}
               >
-                <Ionicons name="qr-code-outline" size={20} color="#FFFFFF" />
+                <Ionicons name="qr-code-outline" size={20} color={tokens.colors.onPrimary} />
                 <Text style={styles.scanPickupText}>
                   {actionRequestId === navigationJob.requestId
                     ? "Verifying store code…"
@@ -2948,7 +2948,7 @@ export function DriverDashboardScreen({
               />
             ) : orderStatus === "PREPARING" ? (
               <View style={styles.navigationCompleted}>
-                <Ionicons name="time-outline" size={20} color={BLUE} />
+                <Ionicons name="time-outline" size={20} color={tokens.colors.blue} />
                 <Text style={styles.navigationWaitingText}>
                   {t("driver.waitingForPickup")}
                 </Text>
@@ -2985,7 +2985,7 @@ export function DriverDashboardScreen({
         <StatusBar hidden />
         <View style={styles.navigationLoading}>
           {loading ? (
-            <ActivityIndicator color={Theme.colors.blue} size="large" />
+            <ActivityIndicator color={tokens.colors.blue} size="large" />
           ) : (
             <>
               <Text accessibilityRole="alert" style={styles.navigationError}>
@@ -3022,14 +3022,14 @@ export function DriverDashboardScreen({
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void refreshDashboard(true)}
-            tintColor={BLUE}
+            tintColor={tokens.colors.blue}
           />
         }
         showsVerticalScrollIndicator={false}
       >
         {loading ? (
           <View style={styles.loadingPanel}>
-            <ActivityIndicator color={BLUE} size="large" />
+            <ActivityIndicator color={tokens.colors.blue} size="large" />
             <Text style={styles.loadingText}>{t("driver.loading")}</Text>
           </View>
         ) : dashboard ? (
@@ -3048,6 +3048,7 @@ export function DriverDashboardScreen({
               />
               <View style={styles.availabilityText}>
                 <Text
+                  accessibilityLiveRegion="polite"
                   style={[
                     styles.availabilityTitle,
                     dashboard.driver.online && styles.availabilityTitleActive,
@@ -3067,14 +3068,23 @@ export function DriverDashboardScreen({
                 </Text>
               </View>
               <Switch
+                accessibilityHint={
+                  dashboard.driver.online
+                    ? t("driver.available")
+                    : t("driver.goOnline")
+                }
                 accessibilityLabel={t("driver.availability")}
+                accessibilityState={{
+                  checked: dashboard.driver.online,
+                  disabled: availabilityBusy,
+                }}
                 disabled={availabilityBusy}
                 onValueChange={(value) => {
                   selectionHaptic();
                   void handleAvailability(value);
                 }}
-                thumbColor={Theme.colors.white}
-                trackColor={{ false: BORDER, true: Theme.colors.success }}
+                thumbColor={tokens.colors.white}
+                trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
                 value={dashboard.driver.online}
               />
             </View>
@@ -3102,10 +3112,57 @@ export function DriverDashboardScreen({
               </View>
             ) : null}
 
+            <View style={styles.earningsCard}>
+              <View style={styles.earningsHeader}>
+                <View>
+                  <Text style={styles.cardEyebrow}>{t("driver.earnings")}</Text>
+                  <Text style={styles.earningsAmount}>
+                    {formatAmd(dashboard.earningsTodayAmd)}
+                  </Text>
+                </View>
+                <View style={styles.earningsIcon}>
+                  <Ionicons name="wallet-outline" size={22} color={tokens.colors.blue} />
+                </View>
+              </View>
+              <View style={styles.earningsDivider} />
+              <View style={styles.earningsStats}>
+                <View style={styles.earningsStat}>
+                  <Text style={styles.earningsStatValue}>
+                    {visibleOffers.length}
+                  </Text>
+                  <Text style={styles.earningsStatLabel}>Pending requests</Text>
+                </View>
+                <View style={styles.earningsStat}>
+                  <Text style={styles.earningsStatValue}>
+                    {dashboard.completedTripsToday}
+                  </Text>
+                  <Text style={styles.earningsStatLabel}>Completed today</Text>
+                </View>
+              </View>
+              <View style={styles.earningsDivider} />
+              <View style={styles.earningsFooter}>
+                <View style={styles.connectionLabel}>
+                  <View
+                    style={[
+                      styles.connectionDot,
+                      connection === "connected" && styles.connectionDotActive,
+                    ]}
+                  />
+                  <Text style={styles.connectionText}>
+                    {connection === "connected"
+                      ? t("driver.connected")
+                      : connection === "connecting"
+                        ? t("driver.connecting")
+                        : t("driver.disconnected")}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
             <View style={styles.zoneCard}>
               <View style={styles.zoneHeader}>
                 <View style={styles.zoneIcon}>
-                  <Ionicons name="location" size={18} color={BLUE} />
+                  <Ionicons name="location" size={18} color={tokens.colors.blue} />
                 </View>
                 <View style={styles.zoneCopy}>
                   <Text style={styles.zoneName}>
@@ -3119,7 +3176,7 @@ export function DriverDashboardScreen({
                 </View>
                 {zoneStatus && zoneStatus.surgeMultiplier > 1 ? (
                   <View style={styles.surgeBadge}>
-                    <Ionicons name="flash" size={12} color="#FFFFFF" />
+                    <Ionicons name="flash" size={12} color={tokens.colors.onPrimary} />
                     <Text style={styles.surgeBadgeText}>
                       {zoneStatus.surgeMultiplier.toFixed(1)}×
                     </Text>
@@ -3133,7 +3190,7 @@ export function DriverDashboardScreen({
                       <Text style={styles.zoneMetricValue}>
                         ≈{zoneStatus.unassignedOrders}
                       </Text>
-                      <Text style={styles.zoneMetricLabel}>ahead in queue</Text>
+                      <Text style={styles.zoneMetricLabel}>Unassigned orders</Text>
                     </View>
                     <View style={styles.zoneMetric}>
                       <Text style={styles.zoneMetricValue}>
@@ -3200,7 +3257,7 @@ export function DriverDashboardScreen({
                       <Ionicons
                         name={icon}
                         size={18}
-                        color={active ? BLUE : "#64748B"}
+                        color={active ? tokens.colors.blue : "#64748B"}
                       />
                       <Text style={[styles.modeLabel, active && styles.modeLabelActive]}>
                         {label}
@@ -3234,7 +3291,7 @@ export function DriverDashboardScreen({
                       <Ionicons
                         name={icon}
                         size={14}
-                        color={enabled ? BLUE : "#64748B"}
+                        color={enabled ? tokens.colors.blue : "#64748B"}
                       />
                       <Text style={[styles.addonLabel, enabled && styles.addonLabelActive]}>
                         {label}
@@ -3245,87 +3302,10 @@ export function DriverDashboardScreen({
               </View>
             </View>
 
-            <View style={styles.telemetryStrip}>
-              <View style={styles.telemetryItem}>
-                <Text style={styles.telemetryValue}>
-                  {zoneStatus?.priorityScore ?? "—"}
-                </Text>
-                <Text style={styles.telemetryLabel}>Priority</Text>
-              </View>
-              <View style={styles.telemetryItem}>
-                <Text style={styles.telemetryValue}>
-                  {dashboard.completedTripsToday}
-                </Text>
-                <Text style={styles.telemetryLabel}>Orders today</Text>
-              </View>
-              <View style={styles.telemetryItem}>
-                <Text style={styles.telemetryValue}>
-                  {formatAmd(dashboard.earningsTodayAmd)}
-                </Text>
-                <Text style={styles.telemetryLabel}>Earnings</Text>
-              </View>
-            </View>
-            <View style={styles.goalRow}>
-              <View style={styles.goalTrack}>
-                <View
-                  style={[
-                    styles.goalFill,
-                    {
-                      width: `${Math.min(100, (dashboard.completedTripsToday / 10) * 100)}%`,
-                    },
-                  ]}
-                />
-              </View>
-              <Text style={styles.goalText}>
-                {Math.min(dashboard.completedTripsToday, 10)}/10 daily goal
-              </Text>
-            </View>
-
-            <View style={styles.earningsCard}>
-              <View style={styles.earningsHeader}>
-                <View>
-                  <Text style={styles.cardEyebrow}>{t("driver.earnings")}</Text>
-                  <Text style={styles.earningsAmount}>
-                    {formatAmd(dashboard.earningsTodayAmd)}
-                  </Text>
-                </View>
-                <View style={styles.earningsIcon}>
-                  <Ionicons name="wallet-outline" size={22} color={BLUE} />
-                </View>
-              </View>
-              <View style={styles.earningsDivider} />
-              <View style={styles.earningsFooter}>
-                <View style={styles.connectionLabel}>
-                  <View
-                    style={[
-                      styles.connectionDot,
-                      connection === "connected" && styles.connectionDotActive,
-                    ]}
-                  />
-                  <Text style={styles.connectionText}>
-                    {connection === "connected"
-                      ? t("driver.connected")
-                      : connection === "connecting"
-                        ? t("driver.connecting")
-                        : visibleOffers.length > 0
-                          ? `${visibleOffers.length} pending ${
-                              visibleOffers.length === 1 ? "request" : "requests"
-                            }`
-                          : t("driver.disconnected")}
-                  </Text>
-                </View>
-                <Text style={styles.tripsCount}>
-                  {dashboard.completedTripsToday}{" "}
-                  {dashboard.completedTripsToday === 1
-                    ? t("driver.trip")
-                    : t("driver.trips")}
-                </Text>
-              </View>
-            </View>
             <View style={styles.driverWalletCard}>
               <View style={styles.walletHeading}>
                 <View style={styles.walletIcon}>
-                  <Ionicons name="wallet-outline" size={19} color={BLUE} />
+                  <Ionicons name="wallet-outline" size={19} color={tokens.colors.blue} />
                 </View>
                 <View style={styles.walletHeadingCopy}>
                   <Text style={styles.walletTitle}>Driver wallet</Text>
@@ -3339,8 +3319,8 @@ export function DriverDashboardScreen({
                   style={styles.walletRefreshButton}
                 >
                   {walletRefreshing
-                    ? <ActivityIndicator size="small" color={BLUE} />
-                    : <Ionicons name="refresh-outline" size={18} color={BLUE} />}
+                    ? <ActivityIndicator size="small" color={tokens.colors.blue} />
+                    : <Ionicons name="refresh-outline" size={18} color={tokens.colors.blue} />}
                 </TouchableOpacity>
               </View>
               {driverWallet ? (
@@ -3375,7 +3355,7 @@ export function DriverDashboardScreen({
                   </View>
                   {driverWallet.dispatchStatus === "BLOCKED_PENDING_CASH_SETTLEMENT" ? (
                     <View style={styles.cashDebtWarning}>
-                      <Ionicons name="alert-circle-outline" size={18} color={Theme.colors.danger} />
+                      <Ionicons name="alert-circle-outline" size={18} color={tokens.colors.danger} />
                       <Text style={styles.cashDebtWarningText}>
                         Dispatch is paused at the cash-debt limit. New orders resume automatically after provider-confirmed settlement.
                       </Text>
@@ -3404,8 +3384,8 @@ export function DriverDashboardScreen({
                     style={styles.walletExportButton}
                   >
                     {cashReceiptExporting
-                      ? <ActivityIndicator size="small" color={BLUE} />
-                      : <Ionicons name="share-outline" size={16} color={BLUE} />}
+                      ? <ActivityIndicator size="small" color={tokens.colors.blue} />
+                      : <Ionicons name="share-outline" size={16} color={tokens.colors.blue} />}
                     <Text style={styles.walletExportText}>
                       {cashReceiptExporting ? "Preparing export…" : "Export cash summaries"}
                     </Text>
@@ -3431,23 +3411,6 @@ export function DriverDashboardScreen({
             <PartnerDashboardLinks
               role={partnerRole === "cargo_driver" ? "cargo" : "driver"}
             />
-            {partnerRole === "cargo_driver" ? (
-              <View style={styles.cargoCapacityCard}>
-                <View style={styles.cargoCapacityHeading}>
-                  <Ionicons name="cube-outline" size={18} color={BLUE} />
-                  <Text style={styles.sectionTitle}>Cargo capacity guide</Text>
-                </View>
-                <View style={styles.cargoCapacityRows}>
-                  <Text style={styles.cargoCapacityText}>Small van · up to 500 kg</Text>
-                  <Text style={styles.cargoCapacityText}>Medium truck · up to 1.5 tons</Text>
-                  <Text style={styles.cargoCapacityText}>XL · furniture and large loads</Text>
-                </View>
-                <Text style={styles.cargoCapacityNote}>
-                  Booking-class limits; your specific vehicle payload is not
-                  provided by the partner profile.
-                </Text>
-              </View>
-            ) : null}
 
             {error || locationError ? (
               <View style={styles.errorBanner}>
@@ -3492,11 +3455,11 @@ export function DriverDashboardScreen({
                   onPress={openActiveRide}
                   style={styles.openNavigationButton}
                 >
-                  <Ionicons name="navigate" size={17} color={BLUE} />
+                  <Ionicons name="navigate" size={17} color={tokens.colors.blue} />
                   <Text style={styles.openNavigationLabel}>
                     {t("driver.activeDispatch")}
                   </Text>
-                  <Ionicons name="arrow-forward" size={16} color={BLUE} />
+                  <Ionicons name="arrow-forward" size={16} color={tokens.colors.blue} />
                 </TouchableOpacity>
                 <View style={styles.mapCard}>
                   <VonixMap
@@ -3573,7 +3536,7 @@ export function DriverDashboardScreen({
                             {String.fromCharCode(65 + index)} · {option.label}
                           </Text>
                           {index === selectedRouteIndex ? (
-                            <Ionicons name="checkmark" size={13} color="#FFFFFF" />
+                            <Ionicons name="checkmark" size={13} color={tokens.colors.onPrimary} />
                           ) : null}
                         </TouchableOpacity>
                       ))}
@@ -3586,7 +3549,7 @@ export function DriverDashboardScreen({
                         navigationProgress?.nextManeuver?.type,
                       )}
                       size={22}
-                      color={Theme.colors.blue}
+                      color={tokens.colors.blue}
                     />
                     <View style={styles.maneuverCopy}>
                       <Text numberOfLines={2} style={styles.maneuverTitle}>
@@ -3609,7 +3572,7 @@ export function DriverDashboardScreen({
                       onPress={testManeuverVoice}
                       style={styles.maneuverVoiceButton}
                     >
-                      <Ionicons name="volume-high" size={17} color="#FFFFFF" />
+                      <Ionicons name="volume-high" size={17} color={tokens.colors.onPrimary} />
                     </TouchableOpacity>
                   </View>
                   <TouchableOpacity
@@ -3618,18 +3581,18 @@ export function DriverDashboardScreen({
                     onPress={recenterDriverMap}
                     style={styles.mapRecenterButton}
                   >
-                    <Ionicons name="locate-outline" size={20} color={TEXT} />
+                    <Ionicons name="locate-outline" size={20} color={tokens.colors.text} />
                   </TouchableOpacity>
                   <View style={styles.routeSummary}>
                     <View style={styles.routeStop}>
-                      <Ionicons name="radio-button-on" size={15} color={BLUE} />
+                      <Ionicons name="radio-button-on" size={15} color={tokens.colors.blue} />
                       <Text numberOfLines={1} style={styles.routeStopText}>
                         {dashboard.activeJob.pickup.label}
                       </Text>
                     </View>
                     {(dashboard.activeJob.stops ?? []).map((stop, index) => (
                       <View key={`summary-stop-${index}`} style={styles.routeStop}>
-                        <Ionicons name="ellipse-outline" size={15} color={Theme.colors.amber} />
+                        <Ionicons name="ellipse-outline" size={15} color={tokens.colors.blue} />
                         <Text numberOfLines={1} style={styles.routeStopText}>
                           {t("booking.stop")} {index + 1}: {stop.label}
                         </Text>
@@ -3699,7 +3662,7 @@ export function DriverDashboardScreen({
                             onPress={() => setPickupScannerOrderId(dashboard.activeJob!.requestId)}
                             style={styles.scanPickupButton}
                           >
-                            <Ionicons name="qr-code-outline" size={20} color="#FFFFFF" />
+                            <Ionicons name="qr-code-outline" size={20} color={tokens.colors.onPrimary} />
                             <Text style={styles.scanPickupText}>Scan Store Pickup QR</Text>
                           </TouchableOpacity>
                         );
@@ -3747,7 +3710,7 @@ export function DriverDashboardScreen({
                   <View style={styles.emptyCard}>
                     {visibleOffers.length ? (
                       <View style={styles.emptyIcon}>
-                        <Ionicons name="notifications-outline" size={24} color={BLUE} />
+                        <Ionicons name="notifications-outline" size={24} color={tokens.colors.blue} />
                       </View>
                     ) : (
                       <OfferRadar />
@@ -3838,7 +3801,7 @@ export function DriverDashboardScreen({
           ]}
         >
           <View style={styles.activeJobBannerIcon}>
-            <Ionicons name="navigate" size={17} color="#FFFFFF" />
+            <Ionicons name="navigate" size={17} color={tokens.colors.onPrimary} />
           </View>
           <View style={styles.activeJobBannerCopy}>
             <Text style={styles.activeJobBannerTitle}>
@@ -3853,7 +3816,7 @@ export function DriverDashboardScreen({
           <Text style={styles.activeJobReturnLabel}>
             {t("driver.returnToActiveRide")}
           </Text>
-          <Ionicons name="chevron-forward" size={18} color={BLUE} />
+          <Ionicons name="chevron-forward" size={18} color={tokens.colors.blue} />
         </TouchableOpacity>
       ) : null}
       <Modal
@@ -3875,7 +3838,7 @@ export function DriverDashboardScreen({
           <View style={styles.requestModalCard}>
             <View style={styles.requestModalHeader}>
               <View style={styles.requestModalIcon}>
-                <Ionicons name="navigate" size={18} color={Theme.colors.blue} />
+                <Ionicons name="navigate" size={18} color={tokens.colors.blue} />
               </View>
               <View style={styles.requestModalCopy}>
                 <Text style={styles.requestModalTitle}>New live request</Text>
@@ -3901,6 +3864,31 @@ export function DriverDashboardScreen({
           </View>
         </View>
       </Modal>
+      <Dialog
+        visible={dialog !== null}
+        title={dialog?.title ?? ""}
+        description={dialog?.description}
+        onClose={() => setDialog(null)}
+      >
+        <View style={{ flexDirection: "row", gap: tokens.spacing.sm, marginTop: tokens.spacing.md }}>
+          {dialog?.onConfirm ? (
+            <>
+              <SecondaryButton
+                label="Keep ride"
+                onPress={() => setDialog(null)}
+                style={{ flex: 1 }}
+              />
+              <DangerButton
+                label={dialog.confirmLabel ?? "Confirm"}
+                onPress={dialog.onConfirm}
+                style={{ flex: 1 }}
+              />
+            </>
+          ) : (
+            <PrimaryButton label="Okay" onPress={() => setDialog(null)} />
+          )}
+        </View>
+      </Dialog>
       <PickupQrScanner
         key={pickupScannerOrderId ?? "closed"}
         visible={pickupScannerOrderId !== null}
@@ -3917,10 +3905,16 @@ export function DriverDashboardScreen({
   );
 }
 
-const styles = StyleSheet.create({
+function useDriverTheme() {
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  return { tokens, styles: createStyles(tokens) };
+}
+
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: SLATE,
+    backgroundColor: tokens.colors.background,
   },
   pickupScannerBackdrop: {
     flex: 1,
@@ -3939,10 +3933,10 @@ const styles = StyleSheet.create({
     gap: 12,
     padding: 14,
     borderRadius: 24,
-    backgroundColor: SURFACE,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
     borderColor: "rgba(59,130,246,0.28)",
-    ...Theme.card,
+    ...tokens.shadows.floating,
   },
   requestModalHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
   requestModalIcon: {
@@ -3951,20 +3945,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   requestModalCopy: { flex: 1, gap: 2 },
-  requestModalTitle: { color: TEXT, fontSize: 16, fontWeight: "900" },
-  requestModalSubtitle: { color: MUTED, fontSize: 11 },
+  requestModalTitle: { color: tokens.colors.text, fontSize: 16, fontWeight: "700" },
+  requestModalSubtitle: { color: tokens.colors.muted, fontSize: 11 },
   requestModalContent: { paddingBottom: 4 },
   pickupScannerCard: {
     gap: 14,
     padding: 16,
     borderRadius: 24,
-    backgroundColor: SURFACE,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
     borderColor: "rgba(59,130,246,0.28)",
-    ...Theme.card,
+    ...tokens.shadows.floating,
   },
   pickupScannerHeader: {
     flexDirection: "row",
@@ -3972,9 +3966,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   pickupScannerCopy: { flex: 1, gap: 4 },
-  pickupScannerTitle: { color: TEXT, fontSize: 18, fontWeight: "900" },
+  pickupScannerTitle: { color: tokens.colors.text, fontSize: 18, fontWeight: "700" },
   pickupScannerSubtitle: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 12,
     lineHeight: 17,
     textAlign: "center",
@@ -3992,10 +3986,10 @@ const styles = StyleSheet.create({
     gap: 14,
     padding: 22,
     borderRadius: 19,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
   pickupScannerError: {
-    color: Theme.colors.danger,
+    color: tokens.colors.danger,
     fontSize: 12,
     lineHeight: 17,
     textAlign: "center",
@@ -4008,12 +4002,12 @@ const styles = StyleSheet.create({
     gap: 9,
     paddingHorizontal: 16,
     borderRadius: 15,
-    backgroundColor: BLUE,
+    backgroundColor: tokens.colors.blue,
   },
-  scanPickupText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
+  scanPickupText: { color: tokens.colors.onPrimary, fontSize: 13, fontWeight: "700" },
   dispatchScreen: {
     flex: 1,
-    backgroundColor: Theme.colors.background,
+    backgroundColor: tokens.colors.background,
   },
   fullscreenNavigation: {
     flex: 1,
@@ -4022,7 +4016,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    backgroundColor: Theme.colors.background,
+    backgroundColor: tokens.colors.background,
   },
   navigationLoading: {
     flex: 1,
@@ -4050,9 +4044,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   navigationManeuver: {
     position: "relative",
@@ -4065,10 +4059,10 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
-    backgroundColor: SURFACE,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
     overflow: "hidden",
-    ...Theme.card,
+    ...tokens.shadows.floating,
   },
   navigationManeuverIcon: {
     width: 44,
@@ -4076,26 +4070,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   navigationManeuverCopy: {
     flex: 1,
     gap: 4,
   },
   navigationManeuverDistance: {
-    color: BLUE,
+    color: tokens.colors.blue,
     fontSize: 18,
-    fontWeight: "900",
+    fontWeight: "700",
     lineHeight: 21,
   },
   navigationInstruction: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 14,
-    fontWeight: "900",
+    fontWeight: "700",
     lineHeight: 19,
   },
   navigationStreet: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 11,
     fontWeight: "600",
   },
@@ -4110,19 +4104,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
-    backgroundColor: SURFACE,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   speedValue: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 19,
-    fontWeight: "900",
+    fontWeight: "700",
     lineHeight: 21,
   },
   speedUnit: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 9,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   navigationIconButton: {
     width: 44,
@@ -4131,9 +4125,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 15,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   activeJobBanner: {
     minHeight: 60,
@@ -4147,9 +4141,9 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   activeJobQuickReturn: {
     position: "absolute",
@@ -4167,12 +4161,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: BLUE,
+    backgroundColor: tokens.colors.blue,
   },
   activeJobBannerCopy: { flex: 1, gap: 3 },
-  activeJobBannerTitle: { color: TEXT, fontSize: 12, fontWeight: "800" },
-  activeJobBannerSubtitle: { color: MUTED, fontSize: 10, fontWeight: "600" },
-  activeJobReturnLabel: { color: BLUE, fontSize: 10, fontWeight: "900" },
+  activeJobBannerTitle: { color: tokens.colors.text, fontSize: 12, fontWeight: "700" },
+  activeJobBannerSubtitle: { color: tokens.colors.muted, fontSize: 10, fontWeight: "600" },
+  activeJobReturnLabel: { color: tokens.colors.blue, fontSize: 10, fontWeight: "700" },
   navigationRecenter: {
     position: "absolute",
     right: 1,
@@ -4183,9 +4177,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 17,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   navigationBottomCard: {
     position: "relative",
@@ -4193,10 +4187,10 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
-    backgroundColor: SURFACE,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
     overflow: "hidden",
-    ...Theme.card,
+    ...tokens.shadows.floating,
   },
   tripSummaryToggle: {
     position: "relative",
@@ -4215,7 +4209,7 @@ const styles = StyleSheet.create({
   tripDetailsScroll: {
     maxHeight: 230,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Theme.colors.border,
+    borderTopColor: tokens.colors.border,
   },
   navigationTripDetails: {
     gap: 10,
@@ -4231,7 +4225,7 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: BLUE,
+    backgroundColor: tokens.colors.blue,
   },
   tripDropoffDot: {
     width: 10,
@@ -4244,12 +4238,12 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   tripAddressLabel: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 10,
     fontWeight: "600",
   },
   tripAddress: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 12,
     lineHeight: 17,
     fontWeight: "600",
@@ -4259,11 +4253,11 @@ const styles = StyleSheet.create({
     marginLeft: 4,
     borderLeftWidth: 1,
     borderStyle: "dashed",
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   tripDetailsDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: Theme.colors.border,
+    backgroundColor: tokens.colors.border,
     marginVertical: 1,
   },
   tripDetailMetric: {
@@ -4273,14 +4267,14 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   tripDetailValue: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 12,
     fontWeight: "700",
   },
   tripFareValue: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 14,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   passengerContact: {
     minHeight: 44,
@@ -4289,11 +4283,11 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 12,
     borderRadius: 12,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
   passengerContactLabel: {
     flex: 1,
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 12,
     fontWeight: "700",
   },
@@ -4304,10 +4298,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
     borderRadius: 12,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
   cancelTripLabel: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 12,
     fontWeight: "700",
   },
@@ -4323,21 +4317,21 @@ const styles = StyleSheet.create({
     gap: 9,
     paddingHorizontal: 12,
     borderRadius: 12,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   pickupWaitTimerCharged: {
-    backgroundColor: Theme.colors.amberSoft,
+    backgroundColor: tokens.colors.blueTint,
   },
   pickupWaitTimerText: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   navigationDestination: {
     flex: 1,
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 13,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   navigationMetrics: {
     flexDirection: "row",
@@ -4349,20 +4343,20 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   navigationMetricPrimary: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   navigationMetric: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 11,
     fontWeight: "700",
   },
   navigationFare: {
     marginLeft: "auto",
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 14,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   navigationError: {
     color: "#B91C1C",
@@ -4376,33 +4370,33 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
     borderRadius: 15,
-    backgroundColor: Theme.colors.successSoft,
+    backgroundColor: tokens.colors.successSoft,
   },
   navigationCompletedText: {
     color: "#15803D",
     fontSize: 13,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   navigationWaitingText: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 13,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   phaseSlider: {
     height: 58,
     justifyContent: "center",
     overflow: "hidden",
     borderRadius: 17,
-    backgroundColor: BLUE,
+    backgroundColor: tokens.colors.blue,
   },
   phaseSliderDisabled: {
     opacity: 0.55,
   },
   phaseSliderLabel: {
     paddingHorizontal: 60,
-    color: "#FFFFFF",
+    color: tokens.colors.onPrimary,
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "700",
     textAlign: "center",
   },
   phaseSliderThumb: {
@@ -4414,7 +4408,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
-    backgroundColor: Theme.colors.background,
+    backgroundColor: tokens.colors.background,
   },
   openNavigationButton: {
     minHeight: 42,
@@ -4424,13 +4418,13 @@ const styles = StyleSheet.create({
     gap: 8,
     borderRadius: 13,
     borderWidth: 1,
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.blueSoft,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blueSoft,
   },
   openNavigationLabel: {
-    color: BLUE,
+    color: tokens.colors.blue,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   dispatchHeader: {
     minHeight: 64,
@@ -4438,7 +4432,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 11,
     paddingHorizontal: 14,
-    backgroundColor: Theme.colors.background,
+    backgroundColor: tokens.colors.background,
   },
   dispatchBack: {
     width: 40,
@@ -4446,17 +4440,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: tokens.colors.white,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   dispatchHeaderCopy: { flex: 1, gap: 3 },
   maneuverCopy: { flex: 1, gap: 3 },
-  maneuverDetail: { color: Theme.colors.muted, fontSize: 10, lineHeight: 14 },
+  maneuverDetail: { color: tokens.colors.muted, fontSize: 10, lineHeight: 14 },
   navigationEta: {
-    color: Theme.colors.blue,
+    color: tokens.colors.blue,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "700",
     paddingTop: 3,
   },
   mapRecenterButton: {
@@ -4469,9 +4463,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 15,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   dispatchRideNotes: {
     position: "absolute",
@@ -4481,11 +4475,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 12,
-    backgroundColor: SURFACE,
+    backgroundColor: tokens.colors.surface,
   },
   dispatchRecenterButton: { top: undefined, bottom: 84 },
   rideNotesText: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 11,
     fontWeight: "700",
     lineHeight: 15,
@@ -4495,7 +4489,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     marginHorizontal: 12,
     borderRadius: 20,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
   routeOptionsCard: {
     flexDirection: "row",
@@ -4515,11 +4509,11 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(10,10,10,0.55)",
   },
   routeOptionChipActive: {
-    backgroundColor: Theme.colors.blue,
-    borderColor: Theme.colors.blue,
+    backgroundColor: tokens.colors.blue,
+    borderColor: tokens.colors.blue,
   },
-  routeOptionText: { color: "#E2E8F0", fontSize: 11, fontWeight: "800" },
-  routeOptionTextActive: { color: "#FFFFFF" },
+  routeOptionText: { color: "#E2E8F0", fontSize: 11, fontWeight: "700" },
+  routeOptionTextActive: { color: tokens.colors.onPrimary },
   maneuverVoiceButton: {
     width: 34,
     height: 34,
@@ -4539,7 +4533,7 @@ const styles = StyleSheet.create({
     gap: 11,
     padding: 12,
     borderRadius: 15,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: tokens.colors.white,
   },
   trafficBadge: {
     position: "absolute",
@@ -4551,10 +4545,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 6,
     borderRadius: 12,
-    backgroundColor: Theme.colors.dangerSoft,
+    backgroundColor: tokens.colors.dangerSoft,
   },
-  trafficBadgeText: { color: Theme.colors.danger, fontSize: 10, fontWeight: "800" },
-  maneuverTitle: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
+  trafficBadgeText: { color: tokens.colors.danger, fontSize: 10, fontWeight: "700" },
+  maneuverTitle: { color: tokens.colors.text, fontSize: 12, fontWeight: "700" },
   dispatchOfferPane: {
     flex: 1,
     justifyContent: "center",
@@ -4571,26 +4565,26 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     borderRadius: 18,
     borderWidth: 3,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   timerSweep: {
     ...StyleSheet.absoluteFill,
     borderRadius: 18,
     borderWidth: 3,
-    borderColor: Theme.colors.blue,
+    borderColor: tokens.colors.blue,
     borderBottomColor: "transparent",
     borderLeftColor: "transparent",
   },
-  timerValue: { color: Theme.colors.text, fontSize: 11, fontWeight: "900" },
+  timerValue: { color: tokens.colors.text, fontSize: 11, fontWeight: "700" },
   queuedJobText: {
-    color: Theme.colors.muted,
+    color: tokens.colors.muted,
     fontSize: 10,
     fontWeight: "700",
     paddingHorizontal: 5,
   },
   timerLabel: {
     alignSelf: "center",
-    color: Theme.colors.muted,
+    color: tokens.colors.muted,
     fontSize: 9,
     fontWeight: "700",
     marginRight: "auto",
@@ -4599,19 +4593,19 @@ const styles = StyleSheet.create({
     minHeight: 84,
     paddingHorizontal: 20,
     paddingVertical: 15,
-    backgroundColor: SLATE,
+    backgroundColor: tokens.colors.background,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
   brand: {
-    color: Theme.colors.blue,
+    color: tokens.colors.blue,
     fontSize: 11,
-    fontWeight: "800",
+    fontWeight: "700",
     letterSpacing: 1.5,
   },
   greeting: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 21,
     fontWeight: "700",
     marginTop: 3,
@@ -4622,12 +4616,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
   scrollContent: {
     padding: 16,
     paddingBottom: 32,
-    gap: 14,
+    gap: 12,
   },
   scrollContentWithActiveJob: {
     paddingBottom: 112,
@@ -4640,94 +4634,61 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   loadingText: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 14,
   },
   availabilityCard: {
-    minHeight: 78,
-    paddingHorizontal: 15,
-    paddingVertical: 12,
+    minHeight: 80,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: SURFACE,
-    borderRadius: 28,
+    backgroundColor: tokens.colors.surface,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: BORDER,
-    gap: 12,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    elevation: 2,
+    borderColor: tokens.colors.border,
+    gap: 14,
   },
   availabilityCardActive: {
-    backgroundColor: "#064E3B",
-    borderColor: "#10B981",
-    shadowColor: "#10B981",
-    shadowOffset: { width: 0, height: 7 },
-    shadowOpacity: 0.24,
-    shadowRadius: 18,
-    elevation: 6,
+    borderColor: tokens.colors.blue,
   },
-  cargoCapacityCard: {
-    gap: 10,
-    padding: 15,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.surfaces.glassBorder,
-    backgroundColor: Theme.surfaces.glass,
-  },
-  cargoCapacityHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
-  cargoCapacityRows: { gap: 5 },
-  cargoCapacityText: { color: TEXT, fontSize: 12, fontWeight: "700" },
-  cargoCapacityNote: { color: MUTED, fontSize: 10, lineHeight: 15 },
   onlineIndicator: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: "#94A3B8",
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: tokens.colors.muted,
   },
   onlineIndicatorActive: {
-    backgroundColor: "#16A34A",
-    borderWidth: 3,
-    borderColor: "#6EE7B7",
-    shadowColor: "#6EE7B7",
-    shadowOpacity: 0.9,
-    shadowRadius: 8,
-    elevation: 4,
+    backgroundColor: tokens.colors.blue,
   },
   availabilityText: {
     flex: 1,
   },
   availabilityTitle: {
-    color: TEXT,
-    fontSize: 15,
-    fontWeight: "700",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "600",
   },
-  availabilityTitleActive: { color: "#FFFFFF" },
+  availabilityTitleActive: { color: tokens.colors.text },
   availabilitySubtitle: {
-    color: MUTED,
-    fontSize: 11,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
     marginTop: 3,
   },
-  availabilitySubtitleActive: { color: "#A7F3D0" },
+  availabilitySubtitleActive: { color: tokens.colors.muted },
   mutedNote: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 12,
     marginTop: -9,
     marginLeft: 3,
   },
   earningsCard: {
     padding: 18,
-    borderRadius: 28,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#2A3242",
-    backgroundColor: "#121212",
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.2,
-    shadowRadius: 22,
-    elevation: 5,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   earningsHeader: {
     flexDirection: "row",
@@ -4735,15 +4696,16 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   cardEyebrow: {
-    color: "#93C5FD",
+    color: tokens.colors.blue,
     fontSize: 10,
-    fontWeight: "800",
+    fontWeight: "700",
     letterSpacing: 1.1,
   },
   earningsAmount: {
-    color: "#FFFFFF",
+    color: tokens.colors.text,
     fontSize: 30,
-    fontWeight: "800",
+    lineHeight: 36,
+    fontWeight: "700",
     marginTop: 5,
   },
   earningsIcon: {
@@ -4752,17 +4714,37 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
-    backgroundColor: "#1E3A5F",
+    backgroundColor: tokens.colors.blueSoft,
   },
   earningsDivider: {
     height: 1,
-    marginVertical: 14,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    marginVertical: 12,
+    backgroundColor: tokens.colors.border,
+  },
+  earningsStats: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  earningsStat: {
+    flex: 1,
+    gap: 3,
+  },
+  earningsStatValue: {
+    color: tokens.colors.text,
+    fontSize: 18,
+    lineHeight: 23,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  earningsStatLabel: {
+    color: tokens.colors.muted,
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: "500",
   },
   earningsFooter: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
   },
   radar: {
     width: 92,
@@ -4778,8 +4760,8 @@ const styles = StyleSheet.create({
     height: 62,
     borderRadius: 31,
     borderWidth: 1.5,
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.blueSoft,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blueSoft,
   },
   radarCore: {
     width: 46,
@@ -4787,8 +4769,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 23,
-    backgroundColor: Theme.colors.blue,
-    shadowColor: Theme.colors.blue,
+    backgroundColor: tokens.colors.blue,
+    shadowColor: tokens.colors.blue,
     shadowOffset: { width: 0, height: 5 },
     shadowOpacity: 0.3,
     shadowRadius: 12,
@@ -4797,15 +4779,10 @@ const styles = StyleSheet.create({
   driverWalletCard: {
     gap: 12,
     padding: 16,
-    borderRadius: 26,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#263B59",
-    backgroundColor: "#17243A",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.16,
-    shadowRadius: 18,
-    elevation: 4,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   walletHeading: { flexDirection: "row", alignItems: "center", gap: 10 },
   walletIcon: {
@@ -4814,56 +4791,56 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   walletHeadingCopy: { flex: 1, gap: 3 },
-  walletTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "900" },
-  walletSubtitle: { color: "#B7C7DC", fontSize: 10, fontWeight: "600" },
+  walletTitle: { color: tokens.colors.text, fontSize: 14, fontWeight: "700" },
+  walletSubtitle: { color: tokens.colors.muted, fontSize: 11, fontWeight: "500" },
   walletRefreshButton: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: "#263B59",
+    backgroundColor: tokens.colors.blueSoft,
   },
   walletBalanceRow: {
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "space-between",
   },
-  walletLabel: { color: "#B7C7DC", fontSize: 10, fontWeight: "700" },
-  walletBalance: { color: "#FFFFFF", fontSize: 23, fontWeight: "900", marginTop: 3 },
+  walletLabel: { color: tokens.colors.muted, fontSize: 11, fontWeight: "600" },
+  walletBalance: { color: tokens.colors.text, fontSize: 23, fontWeight: "700", marginTop: 3 },
   walletLimitCopy: { alignItems: "flex-end", gap: 3 },
-  walletLimit: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
+  walletLimit: { color: tokens.colors.text, fontSize: 12, fontWeight: "700" },
   walletProgressTrack: {
     height: 7,
     overflow: "hidden",
     borderRadius: 4,
-    backgroundColor: "#263B59",
+    backgroundColor: tokens.colors.soft,
   },
   walletProgressFill: {
     height: "100%",
     borderRadius: 4,
-    backgroundColor: Theme.colors.success,
+    backgroundColor: tokens.colors.success,
   },
-  walletProgressBlocked: { backgroundColor: Theme.colors.danger },
+  walletProgressBlocked: { backgroundColor: tokens.colors.danger },
   cashDebtWarning: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
     padding: 11,
     borderRadius: 13,
-    backgroundColor: Theme.colors.dangerSoft,
+    backgroundColor: tokens.colors.dangerSoft,
   },
   cashDebtWarningText: {
     flex: 1,
-    color: Theme.colors.danger,
+    color: tokens.colors.danger,
     fontSize: 11,
     lineHeight: 16,
     fontWeight: "700",
   },
-  walletNote: { color: "#B7C7DC", fontSize: 10, lineHeight: 15 },
+  walletNote: { color: tokens.colors.muted, fontSize: 11, lineHeight: 16 },
   walletExportButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -4872,20 +4849,20 @@ const styles = StyleSheet.create({
     minHeight: 40,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#365579",
-    backgroundColor: "#1D2F49",
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  walletExportText: { color: "#93C5FD", fontSize: 12, fontWeight: "800" },
-  walletError: { color: Theme.colors.danger, fontSize: 11, lineHeight: 16 },
+  walletExportText: { color: tokens.colors.blue, fontSize: 12, fontWeight: "700" },
+  walletError: { color: tokens.colors.danger, fontSize: 11, lineHeight: 16 },
   walletFooter: {
     flexDirection: "row",
     justifyContent: "space-between",
     gap: 8,
     paddingTop: 9,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#365579",
+    borderTopColor: tokens.colors.border,
   },
-  walletUpdated: { color: "#B7C7DC", fontSize: 9, textAlign: "right" },
+  walletUpdated: { color: tokens.colors.muted, fontSize: 10, textAlign: "right" },
   connectionLabel: {
     flexDirection: "row",
     alignItems: "center",
@@ -4898,16 +4875,11 @@ const styles = StyleSheet.create({
     backgroundColor: "#94A3B8",
   },
   connectionDotActive: {
-    backgroundColor: "#16A34A",
+    backgroundColor: tokens.colors.blue,
   },
   connectionText: {
-    color: "#B7C7DC",
+    color: tokens.colors.muted,
     fontSize: 11,
-  },
-  tripsCount: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "700",
   },
   section: {
     gap: 10,
@@ -4919,26 +4891,22 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   sectionTitle: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 17,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   feedCount: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 12,
     fontWeight: "600",
   },
   offerCard: {
-    padding: 15,
-    borderRadius: 24,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    elevation: 2,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   offerHeader: {
     flexDirection: "row",
@@ -4951,36 +4919,39 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: Theme.colors.amberSoft,
+    backgroundColor: tokens.colors.blueTint,
   },
   offerTitleBlock: {
     flex: 1,
   },
   offerService: {
-    color: TEXT,
-    fontSize: 14,
-    fontWeight: "800",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "600",
   },
   offerSubline: {
-    color: MUTED,
-    fontSize: 11,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
     marginTop: 3,
   },
   offerOrderBadge: { alignSelf: "flex-start", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, marginTop: 4 },
-  offerOrderNumber: { fontSize: 11, fontWeight: "800", letterSpacing: 0.4 },
+  offerOrderNumber: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4 },
   offerPayout: {
     alignItems: "flex-end",
     gap: 2,
   },
   offerPayoutLabel: {
-    color: MUTED,
-    fontSize: 9,
-    fontWeight: "700",
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
   },
   offerFare: {
-    color: TEXT,
-    fontSize: 16,
-    fontWeight: "800",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    lineHeight: tokens.typography.sectionTitle.lineHeight,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   offerMap: {
     height: 160,
@@ -4988,8 +4959,8 @@ const styles = StyleSheet.create({
     marginBottom: 13,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: Theme.colors.background,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
   },
   stops: {
     minHeight: 86,
@@ -5006,14 +4977,14 @@ const styles = StyleSheet.create({
     width: 9,
     height: 9,
     borderWidth: 2,
-    borderColor: BLUE,
+    borderColor: tokens.colors.blue,
     borderRadius: 5,
   },
   stopLine: {
     flex: 1,
     width: 1,
     marginVertical: 3,
-    backgroundColor: BORDER,
+    backgroundColor: tokens.colors.border,
   },
   dropoffDot: {
     width: 9,
@@ -5028,12 +4999,12 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   stopPrimary: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 12,
     fontWeight: "600",
   },
   stopSecondary: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 12,
   },
   offerActions: {
@@ -5042,32 +5013,32 @@ const styles = StyleSheet.create({
     marginTop: 13,
   },
   rejectButton: {
-    minHeight: 45,
+    minHeight: 52,
     minWidth: 95,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: tokens.colors.border,
     borderRadius: 12,
-    backgroundColor: SURFACE,
+    backgroundColor: tokens.colors.surface,
   },
   rejectLabel: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 13,
     fontWeight: "700",
   },
   acceptButton: {
     flex: 1,
-    minHeight: 45,
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: BLUE,
+    backgroundColor: tokens.colors.blue,
   },
   acceptLabel: {
-    color: TEXT,
-    fontSize: 13,
-    fontWeight: "800",
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "600",
   },
   buttonBusy: {
     opacity: 0.55,
@@ -5077,8 +5048,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   emptyIcon: {
     width: 48,
@@ -5089,13 +5060,13 @@ const styles = StyleSheet.create({
     backgroundColor: "#17243B",
   },
   emptyTitle: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 14,
     fontWeight: "700",
     marginTop: 12,
   },
   emptyText: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 12,
     lineHeight: 18,
     textAlign: "center",
@@ -5106,8 +5077,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: SURFACE,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   map: {
     height: 260,
@@ -5119,7 +5090,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 6,
     borderRadius: 20,
-    backgroundColor: Theme.colors.successSoft,
+    backgroundColor: tokens.colors.successSoft,
   },
   activePillDot: {
     width: 6,
@@ -5144,12 +5115,12 @@ const styles = StyleSheet.create({
   },
   routeStopText: {
     flex: 1,
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 12,
     fontWeight: "600",
   },
   rideInstructions: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 11,
     lineHeight: 16,
     paddingLeft: 23,
@@ -5160,9 +5131,9 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 12,
     borderWidth: 1,
-    borderColor: Theme.colors.danger,
+    borderColor: tokens.colors.danger,
     borderRadius: 12,
-    backgroundColor: Theme.colors.dangerSoft,
+    backgroundColor: tokens.colors.dangerSoft,
   },
   errorBannerText: {
     flex: 1,
@@ -5171,9 +5142,9 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   retryLabel: {
-    color: BLUE,
+    color: tokens.colors.blue,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   tripCard: {
     minHeight: 75,
@@ -5182,7 +5153,7 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 12,
     borderRadius: 14,
-    backgroundColor: SURFACE,
+    backgroundColor: tokens.colors.surface,
   },
   tripIcon: {
     width: 38,
@@ -5190,45 +5161,45 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: Theme.colors.amberSoft,
+    backgroundColor: tokens.colors.blueTint,
   },
   tripDetails: {
     flex: 1,
   },
   tripService: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 12,
     fontWeight: "700",
   },
   tripRoute: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 11,
     marginTop: 3,
   },
   tripTime: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 10,
     marginTop: 3,
   },
   tripFare: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 13,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   emptyHistory: {
     padding: 16,
     borderRadius: 14,
-    backgroundColor: SURFACE,
+    backgroundColor: tokens.colors.surface,
   },
   emptyHistoryText: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 12,
   },
   signInWrap: {
     flex: 1,
     justifyContent: "center",
     paddingHorizontal: 24,
-    backgroundColor: SURFACE,
+    backgroundColor: tokens.colors.surface,
   },
   brandMark: {
     width: 48,
@@ -5236,25 +5207,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
   signInTitle: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 25,
-    fontWeight: "800",
+    fontWeight: "700",
     marginTop: 22,
   },
   signInDescription: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 14,
     lineHeight: 21,
     marginTop: 7,
     marginBottom: 24,
   },
   fieldLabel: {
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 10,
-    fontWeight: "800",
+    fontWeight: "700",
     letterSpacing: 1,
     marginBottom: 7,
   },
@@ -5263,14 +5234,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     marginBottom: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
     borderRadius: 12,
-    color: TEXT,
+    color: tokens.colors.text,
     fontSize: 16,
-    backgroundColor: SURFACE,
+    backgroundColor: tokens.colors.surface,
   },
   otpInfo: {
-    color: MUTED,
+    color: tokens.colors.muted,
     fontSize: 12,
     marginTop: -6,
     marginBottom: 15,
@@ -5286,12 +5257,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: BLUE,
+    backgroundColor: tokens.colors.blue,
   },
   primaryButtonText: {
-    color: "#FFFFFF",
+    color: tokens.colors.onPrimary,
     fontSize: 14,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   textButton: {
     minHeight: 44,
@@ -5299,7 +5270,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   textButtonLabel: {
-    color: BLUE,
+    color: tokens.colors.blue,
     fontSize: 13,
     fontWeight: "700",
   },
@@ -5318,7 +5289,7 @@ const styles = StyleSheet.create({
   diagnosticTitle: {
     color: "#92400E",
     fontSize: 13,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   diagnosticText: {
     color: "#B45309",
@@ -5326,12 +5297,11 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   zoneCard: {
-    padding: 15,
-    borderRadius: 18,
-    backgroundColor: SURFACE,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: BORDER,
-    marginBottom: 12,
+    borderColor: tokens.colors.border,
   },
   zoneHeader: {
     flexDirection: "row",
@@ -5341,19 +5311,19 @@ const styles = StyleSheet.create({
   zoneIcon: {
     width: 36,
     height: 36,
-    borderRadius: 12,
-    backgroundColor: "#EFF6FF",
+    borderRadius: 10,
+    backgroundColor: tokens.colors.blueSoft,
     alignItems: "center",
     justifyContent: "center",
   },
   zoneCopy: { flex: 1 },
   zoneName: {
-    color: "#0F172A",
+    color: tokens.colors.text,
     fontSize: 15,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   zoneSubtitle: {
-    color: "#64748B",
+    color: tokens.colors.muted,
     fontSize: 12,
     marginTop: 1,
   },
@@ -5364,12 +5334,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: BLUE,
+    backgroundColor: tokens.colors.blue,
   },
   surgeBadgeText: {
-    color: "#FFFFFF",
+    color: tokens.colors.onPrimary,
     fontSize: 11,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   zoneMetrics: {
     flexDirection: "row",
@@ -5378,25 +5348,22 @@ const styles = StyleSheet.create({
   },
   zoneMetric: {
     flex: 1,
-    alignItems: "center",
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: BORDER,
+    alignItems: "flex-start",
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: tokens.colors.soft,
   },
   zoneMetricValue: {
-    color: "#0F172A",
+    color: tokens.colors.text,
     fontSize: 16,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   zoneMetricLabel: {
-    color: "#64748B",
-    fontSize: 10,
+    color: tokens.colors.muted,
+    fontSize: 11,
     fontWeight: "600",
     marginTop: 2,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
   },
   tierRow: {
     flexDirection: "row",
@@ -5411,29 +5378,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: "#EFF6FF",
+    backgroundColor: tokens.colors.blueSoft,
     borderWidth: 1,
-    borderColor: "#DBEAFE",
+    borderColor: tokens.colors.border,
   },
   tierChipText: {
-    color: "#1E40AF",
-    fontSize: 10,
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 0.3,
+    color: tokens.colors.blue,
+    fontSize: 11,
+    fontWeight: "600",
   },
   tierChipCount: {
-    color: BLUE,
+    color: tokens.colors.blue,
     fontSize: 11,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   workModeCard: {
-    padding: 15,
-    borderRadius: 18,
-    backgroundColor: SURFACE,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: BORDER,
-    marginBottom: 12,
+    borderColor: tokens.colors.border,
   },
   workModeHeader: {
     flexDirection: "row",
@@ -5442,24 +5406,22 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   workModeTitle: {
-    color: "#0F172A",
+    color: tokens.colors.text,
     fontSize: 14,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   partnerBadge: {
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: "#EFF6FF",
+    backgroundColor: tokens.colors.blueSoft,
     borderWidth: 1,
-    borderColor: "#DBEAFE",
+    borderColor: tokens.colors.border,
   },
   partnerBadgeText: {
-    color: BLUE,
-    fontSize: 10,
-    fontWeight: "800",
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
+    color: tokens.colors.blue,
+    fontSize: 11,
+    fontWeight: "600",
   },
   workModeRow: { flexDirection: "row", gap: 10 },
   modeOption: {
@@ -5471,11 +5433,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: "#FFFFFF",
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.onPrimary,
   },
   modeOptionActive: {
-    borderColor: BLUE,
+    borderColor: tokens.colors.blue,
     backgroundColor: "#EFF6FF",
   },
   modeLabel: {
@@ -5484,7 +5446,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
   },
-  modeLabelActive: { color: BLUE },
+  modeLabelActive: { color: tokens.colors.blue },
   radioOuter: {
     width: 18,
     height: 18,
@@ -5494,12 +5456,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  radioOuterActive: { borderColor: BLUE },
+  radioOuterActive: { borderColor: tokens.colors.blue },
   radioInner: {
     width: 9,
     height: 9,
     borderRadius: 5,
-    backgroundColor: BLUE,
+    backgroundColor: tokens.colors.blue,
   },
   addonRow: {
     flexDirection: "row",
@@ -5514,11 +5476,11 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: "#FFFFFF",
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.onPrimary,
   },
   addonChipActive: {
-    borderColor: BLUE,
+    borderColor: tokens.colors.blue,
     backgroundColor: "#EFF6FF",
   },
   addonLabel: {
@@ -5526,58 +5488,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
   },
-  addonLabelActive: { color: BLUE },
-  telemetryStrip: {
-    flexDirection: "row",
-    borderRadius: 18,
-    backgroundColor: SURFACE,
-    borderWidth: 1,
-    borderColor: BORDER,
-    marginBottom: 8,
-    overflow: "hidden",
-  },
-  telemetryItem: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 13,
-    borderRightWidth: 1,
-    borderRightColor: BORDER,
-  },
-  telemetryValue: {
-    color: "#0F172A",
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  telemetryLabel: {
-    color: "#64748B",
-    fontSize: 10,
-    fontWeight: "600",
-    marginTop: 2,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-  },
-  goalRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginBottom: 12,
-    paddingHorizontal: 4,
-  },
-  goalTrack: {
-    flex: 1,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#E2E8F0",
-    overflow: "hidden",
-  },
-  goalFill: {
-    height: "100%",
-    borderRadius: 3,
-    backgroundColor: BLUE,
-  },
-  goalText: {
-    color: "#64748B",
-    fontSize: 11,
-    fontWeight: "700",
-  },
+  addonLabelActive: { color: tokens.colors.blue },
 });

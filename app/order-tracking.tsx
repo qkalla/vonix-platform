@@ -1,17 +1,13 @@
+import { AppText as Text } from "@/components/ui";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { OrderTrackingCard } from "@/components/OrderTrackingCard";
-import { Theme } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 import {
   getFoodOrder,
   type FoodOrder,
@@ -29,12 +25,27 @@ const terminalStatuses = new Set<FoodOrder["status"]>([
 ]);
 
 export default function OrderTrackingScreen() {
-  const { orderId } = useLocalSearchParams<{ orderId?: string }>();
+  const { orderId: rawOrderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
+  const candidateOrderId =
+    typeof rawOrderId === "string"
+      ? rawOrderId.trim()
+      : Array.isArray(rawOrderId) && typeof rawOrderId[0] === "string"
+        ? rawOrderId[0].trim()
+        : "";
+  const orderId =
+    candidateOrderId && /^[a-zA-Z0-9_-]{1,128}$/.test(candidateOrderId)
+      ? candidateOrderId
+      : "";
   const router = useRouter();
   const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [order, setOrder] = useState<FoodOrder | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(Boolean(orderId));
+  const [error, setError] = useState<string | null>(
+    orderId ? null : "Order details are unavailable.",
+  );
   const [trackingConnection, setTrackingConnection] =
     useState<TrackingConnectionState>("disconnected");
   const [courierLastSeenAt, setCourierLastSeenAt] = useState(0);
@@ -51,10 +62,8 @@ export default function OrderTrackingScreen() {
       const next = await getFoodOrder(orderId);
       setOrder(next);
       setError(null);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Unable to load this order.",
-      );
+    } catch {
+      setError("Could not load this order. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -127,7 +136,7 @@ export default function OrderTrackingScreen() {
   if (loading && !order) {
     return (
       <SafeAreaView style={styles.center} edges={["top", "bottom"]}>
-        <ActivityIndicator color={Theme.colors.blue} size="large" />
+        <ActivityIndicator color={tokens.colors.blue} size="large" />
       </SafeAreaView>
     );
   }
@@ -138,7 +147,7 @@ export default function OrderTrackingScreen() {
         <Ionicons
           name="receipt-outline"
           size={40}
-          color={Theme.colors.muted}
+          color={tokens.colors.muted}
         />
         <Text style={styles.errorText}>
           {error ?? t("food.orderTracking")}
@@ -172,27 +181,32 @@ export default function OrderTrackingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 14,
-    padding: 24,
-    backgroundColor: Theme.colors.background,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.xl,
+    backgroundColor: tokens.colors.background,
   },
   errorText: {
-    color: Theme.colors.muted,
-    fontSize: 14,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.label.fontSize,
     textAlign: "center",
   },
   backButton: {
-    marginTop: 6,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 999,
-    backgroundColor: Theme.colors.blue,
+    minHeight: 52,
+    marginTop: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.blue,
   },
-  backButtonText: { color: "#FFFFFF", fontWeight: "800", fontSize: 14 },
+  backButtonText: {
+    color: tokens.colors.onPrimary,
+    fontWeight: "600",
+    fontSize: tokens.typography.label.fontSize,
+  },
 });

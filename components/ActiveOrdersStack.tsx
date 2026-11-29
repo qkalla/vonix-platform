@@ -1,17 +1,10 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  LayoutChangeEvent,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { AppText as Text } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
+import React, { useEffect, useState } from "react";
+import { Animated, LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useDispatch } from "react-redux";
-import { MobilityArtwork, type MobilityArtworkType } from "@/components/MobilityArtwork";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import {
   getBookingStatus,
   type CustomerOrderSummary,
@@ -20,23 +13,52 @@ import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import type { AppDispatch } from "@/store/store";
 import { driverAssigned, restoreActiveTrip } from "@/store/vonixSlices";
+import { OrderStatusIcon, isCompletedStatus } from "@/components/OrderStatusIcon";
 
-const STORE_ORDER_ICONS: Record<string, React.ComponentProps<typeof Ionicons>["name"]> = {
-  FOOD_DELIVERY: "restaurant-outline",
-  GROCERY_PICKUP: "basket-outline",
-  PHARMA_PRESCRIPTION: "medkit-outline",
-};
+import {
+  resolveOrderProgressVisual,
+  type OrderProgressStatus,
+  type OrderServiceType,
+  type CourierVehicleType,
+} from "@/services/orderProgressState";
 
-function orderArtwork(order: CustomerOrderSummary): {
-  kind: "mobility" | "icon";
-  type?: MobilityArtworkType;
-  icon?: React.ComponentProps<typeof Ionicons>["name"];
-} {
-  const storeIcon = STORE_ORDER_ICONS[order.type];
-  if (storeIcon) return { kind: "icon", icon: storeIcon };
-  if (order.type === "EXPRESS_MOPED") return { kind: "mobility", type: "moped" };
-  if (order.type === "CARGO") return { kind: "mobility", type: "cargo" };
-  return { kind: "mobility", type: "taxi" };
+function mapCustomerOrderToVisual(order: CustomerOrderSummary) {
+  const serviceType: OrderServiceType =
+    order.type === "FOOD_DELIVERY"
+      ? "restaurant"
+      : order.type === "GROCERY_PICKUP"
+        ? "grocery"
+        : order.type === "PHARMA_PRESCRIPTION"
+          ? "pharmacy"
+          : order.type === "EXPRESS_MOPED"
+            ? "moped"
+            : order.type === "CARGO"
+              ? "cargo"
+              : "ride";
+
+  const status: OrderProgressStatus =
+    order.status === "REQUESTED"
+      ? "searching"
+      : order.status === "ACCEPTED"
+        ? "confirmed"
+        : order.status === "PREPARING"
+          ? "preparing"
+          : order.status === "READY_FOR_PICKUP"
+            ? "packed"
+            : order.status === "READY_FOR_DELIVERY" || order.status === "DRIVER_EN_ROUTE"
+              ? "on_the_way"
+              : order.status === "PICKED_UP" || order.status === "IN_TRANSIT"
+                ? "in_ride"
+                : "arrived";
+
+  const vehicleType: CourierVehicleType =
+    order.type === "EXPRESS_MOPED"
+      ? "moped"
+      : order.type === "CARGO"
+        ? "van"
+        : "car";
+
+  return resolveOrderProgressVisual(serviceType, status, vehicleType);
 }
 
 const MERCHANT_ORDER_TYPES = new Set([
@@ -81,22 +103,22 @@ function statusLabel(
 }
 
 function OrderGlyph({ order, size }: { order: CustomerOrderSummary; size: number }) {
-  const artwork = orderArtwork(order);
-  if (artwork.kind === "icon" && artwork.icon) {
-    return (
-      <Ionicons name={artwork.icon} size={Math.round(size * 0.62)} color={Theme.colors.blue} />
-    );
-  }
-  return <MobilityArtwork type={artwork.type ?? "taxi"} size={size} />;
+  const tokens = useTokens();
+  const visual = mapCustomerOrderToVisual(order);
+  return (
+    <Ionicons name={visual.icon} size={Math.round(size * 0.62)} color={tokens.colors.blue} />
+  );
 }
 
 export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }) {
   const router = useRouter();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const dispatch = useDispatch<AppDispatch>();
   const { t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const [contentHeight, setContentHeight] = useState(0);
-  const progress = useRef(new Animated.Value(0)).current;
+  const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     Animated.spring(progress, {
@@ -204,7 +226,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
         <Ionicons
           name={expanded ? "chevron-up" : "chevron-down"}
           size={16}
-          color={Theme.colors.blue}
+          color={tokens.colors.blue}
         />
       </TouchableOpacity>
 
@@ -246,9 +268,18 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
                   )}
                   <View style={styles.liveDot} />
                 </View>
-                <Text numberOfLines={1} style={styles.cardStatus}>
-                  {statusLabel(order.status, t)}
-                </Text>
+                <View style={styles.statusRow}>
+                  <OrderStatusIcon
+                    orderType={order.type}
+                    status={order.status}
+                    vehicleHint={order.vehicleLabel}
+                    active={!isCompletedStatus(order.status)}
+                    size={15}
+                  />
+                  <Text numberOfLines={1} style={styles.cardStatus}>
+                    {statusLabel(order.status, t)}
+                  </Text>
+                </View>
                 <Text numberOfLines={1} style={styles.cardRoute}>
                   {order.pickupLabel} → {order.dropoffLabel}
                 </Text>
@@ -262,7 +293,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
               <Ionicons
                 name="chevron-forward"
                 size={17}
-                color={Theme.colors.muted}
+                color={tokens.colors.muted}
               />
             </TouchableOpacity>
           ))}
@@ -272,83 +303,84 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   wrapper: {
-    marginHorizontal: 16,
-    marginBottom: 10,
+    marginHorizontal: tokens.spacing.lg,
+    marginBottom: tokens.spacing.md,
   },
   pill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: tokens.spacing.sm,
     alignSelf: "flex-start",
     maxWidth: "100%",
     paddingLeft: 8,
     paddingRight: 14,
-    paddingVertical: 8,
-    borderRadius: 24,
-    backgroundColor: Theme.colors.white,
+    minHeight: tokens.sizes.touchTarget,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.white,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   pillIcons: {
     flexDirection: "row",
     alignItems: "center",
   },
   pillIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 36,
+    height: 36,
+    borderRadius: tokens.radii.pill,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: tokens.colors.soft,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   pillText: {
-    color: Theme.colors.blue,
-    fontSize: 13,
-    fontWeight: "800",
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
   },
   cardsContainer: {
     overflow: "hidden",
   },
   cardsInner: {
-    gap: 8,
-    paddingTop: 2,
+    gap: tokens.spacing.sm,
+    paddingTop: tokens.spacing.xs,
   },
   orderCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.white,
+    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.white,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   cardIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: tokens.radii.inner,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: tokens.colors.soft,
   },
-  cardBody: { flex: 1, gap: 2 },
+  cardBody: { flex: 1, gap: tokens.spacing.xs },
   cardTopRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
   cardNumber: {
-    color: Theme.colors.blue,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.4,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0,
   },
   liveDot: {
     width: 7,
@@ -356,20 +388,25 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: "#22C55E",
   },
+  statusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+  },
   cardStatus: {
-    color: Theme.colors.text,
-    fontSize: 13,
-    fontWeight: "700",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
   },
   cardRoute: {
-    color: Theme.colors.muted,
-    fontSize: 11,
-    fontWeight: "600",
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "500",
   },
   cardDriver: {
-    color: Theme.colors.muted,
-    fontSize: 10,
-    fontWeight: "600",
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
     marginTop: 1,
   },
 });

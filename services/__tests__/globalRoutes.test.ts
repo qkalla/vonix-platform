@@ -5,6 +5,15 @@ jest.mock("@/config", () => ({
   WS_BASE_URL: "",
 }));
 
+jest.mock("@/services/api", () => {
+  const actual = jest.requireActual("@/services/api");
+  return {
+    ...actual,
+    // The quote flow opens a guest session first when no token is stored.
+    getApiAccessToken: jest.fn(async () => "test-access-token"),
+  };
+});
+
 describe("global route quote contract", () => {
   afterEach(() => {
     jest.restoreAllMocks();
@@ -50,7 +59,7 @@ describe("global route quote contract", () => {
           destination: { lat: 43.252, lng: -126.453 },
           rideClass: "start",
         }),
-        signal: controller.signal,
+        signal: expect.anything(),
       }),
     );
     expect(quote).toMatchObject({

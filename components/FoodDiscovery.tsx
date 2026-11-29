@@ -1,16 +1,9 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { Theme } from "@/constants/Theme";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
+import { useAppTheme } from "@/services/theme";
 import {
   searchRestaurants,
   type RestaurantSearchResult,
@@ -27,6 +20,9 @@ export function FoodDiscovery({
   initialQuery?: string;
 }) {
   const { language, t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const origin = useSelector(selectOrigin);
   const [query, setQuery] = useState(initialQuery);
   const [searchResult, setSearchResult] = useState<{
@@ -89,19 +85,19 @@ export function FoodDiscovery({
         <Text style={styles.title}>{t("food.searchTitle")}</Text>
       </View>
       <View style={styles.search}>
-        <Ionicons name="search-outline" size={18} color={Theme.colors.muted} />
+        <Ionicons name="search-outline" size={18} color={tokens.colors.muted} />
         <TextInput
           accessibilityLabel={t("food.searchTitle")}
           autoCorrect={false}
           onChangeText={setQuery}
           placeholder={t("food.searchPlaceholder")}
-          placeholderTextColor={Theme.colors.muted}
+          placeholderTextColor={tokens.colors.muted}
           returnKeyType="search"
           style={styles.input}
           value={query}
         />
         {loading ? (
-          <ActivityIndicator color={Theme.colors.amber} size="small" />
+          <ActivityIndicator color={tokens.colors.blue} size="small" />
         ) : null}
       </View>
       {error ? (
@@ -126,20 +122,22 @@ export function FoodDiscovery({
                   <Ionicons
                     name="restaurant-outline"
                     size={20}
-                    color={Theme.colors.amber}
+                    color={tokens.colors.blue}
                   />
                 </View>
                 <View style={styles.copy}>
                   <Text numberOfLines={1} style={styles.name}>
                     {restaurant.name}
                   </Text>
-                  <Text numberOfLines={2} style={styles.address}>
-                    {restaurant.address}
-                  </Text>
+                  {restaurant.address?.trim() ? (
+                    <Text numberOfLines={2} style={styles.address}>
+                      {restaurant.address}
+                    </Text>
+                  ) : null}
                 </View>
-                {restaurant.rating !== null ? (
+                {restaurant.rating !== null && Number.isFinite(restaurant.rating) ? (
                   <View style={styles.rating}>
-                    <Ionicons name="star" size={12} color={Theme.colors.amber} />
+                    <Ionicons name="star" size={12} color={tokens.colors.blue} />
                     <Text style={styles.ratingText}>
                       {restaurant.rating.toFixed(1)}
                     </Text>
@@ -156,59 +154,58 @@ export function FoodDiscovery({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { gap: 12, flexShrink: 0 },
-  intro: { gap: 4 },
-  title: { color: Theme.colors.text, fontSize: 18, fontWeight: "800" },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  container: { gap: tokens.spacing.md, flexShrink: 0 },
+  intro: { gap: tokens.spacing.xxs },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.screenTitle.fontSize, lineHeight: tokens.typography.screenTitle.lineHeight, fontWeight: "700" },
   search: {
-    minHeight: 54,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    paddingHorizontal: 14,
-    borderRadius: 17,
+    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   input: {
     flex: 1,
-    minHeight: 52,
+    minHeight: 54,
     padding: 0,
-    color: Theme.colors.text,
-    fontSize: 16,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
   },
-  message: { color: Theme.colors.muted, fontSize: 12, lineHeight: 17 },
-  results: { gap: 8 },
+  message: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  results: { gap: tokens.spacing.sm },
   result: {
-    minHeight: 70,
+    minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    padding: 11,
-    borderRadius: 17,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   restaurantIcon: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.white,
   },
-  copy: { flex: 1, gap: 3 },
-  name: { color: Theme.colors.text, fontSize: 13, fontWeight: "700" },
-  address: { color: Theme.colors.muted, fontSize: 11, lineHeight: 15 },
-  rating: { flexDirection: "row", alignItems: "center", gap: 3 },
-  ratingText: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
+  copy: { flex: 1, gap: tokens.spacing.xxs },
+  name: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  address: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  rating: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xxs },
+  ratingText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   attribution: {
     marginTop: 6,
-    color: Theme.colors.muted,
-    fontSize: 9,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
     textAlign: "right",
   },
 });

@@ -1,18 +1,13 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Image, Modal, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
+
+import { useConnectivity } from "@/services/connectivity";
+import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 import { OrderTrackingCard } from "@/components/OrderTrackingCard";
 import { ModalAtmosphere } from "@/components/ModalAtmosphere";
 import { useLanguage } from "@/services/language";
@@ -62,10 +57,13 @@ const formatAmd = (amount: number) =>
 export function ActiveFoodOrdersDrawer({
   mode = "store",
 }: {
-  mode?: "store" | "personal";
+  mode?: "store" | "personal" | "account";
 }) {
   const dispatch = useDispatch();
   const { t } = useLanguage();
+  const { state: connectionState, retry } = useConnectivity();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
@@ -222,21 +220,32 @@ export function ActiveFoodOrdersDrawer({
       refreshInProgressRef.current = false;
       setLoading(false);
     }
-  }, [mode, t]);
+  }, [dispatch, mode, t]);
 
   useEffect(() => {
-    if (!visible || mode !== "store") return;
-    void refreshDrafts();
-  }, [mode, refreshDrafts, visible]);
+    if (!visible || mode !== "store" || connectionState !== "online") return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) return refreshDrafts();
+    });
+    return () => {
+      active = false;
+    };
+  }, [connectionState, mode, refreshDrafts, visible]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || connectionState !== "online") return;
+    void refresh();
+  }, [connectionState, refresh, visible]);
+
+  useEffect(() => {
+    if (!visible || connectionState !== "online") return;
     const timer = setInterval(
       () => void refresh(),
       trackingConnection === "connected" ? 20_000 : 5_000,
     );
     return () => clearInterval(timer);
-  }, [refresh, trackingConnection, visible]);
+  }, [connectionState, refresh, trackingConnection, visible]);
 
   const activeOrderIds = activeOrders.map(({ id }) => id).join(",");
   useEffect(() => {
@@ -353,7 +362,12 @@ export function ActiveFoodOrdersDrawer({
     selectedOrder !== undefined && activeStatuses.has(selectedOrder.status);
 
   useEffect(() => {
-    if (!visible || !selectedOrderIdForTracking || !selectedOrderIsActive) return;
+    if (
+      !visible ||
+      connectionState !== "online" ||
+      !selectedOrderIdForTracking ||
+      !selectedOrderIsActive
+    ) return;
     let active = true;
     let pollInProgress = false;
     let pollFailureLogged = false;
@@ -424,7 +438,13 @@ export function ActiveFoodOrdersDrawer({
       active = false;
       clearInterval(timer);
     };
-  }, [selectedOrderIdForTracking, selectedOrderIsActive, t, visible]);
+  }, [
+    connectionState,
+    selectedOrderIdForTracking,
+    selectedOrderIsActive,
+    t,
+    visible,
+  ]);
 
   const renderOrder = (order: FoodOrder) => (
     <View key={order.id} style={styles.orderCard}>
@@ -433,7 +453,7 @@ export function ActiveFoodOrdersDrawer({
           <Ionicons
             name={activeStatuses.has(order.status) ? "bicycle-outline" : "receipt-outline"}
             size={19}
-            color={Theme.colors.blue}
+            color={tokens.colors.blue}
           />
         </View>
         <View style={styles.orderCopy}>
@@ -468,34 +488,7 @@ export function ActiveFoodOrdersDrawer({
 
   return (
     <>
-      {mode === "store" ? (
-        <TouchableOpacity
-          accessibilityLabel={t("food.orders")}
-          accessibilityRole="button"
-          onPress={() => {
-            setHistoryExpanded(false);
-            setVisible(true);
-            void refresh().then((loaded) => {
-              const firstActive = loaded?.find(
-                (order) =>
-                  activeStatuses.has(order.status) &&
-                  !isStandaloneServiceOrder(order),
-              );
-              setSelectedOrderId(firstActive?.id ?? null);
-            });
-          }}
-          style={[styles.floatingButton, { bottom: insets.bottom + 20 }]}
-        >
-          <Ionicons name="receipt-outline" size={23} color="#FFFFFF" />
-          {activeOrders.length ? (
-            <View style={styles.orderBadge}>
-              <Text style={styles.orderBadgeText}>
-                {activeOrders.length > 9 ? "9+" : activeOrders.length}
-              </Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
-      ) : (
+      {mode === "personal" || mode === "account" ? (
         <TouchableOpacity
           accessibilityRole="button"
           onPress={() => {
@@ -513,7 +506,7 @@ export function ActiveFoodOrdersDrawer({
           style={styles.accountOrdersCard}
         >
           <View style={styles.accountOrdersIcon}>
-            <Ionicons name="receipt-outline" size={21} color={Theme.colors.blue} />
+            <Ionicons name="receipt-outline" size={21} color={tokens.colors.blue} />
           </View>
           <View style={styles.accountOrdersCopy}>
             <Text style={styles.accountOrdersTitle}>{t("orders.personalTitle")}</Text>
@@ -526,9 +519,9 @@ export function ActiveFoodOrdersDrawer({
                 : t("orders.personalDescription")}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={19} color={Theme.colors.muted} />
+          <Ionicons name="chevron-forward" size={19} color={tokens.colors.muted} />
         </TouchableOpacity>
-      )}
+      ) : null}
       <Modal
         animationType="slide"
         onRequestClose={() =>
@@ -572,7 +565,7 @@ export function ActiveFoodOrdersDrawer({
               />
             ) : selectedOrderId ? (
               <View style={styles.loadingState}>
-                <ActivityIndicator color={Theme.colors.blue} />
+                <ActivityIndicator color={tokens.colors.blue} />
               </View>
             ) : (
               <>
@@ -596,18 +589,19 @@ export function ActiveFoodOrdersDrawer({
                 onPress={() => setVisible(false)}
                 style={styles.closeButton}
               >
-                <Ionicons name="close" size={22} color={Theme.colors.text} />
+                <Ionicons name="close" size={22} color={tokens.colors.text} />
               </TouchableOpacity>
             </View>
             <ScrollView
               contentContainerStyle={styles.drawerContent}
               showsVerticalScrollIndicator={false}
             >
-              {loading && !orders.length ? (
-                <View style={styles.loadingState}>
-                  <ActivityIndicator color={Theme.colors.blue} />
-                  <Text style={styles.emptyText}>{t("food.loadingOrders")}</Text>
-                </View>
+              {(loading || connectionState !== "online") && !orders.length ? (
+                <ServiceLoadingState
+                  compact
+                  offline={connectionState === "offline"}
+                  onRetry={() => void retry()}
+                />
               ) : error ? (
                 <View style={styles.errorState}>
                   <Text accessibilityRole="alert" style={styles.errorText}>
@@ -638,7 +632,7 @@ export function ActiveFoodOrdersDrawer({
               ) : !loading && !error ? (
                 <View style={styles.emptyCurrentOrder}>
                   <View style={styles.emptyOrderIcon}>
-                    <Ionicons name="receipt-outline" size={24} color={Theme.colors.blue} />
+                    <Ionicons name="receipt-outline" size={24} color={tokens.colors.blue} />
                   </View>
                   <Text style={styles.emptyCurrentTitle}>{t("orders.noActive")}</Text>
                   <Text style={styles.emptyText}>{t("orders.noActiveDescription")}</Text>
@@ -669,11 +663,11 @@ export function ActiveFoodOrdersDrawer({
                               style={styles.draftImage}
                             />
                           ) : (
-                            <Ionicons
-                              name="cart-outline"
-                              size={20}
-                              color={Theme.colors.blue}
-                            />
+<Ionicons
+                          name="cart-outline"
+                          size={20}
+                          color={tokens.colors.blue}
+                        />
                           )}
                         </View>
                         <View style={styles.draftCopy}>
@@ -687,7 +681,7 @@ export function ActiveFoodOrdersDrawer({
                         <Ionicons
                           name="chevron-forward"
                           size={17}
-                          color={Theme.colors.muted}
+                          color={tokens.colors.muted}
                         />
                       </TouchableOpacity>
                       <TouchableOpacity
@@ -703,7 +697,7 @@ export function ActiveFoodOrdersDrawer({
                         <Ionicons
                           name="trash-outline"
                           size={16}
-                          color={Theme.colors.danger}
+                          color={tokens.colors.danger}
                         />
                       </TouchableOpacity>
                     </View>
@@ -724,7 +718,7 @@ export function ActiveFoodOrdersDrawer({
                   <Ionicons
                     name={historyExpanded ? "chevron-up" : "chevron-down"}
                     size={17}
-                    color={Theme.colors.blue}
+                    color={tokens.colors.blue}
                   />
                 </View>
               </TouchableOpacity>
@@ -743,7 +737,7 @@ export function ActiveFoodOrdersDrawer({
               ) : null}
               {historyExpanded && !history.length && !loading && !error ? (
                 <View style={styles.emptyCurrentOrder}>
-                  <Ionicons name="time-outline" size={23} color={Theme.colors.muted} />
+                  <Ionicons name="time-outline" size={23} color={tokens.colors.muted} />
                   <Text style={styles.emptyText}>{t("orders.noHistory")}</Text>
                 </View>
               ) : null}
@@ -755,10 +749,10 @@ export function ActiveFoodOrdersDrawer({
                   style={styles.refreshButton}
                 >
                   {loading ? (
-                    <ActivityIndicator color={Theme.colors.blue} />
+<ActivityIndicator color={tokens.colors.blue} />
                   ) : (
                     <>
-                      <Ionicons name="refresh-outline" size={17} color={Theme.colors.blue} />
+                      <Ionicons name="refresh-outline" size={17} color={tokens.colors.blue} />
                       <Text style={styles.refreshLabel}>{t("food.refreshOrders")}</Text>
                     </>
                   )}
@@ -774,84 +768,59 @@ export function ActiveFoodOrdersDrawer({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   draftCard: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 18,
-    backgroundColor: Theme.colors.surface,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
-    marginBottom: 8,
+    borderColor: tokens.colors.border,
+    marginBottom: tokens.spacing.sm,
     overflow: "hidden",
   },
   draftMain: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    padding: 12,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
   },
   draftIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: tokens.radii.inner,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Theme.colors.soft,
+    backgroundColor: tokens.colors.primarySoft,
     overflow: "hidden",
   },
   draftImage: { width: 38, height: 38 },
-  draftCopy: { flex: 1, gap: 2 },
-  draftMeta: { color: Theme.colors.muted, fontSize: 11, fontWeight: "600" },
-  draftDelete: { padding: 12 },
+  draftCopy: { flex: 1, gap: tokens.spacing.xxs },
+  draftMeta: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "500" },
+  draftDelete: { minWidth: tokens.sizes.touchTarget, minHeight: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center" },
   accountOrdersCard: {
-    minHeight: 72,
+    minHeight: 80,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.surface,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   accountOrdersIcon: {
-    width: 42,
-    height: 42,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  accountOrdersCopy: { flex: 1, gap: 4 },
-  accountOrdersTitle: { color: Theme.colors.text, fontSize: 13, fontWeight: "900" },
-  accountOrdersDescription: { color: Theme.colors.muted, fontSize: 11 },
-  floatingButton: {
-    position: "absolute",
-    right: 18,
-    zIndex: 10,
-    width: 56,
-    height: 56,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 20,
-    backgroundColor: Theme.colors.blue,
-    ...Theme.card,
-  },
-  orderBadge: {
-    position: "absolute",
-    top: -4,
-    right: -4,
-    minWidth: 20,
-    height: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-    paddingHorizontal: 4,
-    backgroundColor: Theme.colors.amber,
-  },
-  orderBadgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "900" },
+  accountOrdersCopy: { flex: 1, gap: tokens.spacing.xxs },
+  accountOrdersTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  accountOrdersDescription: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
   modalRoot: {
     flex: 1,
     flexDirection: "row",
@@ -862,7 +831,7 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
     paddingHorizontal: 0,
-    backgroundColor: Theme.colors.background,
+    backgroundColor: tokens.colors.background,
     borderLeftWidth: 1,
     borderColor: "rgba(59,130,246,0.24)",
     shadowColor: "#020617",
@@ -876,29 +845,29 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingBottom: 17,
+    paddingBottom: tokens.spacing.lg,
     borderBottomWidth: 1,
-    borderBottomColor: Theme.colors.border,
+    borderBottomColor: tokens.colors.border,
   },
   drawerHeading: { flex: 1, gap: 4 },
-  drawerTitle: { color: Theme.colors.text, fontSize: 22, fontWeight: "900" },
-  drawerSubtitle: { color: Theme.colors.muted, fontSize: 12 },
+  drawerTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
+  drawerSubtitle: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
   closeButton: {
-    width: 40,
-    height: 40,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: Theme.colors.surface,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
-  drawerContent: { gap: 12, paddingTop: 18, paddingBottom: 24 },
+  drawerContent: { gap: tokens.spacing.md, paddingTop: tokens.spacing.lg, paddingBottom: tokens.spacing.lg },
   sectionTitle: {
-    marginTop: 6,
-    color: Theme.colors.text,
-    fontSize: 15,
-    fontWeight: "900",
+    marginTop: tokens.spacing.sm,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "600",
   },
   historyToggle: {
     minHeight: 44,
@@ -908,83 +877,83 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   historyToggleRight: { flexDirection: "row", alignItems: "center", gap: 8 },
-  historyCount: { color: Theme.colors.muted, fontSize: 11, fontWeight: "800" },
+  historyCount: { color: tokens.colors.muted, fontSize: 11, fontWeight: "700" },
   emptyCurrentOrder: {
-    minHeight: 150,
+    minHeight: 160,
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    padding: 18,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.surface,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.lg,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   emptyOrderIcon: {
-    width: 48,
-    height: 48,
+    width: 52,
+    height: 52,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 16,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  emptyCurrentTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "900" },
+  emptyCurrentTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   orderCard: {
-    gap: 10,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.surface,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
-  orderHeading: { flexDirection: "row", alignItems: "center", gap: 10 },
+  orderHeading: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   orderIcon: {
-    width: 39,
-    height: 39,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  orderCopy: { flex: 1, gap: 3 },
-  merchantName: { color: Theme.colors.text, fontSize: 13, fontWeight: "800" },
-  orderStatus: { color: Theme.colors.blue, fontSize: 11, fontWeight: "800" },
-  orderTotal: { color: Theme.colors.text, fontSize: 12, fontWeight: "900" },
-  deliveryAddress: { color: Theme.colors.muted, fontSize: 12, lineHeight: 17 },
-  trackingMessage: { color: Theme.colors.text, fontSize: 11, lineHeight: 16 },
+  orderCopy: { flex: 1, gap: tokens.spacing.xxs },
+  merchantName: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  orderStatus: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  orderTotal: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  deliveryAddress: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  trackingMessage: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   orderFooter: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    gap: tokens.spacing.sm,
   },
-  orderId: { flex: 1, color: Theme.colors.muted, fontSize: 9, fontWeight: "700" },
-  updatedAt: { color: Theme.colors.muted, fontSize: 10 },
+  orderId: { flex: 1, color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  updatedAt: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
   loadingState: {
     minHeight: 140,
     alignItems: "center",
     justifyContent: "center",
-    gap: 12,
+    gap: tokens.spacing.md,
   },
-  emptyText: { color: Theme.colors.muted, fontSize: 12, textAlign: "center" },
-  errorState: { alignItems: "center", gap: 12, paddingVertical: 20 },
-  errorText: { color: Theme.colors.danger, fontSize: 12, textAlign: "center" },
+  emptyText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, textAlign: "center" },
+  errorState: { alignItems: "center", gap: tokens.spacing.md, paddingVertical: tokens.spacing.lg },
+  errorText: { color: tokens.colors.danger, fontSize: tokens.typography.caption.fontSize, textAlign: "center" },
   retryButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.blueSoft,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.lg,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  retryLabel: { color: Theme.colors.blue, fontSize: 12, fontWeight: "800" },
+  retryLabel: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   refreshButton: {
-    minHeight: 42,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    marginTop: 4,
-    borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  refreshLabel: { color: Theme.colors.blue, fontSize: 12, fontWeight: "800" },
+  refreshLabel: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
 });

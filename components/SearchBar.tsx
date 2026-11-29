@@ -1,19 +1,9 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Keyboard,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import { ActivityIndicator, FlatList, Keyboard, StyleSheet, TextInput, TouchableOpacity, View, type StyleProp, type ViewStyle } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import type { AppDispatch } from "@/store/store";
 import {
   selectDestination,
@@ -25,6 +15,7 @@ import {
 } from "@/store/vonixSlices";
 import type { VonixPlace } from "@/type";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 import { selectionHaptic } from "@/services/haptics";
 import {
   cleanAddressText,
@@ -90,6 +81,10 @@ export default function SearchBar({
 }) {
   const dispatch = useDispatch<AppDispatch>();
   const { language, t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const isDark = forceDark || darkMode;
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
   const stops = useSelector(selectRouteStops);
@@ -161,23 +156,7 @@ export default function SearchBar({
     searchFailure?.query === normalizedQuery ? searchFailure.message : null;
   const placeholder = placeholderOverride ??
     (target === "origin" ? t("search.pickup") : t("search.destination"));
-  const palette = forceDark || focused
-    ? {
-        surface: Theme.search.surface,
-        border: Theme.search.border,
-        text: Theme.search.text,
-        muted: Theme.search.muted,
-        accent: Theme.search.accent,
-        danger: Theme.search.danger,
-      }
-    : {
-        surface: Theme.colors.white,
-        border: Theme.colors.border,
-        text: Theme.colors.text,
-        muted: Theme.colors.muted,
-        accent: Theme.colors.blue,
-        danger: Theme.colors.danger,
-      };
+  const palette = tokens.colors;
 
   useEffect(
     () => () => {
@@ -296,12 +275,12 @@ export default function SearchBar({
         style={[
           styles.inputRow,
           {
-            backgroundColor: palette.surface,
-            borderColor: forceDark ? "transparent" : palette.border,
+            backgroundColor: tokens.colors.surface,
+            borderColor: forceDark ? "transparent" : tokens.colors.border,
           },
         ]}
       >
-        <Ionicons name="search-outline" size={19} color={palette.muted} />
+        <Ionicons name="search-outline" size={19} color={tokens.colors.muted} />
         <TextInput
           accessibilityLabel={placeholder}
           autoFocus={autoFocus}
@@ -324,14 +303,14 @@ export default function SearchBar({
           }}
           placeholder={selectedPlace?.description ?? placeholder}
           placeholderTextColor={
-            selectedPlace ? palette.text : palette.muted
+            selectedPlace ? tokens.colors.text : tokens.colors.muted
           }
           returnKeyType="search"
-          style={[styles.input, { color: palette.text }]}
+          style={[styles.input, { color: tokens.colors.text }]}
           value={query}
         />
         {searching || resolving ? (
-          <ActivityIndicator color={palette.accent} size="small" />
+          <ActivityIndicator color={tokens.colors.blue} size="small" />
         ) : query.length > 0 ? (
           <TouchableOpacity
             accessibilityLabel={t("search.clear")}
@@ -342,7 +321,7 @@ export default function SearchBar({
             <Ionicons
               name="close-circle"
               size={19}
-              color={palette.muted}
+              color={tokens.colors.muted}
             />
           </TouchableOpacity>
         ) : null}
@@ -358,15 +337,15 @@ export default function SearchBar({
             }}
             style={[
               styles.carteButton,
-              { borderColor: palette.border },
+              { borderColor: tokens.colors.border },
             ]}
           >
             <Ionicons
               name="map-outline"
               size={13}
-              color={palette.accent}
+              color={tokens.colors.blue}
             />
-            <Text style={[styles.carteText, { color: palette.accent }]}>
+            <Text style={[styles.carteText, { color: tokens.colors.blue }]}>
               {t("search.carte")}
             </Text>
           </TouchableOpacity>
@@ -386,15 +365,15 @@ export default function SearchBar({
             }}
             style={styles.closeButton}
           >
-            <Ionicons name="close" size={20} color={palette.muted} />
+            <Ionicons name="close" size={20} color={tokens.colors.muted} />
           </TouchableOpacity>
         ) : null}
       </View>
-      {focused ? (
+{focused ? (
         <View
           style={[
             styles.suggestions,
-            { backgroundColor: palette.surface, borderColor: palette.border },
+            { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.border },
           ]}
         >
           {onUseCurrentLocation && !disabled ? (
@@ -405,14 +384,14 @@ export default function SearchBar({
                 selectionHaptic();
                 onUseCurrentLocation();
               }}
-              style={[styles.gpsRow, { borderBottomColor: palette.border }]}
+              style={[styles.gpsRow, { borderBottomColor: tokens.colors.border }]}
             >
               <Ionicons
                 name="navigate-circle-outline"
                 size={20}
-                color={palette.accent}
+                color={tokens.colors.blue}
               />
-              <Text style={[styles.gpsRowText, { color: palette.text }]}>
+              <Text style={[styles.gpsRowText, { color: tokens.colors.text }]}>
                 {t("booking.useCurrentLocation")}
               </Text>
             </TouchableOpacity>
@@ -433,36 +412,36 @@ export default function SearchBar({
                   accessibilityRole="button"
                   disabled={resolving}
                   onPress={() => void chooseLocation(cleanItem)}
-                  style={[styles.suggestion, { borderBottomColor: palette.border }]}
+                  style={[styles.suggestion, { borderBottomColor: tokens.colors.border }]}
                 >
                   <Ionicons
                     name={
                       item.id.startsWith("recent-")
                         ? "time-outline"
                         : item.id.startsWith("saved-")
-                          ? "bookmark-outline"
-                          : "location-outline"
+                        ? "bookmark-outline"
+                        : "location-outline"
                     }
                     size={19}
-                    color={palette.accent}
+                    color={tokens.colors.blue}
                   />
                   <View style={styles.suggestionCopy}>
                     <Text
                       numberOfLines={1}
-                      style={[styles.suggestionTitle, { color: palette.text }]}
+                      style={[styles.suggestionTitle, { color: tokens.colors.text }]}
                     >
                       {cleanAddressText(cleanItem.label)}
                     </Text>
                     <Text
                       numberOfLines={1}
-                      style={[styles.suggestionSubtitle, { color: palette.muted }]}
+                      style={[styles.suggestionSubtitle, { color: tokens.colors.muted }]}
                     >
                       {cleanAddressText(cleanItem.subtitle)}
                     </Text>
                   </View>
                   {suggestionDistanceKm !== null ? (
                     <Text
-                      style={[styles.suggestionDistance, { color: palette.muted }]}
+                      style={[styles.suggestionDistance, { color: tokens.colors.muted }]}
                     >
                       {formatSuggestionDistance(suggestionDistanceKm)}
                     </Text>
@@ -471,12 +450,12 @@ export default function SearchBar({
               );
             }}
             ListEmptyComponent={
-              <Text style={[styles.empty, { color: palette.muted }]}>
+              <Text style={[styles.empty, { color: tokens.colors.muted }]}>
                 {normalizedQuery.length < 2
                   ? t("search.minLength")
                   : searching
-                    ? t("search.searching")
-                    : searchError ?? t("search.none")}
+                  ? t("search.searching")
+                  : searchError ?? t("search.none")}
               </Text>
             }
             ListFooterComponent={
@@ -487,11 +466,11 @@ export default function SearchBar({
                     onPress={() => setRetryVersion((version) => version + 1)}
                     style={[
                       styles.recoveryButton,
-                      { backgroundColor: forceDark ? Theme.search.border : Theme.colors.soft },
+                      { backgroundColor: isDark ? tokens.colors.border : tokens.colors.soft },
                     ]}
                   >
-                    <Ionicons name="refresh-outline" size={15} color={palette.accent} />
-                    <Text style={[styles.recoveryText, { color: palette.text }]}>
+                    <Ionicons name="refresh-outline" size={15} color={tokens.colors.blue} />
+                    <Text style={[styles.recoveryText, { color: tokens.colors.text }]}>
                       {t("search.retry")}
                     </Text>
                   </TouchableOpacity>
@@ -517,156 +496,171 @@ export default function SearchBar({
             onChooseOnMap?.();
             Keyboard.dismiss();
           }}
-          style={[styles.mapChoice, { backgroundColor: palette.surface }]}
+          style={[styles.mapChoice, { backgroundColor: tokens.colors.surface }]}
         >
           <View style={styles.mapChoiceIcon}>
-            <Ionicons name="location" size={18} color={palette.accent} />
+            <Ionicons name="location" size={18} color={tokens.colors.blue} />
           </View>
-          <Text style={[styles.mapChoiceText, { color: palette.text }]}>
+          <Text style={[styles.mapChoiceText, { color: tokens.colors.text }]}>
             {t("search.setPinOnMap")}
           </Text>
-          <Ionicons name="arrow-forward" size={16} color={palette.accent} />
+          <Ionicons name="arrow-forward" size={16} color={tokens.colors.blue} />
         </TouchableOpacity>
       ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   container: { zIndex: 8, flexShrink: 0 },
   focusedContainer: { flex: 1, minHeight: 0 },
   inputRow: {
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 15,
-    borderRadius: 16,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.input,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.soft,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.soft,
   },
   input: {
     flex: 1,
     minHeight: 54,
     paddingVertical: 0,
     textAlignVertical: "center",
-    color: Theme.colors.text,
-    fontSize: 16,
-    fontWeight: "600",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "500",
   },
   closeButton: {
-    width: 32,
-    height: 36,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
   carteButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    height: 30,
-    paddingHorizontal: 9,
-    borderRadius: 9,
+    gap: tokens.spacing.xs,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
   },
-  carteText: { fontSize: 11, fontWeight: "800" },
+  carteText: {
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+  },
   suggestions: {
     flex: 1,
     minHeight: 0,
-    marginTop: 10,
+    marginTop: tokens.spacing.sm,
     overflow: "hidden",
-    borderRadius: 20,
-    ...Theme.card,
+    borderRadius: tokens.radii.card,
+    ...tokens.shadows.floating,
     shadowOpacity: 0.06,
     elevation: 4,
   },
   suggestionList: { flex: 1 },
-  suggestionsContent: { flexGrow: 1, paddingBottom: 16 },
+  suggestionsContent: { flexGrow: 1, paddingBottom: tokens.spacing.md },
   mapChoice: {
     minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    marginTop: 9,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    ...Theme.card,
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    ...tokens.shadows.floating,
     shadowOpacity: 0.08,
     shadowRadius: 14,
     elevation: 4,
   },
   mapChoiceIcon: {
-    width: 32,
-    height: 32,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 11,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  mapChoiceText: { flex: 1, fontSize: 13, fontWeight: "800" },
+  mapChoiceText: {
+    flex: 1,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
   gpsRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    gap: tokens.spacing.md,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  gpsRowText: { fontSize: 14, fontWeight: "700" },
-  suggestion: {
-    minHeight: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Theme.colors.border,
-  },
-  suggestionCopy: { flex: 1, gap: 3 },
-  suggestionTitle: {
-    color: Theme.colors.text,
-    fontSize: 16,
+  gpsRowText: {
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
-  suggestionSubtitle: { color: Theme.colors.muted, fontSize: 13, fontWeight: "400" },
+  suggestion: {
+    minHeight: 72,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: tokens.colors.border,
+  },
+  suggestionCopy: { flex: 1, gap: tokens.spacing.xs },
+  suggestionTitle: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "600",
+  },
+  suggestionSubtitle: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "400",
+  },
   suggestionDistance: {
-    fontSize: 12,
-    fontWeight: "800",
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
     fontVariant: ["tabular-nums"],
     marginLeft: 8,
   },
   empty: {
-    padding: 14,
-    color: Theme.colors.muted,
+    padding: tokens.spacing.md,
+    color: tokens.colors.muted,
   },
   recoveryActions: {
     flexDirection: "row",
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingBottom: 10,
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingBottom: tokens.spacing.sm,
   },
   recoveryButton: {
-    minHeight: 38,
+    minHeight: tokens.sizes.touchTarget,
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    paddingHorizontal: 8,
-    borderRadius: 11,
-    backgroundColor: Theme.colors.soft,
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.xs,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.soft,
   },
   recoveryText: {
-    color: Theme.colors.text,
+    color: tokens.colors.text,
     fontWeight: "700",
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
   },
   error: {
-    paddingHorizontal: 14,
-    paddingBottom: 12,
-    color: Theme.colors.danger,
-    fontSize: 11,
+    paddingHorizontal: tokens.spacing.md,
+    paddingBottom: tokens.spacing.md,
+    color: tokens.colors.danger,
+    fontSize: tokens.typography.captionSmall.fontSize,
   },
 });

@@ -61,7 +61,9 @@ describe("available vehicle contract", () => {
           status: "ACCEPTED",
           driver: {
             userId: "usr_driver",
-            vehicleType: "Toyota Prius",
+            vehicleType: "CAR",
+            vehicleMake: "Toyota",
+            vehicleModel: "Prius",
             serviceTier: "START",
             vehicleRegistration: "ԱՄ 123 Ա",
             latitude: 40.1792,
@@ -77,7 +79,7 @@ describe("available vehicle contract", () => {
         driver: {
           id: "usr_driver",
           name: "Ani Driver",
-          vehicle: "Toyota Prius",
+          vehicle: "Toyota Prius · ԱՄ 123 Ա",
           vehicleRegistration: "ԱՄ 123 Ա",
           rating: 4.9,
           serviceTier: "START",

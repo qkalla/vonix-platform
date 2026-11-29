@@ -1,0 +1,263 @@
+import { Platform, type TextStyle, type ViewStyle } from "react-native";
+
+const BRAND_BLUE = "#0066FF";
+const BRAND_BLUE_LIGHT = "#3385FF";
+const BRAND_BLUE_PRESSED = "#0052CC";
+const PURE_WHITE = "#FFFFFF";
+const DARK_CANVAS = "#0B0B0F";
+const LIGHT_INK = "#0F172A";
+
+export const LightPalette = {
+  background: PURE_WHITE,
+  surface: PURE_WHITE,
+  surfaceMuted: "#F3F6FA",
+  white: PURE_WHITE,
+  soft: "#F3F6FA",
+  text: LIGHT_INK,
+  textMuted: "#4E5D73",
+  textSubtle: "#59687D",
+  muted: "#4E5D73",
+  subtle: "#59687D",
+  border: "#E3E7EF",
+  divider: "#E8ECF2",
+  primary: BRAND_BLUE,
+  primaryLight: BRAND_BLUE_LIGHT,
+  primaryPressed: BRAND_BLUE_PRESSED,
+  primarySoft: "#EBF3FF",
+  onPrimary: PURE_WHITE,
+  onPrimaryMuted: "rgba(255,255,255,0.86)",
+  blue: BRAND_BLUE,
+  blueLight: BRAND_BLUE_LIGHT,
+  bluePressed: BRAND_BLUE_PRESSED,
+  blueSoft: "#EBF3FF",
+  blueTint: "#EBF3FF",
+  burgundy: "#8E2638",
+  mapPickup: BRAND_BLUE,
+  mapDestination: "#D34252",
+  success: "#15803D",
+  successSoft: "#ECFDF3",
+  warning: "#B45309",
+  warningSoft: "#FFFBEB",
+  danger: "#B91C1C",
+  dangerSurface: "#C81E1E",
+  dangerSoft: "#FEF2F2",
+  onDanger: PURE_WHITE,
+  disabled: "#E2E8F0",
+  disabledText: "#64748B",
+  ink: LIGHT_INK,
+  scrim: "rgba(0,0,0,0.4)",
+  overlay: "rgba(0,0,0,0.4)",
+  shadow: "#0F172A",
+  transparent: "transparent",
+} as const;
+
+export const DarkPalette = {
+  background: DARK_CANVAS,
+  surface: "#151821",
+  surfaceMuted: "#1E222E",
+  white: "#151821",
+  soft: "#1E222E",
+  text: "#F5F7FA",
+  textMuted: "#A5B0C0",
+  textSubtle: "#8E99AA",
+  muted: "#A5B0C0",
+  subtle: "#8E99AA",
+  border: "#2B3140",
+  divider: "#242936",
+  primary: BRAND_BLUE,
+  primaryLight: "#4C91FF",
+  primaryPressed: BRAND_BLUE_PRESSED,
+  primarySoft: "#152544",
+  onPrimary: PURE_WHITE,
+  onPrimaryMuted: "rgba(255,255,255,0.86)",
+  blue: BRAND_BLUE,
+  blueLight: "#4C91FF",
+  bluePressed: BRAND_BLUE_PRESSED,
+  blueSoft: "#152544",
+  blueTint: "#152544",
+  burgundy: "#C35B6C",
+  mapPickup: BRAND_BLUE,
+  mapDestination: "#D34252",
+  success: "#4ADE80",
+  successSoft: "#132E22",
+  warning: "#FBBF24",
+  warningSoft: "#332612",
+  danger: "#F87171",
+  dangerSurface: "#DC2626",
+  dangerSoft: "#361D23",
+  onDanger: PURE_WHITE,
+  disabled: "#2B3140",
+  disabledText: "#8E99AA",
+  ink: "#F5F7FA",
+  scrim: "rgba(0,0,0,0.4)",
+  overlay: "rgba(0,0,0,0.4)",
+  shadow: "#000000",
+  transparent: "transparent",
+} as const;
+
+export type ColorTokens = {
+  readonly [Key in keyof typeof LightPalette]: string;
+};
+
+export const FontFamilies = {
+  regular: "Inter_400Regular",
+  medium: "Inter_500Medium",
+  semibold: "Inter_600SemiBold",
+  bold: "Inter_700Bold",
+} as const;
+
+export const TypographyTokens = {
+  screenTitle: {
+    fontFamily: FontFamilies.semibold,
+    fontWeight: "600",
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.5,
+  },
+  sectionTitle: {
+    fontFamily: FontFamilies.semibold,
+    fontWeight: "600",
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.2,
+  },
+  cardTitle: {
+    fontFamily: FontFamilies.semibold,
+    fontWeight: "600",
+    fontSize: 17,
+    lineHeight: 23,
+    letterSpacing: 0,
+  },
+  cardTitleCompact: {
+    fontFamily: FontFamilies.semibold,
+    fontWeight: "600",
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: 0,
+  },
+  body: {
+    fontFamily: FontFamilies.regular,
+    fontWeight: "400",
+    fontSize: 16,
+    lineHeight: 23,
+    letterSpacing: 0,
+  },
+  bodyCompact: {
+    fontFamily: FontFamilies.regular,
+    fontWeight: "400",
+    fontSize: 15,
+    lineHeight: 21,
+    letterSpacing: 0,
+  },
+  label: {
+    fontFamily: FontFamilies.medium,
+    fontWeight: "500",
+    fontSize: 14,
+    lineHeight: 20,
+    letterSpacing: 0,
+  },
+  caption: {
+    fontFamily: FontFamilies.regular,
+    fontWeight: "400",
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0,
+  },
+  captionSmall: {
+    fontFamily: FontFamilies.medium,
+    fontWeight: "500",
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0,
+  },
+} satisfies Record<string, TextStyle>;
+
+export const TabularTextStyle: TextStyle = {
+  fontVariant: ["tabular-nums"],
+};
+
+export const SpacingTokens = {
+  xxs: 4,
+  xs: 8,
+  sm: 12,
+  md: 16,
+  screen: 20,
+  lg: 24,
+  xl: 32,
+  xxl: 48,
+} as const;
+
+export const RadiiTokens = {
+  small: 8,
+  button: 12,
+  input: 12,
+  photo: 12,
+  inner: 12,
+  card: 16,
+  dialog: 20,
+  sheet: 24,
+  pill: 9999,
+} as const;
+
+export const SizeTokens = {
+  touchTarget: 44,
+  smallButtonHeight: 44,
+  buttonHeight: 52,
+  inputHeight: 48,
+  searchHeight: 52,
+  listRowHeight: 56,
+  bottomNavHeight: 64,
+  topBarHeight: 56,
+} as const;
+
+export function createFloatingShadow(shadowColor: string): ViewStyle {
+  return {
+    shadowColor,
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: Platform.OS === "ios" ? 0.06 : 0.04,
+    shadowRadius: 12,
+    elevation: 4,
+  };
+}
+
+export const BrandTokens = {
+  blue: BRAND_BLUE,
+  blueLight: BRAND_BLUE_LIGHT,
+  bluePressed: BRAND_BLUE_PRESSED,
+  white: PURE_WHITE,
+  ink: LIGHT_INK,
+  darkCanvas: DARK_CANVAS,
+} as const;
+
+export type DesignTokens = {
+  colors: ColorTokens;
+  darkMode: boolean;
+  typography: typeof TypographyTokens;
+  fonts: typeof FontFamilies;
+  spacing: typeof SpacingTokens;
+  radii: typeof RadiiTokens;
+  sizes: typeof SizeTokens;
+  tabular: TextStyle;
+  shadows: {
+    none: ViewStyle;
+    floating: ViewStyle;
+  };
+};
+
+export function getTokens(darkMode: boolean): DesignTokens {
+  const colors = darkMode ? DarkPalette : LightPalette;
+  return {
+    colors,
+    darkMode,
+    typography: TypographyTokens,
+    fonts: FontFamilies,
+    spacing: SpacingTokens,
+    radii: RadiiTokens,
+    sizes: SizeTokens,
+    tabular: TabularTextStyle,
+    shadows: {
+      none: {},
+      floating: createFloatingShadow(colors.shadow),
+    },
+  };
+}

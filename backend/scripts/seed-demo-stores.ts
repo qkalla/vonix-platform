@@ -79,6 +79,33 @@ async function upsertUser(input: {
   });
 }
 
+function resolveRealisticDescription(productName: string, storeName: string): string {
+  const map: Record<string, string> = {
+    "Compact Umbrella": "Windproof automatic compact umbrella",
+    "Antiseptic Wipes": "Antiseptic alcohol-free wipes · 40 pcs",
+    "Vitamin C": "1,000 mg vitamin C · 20 effervescent tablets",
+    "Adhesive Bandages": "24 waterproof breathable strips",
+    "Double Cheeseburger": "Double beef patty, aged cheddar & house sauce",
+    "Karas Classic Burger": "Prime beef patty, fresh lettuce, tomato & brioche bun",
+    "French Fries": "Crispy golden cut potatoes with sea salt",
+    "Tarragon Lemonade": "Traditional Armenian refreshing tarragon blend · 500 ml",
+    "Armenian Matsoni": "Cultured creamy whole milk matsoni · 450 g",
+    "Fresh Lavash": "Stone-baked soft Armenian thin flatbread · 3 sheets",
+    "Jermuk Mineral Water": "Natural sparkling mineral spring water · 500 ml glass",
+    "Apricot Juice": "100% natural Ararat valley apricot nectar · 1 L",
+    "Daily Hydration Cream": "Hyaluronic deep moisture cream · 50 ml jar",
+    "Gentle Facial Cleanser": "Calming pH-balanced foam wash with chamomile · 150 ml",
+    "Reusable Water Bottle": "Double-wall insulated stainless steel flask · 750 ml",
+    "Armenian Churchkhela": "Traditional walnut sausage dipped in grape syrup · 250 g",
+    "Chocolate Truffle Box": "Handcrafted dark & milk chocolate pralines · 12 pcs",
+    "Glazed Walnuts": "Crisp caramelized mountain walnuts · 200 g pack",
+    "Fruit Jellies": "Pectin-based natural fruit slices · 250 g box",
+    "Yerevan Classic Burger": "Grilled beef patty, sharp cheddar & pickled cucumbers",
+    "Sevan Veggie Burger": "Crispy chickpea patty, avocado salsa & vegan aioli",
+  };
+  return map[productName] ?? `${productName} · Premium quality selection at ${storeName}`;
+}
+
 const stores = [
   {
     email: "karas.demo@vonix.local",
@@ -98,7 +125,7 @@ const stores = [
         name: "Burgers",
         products: [
           { name: "Karas Classic Burger", sku: "DEMO-KARAS-CLASSIC", priceAmd: 2900, imageUrl: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=80" },
-          { name: "Double Cheeseburger", sku: "DEMO-KARAS-DOUBLE-CHEESE", priceAmd: 3500, imageUrl: "https://images.unsplash.com/photo-1553979459-d2229ba7433a?auto=format&fit=crop&w=800&q=80" },
+          { name: "Double Cheeseburger", sku: "DEMO-KARAS-DOUBLE-CHEESE", priceAmd: 3500, imageUrl: "https://images.unsplash.com/photo-1586190848861-99aa4a171e90?auto=format&fit=crop&w=800&q=80" },
         ],
       },
       {
@@ -162,9 +189,30 @@ const stores = [
         ],
       },
       {
-        name: "Wellness",
+        name: "Vitamins",
         products: [
-          { name: "Vitamin C", sku: "DEMO-PHARMACY-VITAMIN-C", priceAmd: 1800, imageUrl: "https://images.unsplash.com/photo-1571781926291-c477ebfd024b?auto=format&fit=crop&w=800&q=80" },
+          { name: "Vitamin C", sku: "DEMO-PHARMACY-VITAMIN-C", priceAmd: 1800, imageUrl: "https://images.unsplash.com/photo-1584017911766-d451b3d0e843?auto=format&fit=crop&w=800&q=80" },
+          { name: "Vitamin D3 Drops", sku: "DEMO-PHARMACY-VITAMIN-D3", priceAmd: 2600, imageUrl: "https://images.unsplash.com/photo-1550572017-edd951b55104?auto=format&fit=crop&w=800&q=80" },
+        ],
+      },
+      {
+        name: "Pain & Fever",
+        products: [
+          { name: "Ibuprofen 400mg", sku: "DEMO-PHARMACY-IBUPROFEN", priceAmd: 900, imageUrl: "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&w=800&q=80" },
+          { name: "Paracetamol 500mg", sku: "DEMO-PHARMACY-PARACETAMOL", priceAmd: 650, imageUrl: "https://images.unsplash.com/photo-1471864190281-a93a3070b6de?auto=format&fit=crop&w=800&q=80" },
+        ],
+      },
+      {
+        name: "Cold & Allergy",
+        products: [
+          { name: "Allergy Relief 10mg", sku: "DEMO-PHARMACY-ALLERGY", priceAmd: 1200, imageUrl: "https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=800&q=80" },
+          { name: "Throat Lozenges · Honey", sku: "DEMO-PHARMACY-LOZENGES", priceAmd: 750, imageUrl: "https://images.unsplash.com/photo-1607619056574-7b8d3ee536b2?auto=format&fit=crop&w=800&q=80" },
+        ],
+      },
+      {
+        name: "Baby",
+        products: [
+          { name: "Baby Gentle Shampoo", sku: "DEMO-PHARMACY-BABY-SHAMPOO", priceAmd: 1900, imageUrl: "https://images.unsplash.com/photo-1519689680058-324335c77eba?auto=format&fit=crop&w=800&q=80" },
         ],
       },
     ],
@@ -184,7 +232,7 @@ const stores = [
     vehicleRegistration: "DEMO-BEAUTY-01",
     sections: [
       {
-        name: "Skin Care",
+        name: "Skincare",
         products: [
           { name: "Daily Hydration Cream", sku: "DEMO-BEAUTY-HYDRATION", priceAmd: 4200, imageUrl: "https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?auto=format&fit=crop&w=800&q=80" },
           { name: "Gentle Facial Cleanser", sku: "DEMO-BEAUTY-CLEANSER", priceAmd: 3100, imageUrl: "https://images.unsplash.com/photo-1556229010-6c3f2c9ca5f8?auto=format&fit=crop&w=800&q=80" },
@@ -210,7 +258,7 @@ const stores = [
         name: "Everyday Essentials",
         products: [
           { name: "Reusable Water Bottle", sku: "DEMO-SHOP-BOTTLE", priceAmd: 2800, imageUrl: "https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=800&q=80" },
-          { name: "Compact Umbrella", sku: "DEMO-SHOP-UMBRELLA", priceAmd: 3900, imageUrl: "https://images.unsplash.com/photo-1534274988757-a28bf1a57c17?auto=format&fit=crop&w=800&q=80" },
+          { name: "Compact Umbrella", sku: "DEMO-SHOP-UMBRELLA", priceAmd: 3900, imageUrl: "https://images.unsplash.com/photo-1534353436294-0dbd4bdac845?auto=format&fit=crop&w=800&q=80" },
         ],
       },
     ],
@@ -402,7 +450,7 @@ try {
           create: {
             sectionId: section.id,
             name: product.name,
-            description: `Demo item from ${store.businessName}.`,
+            description: resolveRealisticDescription(product.name, store.businessName),
             category: store.category,
             priceAmd: product.priceAmd,
             imageUrl: product.imageUrl,
@@ -411,7 +459,7 @@ try {
           },
           update: {
             name: product.name,
-            description: `Demo item from ${store.businessName}.`,
+            description: resolveRealisticDescription(product.name, store.businessName),
             category: store.category,
             priceAmd: product.priceAmd,
             imageUrl: product.imageUrl,

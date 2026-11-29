@@ -1,24 +1,16 @@
+import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { useRouter } from "expo-router";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { FoodCategoryArtwork } from "@/components/FoodCategoryArtwork";
 import { merchantCatalogCategories } from "@/constants/merchantCatalog";
 import { retailCatalogCategories } from "@/constants/retailCatalog";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
+import { useAppTheme } from "@/services/theme";
 import { PartnerAccessGate } from "@/components/PartnerAccessGate";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { enhanceMenuPhoto } from "@/services/photoEnhancer";
@@ -48,6 +40,7 @@ const CATALOG_ROLES: readonly PartnerRole[] = [
 ];
 
 export function RestaurantMenuManager() {
+  const { themeColors, tokens, styles } = useMenuManagerTheme();
   const router = useRouter();
   const cameraRef = useRef<CameraView>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -520,8 +513,8 @@ export function RestaurantMenuManager() {
                   accessibilityLabel={`${branch.name} active`}
                   value={branch.isActive}
                   onValueChange={(value) => void toggleBranch(branch, value)}
-                  trackColor={{ false: "#CBD5E1", true: "#00A8FF" }}
-                  thumbColor="#FFFFFF"
+                  trackColor={{ false: "#CBD5E1", true: tokens.colors.blue }}
+                  thumbColor={tokens.colors.onPrimary}
                 />
               </View>
             ))}
@@ -563,7 +556,7 @@ export function RestaurantMenuManager() {
               onPress={() => void addBranch()}
               style={styles.secondaryAction}
             >
-              <Ionicons name="add" size={16} color="#00A8FF" />
+              <Ionicons name="add" size={16} color={tokens.colors.blue} />
               <Text style={styles.accentText}>Add branch location</Text>
             </TouchableOpacity>
           </View>
@@ -693,7 +686,7 @@ export function RestaurantMenuManager() {
                 onPress={() => void addSection()}
                 style={styles.iconAction}
               >
-                {saving ? <ActivityIndicator color="#071018" /> : <Ionicons name="add" size={22} color="#071018" />}
+                {saving ? <ActivityIndicator color={tokens.colors.onPrimary} /> : <Ionicons name="add" size={22} color={tokens.colors.onPrimary} />}
               </TouchableOpacity>
             </View>
           </View>
@@ -724,8 +717,8 @@ export function RestaurantMenuManager() {
                   accessibilityLabel="Prescription required"
                   value={requiresPrescription}
                   onValueChange={setRequiresPrescription}
-                  trackColor={{ false: "#CBD5E1", true: "#00A8FF" }}
-                  thumbColor="#FFFFFF"
+                  trackColor={{ false: "#CBD5E1", true: tokens.colors.blue }}
+                  thumbColor={tokens.colors.onPrimary}
                 />
               </View>
             ) : null}
@@ -757,7 +750,7 @@ export function RestaurantMenuManager() {
                   style={[styles.level, spiceLevel === level && styles.levelActive]}
                 >
                   <Text style={[styles.levelText, spiceLevel === level && styles.accentText]}>
-                    {level === 0 ? "None" : "🌶️".repeat(level)}
+                    {level === 0 ? "None" : `${level} / 3`}
                   </Text>
                 </TouchableOpacity>
                   ))}
@@ -783,7 +776,7 @@ export function RestaurantMenuManager() {
                   onPress={() => void captureDishPhoto()}
                   style={styles.secondaryAction}
                 >
-                  <Ionicons name="camera-outline" size={16} color="#00A8FF" />
+                  <Ionicons name="camera-outline" size={16} color={tokens.colors.blue} />
                   <Text style={styles.accentText}>Capture photo</Text>
                 </TouchableOpacity>
               </View>
@@ -799,10 +792,10 @@ export function RestaurantMenuManager() {
             <View style={styles.listHeader}>
               <Text style={styles.sectionHeading}>Availability</Text>
               <TouchableOpacity accessibilityRole="button" onPress={() => void loadMenu()}>
-                <Ionicons name="refresh-outline" size={19} color="#00A8FF" />
+                <Ionicons name="refresh-outline" size={19} color={tokens.colors.blue} />
               </TouchableOpacity>
             </View>
-            {loading ? <ActivityIndicator color="#00A8FF" /> : null}
+            {loading ? <ActivityIndicator color={tokens.colors.blue} /> : null}
             {sections.flatMap((section) => section.items.map((item) => (
               <MenuItemRow
                 key={item.id}
@@ -825,10 +818,10 @@ export function RestaurantMenuManager() {
             <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" mode="picture" />
             <View style={styles.cameraControls}>
               <TouchableOpacity accessibilityRole="button" onPress={() => setCameraOpen(false)} style={styles.cancelCamera}>
-                <Ionicons name="close" size={22} color="#FFFFFF" />
+                <Ionicons name="close" size={22} color={tokens.colors.onPrimary} />
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={() => void takeAndEnhancePhoto()} style={styles.capture}>
-                {saving ? <ActivityIndicator color="#071018" /> : <Ionicons name="camera" size={22} color="#071018" />}
+                {saving ? <ActivityIndicator color={tokens.colors.onPrimary} /> : <Ionicons name="camera" size={22} color={tokens.colors.onPrimary} />}
               </TouchableOpacity>
             </View>
           </View>
@@ -849,6 +842,7 @@ function MenuItemRow({
   showPrescription: boolean;
   onPrescriptionToggle: (requiresPrescription: boolean) => void;
 }) {
+  const { themeColors, tokens, styles } = useMenuManagerTheme();
   const progress = useSharedValue(1);
   useEffect(() => {
     progress.value = withSpring(0.96, { damping: 15, stiffness: 240 }, () => {
@@ -870,14 +864,14 @@ function MenuItemRow({
         accessibilityLabel={`${item.name} availability`}
         value={item.available}
         onValueChange={onToggle}
-        trackColor={{ false: "#3A3A3A", true: "#00A8FF" }}
+        trackColor={{ false: "#3A3A3A", true: tokens.colors.blue }}
       />
       {showPrescription ? (
         <Switch
           accessibilityLabel={`${item.name} prescription required`}
           value={item.requiresPrescription}
           onValueChange={onPrescriptionToggle}
-          trackColor={{ false: "#3A3A3A", true: "#2563EB" }}
+          trackColor={{ false: "#3A3A3A", true: tokens.colors.blue }}
         />
       ) : null}
     </Animated.View>
@@ -885,6 +879,7 @@ function MenuItemRow({
 }
 
 function AnimatedAddButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
+  const { themeColors, tokens, styles } = useMenuManagerTheme();
   const scale = useSharedValue(1);
   const [pulse, setPulse] = useState(0);
   useEffect(() => {
@@ -905,7 +900,7 @@ function AnimatedAddButton({ busy, onPress }: { busy: boolean; onPress: () => vo
         }}
         style={styles.primaryAction}
       >
-        {busy ? <ActivityIndicator color="#071018" /> : <Text style={styles.primaryText}>Add dish to menu</Text>}
+        {busy ? <ActivityIndicator color={tokens.colors.onPrimary} /> : <Text style={styles.primaryText}>Add dish to menu</Text>}
       </TouchableOpacity>
     </Animated.View>
   );
@@ -915,61 +910,66 @@ export default function RestaurantMenuManagerRoute() {
   return <RestaurantMenuManager />;
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { gap: 14, padding: 16, paddingBottom: 40 },
-  sectionCard: { gap: 11, padding: 15, borderRadius: 22, borderCurve: "continuous", borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white, ...Theme.card },
-  formCard: { gap: 11, padding: 15, borderRadius: 22, borderCurve: "continuous", borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white, ...Theme.card },
-  prescriptionToggle: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.soft },
-  branchRow: { minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 14, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.soft },
+function useMenuManagerTheme() {
+  const tokens = useTokens();
+  return { themeColors: tokens.colors, tokens, styles: createStyles(tokens) };
+}
+
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
+  content: { gap: tokens.spacing.md, padding: tokens.spacing.lg, paddingBottom: 40 },
+  sectionCard: { gap: tokens.spacing.md, padding: tokens.spacing.lg, borderRadius: tokens.radii.card, borderCurve: "continuous", borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface, ...tokens.shadows.floating },
+  formCard: { gap: tokens.spacing.md, padding: tokens.spacing.lg, borderRadius: tokens.radii.card, borderCurve: "continuous", borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface, ...tokens.shadows.floating },
+  prescriptionToggle: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.md, padding: tokens.spacing.md, borderRadius: tokens.radii.button, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.primarySoft },
+  branchRow: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: tokens.spacing.md, padding: tokens.spacing.sm, borderRadius: tokens.radii.button, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.primarySoft },
   prescriptionCopy: { flex: 1, gap: 3 },
-  prescriptionTitle: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  categoryRow: { gap: 8, paddingVertical: 3, paddingRight: 4 },
-  templateGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  templateCard: { width: "31%", flexGrow: 1, alignItems: "center", gap: 6, padding: 10, borderRadius: 16, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white },
-  templateCardActive: { borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blueSoft },
+  prescriptionTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  categoryRow: { gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs, paddingRight: tokens.spacing.xs },
+  templateGrid: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.sm },
+  templateCard: { width: "31%", flexGrow: 1, alignItems: "center", gap: tokens.spacing.xs, padding: tokens.spacing.sm, borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  templateCardActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
   templateIcon: { width: 44, height: 44, borderRadius: 12 },
-  templateName: { color: Theme.colors.text, fontSize: 11, fontWeight: "700", textAlign: "center" },
-  categoryChip: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white },
-  categoryChipActive: { borderColor: "#2563EB", backgroundColor: "rgba(37,99,235,0.2)" },
-  categoryChipText: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
-  categoryChipTextActive: { color: Theme.colors.blue },
-  categoryCount: { color: Theme.colors.muted, fontSize: 10, fontWeight: "800" },
-  sectionHeading: { color: Theme.colors.text, fontSize: 17, fontWeight: "800" },
-  sectionChoice: { minHeight: 44, flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white },
-  sectionSelected: { borderWidth: 1, borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blueSoft },
-  sectionName: { color: Theme.colors.text, fontSize: 12, fontWeight: "700" },
-  muted: { color: Theme.colors.muted, fontSize: 11, lineHeight: 16 },
-  inlineForm: { flexDirection: "row", gap: 8 },
-  input: { minHeight: 46, flex: 1, paddingHorizontal: 12, borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 14, color: Theme.colors.text, backgroundColor: Theme.colors.white, fontSize: 12 },
+  templateName: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", textAlign: "center" },
+  categoryChip: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.pill, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  categoryChipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
+  categoryChipText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  categoryChipTextActive: { color: tokens.colors.blue },
+  categoryCount: { color: tokens.colors.muted, fontSize: 10, fontWeight: "700" },
+  sectionHeading: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
+  sectionChoice: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.button, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  sectionSelected: { borderWidth: 1, borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
+  sectionName: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  muted: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  inlineForm: { flexDirection: "row", gap: tokens.spacing.sm },
+  input: { minHeight: 52, flex: 1, paddingHorizontal: tokens.spacing.md, borderWidth: 1, borderColor: tokens.colors.border, borderRadius: tokens.radii.button, color: tokens.colors.text, backgroundColor: tokens.colors.surface, fontSize: tokens.typography.caption.fontSize },
   multiline: { minHeight: 64, paddingTop: 12, textAlignVertical: "top" },
-  iconAction: { width: 46, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: "#2563EB" },
-  fieldLabel: { color: Theme.colors.muted, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
+  iconAction: { width: 52, minHeight: 52, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.button, backgroundColor: tokens.colors.blue },
+  fieldLabel: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", letterSpacing: 0.4 },
   levels: { flexDirection: "row", gap: 7 },
-  level: { flex: 1, minHeight: 38, alignItems: "center", justifyContent: "center", borderRadius: 13, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white },
-  levelActive: { borderColor: Theme.colors.blue, backgroundColor: Theme.colors.blueSoft },
-  levelText: { color: Theme.colors.muted, fontSize: 10, fontWeight: "800" },
-  accentText: { color: "#00A8FF", fontSize: 11, fontWeight: "800" },
-  photoRow: { flexDirection: "row", gap: 12, alignItems: "center", padding: 10, borderRadius: 18, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.white },
+  level: { flex: 1, minHeight: 38, alignItems: "center", justifyContent: "center", borderRadius: 13, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
+  levelActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
+  levelText: { color: tokens.colors.muted, fontSize: 10, fontWeight: "700" },
+  accentText: { color: tokens.colors.blue, fontSize: 11, fontWeight: "700" },
+  photoRow: { flexDirection: "row", gap: 12, alignItems: "center", padding: 10, borderRadius: 18, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
   photoPreview: { width: 86, height: 86, borderRadius: 22 },
-  photoPlaceholder: { width: 86, height: 86, overflow: "hidden", borderRadius: 22, backgroundColor: Theme.colors.soft },
+  photoPlaceholder: { width: 86, height: 86, overflow: "hidden", borderRadius: 22, backgroundColor: tokens.colors.primarySoft },
   artwork: { width: 86, height: 86 },
   photoCopy: { flex: 1, gap: 6 },
-  secondaryAction: { minHeight: 34, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, borderRadius: 12, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.soft },
+  secondaryAction: { minHeight: 34, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, borderRadius: 12, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.primarySoft },
   success: { color: "#39D98A", fontSize: 11, fontWeight: "700" },
-  primaryAction: { minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: 18, backgroundColor: "#2563EB" },
-  primaryText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
+  primaryAction: { minHeight: 52, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.button, backgroundColor: tokens.colors.blue },
+  primaryText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   listHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  menuItem: { minHeight: 72, flexDirection: "row", alignItems: "center", gap: 10, padding: 9, borderRadius: 16, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: Theme.colors.soft },
+  menuItem: { minHeight: 76, flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.sm, borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.primarySoft },
   itemPhoto: { width: 52, height: 52, borderRadius: 15 },
   itemCopy: { flex: 1, gap: 3 },
-  itemName: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
-  stock: { fontSize: 10, fontWeight: "800" },
+  itemName: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  stock: { fontSize: 10, fontWeight: "700" },
   available: { color: "#39D98A" },
   soldOut: { color: "#F27C7C" },
   error: { color: "#F87171", fontSize: 12, lineHeight: 18 },
   cameraOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "#000000" },
   cameraControls: { position: "absolute", left: 22, right: 22, bottom: 35, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   cancelCamera: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: "#202020" },
-  capture: { width: 64, height: 64, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: "#00A8FF" },
+  capture: { width: 64, height: 64, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: tokens.colors.blue },
 });

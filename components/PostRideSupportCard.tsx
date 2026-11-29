@@ -1,10 +1,12 @@
+import { useRouter } from "expo-router";
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Theme } from "@/constants/Theme";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { selectionHaptic } from "@/services/haptics";
+import { useAppTheme } from "@/services/theme";
 import type { TripHistoryItem } from "@/type";
 
 const EXPIRY_MS = 2 * 60 * 60 * 1000; // 2 hours post-ride
@@ -18,6 +20,9 @@ function expiryKey(requestId: string) {
     persists dismissal per request, deep-links into /support with order context. */
 export function PostRideSupportCard({ trips }: { trips: TripHistoryItem[] }) {
   const router = useRouter();
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
 
@@ -69,7 +74,7 @@ export function PostRideSupportCard({ trips }: { trips: TripHistoryItem[] }) {
   return (
     <View style={styles.card}>
       <View style={styles.iconWrap}>
-        <Ionicons name="chatbubble-ellipses-outline" size={18} color="#0066FF" />
+        <Ionicons name="chatbubble-ellipses-outline" size={18} color={tokens.colors.blue} />
       </View>
       <View style={styles.copy}>
         <Text style={styles.title}>We noticed your ride had an issue. Need help?</Text>
@@ -92,42 +97,44 @@ export function PostRideSupportCard({ trips }: { trips: TripHistoryItem[] }) {
         hitSlop={8}
         style={styles.dismissBtn}
       >
-        <Ionicons name="close" size={16} color={Theme.colors.muted} />
+        <Ionicons name="close" size={16} color={tokens.colors.muted} />
       </TouchableOpacity>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   card: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginHorizontal: 18,
-    marginBottom: 10,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: "#111111",
+    gap: tokens.spacing.sm,
+    marginHorizontal: tokens.spacing.lg,
+    marginBottom: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: "#222222",
+    borderColor: tokens.colors.border,
   },
   iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: "#0A1F3D",
+    width: 44,
+    height: 44,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.blueSoft,
     alignItems: "center",
     justifyContent: "center",
   },
   copy: { flex: 1 },
-  title: { fontSize: 13, fontWeight: "600", color: "#FFFFFF" },
-  sub: { fontSize: 11, color: "#999999", marginTop: 2 },
+  title: { fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight, fontWeight: "600", color: tokens.colors.text },
+  sub: { fontSize: tokens.typography.captionSmall.fontSize, color: tokens.colors.muted, marginTop: tokens.spacing.xxs },
   helpBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 9,
-    backgroundColor: "#0066FF",
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.md,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  helpBtnText: { fontSize: 12, fontWeight: "700", color: "#FFFFFF" },
-  dismissBtn: { padding: 4 },
+  helpBtnText: { fontSize: tokens.typography.caption.fontSize, fontWeight: "600", color: tokens.colors.onPrimary },
+  dismissBtn: { width: tokens.sizes.touchTarget, height: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center" },
 });

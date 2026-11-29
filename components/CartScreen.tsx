@@ -1,17 +1,24 @@
-import { Ionicons } from "@expo/vector-icons";
-import React, { useMemo, useState } from "react";
 import {
-  Image,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { Theme } from "@/constants/Theme";
+  AppText as Text,
+  PrimaryButton,
+  QuantityStepper,
+} from "@/components/ui";
+import { Ionicons } from "@expo/vector-icons";
+import React, { useMemo, useRef, useState } from "react";
+import { Image, ScrollView, StyleSheet, View } from "react-native";
+import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
+import { selectionHaptic } from "@/services/haptics";
 import type { FoodAddon, FoodMenuItem, FoodOrderLine } from "@/services/foodOrders";
+import { useLockedPress } from "@/components/useLockedPress";
+import { TapScale } from "@/components/ui/VonixMotion";
+import {
+  cartItemCount,
+  cartSubtotalAmd,
+  formatAmd,
+  formatItemCount,
+} from "@/services/orderTotals";
 
 export type CartScreenLine = FoodOrderLine & {
   key: string;
@@ -19,8 +26,55 @@ export type CartScreenLine = FoodOrderLine & {
   addons: FoodAddon[];
 };
 
-const formatAmd = (amount: number) =>
-  `${new Intl.NumberFormat("hy-AM").format(amount)} ֏`;
+/** Unit price including selected addons; shared by subtotal + row display. */
+const lineUnitPrice = (line: CartScreenLine) =>
+  line.item.priceAmd + line.addons.reduce((sum, addon) => sum + addon.priceAmd, 0);
+
+function CartItemThumbnail({
+  name,
+  photoAsset,
+  photoUrl,
+}: {
+  name: string;
+  photoAsset?: number;
+  photoUrl?: string;
+}) {
+  const tokens = useTokens();
+  const [failed, setFailed] = useState(false);
+
+  const fallbackAsset =
+    name.toLowerCase().includes("burger") || name.toLowerCase().includes("cheeseburger")
+      ? require("@/assets/categories/food/burgers.png")
+      : name.toLowerCase().includes("pizza")
+        ? require("@/assets/categories/food/pizza.png")
+        : name.toLowerCase().includes("khachapuri")
+          ? require("@/assets/categories/food/khachapuri.png")
+          : name.toLowerCase().includes("shawarma")
+            ? require("@/assets/categories/food/shawarma.png")
+            : null;
+
+  if (failed || (!photoAsset && !photoUrl)) {
+    if (fallbackAsset) {
+      return (
+        <Image
+          source={fallbackAsset}
+          resizeMode="contain"
+          style={StyleSheet.absoluteFill}
+        />
+      );
+    }
+    return <Ionicons name="restaurant-outline" size={24} color={tokens.colors.blue} />;
+  }
+
+  return (
+    <Image
+      source={photoAsset ?? { uri: photoUrl }}
+      onError={() => setFailed(true)}
+      resizeMode={photoAsset ? "contain" : "cover"}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+}
 
 export function CartScreen({
   lines,
@@ -37,7 +91,21 @@ export function CartScreen({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [addingItemId, setAddingItemId] = useState<string | null>(null);
+  const selectedRecommendation = useRef<FoodMenuItem | null>(null);
+  const addRecommendationPress = useLockedPress(() => {
+    const item = selectedRecommendation.current;
+    if (!item) return;
+    setAddingItemId(item.id);
+    onAddRecommendation(item);
+    setAddingItemId(null);
+  });
+  const continuePress = useLockedPress(() => {
+    selectionHaptic();
+    onContinue();
+  });
   const recommendations = useMemo(() => {
     const cartIds = new Set(lines.map((line) => line.menuItemId));
     return menu
@@ -48,16 +116,15 @@ export function CartScreen({
       )
       .slice(0, 8);
   }, [lines, menu]);
-  const subtotal = lines.reduce(
-    (sum, line) =>
-      sum +
-      (line.item.priceAmd +
-        line.addons.reduce((addonTotal, addon) => addonTotal + addon.priceAmd, 0)) *
-        line.quantity,
-    0,
+  const subtotal = cartSubtotalAmd(
+    lines.map((line) => ({ priceAmd: lineUnitPrice(line), quantity: line.quantity })),
   );
-  const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0);
-
+  const itemCount = cartItemCount(
+    lines.map((line) => ({ priceAmd: lineUnitPrice(line), quantity: line.quantity })),
+  );
+  const freeDeliveryThreshold = 6000;
+  const remainingForFreeDelivery = Math.max(0, freeDeliveryThreshold - subtotal);
+  const freeDeliveryProgress = Math.min(1, subtotal / freeDeliveryThreshold);
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -68,21 +135,59 @@ export function CartScreen({
           <View style={styles.titleCopy}>
             <Text style={styles.title}>{t("food.cartTitle")}</Text>
           </View>
-          <Text style={styles.subtotal}>{formatAmd(subtotal)}</Text>
+        </View>
+
+        <View
+          style={{
+            backgroundColor: tokens.colors.surfaceMuted,
+            borderRadius: tokens.radii.card,
+            padding: tokens.spacing.md,
+            marginBottom: tokens.spacing.md,
+            borderWidth: 1,
+            borderColor: tokens.colors.border,
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.colors.text }}>
+              {remainingForFreeDelivery > 0
+                ? `Add ${formatAmd(remainingForFreeDelivery)} for free delivery`
+                : "Free delivery unlocked"}
+            </Text>
+            <Ionicons
+              name={remainingForFreeDelivery > 0 ? "bicycle-outline" : "checkmark-circle"}
+              size={16}
+              color={remainingForFreeDelivery > 0 ? tokens.colors.primary : tokens.colors.success}
+            />
+          </View>
+          <View
+            style={{
+              height: 6,
+              borderRadius: 999,
+              backgroundColor: tokens.colors.border,
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                height: "100%",
+                width: `${Math.round(freeDeliveryProgress * 100)}%`,
+                backgroundColor:
+                  remainingForFreeDelivery > 0 ? tokens.colors.primary : tokens.colors.success,
+                borderRadius: 999,
+              }}
+            />
+          </View>
         </View>
 
         {lines.map((line) => (
           <View key={line.key} style={[styles.cartCard, darkMode && styles.darkCartCard]}>
             <View style={styles.thumbnail}>
-              {line.item.photoAsset || line.item.photoUrl ? (
-                <Image
-                  source={line.item.photoAsset ?? { uri: line.item.photoUrl }}
-                  resizeMode={line.item.photoAsset ? "contain" : "cover"}
-                  style={StyleSheet.absoluteFill}
-                />
-              ) : (
-                <Ionicons name="restaurant-outline" size={22} color={Theme.colors.blue} />
-              )}
+              <CartItemThumbnail
+                name={line.item.name}
+                photoAsset={line.item.photoAsset}
+                photoUrl={line.item.photoUrl}
+              />
             </View>
             <View style={styles.itemCopy}>
               <Text numberOfLines={2} style={styles.itemName}>{line.item.name}</Text>
@@ -91,31 +196,18 @@ export function CartScreen({
                   {line.addons.map(({ label }) => label).join(", ")}
                 </Text>
               ) : null}
-              <Text style={styles.itemPrice}>
-                {formatAmd(
-                  line.item.priceAmd +
-                    line.addons.reduce((sum, addon) => sum + addon.priceAmd, 0),
-                )}
-              </Text>
+              <Text style={styles.itemPrice}>{formatAmd(lineUnitPrice(line))}</Text>
             </View>
             <View style={styles.stepper}>
-              <TouchableOpacity
-                accessibilityLabel={t("food.decreaseQuantity")}
-                accessibilityRole="button"
-                onPress={() => onChangeQuantity(line.key, -1)}
-                style={styles.stepperButton}
-              >
-                <Ionicons name="remove" size={17} color={Theme.colors.text} />
-              </TouchableOpacity>
-              <Text style={styles.quantity}>{line.quantity}</Text>
-              <TouchableOpacity
-                accessibilityLabel={t("food.increaseQuantity")}
-                accessibilityRole="button"
-                onPress={() => onChangeQuantity(line.key, 1)}
-                style={[styles.stepperButton, styles.stepperAdd]}
-              >
-                <Ionicons name="add" size={17} color="#FFFFFF" />
-              </TouchableOpacity>
+              <QuantityStepper
+                value={line.quantity}
+                decreaseLabel={t("food.decreaseQuantity")}
+                increaseLabel={t("food.increaseQuantity")}
+                onChange={(nextQuantity) =>
+                  onChangeQuantity(line.key, nextQuantity - line.quantity)
+                }
+                minimum={0}
+              />
             </View>
           </View>
         ))}
@@ -141,21 +233,20 @@ export function CartScreen({
                         style={StyleSheet.absoluteFill}
                       />
                     ) : (
-                      <Ionicons name="fast-food-outline" size={25} color={Theme.colors.blue} />
+                      <Ionicons name="fast-food-outline" size={25} color={tokens.colors.blue} />
                     )}
-                    <TouchableOpacity
+                    <TapScale
                       accessibilityLabel={`${t("food.addToCart")}: ${item.name}`}
                       accessibilityRole="button"
                       disabled={addingItemId === item.id}
                       onPress={() => {
-                        setAddingItemId(item.id);
-                        onAddRecommendation(item);
-                        setAddingItemId(null);
+                        selectedRecommendation.current = item;
+                        void addRecommendationPress.run();
                       }}
                       style={styles.quickAdd}
                     >
-                      <Ionicons name="add" size={18} color="#FFFFFF" />
-                    </TouchableOpacity>
+                      <Ionicons name="add" size={18} color={tokens.colors.onPrimary} />
+                    </TapScale>
                   </View>
                   <Text numberOfLines={2} style={styles.recommendationName}>{item.name}</Text>
                   <Text style={styles.recommendationPrice}>{formatAmd(item.priceAmd)}</Text>
@@ -167,26 +258,36 @@ export function CartScreen({
       </ScrollView>
       <View style={styles.footer}>
         <View style={styles.footerSubtotal}>
-          <Text style={styles.footerLabel}>{t("food.itemsSubtotal")}</Text>
+          <View style={styles.footerLabelGroup}>
+            <Text style={styles.footerLabel}>{formatItemCount(itemCount)}</Text>
+            <View
+              accessibilityLabel={t("food.cartItemCount").replace(
+                "{count}",
+                String(itemCount),
+              )}
+              style={styles.itemCountBadge}
+            >
+              <Text style={styles.itemCountText}>{itemCount}</Text>
+            </View>
+          </View>
           <Text style={styles.footerAmount}>{formatAmd(subtotal)}</Text>
         </View>
-        <TouchableOpacity
-          accessibilityRole="button"
-          disabled={!lines.length}
-          onPress={onContinue}
-          style={[styles.continueButton, !lines.length && styles.disabled]}
-        >
-          <Text style={styles.continueText}>{t("food.continueCheckout")}</Text>
-          <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-        </TouchableOpacity>
+        <PrimaryButton
+          label={t("food.continueCheckout")}
+          disabled={!lines.length || continuePress.busy}
+          onPress={() => void continuePress.run()}
+          icon={<Ionicons name="arrow-forward" size={18} color={tokens.colors.onPrimary} />}
+          style={styles.continueButton}
+          textStyle={styles.continueText}
+        />
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { gap: 12, padding: 15, paddingBottom: 18 },
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
+  content: { gap: tokens.spacing.md, padding: tokens.spacing.lg, paddingBottom: 28 },
   titleRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -194,110 +295,109 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   titleCopy: { gap: 4 },
-  title: { color: Theme.colors.text, fontSize: 20, fontWeight: "900" },
-  subtotal: { color: Theme.colors.text, fontSize: 14, fontWeight: "900" },
+  title: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.screenTitle.fontSize,
+    lineHeight: tokens.typography.screenTitle.lineHeight,
+    fontWeight: "700",
+  },
+  subtotal: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   cartCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    padding: 10,
-    borderRadius: 17,
-    backgroundColor: Theme.colors.surface,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
   },
   darkCartCard: {
-    backgroundColor: "#111111",
-    borderWidth: 0,
-    borderColor: "transparent",
+    backgroundColor: tokens.colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
   },
   thumbnail: {
-    width: 66,
-    height: 66,
+    width: 76,
+    height: 76,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
   itemCopy: { flex: 1, gap: 4 },
-  itemName: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  addons: { color: Theme.colors.muted, fontSize: 10, lineHeight: 14 },
-  itemPrice: { color: Theme.colors.blue, fontSize: 11, fontWeight: "900" },
+  itemName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "600" },
+  addons: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
+  itemPrice: { color: tokens.colors.blue, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   stepper: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    padding: 4,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.soft,
-  },
-  stepperButton: {
-    width: 29,
-    height: 29,
-    alignItems: "center",
     justifyContent: "center",
-    borderRadius: 10,
-    backgroundColor: Theme.colors.surface,
   },
-  stepperAdd: { backgroundColor: Theme.colors.blue },
-  quantity: {
-    minWidth: 17,
-    color: Theme.colors.text,
-    fontSize: 12,
-    fontWeight: "900",
-    textAlign: "center",
-  },
-  recommendationSection: { gap: 11, marginTop: 9 },
-  sectionHeading: { gap: 4 },
-  sectionTitle: { color: Theme.colors.text, fontSize: 16, fontWeight: "900" },
-  sectionHint: { color: Theme.colors.muted, fontSize: 10 },
-  recommendationRow: { gap: 10, paddingRight: 2 },
-  recommendationCard: { width: 136, gap: 5 },
+  recommendationSection: { gap: tokens.spacing.md, marginTop: tokens.spacing.sm },
+  sectionHeading: { gap: tokens.spacing.xxs },
+  sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.screenTitle.fontSize, fontWeight: "700" },
+  sectionHint: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
+  recommendationRow: { gap: tokens.spacing.sm, paddingRight: tokens.spacing.xxs },
+  recommendationCard: { width: 152, gap: tokens.spacing.xs },
   recommendationImage: {
     position: "relative",
-    width: 136,
-    height: 106,
+    width: 152,
+    height: 116,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
   quickAdd: {
     position: "absolute",
-    right: 7,
-    bottom: 7,
-    width: 32,
-    height: 32,
+    right: tokens.spacing.xs,
+    bottom: tokens.spacing.xs,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
-    backgroundColor: Theme.colors.blue,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  recommendationName: { color: Theme.colors.text, fontSize: 11, fontWeight: "800" },
-  recommendationPrice: { color: Theme.colors.muted, fontSize: 10 },
+  recommendationName: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight, fontWeight: "600" },
+  recommendationPrice: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, fontVariant: ["tabular-nums"] },
   footer: {
-    gap: 10,
-    paddingHorizontal: 15,
-    paddingTop: 10,
-    paddingBottom: 10,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingTop: tokens.spacing.md,
+    paddingBottom: 12,
     borderTopWidth: 1,
-    borderTopColor: Theme.colors.border,
-    backgroundColor: Theme.colors.background,
+    borderTopColor: tokens.colors.border,
+    backgroundColor: tokens.colors.background,
   },
   footerSubtotal: { flexDirection: "row", justifyContent: "space-between" },
-  footerLabel: { color: Theme.colors.muted, fontSize: 11 },
-  footerAmount: { color: Theme.colors.text, fontSize: 12, fontWeight: "900" },
+  footerLabel: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
+  footerAmount: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   continueButton: {
-    minHeight: 50,
+    minHeight: 56,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
+  },
+  footerLabelGroup: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.blue,
+    gap: tokens.spacing.xs,
   },
-  continueText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
-  disabled: { opacity: 0.45 },
+  itemCountBadge: {
+    minWidth: 22,
+    height: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.blue,
+  },
+  itemCountText: {
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  continueText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
 });

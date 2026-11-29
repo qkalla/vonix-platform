@@ -1,13 +1,10 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
-import {
-  Animated,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { Theme } from "@/constants/Theme";
+import { Animated, StyleSheet, View } from "react-native";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 import type { Driver } from "@/type";
 
 export function DriverStatusCard({
@@ -18,6 +15,9 @@ export function DriverStatusCard({
   rematching?: boolean;
 }) {
   const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [pulse] = useState(() => new Animated.Value(0));
   const matching = driver === null;
 
@@ -58,10 +58,10 @@ export function DriverStatusCard({
         {matching ? (
           <>
             <Animated.View style={[styles.pulseRing, ringStyle]} />
-            <Ionicons name="navigate" size={19} color={Theme.colors.blue} />
+            <Ionicons name="navigate" size={19} color={tokens.colors.blue} />
           </>
         ) : (
-          <Ionicons name="person" size={19} color={Theme.colors.blue} />
+          <Ionicons name="person" size={19} color={tokens.colors.blue} />
         )}
       </View>
       <View style={styles.copy}>
@@ -72,6 +72,15 @@ export function DriverStatusCard({
               : t("radar.title")
             : driver.name}
         </Text>
+        {driver ? (
+          <Text numberOfLines={1} style={styles.subtitle}>
+            {driver.vehicle}
+          </Text>
+        ) : (
+          <Text numberOfLines={1} style={styles.subtitle}>
+            {t("booking.searchingSubtitle")}
+          </Text>
+        )}
       </View>
       {matching ? (
         <View style={styles.livePill}>
@@ -83,26 +92,26 @@ export function DriverStatusCard({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   card: {
-    minHeight: 64,
+    minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderRadius: 18,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.surfaces.glass,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   iconContainer: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.soft,
   },
   pulseRing: {
     position: "absolute",
@@ -110,19 +119,20 @@ const styles = StyleSheet.create({
     height: 26,
     borderRadius: 14,
     borderWidth: 2,
-    borderColor: Theme.colors.blue,
+    borderColor: tokens.colors.blue,
   },
-  copy: { flex: 1, gap: 3 },
-  title: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
+  copy: { flex: 1, gap: tokens.spacing.xxs },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "600" },
+  subtitle: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   livePill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: Theme.colors.successSoft,
+    gap: tokens.spacing.xxs,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.successSoft,
   },
-  liveDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#22C55E" },
-  liveText: { color: Theme.colors.success, fontSize: 8, fontWeight: "900" },
+  liveDot: { width: 8, height: 8, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.success },
+  liveText: { color: tokens.colors.success, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
 });

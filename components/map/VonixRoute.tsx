@@ -11,7 +11,7 @@ export const VonixRoute = React.memo(function VonixRoute({
   coordinates,
   segments,
   id = "vonix-route",
-  color = "#00A8FF",
+  color = "#0066FF",
 }: {
   coordinates: Coordinate[];
   segments?: RouteSegment[];

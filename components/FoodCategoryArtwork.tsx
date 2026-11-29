@@ -3,7 +3,7 @@ import React, { useCallback, type ComponentProps } from "react";
 import { Image, StyleSheet, View, type ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as THREE from "three";
-import { Theme } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { ModelPreviewArtwork } from "@/components/ModelPreviewArtwork";
 import { useAppTheme } from "@/services/theme";
 import { createExpoWebGLRenderer } from "@/services/expoWebGLRenderer";
@@ -908,6 +908,7 @@ export function FoodCategoryArtwork({
   photorealistic?: boolean;
 }) {
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
   const { useFallback, markReady, markFailed } =
     useWebGLFallback("Food category artwork");
   const onContextCreate = useCallback(
@@ -978,11 +979,7 @@ export function FoodCategoryArtwork({
           <Ionicons
             name={fallbackIcons[category]}
             size={42}
-            color={
-              category === "retail" || category === "pharmacy"
-                ? Theme.colors.blue
-                : Theme.colors.amber
-            }
+            color={tokens.colors.blue}
           />
         )
       ) : (

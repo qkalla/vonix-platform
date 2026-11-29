@@ -1,15 +1,10 @@
+import { AppText as Text } from "@/components/ui";
 import React, { useEffect, useState } from "react";
 import { Redirect, useRouter } from "expo-router";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PartnerOnboarding } from "@/components/PartnerOnboarding";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { fetchVerificationStatus } from "@/services/biometrics";
 import {
@@ -40,6 +35,8 @@ function dashboardPath(role: PartnerRole): string {
 
 function PartnerEntry() {
   const router = useRouter();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [state, setState] = useState<EntryState>("checking");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -131,7 +128,7 @@ function PartnerEntry() {
     return (
       <SafeAreaView style={styles.screen}>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={Theme.colors.blue} />
+          <ActivityIndicator size="large" color={tokens.colors.blue} />
           <Text style={styles.message}>Restoring your secure partner session…</Text>
         </View>
       </SafeAreaView>
@@ -170,41 +167,42 @@ function PartnerEntry() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 16,
-    padding: 28,
+    gap: tokens.spacing.lg,
+    padding: tokens.spacing.xl,
   },
   title: {
-    color: Theme.colors.text,
-    fontSize: 20,
-    fontWeight: "800",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    lineHeight: tokens.typography.sectionTitle.lineHeight,
+    fontWeight: "700",
     textAlign: "center",
   },
   message: {
-    color: Theme.colors.muted,
-    fontSize: 13,
-    lineHeight: 20,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
     textAlign: "center",
   },
   button: {
-    minHeight: 48,
+    minHeight: 56,
     minWidth: 180,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
-    backgroundColor: Theme.colors.blue,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
     paddingHorizontal: 20,
   },
-  buttonText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
-  secondaryButton: { padding: 12 },
+  buttonText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  secondaryButton: { minHeight: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", paddingHorizontal: tokens.spacing.md },
   secondaryButtonText: {
-    color: Theme.colors.blue,
-    fontSize: 13,
-    fontWeight: "700",
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
   },
 });

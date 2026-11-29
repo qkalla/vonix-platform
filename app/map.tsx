@@ -1,19 +1,14 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter, Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  StyleSheet,
-  StatusBar,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { StyleSheet, StatusBar, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MapContent from "@/components/MapContent";
 import NavigateCard from "@/components/NavigateCard";
 import { CenterPin } from "@/components/map/CenterPin";
 import { InteractiveSheet } from "@/components/InteractiveSheet";
-import { Theme } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useMapPinpoint } from "@/hooks/useMapPinpoint";
 import {
@@ -29,9 +24,13 @@ import {
 } from "@/services/vonixApi";
 import { useSelector } from "react-redux";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
+import { useAppTheme } from "@/services/theme";
 
 export default function MapScreen() {
   const { t } = useLanguage();
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const booking = useSelector(selectBooking);
@@ -43,8 +42,16 @@ export default function MapScreen() {
   const [mapAreaHeight, setMapAreaHeight] = useState(0);
   const [sheetVisibleHeight, setSheetVisibleHeight] = useState(0);
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
+  const rawRouteOrderId =
+    typeof orderId === "string"
+      ? orderId.trim()
+      : Array.isArray(orderId) && typeof orderId[0] === "string"
+        ? orderId[0].trim()
+        : undefined;
   const routeOrderId =
-    typeof orderId === "string" ? orderId : orderId?.[0];
+    rawRouteOrderId && /^[a-zA-Z0-9_-]{1,128}$/.test(rawRouteOrderId)
+      ? rawRouteOrderId
+      : undefined;
   const viewedOrderTerminal =
     booking.terminalRequestId !== null &&
     booking.terminalRequestId === routeOrderId;
@@ -146,7 +153,7 @@ export default function MapScreen() {
             onPress={() => router.replace("/(tabs)")}
             style={styles.backButton}
           >
-            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+            <Ionicons name="arrow-back" size={22} color={tokens.colors.onPrimary} />
           </TouchableOpacity>
           <View style={styles.trackingTitle}>
             <Text numberOfLines={1} style={styles.trackingStatus}>
@@ -168,7 +175,7 @@ export default function MapScreen() {
             }
             style={styles.backButton}
           >
-            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+            <Ionicons name="arrow-back" size={22} color={tokens.colors.onPrimary} />
           </TouchableOpacity>
         </View>
       )}
@@ -216,53 +223,53 @@ export default function MapScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Theme.colors.background,
+    backgroundColor: tokens.colors.background,
   },
   trackingHeader: {
     position: "absolute",
-    left: 16,
-    right: 16,
+    left: tokens.spacing.screen,
+    right: tokens.spacing.screen,
     zIndex: 2,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: tokens.spacing.md,
   },
   backButton: {
-    width: 46,
-    height: 46,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 23,
+    borderRadius: tokens.radii.pill,
     backgroundColor: "rgba(10, 10, 10, 0.88)",
     borderWidth: 1,
-    borderColor: "#2A3242",
+    borderColor: "rgba(255,255,255,0.18)",
   },
   trackingTitle: {
     flex: 1,
-    gap: 3,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 17,
+    gap: tokens.spacing.xxs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.card,
     backgroundColor: "rgba(10, 10, 10, 0.88)",
     borderWidth: 1,
-    borderColor: "#2A3242",
+    borderColor: "rgba(255,255,255,0.18)",
   },
   trackingStatus: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "800",
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "600",
   },
   activeStatusFloat: {
     position: "absolute",
     left: "4%",
     right: "4%",
     zIndex: 3,
-    borderRadius: 24,
-    backgroundColor: Theme.colors.white,
-    shadowColor: "#0F172A",
+    borderRadius: tokens.radii.sheet,
+    backgroundColor: tokens.colors.surface,
+    shadowColor: tokens.colors.shadow,
     shadowOffset: { width: 0, height: 9 },
     shadowOpacity: 0.16,
     shadowRadius: 24,

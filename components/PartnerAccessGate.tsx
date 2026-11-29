@@ -1,14 +1,11 @@
-import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Theme } from "@/constants/Theme";
+import { useRouter } from "expo-router";
+import { AppText } from "@/components/ui/primitives";
+import { PrimaryButton } from "@/components/ui/buttons";
+import { ErrorState } from "@/components/ui/navigationChrome";
+import { useTokens } from "@/components/ui/useTokens";
 import { fetchVerificationStatus } from "@/services/biometrics";
 import {
   getPartnerAccessToken,
@@ -20,6 +17,8 @@ import {
 import { getRestaurantBusinessStatus } from "@/services/restaurant";
 import { useConnectivity } from "@/services/connectivity";
 import { PartnerVerificationBlock } from "@/components/PartnerVerificationBlock";
+import { useLanguage } from "@/services/language";
+import type { DesignTokens } from "@/constants/tokens";
 
 type VerificationRestriction = {
   role: PartnerRole;
@@ -39,6 +38,9 @@ export function PartnerAccessGate({
   requireBusinessApproval?: boolean;
 }) {
   const router = useRouter();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
+  const { t } = useLanguage();
   const { state: connectionState } = useConnectivity();
   const [authorized, setAuthorized] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -169,7 +171,11 @@ export function PartnerAccessGate({
         grantAccess();
       } catch (cause) {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : "Could not verify partner access.");
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : t("landing.verificationError"),
+        );
       } finally {
         if (active) setChecking(false);
       }
@@ -185,6 +191,7 @@ export function PartnerAccessGate({
     connectionState,
     requireBusinessApproval,
     router,
+    t,
   ]);
 
   if (connectionState === "offline") {
@@ -206,42 +213,35 @@ export function PartnerAccessGate({
     <SafeAreaView style={styles.screen}>
       {checking ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={Theme.colors.blue} />
-          <Text style={styles.message}>Checking partner verification…</Text>
+          <ActivityIndicator size="large" color={tokens.colors.primary} />
+          <AppText variant="bodyCompact" tone="muted">
+            {t("landing.checkingVerification")}
+          </AppText>
         </View>
       ) : error ? (
-        <View style={styles.center}>
-          <Text style={styles.title}>Access check unavailable</Text>
-          <Text accessibilityRole="alert" style={styles.message}>{error}</Text>
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => {
-              setError("");
-              setChecking(true);
-              setAttempt((current) => current + 1);
-            }}
-            style={styles.button}
-          >
-            <Text style={styles.buttonText}>Try again</Text>
-          </TouchableOpacity>
-        </View>
+        <ErrorState
+          title={t("landing.accessCheckUnavailable")}
+          description={error}
+          onRetry={() => {
+            setError("");
+            setChecking(true);
+            setAttempt((current) => current + 1);
+          }}
+          retryLabel={t("landing.tryAgain")}
+        />
       ) : null}
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 14 },
-  title: { color: Theme.colors.text, fontSize: 19, fontWeight: "800", textAlign: "center" },
-  message: { color: Theme.colors.muted, fontSize: 13, lineHeight: 19, textAlign: "center" },
-  button: {
-    minHeight: 46,
-    paddingHorizontal: 24,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 15,
-    backgroundColor: Theme.colors.blue,
-  },
-  buttonText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
-});
+const createStyles = (tokens: DesignTokens) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: tokens.colors.background },
+    center: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: tokens.spacing.lg,
+      gap: tokens.spacing.md,
+    },
+  });

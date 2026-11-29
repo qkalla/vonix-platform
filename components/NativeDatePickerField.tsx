@@ -1,21 +1,14 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker, {
   DateTimePickerAndroid,
 } from "@react-native-community/datetimepicker";
 import React, { useState } from "react";
-import {
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  useColorScheme,
-} from "react-native";
-import { Theme } from "@/constants/Theme";
+import { Modal, Platform, Pressable, StyleSheet, TouchableOpacity, View } from "react-native";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { formatNativeDate } from "@/services/nativeDatePicker";
 import { ModalAtmosphere } from "@/components/ModalAtmosphere";
+import { useAppTheme } from "@/services/theme";
 
 function parseNativeDate(value: string, fallback: Date): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -51,7 +44,9 @@ export function NativeDatePickerField({
   placeholder: string;
   value: string;
 }) {
-  const darkMode = useColorScheme() === "dark";
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const [visible, setVisible] = useState(false);
   const [draftDate, setDraftDate] = useState(maximumDate);
   const currentDate = parseNativeDate(value, maximumDate);
@@ -108,7 +103,7 @@ export function NativeDatePickerField({
         <Ionicons
           name="calendar-outline"
           size={19}
-          color={Theme.colors.muted}
+          color={tokens.colors.muted}
         />
       </TouchableOpacity>
       {Platform.OS === "ios" ? (
@@ -168,7 +163,7 @@ export function NativeDatePickerField({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   field: {
     minHeight: 52,
     flexDirection: "row",
@@ -176,24 +171,24 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 15,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
     borderRadius: 12,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: tokens.colors.surface,
   },
   fieldInvalid: {
     borderWidth: 1.5,
-    borderColor: Theme.colors.danger,
+    borderColor: tokens.colors.danger,
   },
   fieldDark: {
-    borderColor: Theme.colors.border,
+    borderColor: tokens.colors.border,
     backgroundColor: "#121212",
   },
   value: {
-    color: Theme.colors.text,
+    color: tokens.colors.text,
     fontSize: 15,
   },
   placeholder: {
-    color: Theme.colors.muted,
+    color: tokens.colors.muted,
   },
   modalRoot: {
     flex: 1,
@@ -208,10 +203,10 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
-    backgroundColor: Theme.colors.white,
+    backgroundColor: tokens.colors.surface,
     borderTopWidth: 1,
     borderColor: "rgba(59,130,246,0.28)",
-    shadowColor: "#0F172A",
+    shadowColor: tokens.colors.shadow,
     shadowOffset: { width: 0, height: -5 },
     shadowOpacity: 0.08,
     shadowRadius: 18,
@@ -235,7 +230,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 18,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Theme.colors.border,
+    borderBottomColor: tokens.colors.border,
   },
   sheetAction: {
     minWidth: 64,
@@ -244,18 +239,18 @@ const styles = StyleSheet.create({
   },
   sheetTitle: {
     flex: 1,
-    color: Theme.colors.text,
+    color: tokens.colors.text,
     fontSize: 15,
     fontWeight: "700",
     textAlign: "center",
   },
   cancelLabel: {
-    color: Theme.colors.muted,
+    color: tokens.colors.muted,
     fontSize: 15,
     fontWeight: "600",
   },
   doneLabel: {
-    color: Theme.colors.blue,
+    color: tokens.colors.blue,
     fontSize: 15,
     fontWeight: "700",
     textAlign: "right",

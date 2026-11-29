@@ -1,4 +1,19 @@
 allowBuilds:
   '@firebase/util': false
+  '@whiskeysockets/baileys': set this to true or false
   protobufjs: false
   unrs-resolver: false
+minimumReleaseAgeExclude:
+  - '@expo/metro-runtime@57.0.19'
+  - expo-build-properties@57.0.24
+  - expo-constants@57.0.25
+  - expo-dev-client@57.0.22
+  - expo-dev-launcher@57.0.23
+  - expo-dev-menu@57.0.22
+  - expo-gl@57.0.5
+  - expo-image-picker@57.0.22
+  - expo-location@57.0.24
+  - expo-notifications@57.0.26
+  - expo-router@57.0.32
+  - expo-splash-screen@57.0.12
+  - expo-updates@57.0.29

@@ -1,62 +1,33 @@
 import { Ionicons } from "@expo/vector-icons";
-import { StatusBar } from "expo-status-bar";
 import { useLocalSearchParams } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import { StatusBar } from "expo-status-bar";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ScreenHeader } from "@/components/ScreenHeader";
+import {
+  AppText,
+  BottomSheet,
+  IconButton,
+  RatingStars,
+  SecondaryButton,
+  TopBar,
+} from "@/components/ui";
+import { useTokens } from "@/components/ui/useTokens";
+import { useLockedPress } from "@/components/useLockedPress";
 import { API_BASE_URL } from "@/config";
+import type { DesignTokens } from "@/constants/tokens";
 import { api, ApiError, getApiAccessToken } from "@/services/api";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
-
-const ACCENT = "#0066FF";
-
-const DARK = {
-  bg: "#000000",
-  surface: "#16181D",
-  bubbleBot: "#16181D",
-  bubbleAgent: "#0F2E1D",
-  agentBorder: "#1F5138",
-  inputBg: "#1E2229",
-  border: "#2A2E36",
-  chipBg: "#16181D",
-  text: "#FFFFFF",
-  subText: "#F3F4F6",
-  muted: "#9CA3AF",
-  faint: "#6B7280",
-  link: "#7DD3FC",
-  imgBg: "#2A2E36",
-};
-
-const LIGHT = {
-  bg: "#FFFFFF",
-  surface: "#F3F4F6",
-  bubbleBot: "#F3F4F6",
-  bubbleAgent: "#DCFCE7",
-  agentBorder: "#BBF7D0",
-  inputBg: "#FFFFFF",
-  border: "#E5E7EB",
-  chipBg: "#F3F4F6",
-  text: "#111827",
-  subText: "#374151",
-  muted: "#6B7280",
-  faint: "#9CA3AF",
-  link: "#0369A1",
-  imgBg: "#E5E7EB",
-};
 
 type Attachment = {
   fileId: string;
@@ -91,8 +62,9 @@ type SupportTicketInfo = {
 const TERMINAL_STATUSES = new Set(["RESOLVED", "EXPIRED", "CLOSED"]);
 
 export default function SupportScreen() {
+  const tokens = useTokens();
+  const styles = useMemo(() => createStyles(tokens), [tokens]);
   const { darkMode } = useAppTheme();
-  const pal = darkMode ? DARK : LIGHT;
   const params = useLocalSearchParams<{ orderId?: string }>();
   const orderId = typeof params.orderId === "string" ? params.orderId : undefined;
 
@@ -100,7 +72,7 @@ export default function SupportScreen() {
     {
       id: "welcome",
       author: "bot",
-      body: "Hi! I'm the Vonix assistant. Tell me what happened — ride issue, payment question, or feedback — and I'll help or connect you to a human agent.",
+      body: "Hi. I am the Vonix assistant. Tell me what happened and I will help or connect you to an agent.",
     },
   ]);
   const [input, setInput] = useState("");
@@ -112,17 +84,19 @@ export default function SupportScreen() {
   const [referenceId, setReferenceId] = useState<string | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
   const [rated, setRated] = useState(false);
+  const [ratingValue, setRatingValue] = useState(0);
   const [ratingBusy, setRatingBusy] = useState(false);
+  const [attachmentPickerOpen, setAttachmentPickerOpen] = useState(false);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const knownIds = useRef<Set<string>>(new Set(["welcome"]));
 
   useEffect(() => {
-    void getApiAccessToken().then((t) => { setAuthToken(t); });
+    void getApiAccessToken()
+      .then((t) => setAuthToken(t))
+      .catch(() => setAuthToken(null));
   }, []);
 
-  // Restore the customer's active support session so reopening the screen
-  // continues the exact same thread instead of starting over.
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -138,9 +112,16 @@ export default function SupportScreen() {
         if (t.referenceId) setReferenceId(t.referenceId);
         const restored = (data.messages || []).map((m) => ({
           id: m.id,
-          author: m.author === "AGENT" ? ("agent" as const) : m.author === "BOT" ? ("bot" as const) : ("user" as const),
+          author:
+            m.author === "AGENT"
+              ? ("agent" as const)
+              : m.author === "BOT"
+                ? ("bot" as const)
+                : ("user" as const),
           body: m.body,
-          ...(Array.isArray(m.attachments) && m.attachments.length ? { attachments: m.attachments } : {}),
+          ...(Array.isArray(m.attachments) && m.attachments.length
+            ? { attachments: m.attachments }
+            : {}),
         }));
         if (restored.length) {
           setMessages(restored);
@@ -150,16 +131,20 @@ export default function SupportScreen() {
           setSessionEnded(true);
           setRated(Boolean(t.rating));
         }
-        requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: false }));
-      } catch { /* no active session or offline — start fresh */ }
+        requestAnimationFrame(() =>
+          scrollRef.current?.scrollToEnd({ animated: false }),
+        );
+      } catch {
+        // no active session or offline
+      }
     })();
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      alive = false;
+    };
   }, []);
 
-  // Poll the thread while a ticket exists so agent replies appear live.
   useEffect(() => {
-    if (!ticketId) return;
+    if (!ticketId) return undefined;
     let alive = true;
     const timer = setInterval(async () => {
       try {
@@ -182,15 +167,29 @@ export default function SupportScreen() {
           ...prev,
           ...fresh.map((m) => ({
             id: m.id,
-            author: m.author === "AGENT" ? ("agent" as const) : m.author === "BOT" ? ("bot" as const) : ("user" as const),
+            author:
+              m.author === "AGENT"
+                ? ("agent" as const)
+                : m.author === "BOT"
+                  ? ("bot" as const)
+                  : ("user" as const),
             body: m.body,
-            ...(Array.isArray(m.attachments) && m.attachments.length ? { attachments: m.attachments } : {}),
+            ...(Array.isArray(m.attachments) && m.attachments.length
+              ? { attachments: m.attachments }
+              : {}),
           })),
         ]);
-        requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
-      } catch { /* transient — next tick retries */ }
+        requestAnimationFrame(() =>
+          scrollRef.current?.scrollToEnd({ animated: true }),
+        );
+      } catch {
+        // transient
+      }
     }, 6_000);
-    return () => { alive = false; clearInterval(timer); };
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
   }, [ticketId]);
 
   const fileUrl = (fileId: string) =>
@@ -217,13 +216,17 @@ export default function SupportScreen() {
         message?: string;
       };
       if (!res.ok) {
-        throw new Error(data?.error?.message || data?.message || `Upload failed (${res.status})`);
+        throw new Error(data?.error?.message || data?.message || "Upload failed");
       }
       setPendingFiles((prev) => [...prev, data]);
     } catch {
       setMessages((m) => [
         ...m,
-        { id: `e-${Date.now()}`, author: "bot", body: "Attachment upload failed. Try a smaller file (JPG, PNG, WebP or Vonix PDF, max 8 MB)." },
+        {
+          id: `e-${Date.now()}`,
+          author: "bot",
+          body: "Attachment upload failed. Try a smaller JPG, PNG, WebP, or PDF file (max 8 MB).",
+        },
       ]);
     } finally {
       setUploading(false);
@@ -237,7 +240,11 @@ export default function SupportScreen() {
       if (!perm.granted) {
         setMessages((m) => [
           ...m,
-          { id: `e-${Date.now()}`, author: "bot", body: "Photo library access is needed to attach images. Enable it in Settings." },
+          {
+            id: `e-${Date.now()}`,
+            author: "bot",
+            body: "Photo library access is needed to attach images.",
+          },
         ]);
         return;
       }
@@ -256,7 +263,7 @@ export default function SupportScreen() {
     } catch {
       setMessages((m) => [
         ...m,
-        { id: `e-${Date.now()}`, author: "bot", body: "Photo picker is unavailable. Please update the Vonix app." },
+        { id: `e-${Date.now()}`, author: "bot", body: "Photo picker is unavailable." },
       ]);
     }
   };
@@ -268,7 +275,7 @@ export default function SupportScreen() {
       if (!perm.granted) {
         setMessages((m) => [
           ...m,
-          { id: `e-${Date.now()}`, author: "bot", body: "Camera access is needed to take a photo. Enable it in Settings." },
+          { id: `e-${Date.now()}`, author: "bot", body: "Camera access is needed to take a photo." },
         ]);
         return;
       }
@@ -278,25 +285,39 @@ export default function SupportScreen() {
       });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
-      await uploadAsset(asset.uri, asset.fileName || `photo-${Date.now()}.jpg`, asset.mimeType || "image/jpeg");
+      await uploadAsset(
+        asset.uri,
+        asset.fileName || `photo-${Date.now()}.jpg`,
+        asset.mimeType || "image/jpeg",
+      );
     } catch {
       setMessages((m) => [
         ...m,
-        { id: `e-${Date.now()}`, author: "bot", body: "Camera is unavailable. Please update the Vonix app." },
+        { id: `e-${Date.now()}`, author: "bot", body: "Camera is unavailable." },
       ]);
     }
   };
 
   const pickPdf = async () => {
     let mod: {
-      getDocumentAsync?: (opts: { type: string[]; multiple: boolean; copyToCacheDirectory: boolean }) => Promise<{
+      getDocumentAsync?: (opts: {
+        type: string[];
+        multiple: boolean;
+        copyToCacheDirectory: boolean;
+      }) => Promise<{
         canceled: boolean;
         assets?: { uri: string; name?: string; mimeType?: string }[];
       }>;
-      default?: { getDocumentAsync?: (opts: { type: string[]; multiple: boolean; copyToCacheDirectory: boolean }) => Promise<{
-        canceled: boolean;
-        assets?: { uri: string; name?: string; mimeType?: string }[];
-      }> };
+      default?: {
+        getDocumentAsync?: (opts: {
+          type: string[];
+          multiple: boolean;
+          copyToCacheDirectory: boolean;
+        }) => Promise<{
+          canceled: boolean;
+          assets?: { uri: string; name?: string; mimeType?: string }[];
+        }>;
+      };
     };
     try {
       mod = (await import("expo-document-picker")) as unknown as typeof mod;
@@ -307,7 +328,11 @@ export default function SupportScreen() {
     if (!getDocumentAsync) {
       setMessages((m) => [
         ...m,
-        { id: `e-${Date.now()}`, author: "bot", body: "File attachments need the latest Vonix build. Please update the app to send photos or documents." },
+        {
+          id: `e-${Date.now()}`,
+          author: "bot",
+          body: "Document attachments are unavailable in this build.",
+        },
       ]);
       return;
     }
@@ -318,31 +343,32 @@ export default function SupportScreen() {
     });
     if (result.canceled || !result.assets?.length) return;
     for (const asset of result.assets.slice(0, 4)) {
-      await uploadAsset(asset.uri, asset.name || "document.pdf", asset.mimeType || "application/pdf");
+      await uploadAsset(
+        asset.uri,
+        asset.name || "document.pdf",
+        asset.mimeType || "application/pdf",
+      );
     }
-  };
-
-  const pickFiles = () => {
-    selectionHaptic();
-    Alert.alert("Attach", undefined, [
-      { text: "Choose Photo Library", onPress: () => void pickFromLibrary() },
-      { text: "Take Photo", onPress: () => void takePhoto() },
-      { text: "Choose PDF Receipt from Files", onPress: () => void pickPdf() },
-      { text: "Cancel", style: "cancel" },
-    ]);
   };
 
   const rateSession = async (stars: number) => {
     if (!ticketId || ratingBusy || rated) return;
     selectionHaptic();
+    setRatingValue(stars);
     setRatingBusy(true);
     try {
-      await api.post(`/support/chat/${encodeURIComponent(ticketId)}/rate`, { rating: stars });
+      await api.post(`/support/chat/${encodeURIComponent(ticketId)}/rate`, {
+        rating: stars,
+      });
       setRated(true);
     } catch {
       setMessages((m) => [
         ...m,
-        { id: `e-${Date.now()}`, author: "bot", body: "Couldn't submit your rating — please try again." },
+        {
+          id: `e-${Date.now()}`,
+          author: "bot",
+          body: "Could not submit your rating. Please try again.",
+        },
       ]);
     } finally {
       setRatingBusy(false);
@@ -360,13 +386,13 @@ export default function SupportScreen() {
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       author: "user",
-      body: body || "📎 Attachment",
+      body: body || "Attachment",
       ...(attachments.length ? { attachments } : {}),
     };
     setMessages((m) => [...m, userMsg]);
     try {
       const data = await api.post<ChatResponse>("/support/chat", {
-        message: body || "📎 Attachment",
+        message: body || "Attachment",
         ...(orderId ? { orderId } : {}),
         ...(ticketIdRef.current ? { ticketId: ticketIdRef.current } : {}),
         ...(attachments.length ? { attachments } : {}),
@@ -382,7 +408,11 @@ export default function SupportScreen() {
         escalated: data.escalated,
       };
       setMessages((m) => [
-        ...m.map((x) => (x.id === userMsg.id && data.userMessageId ? { ...x, id: data.userMessageId } : x)),
+        ...m.map((x) =>
+          x.id === userMsg.id && data.userMessageId
+            ? { ...x, id: data.userMessageId }
+            : x,
+        ),
         botMsg,
       ]);
       if (data.userMessageId) knownIds.current.add(data.userMessageId);
@@ -391,43 +421,59 @@ export default function SupportScreen() {
       const detail = err instanceof ApiError ? err.message : "Please try again.";
       setMessages((m) => [
         ...m,
-        { id: `e-${Date.now()}`, author: "bot", body: `Sorry, I couldn't reach support right now. ${detail}` },
+        {
+          id: `e-${Date.now()}`,
+          author: "bot",
+          body: `Could not reach support right now. ${detail}`,
+        },
       ]);
     } finally {
       setBusy(false);
-      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+      requestAnimationFrame(() =>
+        scrollRef.current?.scrollToEnd({ animated: true }),
+      );
     }
   };
 
+  const { run: runSend } = useLockedPress(() => send(), 250);
+
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: pal.bg }]} edges={["top", "bottom"]}>
+    <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader title={referenceId ? `Vonix Support · ${referenceId}` : "Vonix Support"} buttonMode="back" />
+      <TopBar
+        title={referenceId ? `Support · ${referenceId}` : "Support"}
+        fallbackRoute="/(tabs)/account"
+      />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={0}
       >
         <ScrollView
           ref={scrollRef}
           style={styles.flex}
           contentContainerStyle={styles.messages}
-          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={() =>
+            scrollRef.current?.scrollToEnd({ animated: false })
+          }
         >
           {messages.map((m) => (
             <View
               key={m.id}
               style={[
                 styles.bubble,
-                m.author === "user" && styles.bubbleUser,
-                m.author === "bot" && [styles.bubbleBot, { backgroundColor: pal.bubbleBot }],
-                m.author === "agent" && [
-                  styles.bubbleAgent,
-                  { backgroundColor: pal.bubbleAgent, borderColor: pal.agentBorder },
-                ],
+                m.author === "user"
+                  ? styles.bubbleUser
+                  : m.author === "agent"
+                    ? styles.bubbleAgent
+                    : styles.bubbleBot,
               ]}
             >
-              <Text style={[styles.bubbleText, { color: m.author === "user" ? "#FFFFFF" : pal.text }]}>{m.body}</Text>
+              <AppText
+                variant="bodyCompact"
+                tone={m.author === "user" ? "onPrimary" : "default"}
+              >
+                {m.body}
+              </AppText>
               {(m.attachments || []).map((a) =>
                 String(a.mime).startsWith("image/") ? (
                   <Image
@@ -436,66 +482,88 @@ export default function SupportScreen() {
                       uri: fileUrl(a.fileId),
                       headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
                     }}
-                    style={[styles.attachmentImage, { backgroundColor: pal.imgBg }]}
+                    style={styles.attachmentImage}
                     resizeMode="cover"
                   />
                 ) : (
-                  <Text key={a.fileId} style={[styles.attachmentFile, { color: pal.link }]} numberOfLines={1}>
-                    📎 {a.name}
-                  </Text>
+                  <View key={a.fileId} style={styles.attachmentFileRow}>
+                    <Ionicons
+                      name="document-attach-outline"
+                      size={15}
+                      color={tokens.darkMode ? tokens.colors.primaryLight : tokens.colors.primary}
+                    />
+                    <AppText variant="caption" tone="primary" numberOfLines={1}>
+                      {a.name}
+                    </AppText>
+                  </View>
                 ),
               )}
               {m.escalated ? (
-                <Text style={[styles.escalatedTag, { color: pal.link }]}>→ live agent notified</Text>
+                <AppText variant="captionSmall" tone="primary" style={styles.escalatedTag}>
+                  Live agent notified
+                </AppText>
               ) : null}
             </View>
           ))}
           {busy ? (
-            <View style={[styles.bubble, styles.bubbleBot, { backgroundColor: pal.bubbleBot }]}>
-              <ActivityIndicator size="small" color={ACCENT} />
+            <View style={[styles.bubble, styles.bubbleBot]}>
+              <ActivityIndicator size="small" color={tokens.colors.primary} />
             </View>
           ) : null}
           {sessionEnded && !rated ? (
-            <View style={[styles.ratingCard, { backgroundColor: pal.surface, borderColor: pal.border }]}>
-              <Text style={[styles.ratingTitle, { color: pal.text }]}>How was your support experience?</Text>
-              <View style={styles.ratingStars}>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <TouchableOpacity
-                    key={n}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Rate ${n} star${n > 1 ? "s" : ""}`}
-                    disabled={ratingBusy}
-                    onPress={() => void rateSession(n)}
-                    hitSlop={6}
-                  >
-                    <Ionicons name="star" size={30} color={ACCENT} />
-                  </TouchableOpacity>
-                ))}
-              </View>
-              {ratingBusy ? <ActivityIndicator size="small" color={ACCENT} /> : null}
+            <View style={styles.ratingBlock}>
+              <AppText variant="label" weight="semibold">
+                How was your support experience?
+              </AppText>
+              <RatingStars
+                rating={ratingValue}
+                accessibilityLabel="Support rating"
+                onChange={(stars) => void rateSession(stars)}
+              />
+              {ratingBusy ? (
+                <ActivityIndicator size="small" color={tokens.colors.primary} />
+              ) : null}
             </View>
           ) : null}
           {sessionEnded && rated ? (
-            <Text style={[styles.ratingThanks, { color: pal.muted }]}>Thanks for your feedback — this conversation has ended.</Text>
+            <AppText variant="caption" tone="muted" style={styles.ratingThanks}>
+              Thanks for your feedback. This conversation has ended.
+            </AppText>
           ) : null}
         </ScrollView>
+
         {pendingFiles.length ? (
-          <View style={[styles.pendingRow, { backgroundColor: pal.bg }]}>
+          <View style={styles.pendingRow}>
             {pendingFiles.map((a) => (
-              <View key={a.fileId} style={[styles.pendingChip, { backgroundColor: pal.chipBg, borderColor: pal.border }]}>
-                <Text style={[styles.pendingChipText, { color: pal.subText }]} numberOfLines={1}>📎 {a.name}</Text>
-                <TouchableOpacity onPress={() => setPendingFiles((p) => p.filter((x) => x.fileId !== a.fileId))} hitSlop={6}>
-                  <Ionicons name="close" size={13} color={pal.muted} />
-                </TouchableOpacity>
+              <View key={a.fileId} style={styles.pendingChip}>
+                <Ionicons
+                  name="document-attach-outline"
+                  size={14}
+                  color={tokens.colors.textMuted}
+                />
+                <AppText variant="captionSmall" numberOfLines={1} style={{ maxWidth: 110 }}>
+                  {a.name}
+                </AppText>
+                <IconButton
+                  accessibilityLabel={`Remove ${a.name}`}
+                  icon="close"
+                  tone="ghost"
+                  size={44}
+                  iconSize={14}
+                  onPress={() =>
+                    setPendingFiles((p) => p.filter((x) => x.fileId !== a.fileId))
+                  }
+                />
               </View>
             ))}
           </View>
         ) : null}
+
         {sessionEnded ? (
-          <View style={[styles.composer, { backgroundColor: pal.bg, borderTopColor: pal.border }]}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={[styles.newChatBtn, { backgroundColor: pal.surface, borderColor: pal.border }]}
+          <View style={styles.composer}>
+            <SecondaryButton
+              label="Start a new conversation"
+              fullWidth
               onPress={() => {
                 selectionHaptic();
                 ticketIdRef.current = null;
@@ -504,197 +572,202 @@ export default function SupportScreen() {
                 setSessionEnded(false);
                 setRated(false);
                 setMessages([
-                  { id: `w-${Date.now()}`, author: "bot", body: "Starting a new conversation — how can I help?" },
+                  {
+                    id: `w-${Date.now()}`,
+                    author: "bot",
+                    body: "Starting a new conversation. How can I help?",
+                  },
                 ]);
               }}
-            >
-              <Ionicons name="chatbubble-ellipses-outline" size={18} color={ACCENT} />
-              <Text style={{ color: ACCENT, fontWeight: "600", fontSize: 14 }}>Start a new conversation</Text>
-            </TouchableOpacity>
+            />
           </View>
         ) : (
-        <View style={[styles.composer, { backgroundColor: pal.bg, borderTopColor: pal.border }]}>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Attach file"
-            style={[styles.attachBtn, { backgroundColor: pal.surface, borderColor: pal.border }]}
-            disabled={uploading || busy}
-            onPress={() => void pickFiles()}
-          >
-            {uploading ? (
-              <ActivityIndicator size="small" color={ACCENT} />
-            ) : (
-              <Ionicons name="attach" size={20} color={ACCENT} />
-            )}
-          </TouchableOpacity>
-          <TextInput
-            style={[styles.input, { backgroundColor: pal.inputBg, borderColor: pal.border, color: pal.text }]}
-            value={input}
-            onChangeText={setInput}
-            placeholder="Describe your issue…"
-            placeholderTextColor={pal.faint}
-            multiline
-            maxLength={2000}
-            editable={!busy}
-            onSubmitEditing={() => void send()}
-          />
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            style={[styles.sendBtn, !input.trim() && !pendingFiles.length && styles.sendBtnDisabled]}
-            disabled={(!input.trim() && !pendingFiles.length) || busy}
-            onPress={() => void send()}
-          >
-            <Ionicons name="send" size={18} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
+          <View style={styles.composer}>
+            <IconButton
+              accessibilityLabel="Attach file"
+              icon="attach"
+              tone="muted"
+              disabled={uploading || busy}
+              onPress={() => {
+                selectionHaptic();
+                setAttachmentPickerOpen(true);
+              }}
+            />
+            <TextInput
+              style={styles.input}
+              value={input}
+              onChangeText={setInput}
+              placeholder="Describe your issue"
+              placeholderTextColor={tokens.colors.textMuted}
+              multiline
+              maxLength={2000}
+              editable={!busy}
+              onSubmitEditing={() => void runSend()}
+            />
+            <IconButton
+              accessibilityLabel="Send"
+              icon="send"
+              tone="primary"
+              disabled={(!input.trim() && !pendingFiles.length) || busy}
+              onPress={() => void runSend()}
+            />
+          </View>
         )}
-        <Text style={[styles.footer, { color: pal.faint }]}>
-          Escalations create a support ticket with your order context attached.
-        </Text>
+
+        <AppText variant="captionSmall" tone="muted" style={styles.footer}>
+          Escalations create a support ticket with your order context.
+        </AppText>
       </KeyboardAvoidingView>
+
+      <BottomSheet
+        visible={attachmentPickerOpen}
+        title="Attach a file"
+        onClose={() => setAttachmentPickerOpen(false)}
+      >
+        <View style={styles.sheetActions}>
+          <SecondaryButton
+            label="Choose from photo library"
+            fullWidth
+            onPress={() => {
+              setAttachmentPickerOpen(false);
+              void pickFromLibrary();
+            }}
+          />
+          <SecondaryButton
+            label="Take a photo"
+            fullWidth
+            onPress={() => {
+              setAttachmentPickerOpen(false);
+              void takePhoto();
+            }}
+          />
+          <SecondaryButton
+            label="Choose PDF from files"
+            fullWidth
+            onPress={() => {
+              setAttachmentPickerOpen(false);
+              void pickPdf();
+            }}
+          />
+        </View>
+      </BottomSheet>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  flex: { flex: 1 },
-  messages: { padding: 16, gap: 8, flexGrow: 1, justifyContent: "flex-end" },
-  bubble: {
-    maxWidth: "82%",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
-  },
-  bubbleUser: {
-    alignSelf: "flex-end",
-    backgroundColor: ACCENT,
-    borderBottomRightRadius: 4,
-  },
-  bubbleBot: {
-    alignSelf: "flex-start",
-    backgroundColor: "#1C1C1E",
-    borderBottomLeftRadius: 4,
-  },
-  bubbleAgent: {
-    alignSelf: "flex-start",
-    backgroundColor: "#0F2E1D",
-    borderWidth: 1,
-    borderColor: "#1F5138",
-    borderBottomLeftRadius: 4,
-  },
-  bubbleText: { fontSize: 14, lineHeight: 20 },
-  escalatedTag: {
-    marginTop: 6,
-    fontSize: 10,
-    color: "#7DD3FC",
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-  },
-  attachmentImage: {
-    marginTop: 8,
-    width: 200,
-    height: 140,
-    borderRadius: 10,
-    backgroundColor: "#2A2A2A",
-  },
-  attachmentFile: {
-    marginTop: 6,
-    fontSize: 12,
-    color: "#7DD3FC",
-  },
-  ratingCard: {
-    alignSelf: "center",
-    marginVertical: 10,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: "center",
-    gap: 8,
-  },
-  ratingTitle: { fontSize: 14, fontWeight: "600" },
-  ratingStars: { flexDirection: "row", gap: 6 },
-  ratingThanks: { alignSelf: "center", fontSize: 12, marginVertical: 8 },
-  newChatBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  pendingRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingTop: 8,
-    backgroundColor: "#0A0A0A",
-  },
-  pendingChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: "#1C1C1E",
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-    maxWidth: 180,
-  },
-  pendingChipText: { fontSize: 11, color: "#CCCCCC" },
-  attachBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-    backgroundColor: "#111111",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  composer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: "#1C1C1E",
-    backgroundColor: "#0A0A0A",
-  },
-  input: {
-    flex: 1,
-    minHeight: 42,
-    maxHeight: 120,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-    backgroundColor: "#111111",
-    color: "#FFFFFF",
-    fontSize: 14,
-  },
-  sendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: ACCENT,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sendBtnDisabled: { opacity: 0.4 },
-  footer: {
-    paddingHorizontal: 14,
-    paddingBottom: 8,
-    fontSize: 10,
-    color: "#555555",
-    textAlign: "center",
-  },
-});
+const createStyles = (tokens: DesignTokens) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: tokens.colors.background },
+    flex: { flex: 1 },
+    messages: {
+      padding: tokens.spacing.md,
+      gap: tokens.spacing.sm,
+      flexGrow: 1,
+      justifyContent: "flex-end",
+    },
+    bubble: {
+      maxWidth: "82%",
+      paddingHorizontal: tokens.spacing.md,
+      paddingVertical: tokens.spacing.sm,
+      borderRadius: tokens.radii.card,
+    },
+    bubbleUser: {
+      alignSelf: "flex-end",
+      backgroundColor: tokens.colors.primary,
+      borderBottomRightRadius: tokens.spacing.xxs,
+    },
+    bubbleBot: {
+      alignSelf: "flex-start",
+      backgroundColor: tokens.colors.surfaceMuted,
+      borderBottomLeftRadius: tokens.spacing.xxs,
+    },
+    bubbleAgent: {
+      alignSelf: "flex-start",
+      backgroundColor: tokens.colors.primarySoft,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      borderBottomLeftRadius: tokens.spacing.xxs,
+    },
+    escalatedTag: {
+      marginTop: tokens.spacing.xs,
+    },
+    attachmentImage: {
+      marginTop: tokens.spacing.xs,
+      width: 200,
+      height: 140,
+      borderRadius: tokens.radii.photo,
+      backgroundColor: tokens.colors.surfaceMuted,
+    },
+    attachmentFileRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.xs,
+      marginTop: tokens.spacing.xs,
+    },
+    ratingBlock: {
+      alignSelf: "center",
+      marginVertical: tokens.spacing.md,
+      paddingHorizontal: tokens.spacing.lg,
+      paddingVertical: tokens.spacing.md,
+      borderRadius: tokens.radii.card,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+    },
+    ratingThanks: {
+      alignSelf: "center",
+      marginVertical: tokens.spacing.xs,
+    },
+    pendingRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: tokens.spacing.xs,
+      paddingHorizontal: tokens.spacing.md,
+      paddingTop: tokens.spacing.xs,
+    },
+    pendingChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.xxs,
+      paddingLeft: tokens.spacing.sm,
+      borderRadius: tokens.radii.pill,
+      backgroundColor: tokens.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+    },
+    composer: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: tokens.spacing.xs,
+      paddingHorizontal: tokens.spacing.md,
+      paddingVertical: tokens.spacing.sm,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: tokens.colors.divider,
+      backgroundColor: tokens.colors.background,
+    },
+    input: {
+      flex: 1,
+      minHeight: tokens.sizes.touchTarget,
+      maxHeight: 120,
+      paddingHorizontal: tokens.spacing.md,
+      paddingVertical: tokens.spacing.sm,
+      borderRadius: tokens.radii.input,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
+      color: tokens.colors.text,
+      fontFamily: tokens.fonts.regular,
+      fontSize: tokens.typography.bodyCompact.fontSize,
+    },
+    footer: {
+      paddingHorizontal: tokens.spacing.md,
+      paddingBottom: tokens.spacing.xs,
+      textAlign: "center",
+    },
+    sheetActions: {
+      gap: tokens.spacing.sm,
+      paddingBottom: tokens.spacing.md,
+    },
+  });

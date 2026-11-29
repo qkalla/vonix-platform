@@ -1,17 +1,11 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
-import {
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 import { DeliveryVehicleArtwork } from "@/components/DeliveryVehicleArtwork";
 import { ServiceBookingScreen } from "@/components/ServiceBookingScreen";
-import { Theme } from "@/constants/Theme";
+import { useTokens } from "@/components/ui/useTokens";
 import type { AppDispatch } from "@/store/store";
 import {
   selectCargoVehicleClass,
@@ -39,6 +33,8 @@ const packingSurcharge = 1500;
 export default function CargoScreen() {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const dispatch = useDispatch<AppDispatch>();
   const selectedVehicleClass = useSelector(selectCargoVehicleClass);
   const [vehicleClass, setVehicleClass] = useState<VehicleClass>(selectedVehicleClass);
@@ -85,7 +81,7 @@ export default function CargoScreen() {
             <View style={styles.heroCopy}>
               <Text style={styles.heroTitle}>{t("delivery.cargoTitle")}</Text>
               <View style={styles.badge}>
-                <Ionicons name="cube" size={13} color={Theme.colors.blue} />
+                <Ionicons name="cube" size={13} color={tokens.colors.blue} />
                 <Text style={styles.badgeText}>{t("delivery.cargoBadge")}</Text>
               </View>
             </View>
@@ -176,7 +172,7 @@ export default function CargoScreen() {
               <Switch
                 accessibilityLabel={t("delivery.packing")}
                 onValueChange={setPackingMaterials}
-                trackColor={{ false: Theme.colors.border, true: Theme.colors.blue }}
+                trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
                 value={packingMaterials}
               />
             </View>
@@ -195,20 +191,16 @@ export default function CargoScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   hero: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 13,
-    marginBottom: 12,
-    borderRadius: 20,
-    backgroundColor: Theme.surfaces.elevated,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 7 },
-    shadowOpacity: 0.18,
-    shadowRadius: 16,
-    elevation: 3,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    marginBottom: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
   fleetArtwork: {
     width: 118,
@@ -220,41 +212,51 @@ const styles = StyleSheet.create({
     width: 118,
     height: 76,
   },
-  heroCopy: { flex: 1, gap: 8 },
-  heroTitle: { color: Theme.colors.text, fontSize: 17, fontWeight: "800" },
+  heroCopy: { flex: 1, gap: tokens.spacing.xs },
+  heroTitle: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
+    fontWeight: "600",
+  },
   badge: {
     alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.blueSoft,
+    gap: tokens.spacing.xs,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  badgeText: { color: Theme.colors.text, fontSize: 10, fontWeight: "700", flexShrink: 1 },
-  section: { gap: 9, marginBottom: 12 },
+  badgeText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  section: { gap: tokens.spacing.sm, marginBottom: tokens.spacing.md },
   vehicleTierRow: {
-    gap: 9,
-    paddingVertical: 3,
-    paddingHorizontal: 1,
+    gap: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xxs,
+    paddingHorizontal: tokens.spacing.xxs,
   },
   vehicleTier: {
-    width: 154,
+    width: 164,
     minHeight: 150,
     alignItems: "flex-start",
     justifyContent: "center",
-    gap: 3,
-    padding: 11,
-    borderRadius: 18,
+    gap: tokens.spacing.xxs,
+    padding: tokens.spacing.sm,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.surfaces.elevated,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   vehicleTierSelected: {
     borderWidth: 1,
-    borderColor: Theme.colors.blue,
-    backgroundColor: Theme.colors.blueSoft,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blueSoft,
   },
   darkFrame: {
     borderWidth: 0,
@@ -267,7 +269,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "transparent",
   },
-  sectionTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "800", marginTop: 5 },
+  sectionTitle: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "600",
+    marginTop: tokens.spacing.xs,
+  },
   optionArtwork: {
     position: "relative",
     overflow: "visible",
@@ -276,49 +283,75 @@ const styles = StyleSheet.create({
     borderRadius: 0,
     backgroundColor: "transparent",
   },
-  optionCopy: { flex: 1, gap: 3 },
-  optionTitle: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  optionDetail: { color: Theme.colors.muted, fontSize: 10, lineHeight: 14 },
-  optionEta: { color: Theme.colors.muted, fontSize: 10, fontWeight: "700" },
-  optionFare: { color: Theme.colors.text, fontSize: 12, fontWeight: "900" },
-  moversCard: {
-    gap: 12,
-    padding: 12,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+  optionCopy: { flex: 1, gap: tokens.spacing.xxs },
+  optionTitle: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
   },
-  counter: { flexDirection: "row", gap: 7 },
+  optionDetail: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.captionSmall.lineHeight,
+  },
+  optionEta: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+  },
+  optionFare: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  moversCard: {
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+  },
+  counter: { flexDirection: "row", gap: tokens.spacing.xs },
   counterOption: {
-    minWidth: 54,
-    minHeight: 36,
-    paddingHorizontal: 10,
+    minWidth: 60,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.sm,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 11,
-    backgroundColor: Theme.colors.soft,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.soft,
   },
-  counterOptionActive: { backgroundColor: Theme.colors.blue },
-  counterText: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
-  counterTextActive: { color: "#FFFFFF" },
+  counterOptionActive: { backgroundColor: tokens.colors.blue },
+  counterText: { color: tokens.colors.text, fontSize: 11, fontWeight: "700" },
+  counterTextActive: { color: tokens.colors.onPrimary },
   extraCard: {
-    minHeight: 68,
+    minHeight: 72,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
-    borderRadius: 15,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   addOnSummary: {
     flexDirection: "row",
     justifyContent: "space-between",
-    padding: 12,
-    borderRadius: 13,
-    backgroundColor: Theme.colors.amberSoft,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.blueTint,
   },
-  addOnLabel: { color: Theme.colors.text, fontSize: 11, fontWeight: "700" },
-  addOnAmount: { color: Theme.colors.text, fontSize: 12, fontWeight: "900" },
+  addOnLabel: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+  },
+  addOnAmount: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
 });

@@ -1,20 +1,12 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Linking,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Linking, ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import {
   createLivenessChallenge,
   fetchVerificationStatus,
@@ -149,6 +141,7 @@ function dashboardPath(role: PartnerRole) {
 }
 
 export function IdentityVerification() {
+  const { tokens, styles } = useIdentityVerificationTheme();
   const router = useRouter();
   const params = useLocalSearchParams<{
     applicationId?: string;
@@ -607,7 +600,7 @@ export function IdentityVerification() {
       />
       {stage === "loading" ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={Theme.colors.blue} />
+          <ActivityIndicator size="large" color={tokens.colors.blue} />
           <Text style={styles.body}>Loading your verification options…</Text>
         </View>
       ) : null}
@@ -621,7 +614,7 @@ export function IdentityVerification() {
             <Ionicons
               name="shield-checkmark-outline"
               size={30}
-              color={Theme.colors.blue}
+              color={tokens.colors.blue}
             />
           </View>
           <Text style={styles.title}>
@@ -639,7 +632,7 @@ export function IdentityVerification() {
                   <Ionicons
                     name="alert-circle-outline"
                     size={18}
-                    color={Theme.colors.danger}
+                    color={tokens.colors.danger}
                   />
                   <Text style={styles.noticeText}>
                     Your last submission needs another review. Choose a pathway
@@ -657,7 +650,7 @@ export function IdentityVerification() {
                   <Ionicons
                     name="scan-outline"
                     size={23}
-                    color={Theme.colors.blue}
+                    color={tokens.colors.blue}
                   />
                 </View>
                 <View style={styles.pathwayCopy}>
@@ -671,12 +664,12 @@ export function IdentityVerification() {
                   </Text>
                 </View>
                 {busy ? (
-                  <ActivityIndicator color={Theme.colors.blue} />
+                  <ActivityIndicator color={tokens.colors.blue} />
                 ) : (
                   <Ionicons
                     name="chevron-forward"
                     size={20}
-                    color={Theme.colors.muted}
+                    color={tokens.colors.muted}
                   />
                 )}
               </TouchableOpacity>
@@ -692,7 +685,7 @@ export function IdentityVerification() {
                   <Ionicons
                     name="business-outline"
                     size={23}
-                    color={Theme.colors.blue}
+                    color={tokens.colors.blue}
                   />
                 </View>
                 <View style={styles.pathwayCopy}>
@@ -706,7 +699,7 @@ export function IdentityVerification() {
                 <Ionicons
                   name="chevron-forward"
                   size={20}
-                  color={Theme.colors.muted}
+                  color={tokens.colors.muted}
                 />
               </TouchableOpacity>
               {error ? (
@@ -735,7 +728,7 @@ export function IdentityVerification() {
                         : "copy-outline"
                     }
                     size={17}
-                    color={Theme.colors.blue}
+                    color={tokens.colors.blue}
                   />
                   <Text style={styles.secondaryLabel}>
                     {copiedAccountId ? "Account ID copied" : "Copy ID"}
@@ -749,7 +742,7 @@ export function IdentityVerification() {
                     <Ionicons
                       name="checkmark-circle-outline"
                       size={18}
-                      color={Theme.colors.blue}
+                      color={tokens.colors.blue}
                     />
                     <Text style={styles.noticeText}>{document}</Text>
                   </View>
@@ -774,7 +767,7 @@ export function IdentityVerification() {
                   <Ionicons
                     name="map-outline"
                     size={17}
-                    color={Theme.colors.blue}
+                    color={tokens.colors.blue}
                   />
                   <Text style={styles.secondaryLabel}>
                     Search for Vonix in Apple Maps
@@ -800,7 +793,7 @@ export function IdentityVerification() {
                       : "business-outline"
                   }
                   size={17}
-                  color={Theme.colors.blue}
+                  color={tokens.colors.blue}
                 />
                 <Text style={styles.secondaryLabel}>
                   {officeRequestState === "sent"
@@ -925,7 +918,7 @@ export function IdentityVerification() {
               <Ionicons
                 name="checkmark-circle"
                 size={20}
-                color={Theme.colors.success}
+                color={tokens.colors.success}
               />
               <Text style={styles.noticeText}>
                 Continuous liveness clip captured.
@@ -970,8 +963,8 @@ export function IdentityVerification() {
               size={30}
               color={
                 result?.status === "rejected"
-                  ? Theme.colors.danger
-                  : Theme.colors.blue
+                  ? tokens.colors.danger
+                  : tokens.colors.blue
               }
             />
           </View>
@@ -996,7 +989,7 @@ export function IdentityVerification() {
                 <Ionicons
                   name="lock-closed-outline"
                   size={18}
-                  color={Theme.colors.amber}
+                  color={tokens.colors.blue}
                 />
                 <Text style={styles.noticeText}>
                   Active account required. Please complete your identity/business
@@ -1063,6 +1056,7 @@ function Button({
   label: string;
   onPress: () => void;
 }) {
+  const { tokens, styles } = useIdentityVerificationTheme();
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -1071,7 +1065,7 @@ function Button({
       style={[styles.primaryButton, busy && styles.disabled]}
     >
       {busy ? (
-        <ActivityIndicator color="#FFFFFF" />
+        <ActivityIndicator color={tokens.colors.onPrimary} />
       ) : (
         <Text style={styles.primaryLabel}>{label}</Text>
       )}
@@ -1079,142 +1073,147 @@ function Button({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
+function useIdentityVerificationTheme() {
+  const tokens = useTokens();
+  return { tokens, styles: createStyles(tokens) };
+}
+
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.background },
   introScroll: { flex: 1 },
-  content: { flexGrow: 1, justifyContent: "center", padding: 22, gap: 15 },
-  captureContent: { flex: 1, padding: 18, gap: 11 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+  content: { flexGrow: 1, justifyContent: "center", padding: tokens.spacing.screen, gap: tokens.spacing.md },
+  captureContent: { flex: 1, padding: tokens.spacing.lg, gap: tokens.spacing.sm },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: tokens.spacing.md },
   heroIcon: {
-    width: 66,
-    height: 66,
+    width: 72,
+    height: 72,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 21,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  title: { color: Theme.colors.text, fontSize: 25, fontWeight: "800" },
-  body: { color: Theme.colors.muted, fontSize: 14, lineHeight: 21 },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
+  body: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   notice: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: 10,
-    padding: 14,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.blueSoft,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.blueSoft,
   },
   restrictionNotice: {
     borderWidth: 1,
-    borderColor: Theme.colors.amber,
-    backgroundColor: Theme.colors.amberSoft,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blueTint,
   },
   successNotice: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: Theme.colors.successSoft,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.successSoft,
   },
   noticeText: {
     flex: 1,
-    color: Theme.colors.text,
-    fontSize: 12,
-    lineHeight: 18,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
   },
   accountCard: {
-    gap: 8,
-    padding: 14,
-    borderRadius: 16,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   accountLabel: {
-    color: Theme.colors.muted,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.4,
   },
   accountValue: {
-    color: Theme.colors.text,
-    fontSize: 22,
-    fontWeight: "900",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    fontWeight: "700",
     letterSpacing: 1.2,
   },
-  sectionTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
+  sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   checklistRow: { flexDirection: "row", alignItems: "center", gap: 9 },
   officeButton: {
     flexDirection: "row",
     gap: 8,
-    minHeight: 44,
+    minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   primaryButton: {
-    minHeight: 54,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 14,
-    marginTop: 3,
-    borderRadius: 18,
-    backgroundColor: Theme.colors.blue,
+    paddingHorizontal: tokens.spacing.md,
+    marginTop: tokens.spacing.xxs,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
   primaryLabel: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "800",
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "600",
     textAlign: "center",
   },
   disabled: { opacity: 0.65 },
   secondaryButton: {
-    minHeight: 50,
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 16,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   pathwayCard: {
-    minHeight: 92,
+    minHeight: 96,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 14,
-    borderRadius: 18,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   pathwayIcon: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.blueSoft,
   },
-  pathwayCopy: { flex: 1, gap: 5 },
-  pathwayTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "800" },
-  secondaryLabel: { color: Theme.colors.text, fontSize: 14, fontWeight: "700" },
-  error: { color: Theme.colors.danger, fontSize: 12, lineHeight: 17 },
+  pathwayCopy: { flex: 1, gap: tokens.spacing.xs },
+  pathwayTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  secondaryLabel: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  error: { color: tokens.colors.danger, fontSize: 12, lineHeight: 17 },
   eyebrow: {
-    color: Theme.colors.blue,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.1,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.4,
   },
   progressRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  progress: { color: Theme.colors.muted, fontSize: 11, fontWeight: "700" },
+  progress: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   cameraFrame: {
     flex: 1,
     minHeight: 250,
@@ -1230,7 +1229,7 @@ const styles = StyleSheet.create({
     width: "82%",
     height: "64%",
     borderWidth: 2,
-    borderColor: "#FFFFFF",
+    borderColor: tokens.colors.onPrimary,
     borderRadius: 18,
   },
   selfieFrame: { minHeight: 260, maxHeight: 360, borderRadius: 140 },
@@ -1238,10 +1237,10 @@ const styles = StyleSheet.create({
     width: 180,
     height: 220,
     borderWidth: 2,
-    borderColor: "#FFFFFF",
+    borderColor: tokens.colors.onPrimary,
     borderRadius: 100,
   },
-  caption: { color: Theme.colors.muted, fontSize: 11, lineHeight: 16 },
+  caption: { color: tokens.colors.muted, fontSize: 11, lineHeight: 16 },
   challengeList: { gap: 6 },
   challengeRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   challengeNumber: {
@@ -1250,13 +1249,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 13,
-    backgroundColor: Theme.colors.blueSoft,
+    backgroundColor: tokens.colors.blueSoft,
   },
   challengeNumberText: {
-    color: Theme.colors.blue,
+    color: tokens.colors.blue,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "700",
   },
-  challengeText: { color: Theme.colors.text, fontSize: 13, fontWeight: "700" },
-  reference: { color: Theme.colors.muted, fontSize: 11, fontWeight: "700" },
+  challengeText: { color: tokens.colors.text, fontSize: 13, fontWeight: "700" },
+  reference: { color: tokens.colors.muted, fontSize: 11, fontWeight: "700" },
 });

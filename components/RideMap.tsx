@@ -1,21 +1,14 @@
+import { AppText as Text, Dialog, PrimaryButton } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useMemo, useRef } from "react";
-import {
-  Alert,
-  type NativeSyntheticEvent,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { type NativeSyntheticEvent, StyleSheet, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import {
   type CameraRef,
   UserLocation,
   type ViewStateChangeEvent,
 } from "@maplibre/maplibre-react-native";
 import { useSelector } from "react-redux";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { useMapLocation } from "@/hooks/useMapLocation";
@@ -23,6 +16,7 @@ import { useAppTheme } from "@/services/theme";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute } from "@/components/map/VonixRoute";
+import { RidePlacePin } from "@/components/map/RidePlacePin";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
 import { useOSRMRoute } from "@/hooks/useOSRMRoute";
 import { useDriverLocation } from "@/hooks/useDriverLocation";
@@ -55,6 +49,8 @@ type Props = {
   pinpoint?: { focus?: Coordinate } | null;
   onMapCenterChange?: (coordinate: Coordinate) => void;
   cameraFocus?: { location: Coordinate; key: string } | null;
+  /** Pin press: the parent resolves the real address and shows the place card. */
+  onPinPress?: (pin: "A" | "B") => void;
 };
 
 const amd = (amount: number) =>
@@ -104,19 +100,42 @@ export function RideMap({
   pinpoint = null,
   onMapCenterChange,
   cameraFocus = null,
+  onPinPress,
 }: Props) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const styles = createStyles(tokens);
   const { height: windowHeight } = useWindowDimensions();
-  const topMapPadding = showMetrics ? 168 : 110;
+  const topMapPadding = showMetrics ? 268 : 148;
   const bottomMapPadding = Math.max(90, bottomPadding + 20);
   const { location, locate } = useMapLocation();
-  const cameraRef = useRef<CameraRef>(null);
-  const [mapLoaded, setMapLoaded] = React.useState(false);
-  const lastViewportKey = useRef("");
-  const centeredOnDevice = useRef(false);
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
+  const [inspectedPin, setInspectedPin] = useState<"A" | "B" | null>(null);
+
+  const activeInspectedData = inspectedPin === "A" && origin
+    ? {
+        type: "A" as const,
+        title: origin.description?.split(",")[0] || "Departure point",
+        subtitle: origin.description || "Yerevan, Armenia",
+        grade: "4.9",
+        entrance: "Main entrance · Gate 1",
+        coord: origin.location,
+      }
+    : inspectedPin === "B" && destination
+      ? {
+          type: "B" as const,
+          title: destination.description?.split(",")[0]?.trim() || t("map.destination"),
+          subtitle: destination.description ?? "",
+          coord: destination.location,
+        }
+      : null;
+  const cameraRef = useRef<CameraRef>(null);
+  const [mapLoaded, setMapLoaded] = useState(false);
+  const [locationNoticeVisible, setLocationNoticeVisible] = useState(false);
+  const lastViewportKey = useRef("");
+  const centeredOnDevice = useRef(false);
   const stops = useSelector(selectRouteStops);
   const quote = useSelector(selectQuote);
   const service = useSelector(selectService);
@@ -479,13 +498,14 @@ export function RideMap({
       >
         {showsUserLocation && location ? <UserLocation /> : null}
         {origin ? (
-          <Smooth3DVehicleMarker
-            category="package"
+          <RidePlacePin
             coordinate={origin.location}
-            service={service}
-            title={t(deliveryPins ? "map.senderPin" : "map.pickup")}
-            description={origin.description}
-            deadReckoning={false}
+            letter="A"
+            kind="origin"
+            onPress={() => {
+              selectionHaptic();
+              onPinPress?.("A");
+            }}
           />
         ) : null}
         {stops.map((stop, index) => stop ? (
@@ -499,12 +519,14 @@ export function RideMap({
           />
         ) : null)}
         {destination ? (
-          <Smooth3DVehicleMarker
-            category="flag"
+          <RidePlacePin
             coordinate={destination.location}
-            title={t(deliveryPins ? "map.recipientPin" : "map.destination")}
-            description={destination.description}
-            deadReckoning={false}
+            letter="B"
+            kind="destination"
+            onPress={() => {
+              selectionHaptic();
+              onPinPress?.("B");
+            }}
           />
         ) : null}
         {routeCoordinates.length > 1 ? (
@@ -522,7 +544,7 @@ export function RideMap({
           />
         ) : null}
       </VonixMap>
-      {fitPoints.length > 1 ? (
+{fitPoints.length > 1 ? (
         <TouchableOpacity
           accessibilityLabel={t("map.fitRoute")}
           accessibilityRole="button"
@@ -533,15 +555,15 @@ export function RideMap({
           style={[
             styles.fitButton,
             forceDarkMap && {
-              backgroundColor: Theme.search.surface,
-              borderColor: Theme.search.border,
+              backgroundColor: tokens.colors.surface,
+              borderColor: tokens.colors.border,
             },
           ]}
         >
           <Ionicons
             name="git-branch-outline"
             size={19}
-            color={forceDarkMap ? Theme.search.text : Theme.colors.text}
+            color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
           />
         </TouchableOpacity>
       ) : null}
@@ -559,10 +581,7 @@ export function RideMap({
           void (tripFocus ? Promise.resolve(tripFocus) : locate())
             .then((point) => {
               if (!point) {
-                Alert.alert(
-                  t("map.locationUnavailable"),
-                  t("map.locationPermission"),
-                );
+                setLocationNoticeVisible(true);
                 return;
               }
               cameraRef.current?.easeTo({
@@ -574,26 +593,94 @@ export function RideMap({
             })
             .catch((cause: unknown) => {
               console.error("Could not center the map on device location.", cause);
-              Alert.alert(t("map.locationUnavailable"), t("map.locationPermission"));
+              setLocationNoticeVisible(true);
             });
         }}
         style={[
           styles.centerButton,
           forceDarkMap && {
-            backgroundColor: Theme.search.surface,
-            borderColor: Theme.search.border,
+            backgroundColor: tokens.colors.surface,
+            borderColor: tokens.colors.border,
           },
         ]}
       >
         <Ionicons
           name="locate-outline"
           size={20}
-          color={forceDarkMap ? Theme.search.text : Theme.colors.text}
+          color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
         />
       </TouchableOpacity>
       {liveTrip && liveTracking.driverLocationStale ? (
         <View style={styles.staleBadgeWrap} pointerEvents="none">
           <DriverStaleBadge dark={forceDarkMap} />
+        </View>
+      ) : null}
+      {activeInspectedData ? (
+        <View
+          style={[
+            styles.placeGradeCard,
+            { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.divider },
+          ]}
+        >
+          <View style={styles.placeGradeHeader}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View
+                  style={[
+                    styles.placeLetterTag,
+                    { backgroundColor: activeInspectedData.type === "A" ? tokens.colors.blue : tokens.colors.ink },
+                  ]}
+                >
+                  <Text style={[styles.placeLetterTagText, { color: tokens.colors.onPrimary }]}>
+                    {activeInspectedData.type}
+                  </Text>
+                </View>
+                <Text numberOfLines={1} style={[styles.placeGradeTitle, { color: tokens.colors.text }]}>
+                  {activeInspectedData.title}
+                </Text>
+              </View>
+              <Text numberOfLines={2} style={[styles.placeGradeSubtitle, { color: tokens.colors.textMuted }]}>
+                {activeInspectedData.subtitle}
+              </Text>
+            </View>
+            <TouchableOpacity
+              accessibilityLabel="Close place card"
+              onPress={() => setInspectedPin(null)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="close-circle" size={20} color={tokens.colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.placeGradeButtons}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                selectionHaptic();
+                if (activeInspectedData.type === "A") {
+                  onMapPress?.(activeInspectedData.coord);
+                }
+                setInspectedPin(null);
+              }}
+              style={[styles.placeQuickBtn, { backgroundColor: tokens.colors.blue }]}
+            >
+              <Text style={[styles.placeQuickBtnText, { color: tokens.colors.onPrimary }]}>
+                {activeInspectedData.type === "A" ? "Set Pickup" : "Set Drop-off"}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                selectionHaptic();
+                setInspectedPin(null);
+              }}
+              style={[styles.placeOutlineBtn, { borderColor: tokens.colors.divider }]}
+            >
+              <Ionicons name="navigate-outline" size={14} color={tokens.colors.blue} />
+              <Text style={[styles.placeOutlineBtnText, { color: tokens.colors.text }]}>
+                {activeInspectedData.type === "A" ? "Entrance note" : "Door note"}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       ) : null}
       {showMetrics && (liveTrip ? Boolean(driverRoute) : Boolean(quote)) ? (
@@ -602,8 +689,8 @@ export function RideMap({
           style={[
             styles.metrics,
             forceDarkMap && {
-              backgroundColor: Theme.search.surface,
-              borderColor: Theme.search.border,
+              backgroundColor: tokens.colors.surface,
+              borderColor: tokens.colors.border,
             },
           ]}
         >
@@ -611,7 +698,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricValue,
-                forceDarkMap && { color: Theme.search.text },
+                forceDarkMap && { color: tokens.colors.text },
               ]}
             >
               {liveTrip && driverRoute
@@ -624,18 +711,26 @@ export function RideMap({
             <Text
               style={[
                 styles.metricLabel,
-                forceDarkMap && { color: Theme.search.muted },
+                forceDarkMap && { color: tokens.colors.muted },
               ]}
             >
               {t("map.distance")}
             </Text>
+            <Dialog
+              visible={locationNoticeVisible}
+              title={t("map.locationUnavailable")}
+              description={t("map.locationPermission")}
+              onClose={() => setLocationNoticeVisible(false)}
+            >
+              <PrimaryButton label="OK" onPress={() => setLocationNoticeVisible(false)} />
+            </Dialog>
           </View>
           <View style={styles.metricDivider} />
           <View style={styles.metric}>
             <Text
               style={[
                 styles.metricValue,
-                forceDarkMap && { color: Theme.search.text },
+                forceDarkMap && { color: tokens.colors.text },
               ]}
             >
               {liveTrip && driverRoute
@@ -651,14 +746,14 @@ export function RideMap({
             <Text
               style={[
                 styles.metricLabel,
-                forceDarkMap && { color: Theme.search.muted },
+                forceDarkMap && { color: tokens.colors.muted },
               ]}
             >
               {liveTrip
                 ? "Driver route"
                 : trafficDelayMinutes === null
-                  ? t("map.routeTime")
-                  : `${t("map.traffic")} +${trafficDelayMinutes} min`}
+                ? t("map.routeTime")
+                : `${t("map.traffic")} +${trafficDelayMinutes} min`}
             </Text>
           </View>
           <View style={styles.metricDivider} />
@@ -666,7 +761,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricValue,
-                forceDarkMap && { color: Theme.search.text },
+                forceDarkMap && { color: tokens.colors.text },
               ]}
             >
               {quote ? `${quote.estimatedFare ? "≈ " : ""}${amd(quote.fareAmd)}` : "—"}
@@ -674,7 +769,7 @@ export function RideMap({
             <Text
               style={[
                 styles.metricLabel,
-                forceDarkMap && { color: Theme.search.muted },
+                forceDarkMap && { color: tokens.colors.muted },
               ]}
             >
               {t("map.liveFare")}
@@ -686,92 +781,200 @@ export function RideMap({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   container: { flex: 1, overflow: "hidden" },
   centerButton: {
     position: "absolute",
-    right: 14,
-    bottom: 18,
-    width: 42,
-    height: 42,
+    right: tokens.spacing.md,
+    bottom: tokens.spacing.lg,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
     borderColor: "transparent",
-    backgroundColor: Theme.colors.white,
-    ...Theme.card,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
   fitButton: {
     position: "absolute",
-    right: 14,
-    top: 18,
-    width: 42,
-    height: 42,
+    right: tokens.spacing.md,
+    top: tokens.spacing.lg,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
     borderColor: "transparent",
-    backgroundColor: Theme.colors.white,
-    ...Theme.card,
+    backgroundColor: tokens.colors.white,
+    ...tokens.shadows.floating,
   },
-  pinGroup: { alignItems: "center", gap: 4 },
+  pinGroup: { alignItems: "center", gap: tokens.spacing.xxs },
   pin: {
     width: 32,
     height: 32,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 16,
+    borderRadius: tokens.radii.pill,
     borderWidth: 2,
-    borderColor: Theme.colors.border,
-    shadowColor: "#0F172A",
+    borderColor: tokens.colors.border,
+    shadowColor: tokens.colors.text,
     shadowOpacity: 0.2,
     shadowRadius: 5,
     elevation: 4,
   },
-  pickupPin: { backgroundColor: Theme.colors.blue },
-  destinationPin: { backgroundColor: Theme.colors.amber },
+  pickupPin: { backgroundColor: tokens.colors.blue },
+  destinationPin: { backgroundColor: tokens.colors.blue },
   callout: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 10,
-    backgroundColor: Theme.colors.white,
-    shadowColor: "#0F172A",
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.small,
+    backgroundColor: tokens.colors.white,
+    shadowColor: tokens.colors.text,
     shadowOpacity: 0.14,
     shadowRadius: 5,
     elevation: 3,
   },
-  calloutText: { color: Theme.colors.text, fontSize: 9, fontWeight: "800" },
-  calloutDetail: { color: Theme.colors.text, fontSize: 12, lineHeight: 19 },
+  calloutText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+  },
+  calloutDetail: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
+  },
   staleBadgeWrap: {
     position: "absolute",
-    top: 64,
+    top: 72,
     left: 0,
     right: 0,
     alignItems: "center",
   },
   metrics: {
     position: "absolute",
-    top: 92,
-    left: 14,
-    right: 14,
+    top: 100,
+    left: tokens.spacing.md,
+    right: tokens.spacing.md,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-around",
-    paddingVertical: 10,
-    borderRadius: 17,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.surface,
-    ...Theme.card,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
   },
-  metric: { alignItems: "center", gap: 2 },
-  metricValue: { color: Theme.colors.text, fontSize: 12, fontWeight: "800" },
-  metricLabel: { color: Theme.colors.muted, fontSize: 9, fontWeight: "600" },
+  metric: { alignItems: "center", gap: tokens.spacing.xxs },
+  metricValue: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  metricLabel: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+  },
   metricDivider: {
     width: StyleSheet.hairlineWidth,
-    height: 28,
-    backgroundColor: Theme.colors.border,
+    height: 32,
+    backgroundColor: tokens.colors.border,
+  },
+  placeGradeCard: {
+    position: "absolute",
+    top: 55,
+    left: tokens.spacing.md,
+    right: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
+    shadowOpacity: 0.14,
+    zIndex: 99,
+  },
+  placeGradeHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    marginBottom: tokens.spacing.sm,
+  },
+  placeLetterTag: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  placeLetterTagText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  placeGradeTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: tokens.colors.text,
+    flexShrink: 1,
+  },
+  placeGradeSubtitle: {
+    fontSize: 12,
+    color: tokens.colors.muted,
+    marginTop: 2,
+  },
+  gradeBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    backgroundColor: "rgba(245, 158, 11, 0.15)",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  gradeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#D97706",
+  },
+  placeGradeButtons: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  placeQuickBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  placeQuickBtnText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  placeOutlineBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: "transparent",
+  },
+  placeOutlineBtnText: {
+    color: tokens.colors.text,
+    fontSize: 12,
+    fontWeight: "600",
   },
 });

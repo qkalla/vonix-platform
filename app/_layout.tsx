@@ -1,12 +1,12 @@
-import {
-  DarkTheme,
-  DefaultTheme,
-  Stack,
-  ThemeProvider,
-  useRouter,
-} from "expo-router";
+import { DarkPalette, LightPalette } from "@/constants/tokens";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useFonts } from "expo-font";
+import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
+import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
+import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
+import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
 import "react-native-reanimated";
 import "react-native-get-random-values";
 
@@ -14,14 +14,17 @@ import Layout from "@/components/Layout";
 import { AnimatedSplash } from "@/components/AnimatedSplash";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
-import { ConnectivityBanner } from "@/services/connectivity";
+import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
+import { VonixErrorBoundary } from "@/components/VonixErrorBoundary";
 import { View } from "react-native";
+import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
 
 const STARTUP_FAILSAFE_MS = 3_000;
 
 function hideNativeSplash(): void {
+  markSplashHidden();
   try {
     void SplashScreen.hideAsync().catch((cause: unknown) => {
       console.error("Could not hide the native splash screen.", cause);
@@ -46,27 +49,42 @@ export default function RootLayout() {
 function StartupFlow() {
   const [startupComplete, setStartupComplete] = useState(false);
   const { appearanceLoaded } = useAppTheme();
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
   const completeStartup = useCallback(() => setStartupComplete(true), []);
 
   useEffect(() => {
     const failsafe = setTimeout(() => {
+      if (!fontsLoaded && !fontError) {
+        console.error("Inter font loading exceeded three seconds; continuing with the system font.");
+      }
+      if (!appearanceLoaded) {
+        console.warn("Appearance loading exceeded three seconds; continuing with the system theme.");
+      }
       console.warn("Startup exceeded three seconds; opening Vonix without waiting for optional initialization.");
       hideNativeSplash();
       setStartupComplete(true);
     }, STARTUP_FAILSAFE_MS);
 
     return () => clearTimeout(failsafe);
-  }, []);
+  }, [appearanceLoaded, fontError, fontsLoaded]);
 
   useEffect(() => {
-    if (appearanceLoaded) {
+    if (fontError) {
+      console.error("Could not load Vonix Inter fonts; continuing with the system font.", fontError);
+    }
+    if (appearanceLoaded && (fontsLoaded || fontError)) {
       hideNativeSplash();
       void registerTripPushToken();
     }
-  }, [appearanceLoaded]);
+  }, [appearanceLoaded, fontError, fontsLoaded]);
 
   if (startupComplete) return <ThemedNavigation />;
-  if (!appearanceLoaded) return null;
+  if (!appearanceLoaded || (!fontsLoaded && !fontError)) return null;
   return <AnimatedSplash onComplete={completeStartup} />;
 }
 
@@ -82,16 +100,23 @@ function ThemedNavigation() {
   );
   const navigationTheme = useMemo(() => {
     const base = darkMode ? DarkTheme : DefaultTheme;
+    const palette = darkMode ? DarkPalette : LightPalette;
     return {
       ...base,
       colors: {
         ...base.colors,
-        primary: darkMode ? "#60A5FA" : "#2563EB",
-        background: darkMode ? "#0A0A0A" : "#F7F7F7",
-        card: darkMode ? "#151515" : "#FFFFFF",
-        text: darkMode ? "#FFFFFF" : "#0F172A",
-        border: darkMode ? "#2A3242" : "#E2E8F0",
-        notification: darkMode ? "#C35B6C" : "#8E2638",
+        primary: darkMode ? palette.primaryLight : palette.primary,
+        background: palette.background,
+        card: palette.surface,
+        text: palette.text,
+        border: palette.border,
+        notification: palette.burgundy,
+      },
+      fonts: {
+        regular: { fontFamily: "Inter_400Regular", fontWeight: "400" as const },
+        medium: { fontFamily: "Inter_500Medium", fontWeight: "500" as const },
+        bold: { fontFamily: "Inter_700Bold", fontWeight: "700" as const },
+        heavy: { fontFamily: "Inter_700Bold", fontWeight: "700" as const },
       },
     };
   }, [darkMode]);
@@ -99,7 +124,8 @@ function ThemedNavigation() {
   return (
     <ThemeProvider value={navigationTheme}>
       <View style={{ flex: 1 }}>
-        <ConnectivityBanner />
+        <ConnectionRecoveryBanner />
+        <VonixErrorBoundary>
         <Stack
           screenOptions={{
             headerShown: false,
@@ -112,6 +138,9 @@ function ThemedNavigation() {
           ) : null}
           {!IS_BUSINESS_APP ? (
             <Stack.Screen name="services" options={{ headerShown: false }} />
+          ) : null}
+          {!IS_BUSINESS_APP ? (
+            <Stack.Screen name="account/assist" options={{ headerShown: false }} />
           ) : null}
           {!IS_BUSINESS_APP ? (
             <Stack.Screen
@@ -175,6 +204,7 @@ function ThemedNavigation() {
             />
           ) : null}
         </Stack>
+        </VonixErrorBoundary>
       </View>
     </ThemeProvider>
   );

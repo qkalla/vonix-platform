@@ -1,22 +1,14 @@
+import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Linking,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Linking, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PartnerAccessGate } from "@/components/PartnerAccessGate";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme } from "@/constants/Theme";
+import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
+import { useAppTheme } from "@/services/theme";
 import {
   getRestaurantBusinessStatus,
   submitRestaurantRegistration,
@@ -65,6 +57,7 @@ type DocumentKind =
   | "ownerId";
 
 export function RestaurantBusinessOnboarding() {
+  const { tokens, styles } = useMerchantOnboardingTheme();
   const router = useRouter();
   const params = useLocalSearchParams<{ pathway?: string }>();
   const cameraRef = useRef<CameraView>(null);
@@ -352,7 +345,7 @@ export function RestaurantBusinessOnboarding() {
         >
           {pathway === "loading" ? (
             <View style={styles.pending}>
-              <ActivityIndicator size="large" color={Theme.colors.blue} />
+              <ActivityIndicator size="large" color={tokens.colors.blue} />
               <Text style={styles.body}>
                 Loading your business verification options…
               </Text>
@@ -363,7 +356,7 @@ export function RestaurantBusinessOnboarding() {
                 <Ionicons
                   name="business-outline"
                   size={27}
-                  color={Theme.colors.blue}
+                  color={tokens.colors.blue}
                 />
               </View>
               <Text style={styles.title}>Verify your business</Text>
@@ -386,7 +379,7 @@ export function RestaurantBusinessOnboarding() {
                   <Ionicons
                     name="scan-outline"
                     size={22}
-                    color={Theme.colors.blue}
+                    color={tokens.colors.blue}
                   />
                 </View>
                 <View style={styles.pathwayCopy}>
@@ -401,7 +394,7 @@ export function RestaurantBusinessOnboarding() {
                 <Ionicons
                   name="chevron-forward"
                   size={20}
-                  color={Theme.colors.muted}
+                  color={tokens.colors.muted}
                 />
               </TouchableOpacity>
               <TouchableOpacity
@@ -413,7 +406,7 @@ export function RestaurantBusinessOnboarding() {
                   <Ionicons
                     name="business-outline"
                     size={22}
-                    color={Theme.colors.blue}
+                    color={tokens.colors.blue}
                   />
                 </View>
                 <View style={styles.pathwayCopy}>
@@ -427,7 +420,7 @@ export function RestaurantBusinessOnboarding() {
                 <Ionicons
                   name="chevron-forward"
                   size={20}
-                  color={Theme.colors.muted}
+                  color={tokens.colors.muted}
                 />
               </TouchableOpacity>
               {error ? (
@@ -452,7 +445,7 @@ export function RestaurantBusinessOnboarding() {
                     <Ionicons
                       name="checkmark-circle-outline"
                       size={18}
-                      color={Theme.colors.blue}
+                      color={tokens.colors.blue}
                     />
                     <Text style={styles.body}>{document}</Text>
                   </View>
@@ -473,7 +466,7 @@ export function RestaurantBusinessOnboarding() {
                   <Ionicons
                     name="map-outline"
                     size={18}
-                    color={Theme.colors.blue}
+                    color={tokens.colors.blue}
                   />
                   <Text style={styles.officeMapLabel}>
                     Search Vonix Yerevan in Apple Maps
@@ -506,7 +499,7 @@ export function RestaurantBusinessOnboarding() {
             </>
           ) : pathway === "review" ? (
             <View style={styles.pending}>
-              <Ionicons name="lock-closed-outline" size={30} color={Theme.colors.blue} />
+              <Ionicons name="lock-closed-outline" size={30} color={tokens.colors.blue} />
               <Text style={styles.title}>Active account required</Text>
               <Text accessibilityRole="alert" style={styles.restrictionNotice}>
                 Active account required. Please complete your identity/business
@@ -527,7 +520,7 @@ export function RestaurantBusinessOnboarding() {
                 onPress={() => setPathway("online")}
                 style={styles.pathwayCard}
               >
-                <Ionicons name="scan-outline" size={21} color={Theme.colors.blue} />
+                <Ionicons name="scan-outline" size={21} color={tokens.colors.blue} />
                 <View style={styles.pathwayCopy}>
                   <Text style={styles.pathwayTitle}>
                     Start Instant In-App Verification
@@ -542,7 +535,7 @@ export function RestaurantBusinessOnboarding() {
                 onPress={() => setPathway("office")}
                 style={styles.pathwayCard}
               >
-                <Ionicons name="business-outline" size={21} color={Theme.colors.blue} />
+                <Ionicons name="business-outline" size={21} color={tokens.colors.blue} />
                 <View style={styles.pathwayCopy}>
                   <Text style={styles.pathwayTitle}>
                     View In-Office Verification Guide & Account ID
@@ -585,12 +578,12 @@ export function RestaurantBusinessOnboarding() {
                   setError("");
                 }}
                 placeholder="Search the business address in Yerevan"
-                placeholderTextColor="#8D98A8"
+                placeholderTextColor={tokens.colors.muted}
                 style={styles.input}
                 value={businessAddress}
               />
               {searchingAddress ? (
-                <ActivityIndicator color={Theme.colors.blue} />
+                <ActivityIndicator color={tokens.colors.blue} />
               ) : null}
               {addressSuggestions.length > 0 ? (
                 <View style={styles.suggestions}>
@@ -610,7 +603,7 @@ export function RestaurantBusinessOnboarding() {
                       <Ionicons
                         name="location-outline"
                         size={17}
-                        color={Theme.colors.blue}
+                        color={tokens.colors.blue}
                       />
                       <View style={styles.suggestionCopy}>
                         <Text style={styles.suggestionTitle}>
@@ -636,7 +629,7 @@ export function RestaurantBusinessOnboarding() {
                 autoCapitalize="words"
                 onChangeText={setLegalName}
                 placeholder="Restaurant legal name"
-                placeholderTextColor="#8D98A8"
+                placeholderTextColor={tokens.colors.muted}
                 style={styles.input}
                 value={legalName}
               />
@@ -645,7 +638,7 @@ export function RestaurantBusinessOnboarding() {
                 keyboardType="number-pad"
                 onChangeText={setTaxId}
                 placeholder="Tax ID"
-                placeholderTextColor="#8D98A8"
+                placeholderTextColor={tokens.colors.muted}
                 style={styles.input}
                 value={taxId}
               />
@@ -655,7 +648,7 @@ export function RestaurantBusinessOnboarding() {
                 autoCapitalize="characters"
                 onChangeText={setBankIban}
                 placeholder="Settlement account number"
-                placeholderTextColor="#8D98A8"
+                placeholderTextColor={tokens.colors.muted}
                 style={styles.input}
                 value={bankIban}
               />
@@ -711,7 +704,7 @@ export function RestaurantBusinessOnboarding() {
                 onPress={() => setCameraDocument(null)}
                 style={styles.cameraCancel}
               >
-                <Ionicons name="close" size={22} color="#FFFFFF" />
+                <Ionicons name="close" size={22} color={tokens.colors.onPrimary} />
               </TouchableOpacity>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -719,9 +712,9 @@ export function RestaurantBusinessOnboarding() {
                 style={styles.cameraCapture}
               >
                 {saving ? (
-                  <ActivityIndicator color="#071018" />
+                    <ActivityIndicator color={tokens.colors.onPrimary} />
                 ) : (
-                  <Ionicons name="camera" size={22} color="#071018" />
+                    <Ionicons name="camera" size={22} color={tokens.colors.onPrimary} />
                 )}
               </TouchableOpacity>
             </View>
@@ -741,6 +734,7 @@ function DocumentButton({
   captured: boolean;
   onPress: () => void;
 }) {
+  const { tokens, styles } = useMerchantOnboardingTheme();
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -750,7 +744,7 @@ function DocumentButton({
       <Ionicons
         name={captured ? "checkmark-circle" : "camera-outline"}
         size={20}
-        color={captured ? "#39D98A" : "#00A8FF"}
+        color={captured ? tokens.colors.success : tokens.colors.blue}
       />
       <Text style={styles.documentText}>{label}</Text>
       <Text style={captured ? styles.captured : styles.capture}>
@@ -769,6 +763,7 @@ function ActionButton({
   busy: boolean;
   onPress: () => void;
 }) {
+  const { tokens, styles } = useMerchantOnboardingTheme();
   return (
     <TouchableOpacity
       accessibilityRole="button"
@@ -777,7 +772,7 @@ function ActionButton({
       style={styles.action}
     >
       {busy ? (
-        <ActivityIndicator color="#FFFFFF" />
+        <ActivityIndicator color={tokens.colors.onPrimary} />
       ) : (
         <Text style={styles.actionText}>{label}</Text>
       )}
@@ -794,6 +789,7 @@ function AccountIdCard({
   copied: boolean;
   onCopy: () => void;
 }) {
+  const { tokens, styles } = useMerchantOnboardingTheme();
   return (
     <View style={styles.accountCard}>
       <Text style={styles.accountLabel}>MERCHANT ACCOUNT ID</Text>
@@ -809,7 +805,7 @@ function AccountIdCard({
         <Ionicons
           name={copied ? "checkmark-circle-outline" : "copy-outline"}
           size={17}
-          color={Theme.colors.blue}
+          color={tokens.colors.blue}
         />
         <Text style={styles.officeMapLabel}>
           {copied ? "Account ID copied" : "Copy ID"}
@@ -823,120 +819,125 @@ export default function RestaurantBusinessOnboardingRoute() {
   return <RestaurantBusinessOnboarding />;
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Theme.colors.background },
-  content: { flex: 1, gap: 14, padding: 18 },
+function useMerchantOnboardingTheme() {
+  const tokens = useTokens();
+  return { tokens, styles: createStyles(tokens) };
+}
+
+const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: tokens.colors.surface },
+  content: { flex: 1, gap: tokens.spacing.md, padding: tokens.spacing.lg },
   intro: {
-    color: Theme.colors.muted,
-    fontSize: 13,
-    lineHeight: 19,
-    marginBottom: 4,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
+    marginBottom: tokens.spacing.xs,
   },
   fieldLabel: {
-    color: Theme.colors.muted,
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.5,
-    marginBottom: -8,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.3,
+    marginBottom: -tokens.spacing.xs,
   },
   input: {
-    minHeight: 48,
-    paddingHorizontal: 13,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.white,
-    color: Theme.colors.text,
-    fontSize: 13,
+    minHeight: 52,
+    paddingHorizontal: tokens.spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.white,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
   },
   suggestions: {
     overflow: "hidden",
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.white,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.white,
   },
   suggestion: {
-    minHeight: 54,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 12,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Theme.colors.border,
+    borderBottomColor: tokens.colors.border,
   },
   suggestionCopy: { flex: 1, gap: 3 },
   suggestionTitle: {
-    color: Theme.colors.text,
-    fontSize: 12,
-    fontWeight: "700",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
   },
-  suggestionSubtitle: { color: Theme.colors.muted, fontSize: 11 },
-  locationConfirmed: { color: "#16864A", fontSize: 11, fontWeight: "700" },
+  suggestionSubtitle: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
+  locationConfirmed: { color: tokens.colors.success, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   documentButton: {
-    minHeight: 58,
+    minHeight: 60,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 13,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   documentText: {
     flex: 1,
-    color: Theme.colors.text,
-    fontSize: 12,
-    fontWeight: "700",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
   },
-  captured: { color: "#39D98A", fontSize: 11, fontWeight: "800" },
-  capture: { color: "#00A8FF", fontSize: 11, fontWeight: "800" },
-  error: { color: Theme.colors.danger, fontSize: 12, lineHeight: 18 },
+  captured: { color: tokens.colors.success, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  capture: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  error: { color: tokens.colors.danger, fontSize: 12, lineHeight: 18 },
   action: {
-    minHeight: 50,
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 4,
-    borderRadius: 12,
-    backgroundColor: Theme.colors.blue,
+    marginTop: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.blue,
   },
-  actionText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
+  actionText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   pending: {
     flex: 1,
     justifyContent: "center",
     alignItems: "flex-start",
-    gap: 13,
+    gap: tokens.spacing.md,
   },
   restrictionNotice: {
     padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.colors.amber,
-    backgroundColor: Theme.colors.amberSoft,
-    color: Theme.colors.text,
+    borderRadius: tokens.radii.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.blue + "20",
+    color: tokens.colors.text,
     fontSize: 13,
     fontWeight: "700",
     lineHeight: 20,
   },
   accountCard: {
-    gap: 7,
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    gap: tokens.spacing.xs,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   accountLabel: {
-    color: Theme.colors.muted,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.8,
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+    letterSpacing: 0.4,
   },
   accountValue: {
-    color: Theme.colors.text,
-    fontSize: 22,
-    fontWeight: "900",
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    fontWeight: "700",
     letterSpacing: 1,
   },
   heroIcon: {
@@ -944,66 +945,66 @@ const styles = StyleSheet.create({
     height: 58,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 18,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  sectionTitle: { color: Theme.colors.text, fontSize: 15, fontWeight: "800" },
+  sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   pathwayCard: {
-    minHeight: 92,
+    minHeight: 96,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 14,
-    borderRadius: 18,
+    gap: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
   pathwayIcon: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: Theme.colors.blueSoft,
+    borderRadius: tokens.radii.inner,
+    backgroundColor: tokens.colors.primarySoft,
   },
-  pathwayCopy: { flex: 1, gap: 5 },
-  pathwayTitle: { color: Theme.colors.text, fontSize: 14, fontWeight: "800" },
+  pathwayCopy: { flex: 1, gap: tokens.spacing.xs },
+  pathwayTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   officeCard: {
-    gap: 10,
-    padding: 14,
-    borderRadius: 14,
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
-  officeChecklistRow: { flexDirection: "row", alignItems: "center", gap: 9 },
+  officeChecklistRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   officeMapButton: {
-    minHeight: 44,
+    minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    paddingHorizontal: 10,
-    borderRadius: 12,
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
-  officeMapLabel: { color: Theme.colors.text, fontSize: 13, fontWeight: "700" },
+  officeMapLabel: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   secondaryButton: {
-    minHeight: 46,
+    minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
+    borderRadius: tokens.radii.button,
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    backgroundColor: Theme.colors.white,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
   },
-  secondaryLabel: { color: Theme.colors.text, fontSize: 13, fontWeight: "700" },
-  caption: { color: Theme.colors.muted, fontSize: 11, lineHeight: 16 },
-  title: { color: Theme.colors.text, fontSize: 23, fontWeight: "800" },
-  body: { color: Theme.colors.muted, fontSize: 13, lineHeight: 20 },
+  secondaryLabel: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  caption: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
+  body: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   camera: { ...StyleSheet.absoluteFill, backgroundColor: "#000000" },
   cameraButtons: {
     position: "absolute",
@@ -1028,6 +1029,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
-    backgroundColor: "#00A8FF",
+    backgroundColor: tokens.colors.blue,
   },
 });

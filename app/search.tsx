@@ -1,21 +1,13 @@
+import { useRouter } from "expo-router";
+import { AppText as Text, useTokens } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
-import { useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Image,
-  Keyboard,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, Image, Keyboard, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { Theme } from "@/constants/Theme";
+import { TapScale } from "@/components/ui/VonixMotion";
+
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { API_BASE_URL } from "@/config";
@@ -65,6 +57,7 @@ export default function UnifiedSearchScreen() {
   const [addedKeys, setAddedKeys] = useState<Set<string>>(new Set());
   const locationRef = useRef<{ lat: number; lng: number } | null>(null);
   const inputRef = useRef<TextInput>(null);
+
   const normalized = query.trim();
 
   useEffect(() => {
@@ -91,18 +84,23 @@ export default function UnifiedSearchScreen() {
     };
   }, []);
 
+  // Typing starts a new query: drop the old result set and spinner immediately.
+  const changeQuery = (next: string) => {
+    setQuery(next);
+    setResult(null);
+    setSearching(false);
+    setFailed(false);
+  };
+
   useEffect(() => {
     if (normalized.length < 2) {
-      setResult(null);
-      setSearching(false);
-      setFailed(false);
       return;
     }
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setSearching(true);
       setFailed(false);
-      void fetchUnifiedSearch(normalized, controller.signal, locationRef.current ?? undefined, language)
+      fetchUnifiedSearch(normalized, controller.signal, locationRef.current ?? undefined, language)
         .then((data) => {
           if (!controller.signal.aborted) setResult(data);
         })
@@ -119,6 +117,9 @@ export default function UnifiedSearchScreen() {
     return () => {
       clearTimeout(timer);
       controller.abort();
+      // A newer query supersedes this request: never leave a spinner running
+      // for a request that was cancelled before its debounce elapsed.
+      setSearching(false);
     };
   }, [language, normalized]);
 
@@ -129,6 +130,8 @@ export default function UnifiedSearchScreen() {
         ...itemToRows(result.items),
       ]
     : [];
+
+  const showEmpty = !searching && !failed && normalized.length >= 2 && rows.length === 0;
 
   const addItemToCart = async (item: SearchItem) => {
     selectionHaptic();
@@ -156,21 +159,26 @@ export default function UnifiedSearchScreen() {
     });
   };
 
+  const tokens = useTokens();
+  const styles = useMemo(() => createStyles(tokens), [tokens]);
   const palette = {
-    bg: darkMode ? "#0A0A0A" : Theme.colors.background,
-    surface: darkMode ? "#16181D" : Theme.colors.white,
-    border: darkMode ? "#2A2E36" : Theme.colors.border,
-    text: darkMode ? "#FFFFFF" : Theme.colors.text,
-    muted: darkMode ? "#9CA3AF" : Theme.colors.muted,
-    accent: "#0066FF",
+    bg: tokens.colors.background,
+    surface: tokens.colors.surface,
+    border: tokens.colors.border,
+    text: tokens.colors.text,
+    muted: tokens.colors.textMuted,
+    accent: tokens.colors.primary,
+    successSoft: tokens.colors.successSoft,
+    success: tokens.colors.success,
   };
 
   const renderRow = ({ item }: { item: Row }) => {
     if (item.kind === "merchant") {
       const { merchant } = item;
       return (
-        <TouchableOpacity
+        <TapScale
           accessibilityRole="button"
+          accessibilityLabel={merchant.name}
           onPress={() => openMerchantId(merchant.id)}
           style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
         >
@@ -201,20 +209,20 @@ export default function UnifiedSearchScreen() {
           <View
             style={[
               styles.statusPill,
-              { backgroundColor: merchant.open ? "#0F2E1D" : palette.border },
+              { backgroundColor: merchant.open ? palette.successSoft : palette.border },
             ]}
           >
             <Text
               style={[
                 styles.statusText,
-                { color: merchant.open ? "#4ADE80" : palette.muted },
+                { color: merchant.open ? palette.success : palette.muted },
               ]}
             >
               {merchant.open ? "Open" : "Closed"}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={16} color={palette.muted} />
-        </TouchableOpacity>
+        </TapScale>
       );
     }
 
@@ -226,8 +234,9 @@ export default function UnifiedSearchScreen() {
           : `${API_BASE_URL.replace(/\/+$/, "")}${section.iconUrl}`
         : null;
       return (
-        <TouchableOpacity
+        <TapScale
           accessibilityRole="button"
+          accessibilityLabel={section.name}
           onPress={() => openMerchantId(section.merchantId)}
           style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
         >
@@ -247,7 +256,7 @@ export default function UnifiedSearchScreen() {
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={16} color={palette.muted} />
-        </TouchableOpacity>
+        </TapScale>
       );
     }
 
@@ -276,18 +285,18 @@ export default function UnifiedSearchScreen() {
             {product.priceAmd.toLocaleString()} ֏
           </Text>
         </View>
-        <TouchableOpacity
+        <TapScale
           accessibilityRole="button"
           accessibilityLabel={added ? "Added" : "Add to cart"}
           onPress={() => void addItemToCart(product)}
-          style={[styles.addButton, { backgroundColor: added ? "#0F2E1D" : palette.accent }]}
+          style={[styles.addButton, { backgroundColor: added ? palette.success : palette.accent }]}
         >
           <Ionicons
             name={added ? "checkmark" : "add"}
             size={18}
-            color="#FFFFFF"
+            color={tokens.colors.onPrimary}
           />
-        </TouchableOpacity>
+        </TapScale>
       </View>
     );
   };
@@ -307,7 +316,7 @@ export default function UnifiedSearchScreen() {
             ref={inputRef}
             autoFocus
             autoCorrect={false}
-            onChangeText={setQuery}
+            onChangeText={changeQuery}
             placeholder={t("food.searchPlaceholder")}
             placeholderTextColor={palette.muted}
             returnKeyType="search"
@@ -317,22 +326,88 @@ export default function UnifiedSearchScreen() {
           {searching ? (
             <ActivityIndicator color={palette.accent} size="small" />
           ) : normalized.length > 0 ? (
-            <TouchableOpacity
+            <TapScale
               accessibilityRole="button"
-              onPress={() => setQuery("")}
+              accessibilityLabel="Clear search"
+              onPress={() => {
+                selectionHaptic();
+                changeQuery("");
+              }}
               hitSlop={8}
             >
               <Ionicons name="close-circle" size={18} color={palette.muted} />
-            </TouchableOpacity>
+            </TapScale>
           ) : null}
         </View>
       </View>
       {normalized.length < 2 ? (
-        <View style={styles.hintWrap}>
-          <Ionicons name="restaurant-outline" size={40} color={palette.muted} />
-          <Text style={[styles.hint, { color: palette.muted }]}>
-            {t("food.searchTip")}
+        <View style={{ flex: 1, paddingHorizontal: 16 }}>
+          {/* Trending Categories */}
+          <Text style={{ fontSize: 13, fontWeight: "700", color: palette.text, marginTop: 12, marginBottom: 8 }}>
+            Trending Categories
           </Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+            {[
+              { label: "Burgers", icon: "fast-food-outline" },
+              { label: "Pizza", icon: "pizza-outline" },
+              { label: "Pharmacy", icon: "medkit-outline" },
+              { label: "Groceries", icon: "basket-outline" },
+              { label: "Beauty", icon: "sparkles-outline" },
+              { label: "Flowers", icon: "flower-outline" },
+            ].map((cat) => (
+              <TapScale
+                key={cat.label}
+                onPress={() => {
+                  selectionHaptic();
+                  changeQuery(cat.label);
+                }}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: 16,
+                  backgroundColor: palette.surface,
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                }}
+              >
+                <Ionicons name={cat.icon as any} size={14} color={palette.accent} />
+                <Text style={{ fontSize: 13, fontWeight: "600", color: palette.text }}>
+                  {cat.label}
+                </Text>
+              </TapScale>
+            ))}
+          </View>
+
+          {/* Recent Searches */}
+          <Text style={{ fontSize: 13, fontWeight: "700", color: palette.text, marginBottom: 8 }}>
+            Popular Searches
+          </Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {["Karas Burger", "Matsoni", "Vitamin C", "Umbrella", "Lavash", "Churchkhela"].map((term) => (
+              <TapScale
+                key={term}
+                onPress={() => {
+                  selectionHaptic();
+                  changeQuery(term);
+                }}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 12,
+                  backgroundColor: palette.surface,
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                }}
+              >
+                <Text style={{ fontSize: 12, color: palette.muted }}>
+                  {term}
+                </Text>
+              </TapScale>
+            ))}
+          </View>
         </View>
       ) : (
         <FlatList
@@ -348,11 +423,11 @@ export default function UnifiedSearchScreen() {
               <Text style={[styles.hint, { color: palette.muted }]}>
                 {t("food.searchUnavailable")}
               </Text>
-            ) : (
+            ) : showEmpty ? (
               <Text style={[styles.hint, { color: palette.muted }]}>
                 {t("food.noResults")}
               </Text>
-            )
+            ) : null
           }
         />
       )}
@@ -360,44 +435,80 @@ export default function UnifiedSearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1 },
-  searchWrap: { paddingHorizontal: 16, paddingBottom: 8 },
-  inputRow: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  input: { flex: 1, fontSize: 15, fontWeight: "600", paddingVertical: 10 },
-  list: { paddingHorizontal: 16, paddingBottom: 32, gap: 10 },
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  thumb: { width: 52, height: 52, borderRadius: 12 },
-  thumbFallback: { alignItems: "center", justifyContent: "center" },
-  cardBody: { flex: 1, gap: 2 },
-  cardTitle: { fontSize: 15, fontWeight: "700" },
-  cardSubtitle: { fontSize: 12, fontWeight: "500" },
-  price: { fontSize: 14, fontWeight: "800", marginTop: 2 },
-  statusPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-  statusText: { fontSize: 10, fontWeight: "800", textTransform: "uppercase" },
-  addButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  hintWrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 32 },
-  hint: { fontSize: 14, fontWeight: "500", textAlign: "center" },
-  loader: { marginTop: 24 },
-});
+function createStyles(tokens: ReturnType<typeof useTokens>) {
+  return StyleSheet.create({
+    safe: { flex: 1 },
+    searchWrap: {
+      paddingHorizontal: tokens.spacing.screen,
+      paddingBottom: tokens.spacing.xs,
+    },
+    inputRow: {
+      minHeight: 52,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+      paddingHorizontal: tokens.spacing.md,
+      borderRadius: tokens.radii.input,
+      borderWidth: 1,
+    },
+    input: {
+      flex: 1,
+      fontSize: tokens.typography.body.fontSize,
+      fontWeight: "500",
+      paddingVertical: tokens.spacing.sm,
+    },
+    list: {
+      paddingHorizontal: tokens.spacing.screen,
+      paddingBottom: tokens.spacing.xl,
+      gap: tokens.spacing.sm,
+    },
+    card: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.md,
+      padding: tokens.spacing.sm,
+      borderRadius: tokens.radii.card,
+      borderWidth: 1,
+    },
+    thumb: { width: 56, height: 56, borderRadius: tokens.radii.inner },
+    thumbFallback: { alignItems: "center", justifyContent: "center" },
+    cardBody: { flex: 1, gap: tokens.spacing.xxs },
+    cardTitle: { fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+    cardSubtitle: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "400" },
+    price: {
+      fontSize: tokens.typography.caption.fontSize,
+      fontWeight: "700",
+      marginTop: tokens.spacing.xxs,
+      fontVariant: ["tabular-nums"],
+    },
+    statusPill: {
+      paddingHorizontal: tokens.spacing.sm,
+      paddingVertical: tokens.spacing.xs,
+      borderRadius: tokens.radii.pill,
+    },
+    statusText: {
+      fontSize: tokens.typography.captionSmall.fontSize,
+      fontWeight: "600",
+    },
+    addButton: {
+      width: tokens.sizes.touchTarget,
+      height: tokens.sizes.touchTarget,
+      borderRadius: tokens.radii.pill,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    hintWrap: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: tokens.spacing.md,
+      padding: tokens.spacing.xl,
+    },
+    hint: {
+      fontSize: tokens.typography.caption.fontSize,
+      fontWeight: "500",
+      textAlign: "center",
+    },
+    loader: { marginTop: tokens.spacing.lg },
+  });
+}

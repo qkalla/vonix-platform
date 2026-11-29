@@ -1,5 +1,6 @@
+import { useTokens } from "@/components/ui/useTokens";
 import { Animated as MapLibreAnimated } from "@maplibre/maplibre-react-native";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import type { Coordinate } from "@/type";
@@ -19,6 +20,7 @@ export function NavigationArrowMarker({
   mapBearing?: number;
   interpolationMs?: number;
 }) {
+  const tokens = useTokens();
   const [animatedCoordinate] = useState(
     () =>
       new MapLibreAnimated.Point({
@@ -29,6 +31,34 @@ export function NavigationArrowMarker({
   const initialHeading = headingRelativeToMap(heading, mapBearing);
   const [rotation] = useState(() => new Animated.Value(initialHeading));
   const targetHeading = useRef(initialHeading);
+
+  const styles = useMemo(
+    () =>
+      StyleSheet.create({
+        markerLayer: {
+          zIndex: 1000,
+          elevation: 1000,
+        },
+        marker: {
+          width: 48,
+          height: 52,
+          alignItems: "center",
+          justifyContent: "center",
+        },
+        arrow: {
+          width: 42,
+          height: 48,
+          alignItems: "center",
+          justifyContent: "center",
+          shadowColor: tokens.colors.text,
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: 0.3,
+          shadowRadius: 3,
+          elevation: 4,
+        },
+      }),
+    [tokens.colors.text],
+  );
 
   useEffect(() => {
     const nextHeading = headingRelativeToMap(heading, mapBearing);
@@ -87,14 +117,14 @@ export function NavigationArrowMarker({
           <Svg width={42} height={48} viewBox="0 0 42 48">
             <Path
               d="M21 2 38 43 21 34 4 43 21 2Z"
-              fill="#EF4444"
-              stroke="#FFFFFF"
+              fill={tokens.colors.blue}
+              stroke={tokens.colors.onPrimary}
               strokeWidth={4}
               strokeLinejoin="round"
             />
             <Path
               d="M21 10 32 36 21 30 10 36 21 10Z"
-              fill="#DC2626"
+              fill="#005AE0"
             />
           </Svg>
         </Animated.View>
@@ -102,27 +132,3 @@ export function NavigationArrowMarker({
     </MapLibreAnimated.Marker>
   );
 }
-
-const styles = StyleSheet.create({
-  markerLayer: {
-    zIndex: 1000,
-    elevation: 1000,
-  },
-  marker: {
-    width: 48,
-    height: 52,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  arrow: {
-    width: 42,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 3,
-    elevation: 4,
-  },
-});

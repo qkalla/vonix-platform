@@ -1,6 +1,7 @@
-import React from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { Theme } from "@/constants/Theme";
+import { AppText as Text } from "@/components/ui";
+import React, { useMemo } from "react";
+import { StyleSheet, View } from "react-native";
+import { useTokens } from "@/components/ui/useTokens";
 
 type VonixLogoProps = {
   size?: number;
@@ -9,6 +10,45 @@ type VonixLogoProps = {
 
 export function VonixLogo({ size = 36, showWordmark = true }: VonixLogoProps) {
   const strokeWidth = Math.max(4, size * 0.15);
+  const tokens = useTokens();
+  const styles = useMemo(
+    () =>
+      StyleSheet.create({
+        container: {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+        },
+        mark: {
+          alignItems: "center",
+          justifyContent: "center",
+          shadowColor: tokens.colors.primary,
+          shadowOffset: { width: 0, height: 0 },
+          shadowOpacity: 0.75,
+          elevation: 10,
+        },
+        arm: {
+          position: "absolute",
+          borderRadius: 99,
+          backgroundColor: tokens.colors.primary,
+        },
+        core: {
+          position: "absolute",
+          borderRadius: 99,
+          backgroundColor: tokens.colors.primary,
+          shadowColor: tokens.colors.primary,
+          shadowOpacity: 0.9,
+          shadowRadius: 7,
+          elevation: 6,
+        },
+        wordmark: {
+          color: tokens.colors.text,
+          fontWeight: "900",
+          letterSpacing: 2.8,
+        },
+      }),
+    [tokens],
+  );
 
   return (
     <View style={styles.container} accessibilityLabel="Vonix">
@@ -65,38 +105,3 @@ export function VonixLogo({ size = 36, showWordmark = true }: VonixLogoProps) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  mark: {
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: Theme.colors.blue,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.75,
-    elevation: 10,
-  },
-  arm: {
-    position: "absolute",
-    borderRadius: 99,
-    backgroundColor: Theme.colors.blue,
-  },
-  core: {
-    position: "absolute",
-    borderRadius: 99,
-    backgroundColor: Theme.colors.amber,
-    shadowColor: Theme.colors.amber,
-    shadowOpacity: 0.9,
-    shadowRadius: 7,
-    elevation: 6,
-  },
-  wordmark: {
-    color: Theme.colors.text,
-    fontWeight: "900",
-    letterSpacing: 2.8,
-  },
-});
