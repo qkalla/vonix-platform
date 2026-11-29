@@ -176,7 +176,12 @@ export default function StoreScreen() {
                 <View style={styles.menuItemRow}>
                   <View style={styles.menuItemCopy}>
                     <Text numberOfLines={1} style={styles.menuItemName}>{item.name}</Text>
-                    <Text numberOfLines={1} style={styles.menuItemDesc}>{item.description ?? ""}</Text>
+                    {(() => {
+                      const desc = item.description?.trim();
+                      return desc && !desc.toLowerCase().startsWith("demo ") ? (
+                        <Text numberOfLines={1} style={styles.menuItemDesc}>{desc}</Text>
+                      ) : null;
+                    })()}
                     <Text style={styles.menuItemPrice}>{formatAmd(item.priceAmd)}</Text>
                   </View>
                   <View style={styles.menuItemControls}>

@@ -282,6 +282,13 @@ const itemIconRules: readonly [readonly string[], keyof typeof Ionicons.glyphMap
   [["ball", "fitness", "yoga", "dumbbell", "bike"], "barbell-outline"],
 ];
 
+/** Seed/demo catalog rows ship "Demo item from …" copy — never show it. */
+const customerFacingDescription = (description?: string | null): string | null => {
+  const value = description?.trim();
+  if (!value || value.toLowerCase().startsWith("demo ")) return null;
+  return value;
+};
+
 function itemIcon(item: { name: string; description?: string }): keyof typeof Ionicons.glyphMap {
   const haystack = `${item.name} ${item.description ?? ""}`.toLocaleLowerCase();
   for (const [keys, icon] of itemIconRules) {
@@ -1749,7 +1756,12 @@ export default function FoodScreen() {
                           {item.unitLabel ? (
                             <Text numberOfLines={1} style={styles.unitLabel}>{item.unitLabel}</Text>
                           ) : null}
-                          <Text numberOfLines={2} style={styles.menuDescription}>{item.description}</Text>
+                          {(() => {
+                            const desc = customerFacingDescription(item.description);
+                            return desc ? (
+                              <Text numberOfLines={2} style={styles.menuDescription}>{desc}</Text>
+                            ) : null;
+                          })()}
                         </View>
                         <Text style={styles.price}>{formatAmd(item.priceAmd)}</Text>
                       </View>
@@ -1957,9 +1969,9 @@ export default function FoodScreen() {
                   <View style={styles.detailHeading}>
                     <View style={styles.flex}>
                       <Text style={styles.detailName}>{detailItem.name}</Text>
-                      {detailItem.description ? (
+                      {customerFacingDescription(detailItem.description) ? (
                         <Text style={styles.detailDescription}>
-                          {detailItem.description}
+                          {customerFacingDescription(detailItem.description)}
                         </Text>
                       ) : null}
                     </View>
