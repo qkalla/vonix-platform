@@ -99,7 +99,7 @@ const HomeScreen = () => {
         params: { target: originResolved ? "destination" : "origin" },
       });
     } else if (nextMode === "meals") {
-      router.push("/services/meals-hub");
+      router.push("/services/food");
     } else if (nextMode === "markets") {
       router.push("/services/retail");
     } else if (nextMode === "shops") {
