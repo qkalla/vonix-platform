@@ -107,7 +107,7 @@ export function RideMap({
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const { height: windowHeight } = useWindowDimensions();
-  const topMapPadding = showMetrics ? 268 : 148;
+  const topMapPadding = showMetrics ? 200 : 130;
   const bottomMapPadding = Math.max(90, bottomPadding + 20);
   const { location, locate } = useMapLocation();
   const origin = useSelector(selectOrigin);
