@@ -20,6 +20,8 @@ type HomeServiceCategory = {
   icon: number;
   /** Per-tile artwork box — lets hero renders (car) breathe larger. */
   imageSize?: number;
+  /** Uniform zoom for the compact-row artwork (asset padding differs per render). */
+  compactZoom?: number;
   /** Optional floating offer pill (e.g. "-20%", "0 ֏"). */
   offerPill?: string;
 };
@@ -43,6 +45,7 @@ const CATEGORIES: readonly HomeServiceCategory[] = [
     labelKey: "home.cat.cargo",
     icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
     imageSize: 128,
+    compactZoom: 1.22,
   },
   {
     id: "market",
@@ -188,6 +191,9 @@ function CategoryCard({
             style={[
               styles.categoryImage,
               variant === "wide" ? styles.categoryImageWide : styles.categoryImageCompact,
+              variant === "compact" && category.compactZoom
+                ? { transform: [{ scale: category.compactZoom }] }
+                : null,
             ]}
           />
           {category.offerPill && (
@@ -286,7 +292,7 @@ function createStyles(tokens: DesignTokens) {
       height: 88,
     },
     imageLayerCompact: {
-      height: 60,
+      height: 64,
     },
     categoryImage: {
       width: 66,
