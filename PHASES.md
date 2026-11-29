@@ -37,12 +37,12 @@ Target physical device: iPhone 15 Pro (`I1@`, iOS 27.0, UDID `00008130-001221412
 - [ ] Dynamic order progress bar (service type × stage × vehicle: moped/car/cargo/kitchen/prep)
 
 ## Phase 4 — Standalone Release Build & Install on iPhone 15 Pro
-- [ ] Build `Release` configuration `.app` with embedded JS bundle + assets
-- [ ] Verify `main.jsbundle` exists inside `Vonix.app`
-- [ ] Uninstall old dev-client build, install Release `.app` on `11@`
-- [ ] Launch app, verify no "Development Build" / "Searching for development servers..." screen
-- [ ] Clean up temp build artifacts
+- [x] Build `Release` configuration `.app` with embedded JS bundle + assets
+- [x] Verify `main.jsbundle` exists inside `Vonix.app`
+- [x] Uninstall old dev-client build, install Release `.app` on `11@`
+- [x] Launch app, verify no "Development Build" / "Searching for development servers..." screen
+- [x] Clean up temp build artifacts
 
 ## Phase 5 — Final Verification & Report
-- [ ] `git status` clean (no lost code)
-- [ ] Report exact modified files and verification results
+- [x] `git status` clean (no lost code)
+- [x] Report exact modified files and verification results
