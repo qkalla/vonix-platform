@@ -2,7 +2,7 @@ import { AppText as Text, PrimaryButton, TopBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useTokens } from "@/components/ui/useTokens";
@@ -17,6 +17,7 @@ import type { VonixPlace } from "@/type";
 import type { FoodCheckoutQuote } from "@/services/foodOrders";
 import { formatAmd } from "@/services/orderTotals";
 import { VonixMap } from "@/components/map/VonixMap";
+import { applyPromo, type AppliedPromo } from "@/services/promotions";
 
 export default function CheckoutScreen() {
   const { t } = useLanguage();
@@ -33,6 +34,10 @@ export default function CheckoutScreen() {
   const [placing, setPlacing] = useState(false);
   const [deliveryMode, setDeliveryMode] = useState<"delivery" | "pickup">("delivery");
   const [selectedVoucher, setSelectedVoucher] = useState<string | null>(null);
+  const [promoCode, setPromoCode] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<AppliedPromo | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [promoLoading, setPromoLoading] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -63,11 +68,56 @@ export default function CheckoutScreen() {
     quantity: item.quantity,
   })) ?? [];
 
+  const totalAmd = quote?.totalAmd ?? basket.totalAmd ?? 0;
+  const discountAmd = appliedPromo?.discountAmd ?? 0;
+  const finalTotalAmd = totalAmd - discountAmd;
+
+  const handleApplyPromo = useCallback(async () => {
+    if (!promoCode.trim() || !basket) return;
+    setPromoLoading(true);
+    setPromoError(null);
+    try {
+      const result = applyPromo(
+        promoCode,
+        basket.totalAmd,
+        "restaurants", // Default to restaurants for food orders
+        quote?.deliveryFeeAmd ?? 500
+      );
+      if (result.success && result.appliedPromo) {
+        setAppliedPromo(result.appliedPromo);
+        setPromoError(null);
+      } else {
+        setAppliedPromo(null);
+        setPromoError(result.error || "Invalid promo code");
+      }
+    } catch {
+      setAppliedPromo(null);
+      setPromoError("Failed to apply promo");
+    } finally {
+      setPromoLoading(false);
+    }
+  }, [promoCode, basket, quote?.deliveryFeeAmd]);
+
+  const handleRemovePromo = useCallback(() => {
+    setAppliedPromo(null);
+    setPromoCode("");
+    setPromoError(null);
+  }, []);
+
   const handlePlaceOrder = useCallback(async () => {
     if (placing) return;
     setPlacing(true);
     selectionHaptic();
     try {
+      // Include promo code and discount in order payload
+      const orderPayload = {
+        basket,
+        deliveryMode,
+        promoCode: appliedPromo?.code,
+        discountAmd: appliedPromo?.discountAmd ?? 0,
+        finalTotalAmd: totalAmd - (appliedPromo?.discountAmd ?? 0),
+      };
+      
       Alert.alert(t("food.orderPlaced"), t("food.orderPlacedBody"), [
         { text: "OK", onPress: () => router.replace("/(tabs)") },
       ]);
@@ -76,7 +126,7 @@ export default function CheckoutScreen() {
     } finally {
       setPlacing(false);
     }
-  }, [placing, router, t]);
+  }, [placing, router, t, basket, deliveryMode, appliedPromo, totalAmd]);
 
   if (loading) {
     return (
@@ -109,8 +159,6 @@ export default function CheckoutScreen() {
       </SafeAreaView>
     );
   }
-
-  const totalAmd = quote?.totalAmd ?? basket.totalAmd ?? 0;
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
@@ -163,18 +211,63 @@ export default function CheckoutScreen() {
             </View>
           ))}
           <View style={styles.orderDivider} />
+          {appliedPromo && (
+            <View style={styles.discountRow}>
+              <Text style={styles.discountLabel}>Discount ({appliedPromo.code})</Text>
+              <Text style={styles.discountValue}>-{formatAmd(discountAmd)}</Text>
+            </View>
+          )}
           <View style={styles.orderTotalRow}>
             <Text style={styles.orderTotalLabel}>{t("food.orderTotal")}</Text>
-            <Text style={styles.orderTotalValue}>{formatAmd(totalAmd)}</Text>
+            <Text style={styles.orderTotalValue}>{formatAmd(finalTotalAmd)}</Text>
           </View>
         </View>
 
-        {/* Voucher selector */}
-        <TouchableOpacity style={styles.voucherRow} activeOpacity={0.8}>
-          <Ionicons name="pricetag-outline" size={20} color={tokens.colors.textMuted} />
-          <Text style={styles.voucherLabel}>{selectedVoucher || "Add voucher"}</Text>
-          <Ionicons name="chevron-forward" size={18} color={tokens.colors.textMuted} />
-        </TouchableOpacity>
+        {/* Promo code input */}
+        <View style={styles.promoSection}>
+          <Text style={styles.promoSectionTitle}>Promo code</Text>
+          {appliedPromo ? (
+            <View style={styles.appliedPromoCard}>
+              <View style={styles.appliedPromoInfo}>
+                <Ionicons name="checkmark-circle" size={20} color="#10B981" />
+                <View style={styles.appliedPromoText}>
+                  <Text style={styles.appliedPromoCode}>{appliedPromo.code}</Text>
+                  <Text style={styles.appliedPromoDiscount}>-{formatAmd(appliedPromo.discountAmd)}</Text>
+                </View>
+              </View>
+              <TouchableOpacity onPress={handleRemovePromo} style={styles.removePromoButton}>
+                <Ionicons name="close" size={18} color={tokens.colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.promoInputRow}>
+              <TextInput
+                style={styles.promoInput}
+                placeholder="Enter promo code"
+                placeholderTextColor={tokens.colors.textMuted}
+                value={promoCode}
+                onChangeText={setPromoCode}
+                autoCapitalize="characters"
+                editable={!promoLoading}
+              />
+              <TouchableOpacity
+                onPress={handleApplyPromo}
+                disabled={!promoCode.trim() || promoLoading}
+                style={[styles.applyPromoButton, (!promoCode.trim() || promoLoading) && styles.applyPromoButtonDisabled]}
+                activeOpacity={0.8}
+              >
+                {promoLoading ? (
+                  <ActivityIndicator size="small" color={tokens.colors.onPrimary} />
+                ) : (
+                  <Text style={styles.applyPromoButtonText}>Apply</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+          {promoError && (
+            <Text style={styles.promoError}>{promoError}</Text>
+          )}
+        </View>
 
         {/* Payment method row */}
         <TouchableOpacity style={styles.paymentRow} activeOpacity={0.8}>
@@ -204,6 +297,11 @@ export default function CheckoutScreen() {
           loading={placing}
           style={styles.placeOrderButton}
         />
+        {appliedPromo && (
+          <Text style={styles.finalTotalNote}>
+            Final total: {formatAmd(finalTotalAmd)} (includes {formatAmd(discountAmd)} discount)
+          </Text>
+        )}
         {connectionState !== "online" && (
           <View style={styles.offlineBanner}>
             <Ionicons name="wifi-outline" size={16} color={tokens.colors.textMuted} />
@@ -254,4 +352,22 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   placeOrderButton: { marginTop: tokens.spacing.lg },
   offlineBanner: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xs, borderRadius: tokens.radii.button, backgroundColor: tokens.colors.surfaceMuted, marginTop: tokens.spacing.sm },
   offlineText: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
+  promoSection: { gap: tokens.spacing.sm },
+  promoSectionTitle: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
+  promoInputRow: { flexDirection: "row", gap: tokens.spacing.sm },
+  promoInput: { flex: 1, paddingHorizontal: tokens.spacing.md, paddingVertical: tokens.spacing.sm, borderRadius: tokens.radii.input, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface, color: tokens.colors.text, fontSize: tokens.typography.body.fontSize },
+  applyPromoButton: { paddingHorizontal: tokens.spacing.md, paddingVertical: tokens.spacing.sm, borderRadius: tokens.radii.input, backgroundColor: tokens.colors.blue, justifyContent: "center", alignItems: "center" },
+  applyPromoButtonDisabled: { backgroundColor: tokens.colors.border },
+  applyPromoButtonText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  promoError: { color: tokens.colors.danger, fontSize: tokens.typography.captionSmall.fontSize },
+  appliedPromoCard: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
+  appliedPromoInfo: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
+  appliedPromoText: { gap: tokens.spacing.xxs },
+  appliedPromoCode: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  appliedPromoDiscount: { color: "#10B981", fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  removePromoButton: { padding: tokens.spacing.xs },
+  discountRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: tokens.spacing.xs },
+  discountLabel: { color: "#10B981", fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  discountValue: { color: "#10B981", fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  finalTotalNote: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, textAlign: "center", marginTop: tokens.spacing.sm },
 });

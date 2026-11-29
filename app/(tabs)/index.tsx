@@ -26,6 +26,8 @@ import { dismissCompletedRideRating, selectBooking, selectDestination, selectTri
 import { PostRideSupportCard } from "@/components/PostRideSupportCard";
 import { ServicesGrid } from "@/components/home/ServicesGrid";
 import { SavedPlacesRow } from "@/components/home/SavedPlacesRow";
+import { PromoCarousel } from "@/components/home/PromoCarousel";
+import { getActivePromos } from "@/services/promotions";
 import { useUiText } from "@/components/ui/i18n";
 import { useConnectivity } from "@/services/connectivity";
 
@@ -244,32 +246,10 @@ const HomeScreen = () => {
 
         {/* Launch Promo Banner Carousel */}
         <Animated.View style={entrance.section(4)}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.promoCarousel}>
-            <View style={[styles.promoCard, { backgroundColor: tokens.colors.blue, width: 260, height: 120 }]}>
-              <View style={styles.promoCardContent}>
-                <Text style={styles.promoTitle}>Fast & Free Delivery</Text>
-                <View style={styles.promoBadge}>
-                  <Text style={styles.promoBadgeText}>PROMO15</Text>
-                </View>
-              </View>
-            </View>
-            <View style={[styles.promoCard, { backgroundColor: "#10B981", width: 260, height: 120 }]}>
-              <View style={styles.promoCardContent}>
-                <Text style={styles.promoTitle}>40% Off First 3 Orders</Text>
-                <View style={styles.promoBadge}>
-                  <Text style={styles.promoBadgeText}>WELCOME40</Text>
-                </View>
-              </View>
-            </View>
-            <View style={[styles.promoCard, { backgroundColor: "#F59E0B", width: 260, height: 120 }]}>
-              <View style={styles.promoCardContent}>
-                <Text style={styles.promoTitle}>2 000 ֏ Off Stores</Text>
-                <View style={styles.promoBadge}>
-                  <Text style={styles.promoBadgeText}>SHOP20</Text>
-                </View>
-              </View>
-            </View>
-          </ScrollView>
+          <PromoCarousel promos={getActivePromos()} onPromoPress={(code) => {
+            // Copy promo code to clipboard or navigate to checkout
+            router.push({ pathname: "/checkout", params: { promoCode: code } });
+          }} />
         </Animated.View>
 
         {/* Deals for you dual cards */}
