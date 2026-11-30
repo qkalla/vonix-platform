@@ -14,7 +14,7 @@ import {
   type WhatsAppOtpAppSource,
 } from "@/services/whatsappOtp";
 import { useAppTheme } from "@/services/theme";
-import { useLanguage } from "@/services/language";
+import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
 import { AppText as Text, BottomSheet, OTPInput, PrimaryButton, SecondaryButton, Toast } from "@/components/ui";
 
@@ -35,7 +35,7 @@ const CODE_LENGTH = 6;
 export default function PhoneAuthScreen() {
   const router = useRouter();
   const { darkMode } = useAppTheme();
-  const { t } = useLanguage();
+  const { tt: t } = useUiText();
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const [country, setCountry] = useState<(typeof COUNTRIES)[number]>(COUNTRIES[0]);

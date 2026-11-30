@@ -42,6 +42,11 @@ const whatsappVerifyOtpSchema = z.object({
   code: z.string().regex(/^\d{6}$/),
   cfTurnstileResponse: z.string().max(2048).optional(),
 }).strict();
+const passwordResetSchema = z.object({
+  email: z.email(),
+  code: z.string().regex(/^\d{6}$/),
+  newPassword: z.string().min(12).max(128),
+}).strict();
 
 const refreshCookieOptions = {
   httpOnly: true,
@@ -365,6 +370,42 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       }
     });
     return { verified: true };
+  });
+
+  app.post("/password/reset", async (request) => {
+    const input = passwordResetSchema.parse(request.body);
+    const email = input.email.trim().toLowerCase();
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+    if (!user) {
+      throw new ApiError(400, "INVALID_OTP", "The verification code is invalid or expired.");
+    }
+    await assertNotLocked(user.id);
+    const key = `auth:otp:${user.id}:email`;
+    const attemptsKey = `${key}:attempts`;
+    const hash = await redis.get(key);
+    if (!hash || !(await verifySecret(hash, input.code))) {
+      const attempts = await redis.incr(attemptsKey);
+      if (attempts === 1) await redis.expire(attemptsKey, 5 * 60);
+      if (attempts >= 5) {
+        await redis.del(key, attemptsKey);
+        throw new ApiError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many incorrect codes. Request a new verification code.");
+      }
+      await recordFailedAttempt(user.id);
+      throw new ApiError(400, "INVALID_OTP", "The verification code is invalid or expired.");
+    }
+    await redis.del(key, attemptsKey);
+    await clearFailedAttempts(user.id);
+    await prisma.$transaction(async (transaction) => {
+      await transaction.user.update({
+        where: { id: user.id },
+        data: { passwordHash: await hashSecret(input.newPassword) },
+      });
+      await transaction.refreshSession.deleteMany({ where: { userId: user.id } });
+    });
+    return { reset: true };
   });
 
   app.post("/login", async (request, reply) => {

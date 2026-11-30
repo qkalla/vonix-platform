@@ -12,8 +12,16 @@ import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleS
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { useLanguage } from "@/services/language";
+import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
+import { ApiError } from "@/services/api";
+import {
+  loginWithPassword,
+  registerEmailAccount,
+  requestEmailOtp,
+  resetPasswordWithOtp,
+  verifyEmailOtp,
+} from "@/services/emailAuth";
 
 type EmailAuthStep =
   | "signIn"
@@ -27,7 +35,7 @@ const CODE_LENGTH = 6;
 export default function EmailAuthScreen() {
   const router = useRouter();
   const tokens = useTokens();
-  const { t } = useLanguage();
+  const { tt: t } = useUiText();
   const styles = createStyles(tokens);
   const [step, setStep] = useState<EmailAuthStep>("signIn");
   const [loading, setLoading] = useState(false);
@@ -77,7 +85,7 @@ export default function EmailAuthScreen() {
   };
 
   const validatePassword = (value: string) => {
-    const minLength = 8;
+    const minLength = 12;
     const hasUpper = /[A-Z]/.test(value);
     const hasLower = /[a-z]/.test(value);
     const hasNumber = /\d/.test(value);
@@ -123,14 +131,29 @@ export default function EmailAuthScreen() {
     }
   }, [router, step]);
 
+  const splitName = () => {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    return {
+      firstName: parts[0] ?? "",
+      lastName: parts.slice(1).join(" ") || parts[0] || "",
+    };
+  };
+
+  const errorCode = (cause: unknown) =>
+    cause instanceof ApiError ? cause.code : undefined;
+
   const handleSignIn = async () => {
     if (!validateEmail(email) || !password) return;
     setLoading(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      showToast(t("auth.emailNotSupported"), "danger");
-    } catch {
-      showToast(t("auth.signInFailed"), "danger");
+      await loginWithPassword(email, password);
+      router.replace("/(tabs)");
+    } catch (cause) {
+      const code = errorCode(cause);
+      showToast(
+        code === "ACCOUNT_NOT_VERIFIED" ? t("auth.accountNotVerified") : t("auth.signInFailed"),
+        "danger",
+      );
     } finally {
       setLoading(false);
     }
@@ -140,7 +163,14 @@ export default function EmailAuthScreen() {
     if (!validateName(name) || !validateEmail(email) || !validatePassword(password) || !validateConfirmPassword(confirmPassword)) return;
     setLoading(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const { firstName, lastName } = splitName();
+      await registerEmailAccount({
+        email,
+        password,
+        firstName,
+        lastName,
+      });
+      await requestEmailOtp(email);
       verifyTargetRef.current = { email, action: "register" };
       setStep("verifyCode");
       setCode("");
@@ -157,12 +187,12 @@ export default function EmailAuthScreen() {
     if (!validateEmail(email)) return;
     setLoading(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await requestEmailOtp(email);
       verifyTargetRef.current = { email, action: "reset" };
       setStep("verifyCode");
       setCode("");
       setCountdown(60);
-      showToast(t("auth.resetCodeSent"));
+      showToast(t("auth.verificationCodeSent"));
     } catch {
       showToast(t("auth.resetFailed"), "danger");
     } finally {
@@ -174,16 +204,19 @@ export default function EmailAuthScreen() {
     if (!validateCode(code) || !verifyTargetRef.current) return;
     setLoading(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
       if (verifyTargetRef.current.action === "reset") {
         setStep("resetPassword");
         setPassword("");
         setConfirmPassword("");
       } else {
+        await verifyEmailOtp(verifyTargetRef.current.email, code);
+        await loginWithPassword(verifyTargetRef.current.email, password);
         router.replace("/(tabs)");
       }
-    } catch {
-      showToast(t("auth.codeInvalid"), "danger");
+    } catch (cause) {
+      const mapped =
+        errorCode(cause) === "INVALID_OTP" ? t("auth.codeInvalid") : t("auth.signInFailed");
+      showToast(mapped, "danger");
       setCode("");
     } finally {
       setLoading(false);
@@ -191,13 +224,20 @@ export default function EmailAuthScreen() {
   };
 
   const handleResetPassword = async () => {
-    if (!validatePassword(password) || !validateConfirmPassword(confirmPassword)) return;
+    if (!validatePassword(password) || !validateConfirmPassword(confirmPassword) || !verifyTargetRef.current) return;
     setLoading(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      router.replace("/(tabs)");
-    } catch {
-      showToast(t("auth.resetFailed"), "danger");
+      await resetPasswordWithOtp(verifyTargetRef.current.email, code, password);
+      showToast(t("auth.passwordResetDone"));
+      setStep("signIn");
+      setPassword("");
+      setConfirmPassword("");
+      setCode("");
+    } catch (cause) {
+      const mapped =
+        errorCode(cause) === "INVALID_OTP" ? t("auth.codeInvalid") : t("auth.resetFailed");
+      showToast(mapped, "danger");
+      if (errorCode(cause) === "INVALID_OTP") setStep("verifyCode");
     } finally {
       setLoading(false);
     }
@@ -207,7 +247,7 @@ export default function EmailAuthScreen() {
     if (countdown > 0 || !verifyTargetRef.current) return;
     setLoading(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await requestEmailOtp(verifyTargetRef.current.email);
       setCountdown(60);
       setCode("");
       showToast(t("auth.verificationCodeSent"));

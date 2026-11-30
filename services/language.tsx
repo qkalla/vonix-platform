@@ -3615,7 +3615,14 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     () => ({
       language,
       setLanguage,
-      t: (key) => messages[language][key] ?? messages.en[key] ?? key,
+      t: (key) => {
+        const direct = messages[language][key] ?? messages.en[key];
+        if (direct != null) return direct;
+        const fallback = messages.en[key];
+        if (fallback != null) return fallback;
+        const leaf = key.split(".").pop() ?? key;
+        return leaf.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+      },
     }),
     [language, setLanguage],
   );

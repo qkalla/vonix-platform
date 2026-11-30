@@ -6,7 +6,7 @@ import { Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleShee
 import { SafeAreaView } from "react-native-safe-area-context";
 import { VonixLogo } from "@/components/VonixLogo";
 import { useTokens } from "@/components/ui/useTokens";
-import { useLanguage } from "@/services/language";
+import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { TapScale } from "@/components/ui/VonixMotion";
@@ -45,7 +45,7 @@ const AUTH_METHODS: Record<AuthMethodKey, AuthMethodConfig> = {
 };
 
 export default function WelcomeScreen() {
-  const { t } = useLanguage();
+  const { tt: t } = useUiText();
   const tokens = useTokens();
   const router = useRouter();
   const styles = createStyles(tokens);
