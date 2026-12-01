@@ -15,6 +15,19 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
   },
 }));
 
+jest.mock("@/services/api", () => ({
+  ApiError: class ApiError extends Error {
+    status = 0;
+    code?: string;
+  },
+  api: {
+    get: jest.fn().mockRejectedValue(new Error("offline")),
+    post: jest.fn().mockRejectedValue(new Error("offline")),
+    patch: jest.fn().mockRejectedValue(new Error("offline")),
+    delete: jest.fn().mockRejectedValue(new Error("offline")),
+  },
+}));
+
 const place: SavedPlace = {
   id: "home",
   label: "Home",

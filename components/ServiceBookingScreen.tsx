@@ -7,12 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
-import Reanimated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from "react-native-reanimated";
+import { ActivityIndicator, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, LayoutAnimation, ScrollView, StyleSheet, TextInput, TouchableOpacity, UIManager, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { DriverStatusCard } from "@/components/DriverStatusCard";
@@ -26,16 +21,13 @@ import { RideMap } from "@/components/RideMap";
 import { CenterPin } from "@/components/map/CenterPin";
 import { PinpointPanel } from "@/components/PinpointPanel";
 import { PlaceCard, type PlaceCardCandidate, type PlaceCardTarget } from "@/components/PlaceCard";
-import { getRecentPlaces, rememberRecentPlace } from "@/services/recentPlaces";
-import { getFrequentPlaces, recordPlaceVisit } from "@/services/habits";
-import { getSavedPlaces } from "@/services/savedPlaces";
+import { rememberRecentPlace } from "@/services/recentPlaces";
+import { recordPlaceVisit } from "@/services/habits";
 import { SectionIntroTransition } from "@/components/SectionIntroTransition";
 import { sectionArtwork } from "@/constants/sectionArtwork";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
-import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import { useMapPinpoint } from "@/hooks/useMapPinpoint";
 import { useOrderLiveActivity } from "@/hooks/useOrderLiveActivity";
-import { useOSRMRoute } from "@/hooks/useOSRMRoute";
 import { useRouteEstimate } from "@/hooks/useRouteEstimate";
 import { isValidBookingPlace } from "@/services/bookingValidation";
 import {
@@ -83,11 +75,6 @@ import {
   type PaymentMethodChoice,
 } from "@/services/paymentMethod";
 
-export type DeliveryQuoteContext = {
-  isEstimate: boolean;
-  quoteStatus: "idle" | "loading" | "ready" | "failed";
-};
-
 type Props = {
   service: ServiceType;
   title: string;
@@ -95,56 +82,13 @@ type Props = {
   hero?: ReactNode;
   deliveryOptions?:
     | ReactNode
-    | ((
-        fareAmd: number | undefined,
-        etaMinutes: number | undefined,
-        context?: DeliveryQuoteContext,
-      ) => ReactNode);
+    | ((fareAmd: number | undefined, etaMinutes: number | undefined) => ReactNode);
   deliveryDetails?: DeliveryBookingDetails;
   deliveryValid?: boolean;
-  deliveryValidationMessage?: string;
-  dropoffContactNote?: string;
   deliverySurchargeAmd?: number;
   scheduledPickupAt?: string;
   initialTarget?: SearchTarget;
 };
-
-type QuickDestinationItem = {
-  id: string;
-  label: string;
-  subtitle: string;
-  place: VonixPlace;
-  icon: keyof typeof Ionicons.glyphMap;
-};
-
-const EARTH_RADIUS_KM = 6371;
-function haversineKm(from: Coordinate, to: Coordinate): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(to.lat - from.lat);
-  const dLng = toRad(to.lng - from.lng);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(from.lat)) *
-      Math.cos(toRad(to.lat)) *
-      Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a));
-}
-
-function calculateFallbackDeliveryBaseFare(
-  service: ServiceType,
-  distanceMeters: number,
-  durationSeconds: number,
-): number {
-  const distKm = Math.max(0, distanceMeters / 1000);
-  const durMin = Math.max(0, durationSeconds / 60);
-  if (service === "cargo") {
-    return Math.round(Math.max(1800, 1000 + distKm * 220 + durMin * 35) / 100) * 100;
-  }
-  if (service === "moped") {
-    return Math.round(Math.max(400, 250 + distKm * 80 + durMin * 8) / 100) * 100;
-  }
-  return Math.round(Math.max(300, 300 + distKm * 60 + durMin * 15) / 100) * 100;
-}
 
 const paymentMethodIcons: Record<
   PaymentMethodChoice,
@@ -189,14 +133,11 @@ export function ServiceBookingScreen({
   deliveryOptions,
   deliveryDetails,
   deliveryValid = true,
-  deliveryValidationMessage,
-  dropoffContactNote,
   deliverySurchargeAmd = 0,
   scheduledPickupAt,
   initialTarget,
 }: Props) {
   const { getCurrentLocation } = useCurrentLocation();
-  const { label: liveOriginLabel } = useLiveOrigin();
   const dispatch = useDispatch<AppDispatch>();
   const router = useRouter();
   const { language, t } = useLanguage();
@@ -210,6 +151,23 @@ export function ServiceBookingScreen({
   const [rideContentHeight, setRideContentHeight] = useState(0);
   const [confirmFooterHeight, setConfirmFooterHeight] = useState(0);
   const [deliverySheetExpanded, setDeliverySheetExpanded] = useState(false);
+  const maxRideSheetHeight = Math.round(windowHeight * 0.68);
+  const measuredRideSheetHeight =
+    rideContentHeight + confirmFooterHeight + insets.bottom + 1;
+  const isDeliveryBooking =
+    !isRide && (requestedService === "moped" || requestedService === "cargo");
+  const collapsedDeliverySheetHeight = Math.round(windowHeight * 0.5);
+  const expandedDeliverySheetHeight = Math.round(windowHeight * 0.82);
+  const sheetHeight = isRide
+    ? Math.min(
+        maxRideSheetHeight,
+        Math.max(measuredRideSheetHeight, insets.bottom + 96),
+      )
+    : isDeliveryBooking
+      ? deliverySheetExpanded
+        ? expandedDeliverySheetHeight
+        : collapsedDeliverySheetHeight
+      : Math.round(windowHeight * 0.4);
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
   const stops = useSelector(selectRouteStops);
@@ -219,35 +177,6 @@ export function ServiceBookingScreen({
   const quoteStatus = useSelector(selectQuoteStatus);
   const bookingState = useSelector(selectBooking);
   const booking = useBookingFlow();
-
-  const isDeliveryBooking =
-    !isRide && (requestedService === "moped" || requestedService === "cargo");
-  const maxRideSheetHeight = Math.round(windowHeight * 0.78);
-  const minRideSheetHeight = Math.round(windowHeight * (destination ? 0.36 : 0.32));
-  const defaultRideSheetHeight = destination
-    ? Math.min(
-        Math.round(windowHeight * 0.68),
-        Math.max(rideContentHeight + confirmFooterHeight + insets.bottom + 14, Math.round(windowHeight * 0.43)),
-      )
-    : Math.min(
-        Math.round(windowHeight * 0.56),
-        Math.max(rideContentHeight + insets.bottom + 18, Math.round(windowHeight * 0.44)),
-      );
-  const collapsedDeliverySheetHeight = Math.round(windowHeight * 0.52);
-  const expandedDeliverySheetHeight = Math.round(windowHeight * 0.85);
-  const minSheetHeight = isRide ? minRideSheetHeight : collapsedDeliverySheetHeight;
-  const maxSheetHeight = isRide ? maxRideSheetHeight : expandedDeliverySheetHeight;
-  const targetSnapHeight = isRide
-    ? deliverySheetExpanded
-      ? maxRideSheetHeight
-      : defaultRideSheetHeight
-    : isDeliveryBooking
-      ? deliverySheetExpanded
-        ? expandedDeliverySheetHeight
-        : collapsedDeliverySheetHeight
-      : Math.round(windowHeight * 0.4);
-  const sheetHeight = targetSnapHeight;
-
   const [placeCard, setPlaceCard] = useState<{
     target: PlaceCardTarget;
     coordinate: Coordinate;
@@ -255,9 +184,6 @@ export function ServiceBookingScreen({
     resolving: boolean;
   } | null>(null);
   const [entranceNote, setEntranceNote] = useState("");
-  const [entranceModalVisible, setEntranceModalVisible] = useState(false);
-  const [entranceDraft, setEntranceDraft] = useState("");
-  const [quickDestinations, setQuickDestinations] = useState<QuickDestinationItem[]>([]);
   const [target, setTarget] = useState<SearchTarget>(
     initialTarget ?? (origin ? "destination" : "origin"),
   );
@@ -290,137 +216,26 @@ export function ServiceBookingScreen({
     selectionHaptic();
     void setStoredPaymentMethod(method);
   };
-
-  useEffect(() => {
-    if (!isRide) return;
-    let active = true;
-    void Promise.all([
-      getFrequentPlaces(4).catch(() => []),
-      getRecentPlaces().catch(() => []),
-      getSavedPlaces().catch(() => []),
-    ]).then(([frequent, recent, saved]) => {
-      if (!active) return;
-      const merged: QuickDestinationItem[] = [
-        ...frequent.map((entry) => ({
-          id: `freq-${entry.key}`,
-          label: entry.label,
-          subtitle: entry.place.description,
-          place: entry.place,
-          icon: "time-outline" as const,
-        })),
-        ...recent.map((entry) => ({
-          id: `recent-${entry.id}`,
-          label: entry.label,
-          subtitle: entry.place.description,
-          place: entry.place,
-          icon: "time-outline" as const,
-        })),
-        ...saved.map((entry) => ({
-          id: `saved-${entry.id}`,
-          label: entry.label,
-          subtitle: entry.place.description,
-          place: entry.place,
-          icon: "bookmark-outline" as const,
-        })),
-      ];
-      const deduped = merged.filter(
-        (entry, index, all) =>
-          all.findIndex(
-            (other) =>
-              Math.abs(other.place.location.lat - entry.place.location.lat) < 0.0002 &&
-              Math.abs(other.place.location.lng - entry.place.location.lng) < 0.0002,
-          ) === index,
-      );
-      setQuickDestinations(deduped.slice(0, 5));
-    });
-    return () => {
-      active = false;
-    };
-  }, [isRide, destination, searchFocused]);
-
-  const pinpoint = useMapPinpoint();
-  const pinpointSheetHeight = Math.round(windowHeight * 0.34);
-  const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
-
-  const sheetHeightSV = useSharedValue(activeSheetHeight);
-  const searchFocusedSV = useSharedValue(searchFocused);
-  useEffect(() => {
-    searchFocusedSV.value = searchFocused;
-  }, [searchFocused, searchFocusedSV]);
-  useEffect(() => {
-    if (!searchFocused) {
-      sheetHeightSV.value = withSpring(activeSheetHeight, {
-        damping: 24,
-        stiffness: 260,
-        mass: 0.85,
-      });
-    }
-  }, [activeSheetHeight, searchFocused, sheetHeightSV]);
-  const animatedSheetStyle = useAnimatedStyle(() => {
-    if (searchFocusedSV.value) return {};
-    return { height: sheetHeightSV.value };
-  });
-
   const setDeliverySheetSnap = (expanded: boolean) => {
-    selectionHaptic();
-    const nextHeight = expanded ? maxSheetHeight : (isRide ? defaultRideSheetHeight : minSheetHeight);
-    sheetHeightSV.value = withSpring(nextHeight, {
-      damping: 24,
-      stiffness: 260,
-      mass: 0.85,
-    });
+    if (Platform.OS === "android") {
+      UIManager.setLayoutAnimationEnabledExperimental?.(true);
+    }
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.spring);
     setDeliverySheetExpanded((current) =>
       current === expanded ? current : expanded,
     );
   };
-
-  const dragStartHeightRef = useRef(activeSheetHeight);
-  const dragBoundsRef = useRef({
-    minHeight: minSheetHeight,
-    maxHeight: maxSheetHeight,
-    snapDefault: defaultRideSheetHeight,
-    onSnap: setDeliverySheetSnap,
-  });
-  dragBoundsRef.current = {
-    minHeight: minSheetHeight,
-    maxHeight: maxSheetHeight,
-    snapDefault: isRide ? defaultRideSheetHeight : minSheetHeight,
-    onSnap: setDeliverySheetSnap,
-  };
-
   const [sheetHandlePanHandlers] = useState(() =>
     PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_event, gestureState) =>
-        Math.abs(gestureState.dy) > 4 &&
+        Math.abs(gestureState.dy) > 5 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
-      onPanResponderGrant: () => {
-        dragStartHeightRef.current = sheetHeightSV.value;
-      },
-      onPanResponderMove: (_event, gestureState) => {
-        const { minHeight, maxHeight } = dragBoundsRef.current;
-        let next = dragStartHeightRef.current - gestureState.dy;
-        if (next > maxHeight) {
-          next = maxHeight + (next - maxHeight) * 0.22;
-        } else if (next < minHeight) {
-          next = minHeight - (minHeight - next) * 0.22;
-        }
-        sheetHeightSV.value = next;
-      },
       onPanResponderRelease: (_event, gestureState) => {
-        const { maxHeight, snapDefault, onSnap } = dragBoundsRef.current;
-        const midpoint = (snapDefault + maxHeight) / 2;
-        const shouldExpand =
-          gestureState.vy < -0.35
-            ? true
-            : gestureState.vy > 0.35
-              ? false
-              : sheetHeightSV.value >= midpoint;
-        onSnap(shouldExpand);
-      },
-      onPanResponderTerminate: () => {
-        const { maxHeight, snapDefault, onSnap } = dragBoundsRef.current;
-        onSnap(sheetHeightSV.value >= (snapDefault + maxHeight) / 2);
+        if (gestureState.dy < -18 || gestureState.vy < -0.5) {
+          setDeliverySheetSnap(true);
+        } else if (gestureState.dy > 18 || gestureState.vy > 0.5) {
+          setDeliverySheetSnap(false);
+        }
       },
     }).panHandlers,
   );
@@ -466,15 +281,9 @@ export function ServiceBookingScreen({
   } | null>(null);
   const mapSelectionSequence = useRef(0);
   const placeCardSequence = useRef(0);
-  const completeStopLocations = stops
-    .filter((stop): stop is NonNullable<typeof stop> => stop !== null)
-    .map((stop) => stop.location);
-  const fallbackOsrmRoute = useOSRMRoute(
-    requestedService,
-    !isRide && origin && destination && !quote ? origin.location : null,
-    !isRide && origin && destination && !quote ? destination.location : null,
-    completeStopLocations,
-  );
+  const pinpoint = useMapPinpoint();
+  const pinpointSheetHeight = Math.round(windowHeight * 0.34);
+  const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
   const [cameraFocus, setCameraFocus] = useState<{
     location: Coordinate;
     key: string;
@@ -853,46 +662,17 @@ export function ServiceBookingScreen({
 
   const selectedOfferOption =
     offers.find((offer) => offer.id === selectedOfferId) ?? null;
-  const fallbackDistanceMeters =
-    origin && destination
-      ? fallbackOsrmRoute?.distanceMeters ??
-        Math.max(400, Math.round(haversineKm(origin.location, destination.location) * 1.28 * 1000))
-      : undefined;
-  const fallbackDurationSeconds =
-    origin && destination
-      ? fallbackOsrmRoute?.durationSeconds ??
-        Math.max(120, Math.round(((fallbackDistanceMeters ?? 1000) / 1000 / 28) * 3600))
-      : undefined;
-  const hasServerQuoteFare = Boolean(quote);
-  const effectiveDeliveryBaseFare = hasServerQuoteFare
-    ? (selectedOfferOption?.fareAmd ?? quote!.fareAmd)
-    : !isRide && fallbackDistanceMeters !== undefined && fallbackDurationSeconds !== undefined
-      ? calculateFallbackDeliveryBaseFare(
-          requestedService,
-          fallbackDistanceMeters,
-          fallbackDurationSeconds,
-        )
-      : undefined;
   const estimatedEtaMinutes =
     selectedOfferOption?.etaMinutes ??
     offers[0]?.etaMinutes ??
     quote?.etaMinutes ??
-    (quote
-      ? Math.max(1, Math.ceil(quote.durationSeconds / 60))
-      : fallbackDurationSeconds !== undefined
-        ? Math.max(2, Math.ceil(fallbackDurationSeconds / 60))
-        : undefined);
-  const deliveryFareAmd =
-    effectiveDeliveryBaseFare !== undefined
-      ? effectiveDeliveryBaseFare + deliverySurchargeAmd
-      : undefined;
-  const deliveryQuoteIsEstimate = !hasServerQuoteFare && effectiveDeliveryBaseFare !== undefined;
+    (quote ? Math.max(1, Math.ceil(quote.durationSeconds / 60)) : undefined);
+  const deliveryFareAmd = quote
+    ? (selectedOfferOption?.fareAmd ?? quote.fareAmd) + deliverySurchargeAmd
+    : undefined;
   const deliveryOptionsContent =
     typeof deliveryOptions === "function"
-      ? deliveryOptions(deliveryFareAmd, estimatedEtaMinutes, {
-          isEstimate: deliveryQuoteIsEstimate,
-          quoteStatus,
-        })
+      ? deliveryOptions(deliveryFareAmd, estimatedEtaMinutes)
       : deliveryOptions;
   const selectedCategoryLabel = t(
     isRide
@@ -915,13 +695,6 @@ export function ServiceBookingScreen({
     !booking.isSubmitting;
   const confirmDisabled = !canBook;
   const actionDisabled = confirmDisabled && !requiresCargoUpgrade;
-  const hasActiveRideOptions = Boolean(
-    rideOptions.childSeat ||
-      rideOptions.petTransport ||
-      rideOptions.bookForSomeoneElse ||
-      rideOptions.driverInstructions.trim() ||
-      rideOptions.accessibilityOptions.length > 0,
-  );
   const beginBooking = () => {
     if (requiresCargoUpgrade) {
       setCargoUpgradeVisible(true);
@@ -936,10 +709,6 @@ export function ServiceBookingScreen({
       confirmedDeliveryDetails,
       scheduledPickupAt,
       isRide ? rideOptions : undefined,
-      {
-        pickupNote: entranceNote.trim() || undefined,
-        dropoffNote: dropoffContactNote?.trim() || undefined,
-      },
     );
   };
   const navigateBack = () => {
@@ -968,7 +737,7 @@ export function ServiceBookingScreen({
           color={uiDark ? tokens.colors.text : tokens.colors.blue}
         />
       </TouchableOpacity>
-      {(isDeliveryBooking || isRide) && !searchFocused ? (
+      {isDeliveryBooking ? (
         <TouchableOpacity
           accessibilityLabel={
             deliverySheetExpanded
@@ -1033,37 +802,6 @@ export function ServiceBookingScreen({
       </View>
       <View pointerEvents="box-none" style={styles.overlay}>
       <StatusBar style={uiDark ? "light" : "dark"} />
-      {!searchFocused && !pinpoint.active && !destination ? (
-        <View
-          pointerEvents="box-none"
-          style={[styles.topDetectedPillWrap, { top: insets.top + 8 }]}
-        >
-          <TapScale
-            accessibilityLabel={origin?.description ?? liveOriginLabel}
-            accessibilityRole="button"
-            onPress={() => focusRouteTarget("origin")}
-            style={[
-              styles.topDetectedPill,
-              uiDark && {
-                backgroundColor: tokens.colors.surface,
-                borderColor: tokens.colors.border,
-              },
-            ]}
-          >
-            <View style={[styles.topDetectedDot, { backgroundColor: tokens.colors.blue }]} />
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.topDetectedText,
-                { color: tokens.colors.text },
-              ]}
-            >
-              {origin?.description ?? liveOriginLabel}
-            </Text>
-            <Ionicons name="chevron-forward" size={14} color={tokens.colors.textMuted} />
-          </TapScale>
-        </View>
-      ) : null}
       {pinpoint.active ? (
         <CenterPin top={Math.round(windowHeight / 2)} />
       ) : null}
@@ -1072,13 +810,13 @@ export function ServiceBookingScreen({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.keyboardContainer}
       >
-        <Reanimated.View
+        <View
           pointerEvents="auto"
           style={[
             styles.sheet,
             searchFocused && styles.expandedSearchSheet,
-            !searchFocused ? animatedSheetStyle : undefined,
             {
+              height: searchFocused ? undefined : activeSheetHeight,
               paddingTop: searchFocused ? insets.top + 6 : 0,
               paddingBottom: insets.bottom,
               backgroundColor: tokens.colors.surface,
@@ -1086,7 +824,7 @@ export function ServiceBookingScreen({
             uiDark && styles.darkSheet,
           ]}
         >
-          {!searchFocused && !pinpoint.active ? (
+          {isDeliveryBooking && !searchFocused && !pinpoint.active ? (
             <View
               accessibilityLabel={t("booking.deliveryOptionsHandle")}
               accessibilityActions={[
@@ -1193,8 +931,7 @@ export function ServiceBookingScreen({
               isRide && styles.compactRideContent,
             ]}
             scrollEnabled={
-              !isRide ||
-              rideContentHeight + confirmFooterHeight > maxRideSheetHeight
+              !isRide || measuredRideSheetHeight > maxRideSheetHeight
             }
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -1205,191 +942,26 @@ export function ServiceBookingScreen({
             showsVerticalScrollIndicator={false}
           >
         {bookingHeading}
-        {isRide && !destination ? (
-          <View style={styles.rideIntroSheet}>
-            <TapScale
-              accessibilityRole="button"
-              accessibilityLabel={t("booking.whereTo")}
-              onPress={() => {
-                selectionHaptic();
-                focusRouteTarget("destination");
-              }}
-              style={[
-                styles.whereToBar,
-                {
-                  backgroundColor: uiDark ? tokens.colors.background : tokens.colors.surfaceMuted,
-                  borderColor: tokens.colors.border,
-                },
-              ]}
-            >
-              <Ionicons name="search" size={20} color={tokens.colors.text} />
-              <Text
-                numberOfLines={1}
-                style={[styles.whereToText, { color: tokens.colors.text }]}
-              >
-                {t("booking.whereTo")}
-              </Text>
-              <View style={[styles.whereToArrow, { backgroundColor: tokens.colors.blue }]}>
-                <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
-              </View>
-            </TapScale>
-
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t("booking.pickup")}
-              onPress={() => focusRouteTarget("origin")}
-              style={[
-                styles.detectedOriginRow,
-                { borderColor: tokens.colors.border },
-              ]}
-            >
-              <View style={[styles.pickupDot, { borderColor: tokens.colors.surface }]} />
-              <Text numberOfLines={1} style={[styles.detectedOriginLabel, { color: tokens.colors.textMuted }]}>
-                {origin?.description ?? liveOriginLabel}
-              </Text>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={t("booking.entrance")}
-                hitSlop={6}
-                onPress={() => {
-                  selectionHaptic();
-                  setEntranceDraft(entranceNote);
-                  setEntranceModalVisible(true);
-                }}
-                style={[
-                  styles.entrancePill,
-                  {
-                    backgroundColor: entranceNote ? tokens.colors.primarySoft : tokens.colors.surfaceMuted,
-                  },
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.entrancePillText,
-                    { color: entranceNote ? tokens.colors.blue : tokens.colors.text },
-                  ]}
-                >
-                  {entranceNote ? entranceNote : t("booking.entrance")}
-                </Text>
-              </TouchableOpacity>
-            </TouchableOpacity>
-
-            {quickDestinations.length > 0 ? (
-              <View style={styles.quickListWrap}>
-                <Text style={[styles.quickListHeading, { color: tokens.colors.textMuted }]}>
-                  {t("booking.recentPlaces")}
-                </Text>
-                {quickDestinations.map((entry, idx) => {
-                  const km = origin
-                    ? haversineKm(origin.location, entry.place.location)
-                    : null;
-                  const etaMin = km !== null ? Math.max(3, Math.round(km * 2.4)) : null;
-                  return (
-                    <TouchableOpacity
-                      key={entry.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={entry.label}
-                      onPress={() => {
-                        selectionHaptic();
-                        dispatch(setDestination(entry.place));
-                        void rememberRecentPlace(entry.label, entry.place).catch(() => undefined);
-                        void recordPlaceVisit(entry.label, entry.place).catch(() => undefined);
-                        focusCameraOnPlace(entry.place, "destination");
-                      }}
-                      style={[
-                        styles.quickPlaceRow,
-                        idx < quickDestinations.length - 1 && {
-                          borderBottomWidth: StyleSheet.hairlineWidth,
-                          borderBottomColor: tokens.colors.divider,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.quickPlaceIcon,
-                          { backgroundColor: tokens.colors.surfaceMuted },
-                        ]}
-                      >
-                        <Ionicons name={entry.icon} size={18} color={tokens.colors.textMuted} />
-                      </View>
-                      <View style={styles.quickPlaceCopy}>
-                        <Text numberOfLines={1} style={[styles.quickPlaceTitle, { color: tokens.colors.text }]}>
-                          {entry.label}
-                        </Text>
-                        {entry.subtitle && entry.subtitle !== entry.label ? (
-                          <Text numberOfLines={1} style={[styles.quickPlaceSub, { color: tokens.colors.textMuted }]}>
-                            {entry.subtitle}
-                          </Text>
-                        ) : null}
-                      </View>
-                      {etaMin !== null ? (
-                        <Text style={[styles.quickPlaceEta, { color: tokens.colors.textMuted }]}>
-                          {`${etaMin} min`}
-                        </Text>
-                      ) : null}
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            ) : (
-              <Text style={[styles.mapHintText, { color: tokens.colors.textMuted }]}>
-                {t("booking.mapDestinationHint")}
-              </Text>
-            )}
-          </View>
-        ) : (
         <View style={[styles.routeCard, uiDark && styles.darkRouteCard]}>
-          <View style={styles.routePointRow}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t("booking.pickup")}
-              disabled={booking.isSubmitting}
-              onPress={() => focusRouteTarget("origin")}
-              style={[styles.routePoint, styles.routePointFlex]}
-            >
-              <View style={styles.routeRail}>
-                <View style={styles.pickupDot} />
-                <View style={styles.routeLine} />
-              </View>
-              <View style={styles.routePointCopy}>
-                <Text style={styles.routePointLabel}>{t("booking.pickup")}</Text>
-                <Text numberOfLines={1} style={styles.routePointValue}>
-                  {origin?.description ?? t("booking.chooseStop")}
-                </Text>
-              </View>
-            </TouchableOpacity>
-            {isRide ? (
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={t("booking.entrance")}
-                hitSlop={6}
-                onPress={() => {
-                  selectionHaptic();
-                  setEntranceDraft(entranceNote);
-                  setEntranceModalVisible(true);
-                }}
-                style={[
-                  styles.entrancePill,
-                  {
-                    backgroundColor: entranceNote ? tokens.colors.primarySoft : tokens.colors.surfaceMuted,
-                  },
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.entrancePillText,
-                    { color: entranceNote ? tokens.colors.blue : tokens.colors.text },
-                  ]}
-                >
-                  {entranceNote ? entranceNote : t("booking.entrance")}
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <Ionicons name="search-outline" size={17} color={tokens.colors.muted} />
-            )}
-          </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t("booking.pickup")}
+            disabled={booking.isSubmitting}
+            onPress={() => focusRouteTarget("origin")}
+            style={styles.routePoint}
+          >
+            <View style={styles.routeRail}>
+              <View style={styles.pickupDot} />
+              <View style={styles.routeLine} />
+            </View>
+            <View style={styles.routePointCopy}>
+              <Text style={styles.routePointLabel}>{t("booking.pickup")}</Text>
+              <Text numberOfLines={1} style={styles.routePointValue}>
+                {origin?.description ?? t("booking.chooseStop")}
+              </Text>
+            </View>
+            <Ionicons name="search-outline" size={17} color={tokens.colors.muted} />
+          </TouchableOpacity>
           <View style={styles.routePointRow}>
             <TouchableOpacity
               accessibilityRole="button"
@@ -1435,8 +1007,7 @@ export function ServiceBookingScreen({
             </View>
           ) : null}
         </View>
-        )}
-        {entranceNote && !(isRide && !destination) ? (
+        {entranceNote ? (
           <View style={styles.entranceNoteRow}>
             <Ionicons name="key-outline" size={15} color={tokens.colors.textMuted} />
             <Text numberOfLines={2} style={styles.entranceNoteText}>
@@ -1584,7 +1155,7 @@ export function ServiceBookingScreen({
             rematching={bookingState.rematchGeneration > 0}
           />
         ) : null}
-        {isRide && destination ? (
+        {isRide ? (
           <ServicePicker
             category="ride"
             selected={selectedFilter}
@@ -1622,7 +1193,7 @@ export function ServiceBookingScreen({
         ) : null}
           </ScrollView>
         ) : null}
-        {!searchFocused && !pinpoint.active && (!isRide || Boolean(destination)) ? (
+        {!searchFocused && !pinpoint.active ? (
           <View
             style={[
               styles.confirmFooter,
@@ -1637,15 +1208,6 @@ export function ServiceBookingScreen({
               if (isRide) setConfirmFooterHeight(event.nativeEvent.layout.height);
             }}
           >
-            {!deliveryValid && deliveryValidationMessage && origin && destination ? (
-              <Text
-                accessibilityRole="alert"
-                numberOfLines={2}
-                style={styles.validationBannerText}
-              >
-                {deliveryValidationMessage}
-              </Text>
-            ) : null}
             <View style={styles.confirmRow}>
             <TapScale
               accessibilityLabel={t("booking.confirm")}
@@ -1685,7 +1247,6 @@ export function ServiceBookingScreen({
                     </Text>
                     {!booking.isSubmitting ? (
                       <Text
-                        numberOfLines={1}
                         style={[
                           styles.confirmCategory,
                           actionDisabled && styles.confirmTextDisabled,
@@ -1706,9 +1267,7 @@ export function ServiceBookingScreen({
                           (selectedOfferOption?.fareAmd ?? quote.fareAmd) +
                             deliverySurchargeAmd,
                         )
-                      : !isRide && deliveryFareAmd !== undefined
-                        ? `≈ ${formatAmd(deliveryFareAmd)}`
-                        : ""}
+                      : ""}
                   </Text>
                 </>
               )}
@@ -1738,32 +1297,10 @@ export function ServiceBookingScreen({
                 {t(`payment.${paymentMethod}`)}
               </Text>
             </TouchableOpacity>
-            {isRide ? (
-              <TouchableOpacity
-                accessibilityLabel={t("booking.rideOptions")}
-                accessibilityRole="button"
-                onPress={() => {
-                  selectionHaptic();
-                  setRideOptionsVisible(true);
-                }}
-                style={[
-                  styles.optionsFooterBtn,
-                  uiDark && styles.paymentButtonDark,
-                  hasActiveRideOptions && { borderWidth: 1.5, borderColor: tokens.colors.blue },
-                ]}
-              >
-                <Ionicons
-                  name="options-outline"
-                  size={20}
-                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-                />
-                {hasActiveRideOptions ? <View style={styles.optionsDot} /> : null}
-              </TouchableOpacity>
-            ) : null}
             </View>
           </View>
         ) : null}
-        </Reanimated.View>
+        </View>
       </KeyboardAvoidingView>
       <PlaceCard
         allowStop={stops.length < 6}
@@ -1787,59 +1324,6 @@ export function ServiceBookingScreen({
         onChange={setRideOptions}
         onClose={() => setRideOptionsVisible(false)}
       />
-      <Modal
-        animationType="fade"
-        transparent
-        visible={entranceModalVisible}
-        onRequestClose={() => setEntranceModalVisible(false)}
-      >
-        <TouchableOpacity
-          activeOpacity={1}
-          onPress={() => setEntranceModalVisible(false)}
-          style={styles.paymentOverlay}
-        >
-          <ModalAtmosphere />
-          <View
-            onStartShouldSetResponder={() => true}
-            style={[
-              styles.paymentSheet,
-              uiDark && styles.paymentSheetDark,
-            ]}
-          >
-            <View style={styles.paymentSheetHandle} />
-            <Text style={[styles.paymentSheetTitle, { color: tokens.colors.text }]}>
-              {t("booking.entrance")}
-            </Text>
-            <TextInput
-              autoFocus
-              maxLength={80}
-              onChangeText={setEntranceDraft}
-              placeholder={t("booking.entrancePlaceholder")}
-              placeholderTextColor={tokens.colors.textMuted}
-              style={[
-                styles.entranceInput,
-                {
-                  color: tokens.colors.text,
-                  backgroundColor: tokens.colors.surfaceMuted,
-                  borderColor: tokens.colors.border,
-                },
-              ]}
-              value={entranceDraft}
-            />
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={() => {
-                selectionHaptic();
-                setEntranceNote(entranceDraft.trim());
-                setEntranceModalVisible(false);
-              }}
-              style={[styles.entranceSaveBtn, { backgroundColor: tokens.colors.blue }]}
-            >
-              <Text style={styles.entranceSaveText}>{t("rideOptions.done")}</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
       <Modal
         animationType="fade"
         transparent
@@ -2520,173 +2004,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   upgradeSecondaryText: {
     color: tokens.colors.text,
     fontSize: 13,
-    fontWeight: "700",
-  },
-  topDetectedPillWrap: {
-    position: "absolute",
-    left: tokens.spacing.md,
-    right: tokens.spacing.md,
-    zIndex: 6,
-    alignItems: "center",
-  },
-  topDetectedPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.xs,
-    maxWidth: "100%",
-    paddingHorizontal: tokens.spacing.md,
-    paddingVertical: tokens.spacing.xs,
-    borderRadius: tokens.radii.pill,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
-  },
-  topDetectedDot: {
-    width: 8,
-    height: 8,
-    borderRadius: tokens.radii.pill,
-  },
-  topDetectedText: {
-    flexShrink: 1,
-    fontSize: tokens.typography.caption.fontSize,
-    fontWeight: "600",
-  },
-  rideIntroSheet: {
-    gap: tokens.spacing.sm,
-  },
-  whereToBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-    minHeight: tokens.sizes.touchTarget,
-    paddingHorizontal: tokens.spacing.md,
-    borderRadius: tokens.radii.input,
-    borderWidth: 1,
-  },
-  whereToText: {
-    flex: 1,
-    fontSize: tokens.typography.body.fontSize,
-    fontWeight: "600",
-  },
-  whereToArrow: {
-    width: 32,
-    height: 32,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.pill,
-  },
-  detectedOriginRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-    minHeight: tokens.sizes.touchTarget,
-    paddingHorizontal: tokens.spacing.xs,
-    borderRadius: tokens.radii.input,
-    borderWidth: 1,
-    borderStyle: "dashed",
-  },
-  detectedOriginLabel: {
-    flex: 1,
-    fontSize: tokens.typography.caption.fontSize,
-    fontWeight: "500",
-  },
-  entrancePill: {
-    maxWidth: "55%",
-    paddingHorizontal: tokens.spacing.sm,
-    paddingVertical: tokens.spacing.xxs,
-    borderRadius: tokens.radii.pill,
-  },
-  entrancePillText: {
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "600",
-  },
-  quickListWrap: {
-    gap: tokens.spacing.xxs,
-  },
-  quickListHeading: {
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-    paddingHorizontal: tokens.spacing.xxs,
-    paddingBottom: tokens.spacing.xxs,
-  },
-  quickPlaceRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-    paddingVertical: tokens.spacing.sm,
-    paddingHorizontal: tokens.spacing.xxs,
-  },
-  quickPlaceIcon: {
-    width: 36,
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.inner,
-  },
-  quickPlaceCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  quickPlaceTitle: {
-    fontSize: tokens.typography.body.fontSize,
-    fontWeight: "600",
-  },
-  quickPlaceSub: {
-    fontSize: tokens.typography.captionSmall.fontSize,
-  },
-  quickPlaceEta: {
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "600",
-  },
-  mapHintText: {
-    fontSize: tokens.typography.caption.fontSize,
-    paddingHorizontal: tokens.spacing.xxs,
-  },
-  validationBannerText: {
-    color: tokens.colors.danger,
-    fontSize: tokens.typography.caption.fontSize,
-    fontWeight: "600",
-    textAlign: "center",
-    paddingHorizontal: tokens.spacing.sm,
-    paddingBottom: tokens.spacing.xs,
-  },
-  optionsFooterBtn: {
-    position: "relative",
-    width: tokens.sizes.touchTarget,
-    height: tokens.sizes.touchTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.primarySoft,
-  },
-  optionsDot: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-    width: 8,
-    height: 8,
-    borderRadius: tokens.radii.pill,
-    backgroundColor: tokens.colors.blue,
-  },
-  entranceInput: {
-    minHeight: tokens.sizes.touchTarget,
-    borderWidth: 1,
-    borderRadius: tokens.radii.input,
-    paddingHorizontal: tokens.spacing.md,
-    fontSize: tokens.typography.body.fontSize,
-  },
-  entranceSaveBtn: {
-    minHeight: tokens.sizes.touchTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.button,
-  },
-  entranceSaveText: {
-    color: tokens.colors.onPrimary,
-    fontSize: tokens.typography.label.fontSize,
     fontWeight: "700",
   },
 });

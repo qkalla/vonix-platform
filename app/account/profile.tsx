@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -30,6 +31,8 @@ import { selectionHaptic } from "@/services/haptics";
 import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
 import { useAppTheme } from "@/services/theme";
 
+const PROFILE_AVATARS = ["🙂", "😎", "🤓", "🥳", "😇", "🤠"] as const;
+
 export default function EditProfileScreen() {
   const tokens = useTokens();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
@@ -43,6 +46,7 @@ export default function EditProfileScreen() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [avatarUri, setAvatarUri] = useState<string | undefined>(undefined);
+  const [avatarEmoji, setAvatarEmoji] = useState<string | undefined>(undefined);
   const [publicId, setPublicId] = useState<string | undefined>(undefined);
   const [rating, setRating] = useState<number | undefined>(undefined);
   const [nameError, setNameError] = useState<string | undefined>(undefined);
@@ -57,6 +61,7 @@ export default function EditProfileScreen() {
         setName(profile.name);
         setPhone(profile.phone);
         setAvatarUri(profile.avatarUri);
+        setAvatarEmoji(profile.avatarEmoji);
         setPublicId(profile.publicId);
         setRating(profile.rating);
       })
@@ -68,26 +73,10 @@ export default function EditProfileScreen() {
     };
   }, []);
 
-  const pickPhoto = useCallback(async () => {
-    try {
-      const mod = await import("expo-image-picker");
-      const perm = await mod.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        setToast("Photo library permission is needed to pick a profile photo.");
-        return;
-      }
-      const result = await mod.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-      });
-      if (!result.canceled && result.assets?.[0]?.uri) {
-        setAvatarUri(result.assets[0].uri);
-      }
-    } catch {
-      setToast("Photo picker is unavailable on this build.");
-    }
+  const pickAvatar = useCallback((emoji: string) => {
+    selectionHaptic();
+    setAvatarEmoji((current) => (current === emoji ? undefined : emoji));
+    setAvatarUri(undefined);
   }, []);
 
   const handleSave = useCallback(async () => {
@@ -117,6 +106,7 @@ export default function EditProfileScreen() {
         name: cleanName,
         phone: cleanPhone ? normalizePhoneInput(cleanPhone) : "",
         avatarUri,
+        avatarEmoji,
         publicId,
         rating,
       });
@@ -126,7 +116,7 @@ export default function EditProfileScreen() {
     } finally {
       setSaving(false);
     }
-  }, [avatarUri, goBack, name, phone, publicId, rating, tt]);
+  }, [avatarEmoji, avatarUri, goBack, name, phone, publicId, rating, tt]);
 
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
@@ -153,22 +143,42 @@ export default function EditProfileScreen() {
                 <Avatar
                   name={name || tt("ui.account.memberFallback")}
                   source={avatarUri ? { uri: avatarUri } : undefined}
+                  emoji={avatarEmoji}
                   size={80}
                 />
-                <View style={styles.avatarActions}>
+                <View style={styles.avatarPicker}>
+                  {PROFILE_AVATARS.map((emoji) => {
+                    const selected = avatarEmoji === emoji;
+                    return (
+                      <Pressable
+                        key={emoji}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`Avatar ${emoji}`}
+                        onPress={() => pickAvatar(emoji)}
+                        style={[
+                          styles.avatarOption,
+                          selected && {
+                            borderColor: tokens.colors.blue,
+                            backgroundColor: tokens.colors.primarySoft,
+                          },
+                        ]}
+                      >
+                        <AppText style={styles.avatarOptionEmoji}>{emoji}</AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {avatarUri || avatarEmoji ? (
                   <TextButton
                     size="sm"
-                    label={tt("ui.profile.changePhoto")}
-                    onPress={pickPhoto}
+                    label={tt("ui.profile.removePhoto")}
+                    onPress={() => {
+                      setAvatarUri(undefined);
+                      setAvatarEmoji(undefined);
+                    }}
                   />
-                  {avatarUri ? (
-                    <TextButton
-                      size="sm"
-                      label={tt("ui.profile.removePhoto")}
-                      onPress={() => setAvatarUri(undefined)}
-                    />
-                  ) : null}
-                </View>
+                ) : null}
               </View>
 
               <TextField
@@ -258,10 +268,25 @@ const createStyles = (tokens: DesignTokens) =>
       alignItems: "center",
       gap: tokens.spacing.xs,
     },
-    avatarActions: {
+    avatarPicker: {
       flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "center",
+      gap: tokens.spacing.sm,
+      paddingHorizontal: tokens.spacing.lg,
+    },
+    avatarOption: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
       alignItems: "center",
-      gap: tokens.spacing.xs,
+      justifyContent: "center",
+      borderWidth: 2,
+      borderColor: "transparent",
+      backgroundColor: tokens.colors.surfaceMuted,
+    },
+    avatarOptionEmoji: {
+      fontSize: 26,
     },
     footer: {
       paddingHorizontal: tokens.spacing.screen,

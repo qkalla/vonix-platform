@@ -250,6 +250,7 @@ export default function AccountScreen() {
                 <Avatar
                   name={profile?.name || tt("ui.account.memberFallback")}
                   source={profile?.avatarUri ? { uri: profile.avatarUri } : undefined}
+                  emoji={profile?.avatarEmoji}
                   size={56}
                 />
                 <View style={styles.profileInfo}>

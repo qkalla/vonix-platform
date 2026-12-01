@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { api, ApiError } from "@/services/api";
 import type { VonixPlace } from "@/type";
 
 const SAVED_PLACES_KEY = "vonix.passenger.savedPlaces";
@@ -8,6 +9,25 @@ export type SavedPlace = {
   label: string;
   place: VonixPlace;
 };
+
+type RemoteAddress = {
+  id: string;
+  label: string;
+  description: string;
+  lat: number;
+  lng: number;
+};
+
+function remoteToSavedPlace(address: RemoteAddress): SavedPlace {
+  return {
+    id: address.id,
+    label: address.label,
+    place: {
+      description: address.description,
+      location: { lat: address.lat, lng: address.lng },
+    },
+  };
+}
 
 function validPlace(value: unknown): value is SavedPlace {
   if (typeof value !== "object" || value === null) return false;
@@ -29,7 +49,7 @@ function validPlace(value: unknown): value is SavedPlace {
   );
 }
 
-export async function getSavedPlaces(): Promise<SavedPlace[]> {
+async function readLocalPlaces(): Promise<SavedPlace[]> {
   const serialized = await AsyncStorage.getItem(SAVED_PLACES_KEY);
   if (!serialized) return [];
   let parsed: unknown;
@@ -44,6 +64,50 @@ export async function getSavedPlaces(): Promise<SavedPlace[]> {
   return parsed;
 }
 
+async function writeLocalPlaces(places: SavedPlace[]): Promise<void> {
+  await AsyncStorage.setItem(SAVED_PLACES_KEY, JSON.stringify(places));
+}
+
+async function fetchRemotePlaces(): Promise<SavedPlace[] | null> {
+  try {
+    const data = await api.get<{ addresses?: RemoteAddress[] }>("/addresses");
+    const addresses = Array.isArray(data.addresses) ? data.addresses : [];
+    return addresses
+      .filter(
+        (address) =>
+          typeof address?.id === "string" &&
+          typeof address?.label === "string" &&
+          typeof address?.lat === "number" &&
+          typeof address?.lng === "number",
+      )
+      .map(remoteToSavedPlace);
+  } catch {
+    return null;
+  }
+}
+
+export async function getSavedPlaces(): Promise<SavedPlace[]> {
+  const remote = await fetchRemotePlaces();
+  if (remote) {
+    // Merge with local-only entries (saved while offline) that have no
+    // remote counterpart yet, then cache the merged list.
+    let local: SavedPlace[] = [];
+    try {
+      local = await readLocalPlaces();
+    } catch {
+      local = [];
+    }
+    const remoteIds = new Set(remote.map((item) => item.id));
+    const merged = [
+      ...remote,
+      ...local.filter((item) => !remoteIds.has(item.id)),
+    ];
+    await writeLocalPlaces(merged).catch(() => undefined);
+    return merged;
+  }
+  return readLocalPlaces();
+}
+
 export async function savePlace(
   label: string,
   place: VonixPlace
@@ -52,7 +116,44 @@ export async function savePlace(
   if (!normalizedLabel || normalizedLabel.length > 32) {
     throw new Error("Enter a saved-place name up to 32 characters.");
   }
-  const current = await getSavedPlaces();
+  const lat = place.location?.lat;
+  const lng = place.location?.lng;
+  if (
+    typeof lat !== "number" ||
+    !Number.isFinite(lat) ||
+    typeof lng !== "number" ||
+    !Number.isFinite(lng)
+  ) {
+    throw new Error("This place has no valid coordinates.");
+  }
+
+  try {
+    const data = await api.post<{ address?: RemoteAddress }>("/addresses", {
+      label: normalizedLabel,
+      description: (place.description ?? "").slice(0, 300),
+      lat,
+      lng,
+    });
+    if (data.address) {
+      const saved = remoteToSavedPlace(data.address);
+      const current = await getSavedPlaces();
+      const next = [
+        saved,
+        ...current.filter(
+          (item) =>
+            item.id !== saved.id &&
+            item.label.toLowerCase() !== normalizedLabel.toLowerCase(),
+        ),
+      ].slice(0, 8);
+      await writeLocalPlaces(next);
+      return next;
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    // Network failure — fall through to local persistence.
+  }
+
+  const current = await readLocalPlaces();
   const next: SavedPlace[] = [
     {
       id: normalizedLabel.toLowerCase(),
@@ -63,13 +164,18 @@ export async function savePlace(
       (item) => item.label.toLowerCase() !== normalizedLabel.toLowerCase()
     ),
   ].slice(0, 8);
-  await AsyncStorage.setItem(SAVED_PLACES_KEY, JSON.stringify(next));
+  await writeLocalPlaces(next);
   return next;
 }
 
 export async function removeSavedPlace(id: string): Promise<SavedPlace[]> {
-  const next = (await getSavedPlaces()).filter((item) => item.id !== id);
-  await AsyncStorage.setItem(SAVED_PLACES_KEY, JSON.stringify(next));
+  try {
+    await api.delete(`/addresses/${encodeURIComponent(id)}`);
+  } catch {
+    // Offline or already removed remotely — still drop the local copy.
+  }
+  const next = (await readLocalPlaces()).filter((item) => item.id !== id);
+  await writeLocalPlaces(next);
   return next;
 }
 
@@ -91,6 +197,26 @@ export async function renameSavedPlace(
   ) {
     throw new Error("A saved place already uses that name.");
   }
+  const target = current.find((item) => item.id === id);
+  if (target) {
+    try {
+      const data = await api.patch<{ address?: RemoteAddress }>(
+        `/addresses/${encodeURIComponent(id)}`,
+        { label: normalizedLabel },
+      );
+      if (data.address) {
+        const renamed = remoteToSavedPlace(data.address);
+        const next = current.map((item) =>
+          item.id === id ? renamed : item,
+        );
+        await writeLocalPlaces(next);
+        return next;
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status !== 404) throw error;
+      // 404 = locally-created entry — fall through to local rename.
+    }
+  }
   const updated = current.map((item) =>
     item.id === id
       ? {
@@ -100,6 +226,6 @@ export async function renameSavedPlace(
         }
       : item
   );
-  await AsyncStorage.setItem(SAVED_PLACES_KEY, JSON.stringify(updated));
+  await writeLocalPlaces(updated);
   return updated;
 }

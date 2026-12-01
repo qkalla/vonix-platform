@@ -190,10 +190,12 @@ export function StatusBadge(props: ComponentProps<typeof StatusPill>) {
 export function Avatar({
   name,
   source,
+  emoji,
   size = 48,
 }: {
   name: string;
   source?: ImageSourcePropType;
+  emoji?: string;
   size?: number;
 }) {
   const tokens = useTokens();
@@ -219,7 +221,14 @@ export function Avatar({
         },
       ]}
     >
-      {source && !imageFailed ? (
+      {emoji ? (
+        <AppText
+          accessibilityLabel={name}
+          style={{ fontSize: Math.round(size * 0.58) }}
+        >
+          {emoji}
+        </AppText>
+      ) : source && !imageFailed ? (
         <Image
           accessibilityLabel={name}
           onError={() => setImageFailed(true)}

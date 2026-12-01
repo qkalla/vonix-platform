@@ -143,6 +143,7 @@ import { searchRoutes } from "./routes/search.js";
 import { adminFleetStreamRoutes, partnerFleetStreamRoutes } from "./routes/fleetStream.js";
 import { adminInsightsRoutes } from "./routes/adminInsights.js";
 import { supportChatRoutes } from "./routes/supportChat.js";
+import { savedAddressesRoutes } from "./routes/savedAddresses.js";
 import {
   ballerineDocumentRoutes,
   ballerineWebhookRoutes,
@@ -399,6 +400,7 @@ export function buildServer() {
     { suffix: "loyalty", plugin: loyaltyRoutes },
     { suffix: "campaigns", plugin: campaignRoutes },
     { suffix: "places", plugin: placesRoutes },
+    { suffix: "addresses", plugin: savedAddressesRoutes },
     { suffix: "requests", plugin: requestRoutes },
     { suffix: "routes", plugin: routeRoutes },
     { suffix: "geo", plugin: geoConditionsRoutes },

@@ -12,6 +12,7 @@ export type PassengerProfile = {
   name: string;
   phone: string;
   avatarUri?: string;
+  avatarEmoji?: string;
   publicId?: string;
   rating?: number;
 };
@@ -41,6 +42,7 @@ export async function loadPassengerProfile(): Promise<PassengerProfile | null> {
       name: typeof parsed.name === "string" ? parsed.name : "",
       phone: typeof parsed.phone === "string" ? parsed.phone : "",
       avatarUri: typeof parsed.avatarUri === "string" ? parsed.avatarUri : undefined,
+      avatarEmoji: typeof parsed.avatarEmoji === "string" ? parsed.avatarEmoji : undefined,
       publicId: typeof parsed.publicId === "string" ? parsed.publicId : undefined,
       rating: typeof parsed.rating === "number" && Number.isFinite(parsed.rating) ? parsed.rating : undefined,
     };

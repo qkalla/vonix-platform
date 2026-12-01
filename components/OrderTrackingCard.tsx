@@ -6,6 +6,7 @@ import {
   SecondaryButton,
 } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import type { CameraRef } from "@maplibre/maplibre-react-native";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Image, Linking, PanResponder, ScrollView, StyleSheet, TouchableOpacity, useWindowDimensions, View } from "react-native";
@@ -74,20 +75,6 @@ const receiptLabelKeys: Record<string, string> = {
   "Delivery fare": "food.deliveryFare",
   Rounding: "food.roundingAdjustment",
 };
-const supportUrl = process.env.EXPO_PUBLIC_SUPPORT_URL?.trim() ?? "";
-const supportEmail = process.env.EXPO_PUBLIC_SUPPORT_EMAIL?.trim() ?? "";
-const validSupportUrl = (() => {
-  try {
-    const url = new URL(supportUrl);
-    return url.protocol === "https:" ? url.toString() : "";
-  } catch {
-    return "";
-  }
-})();
-const validSupportEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(supportEmail)
-  ? supportEmail
-  : "";
-
 const formatAmd = (amount: number) =>
   `${new Intl.NumberFormat("hy-AM").format(amount)} ֏`;
 
@@ -144,6 +131,7 @@ export function OrderTrackingCard({
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const router = useRouter();
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const palette = darkMode
@@ -616,26 +604,11 @@ export function OrderTrackingCard({
     }
   };
 
-  const contactSupport = async () => {
-    const url = validSupportEmail
-      ? `mailto:${validSupportEmail}?subject=${encodeURIComponent(`Vonix order ${order.id}`)}`
-      : validSupportUrl;
-    if (!url) {
-      setDialog({
-        title: t("account.contact"),
-        description: t("account.contactUnavailable"),
-      });
-      return;
-    }
-    try {
-      await Linking.openURL(url);
-    } catch (cause) {
-      console.error("Could not open Vonix order support.", cause);
-      setDialog({
-        title: t("account.contact"),
-        description: t("account.contactUnavailable"),
-      });
-    }
+  const contactSupport = () => {
+    router.push({
+      pathname: "/support",
+      params: { orderId: order.id },
+    });
   };
 
   useEffect(() => {
