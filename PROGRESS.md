@@ -18,3 +18,4 @@ Branch: `ui-redesign` (base: `main` at `c21498d`).
 - [ ] **Phase 6**: Vonix Business (Driver/Moped/Cargo, Restaurant/Shop/Pharmacy, Admin)
 - [x] **Stage 1 (Motion, GPS, Ride rescue)**: `components/ui/VonixMotion.tsx` (TapScale + choreographed splash entrance + inline offline banner), real auto-GPS origin (`components/autoOrigin.tsx`, `hooks/useLiveOrigin.ts`) synced to Home/Food/Retail, 3-tab bar with Orders badge, explicit ride dispatch and the `/services/pharmacy` redirect, Home live order timeline + Shops tile, unclipped vehicle/tariff cards, A/B letter pins, taller map `edgePadding`, place card without invented data, `VonixErrorBoundary` around the root stack, and a rebuilt Welcome screen.
 - [ ] **Phase 7**: Global Cleanup, Security Scan, Full Verification & Final ReportPhase 1: Shared UI kit - Starting
+Phase 1: Added PlateBadge to shared UI kit
