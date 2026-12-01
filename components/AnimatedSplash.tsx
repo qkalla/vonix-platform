@@ -5,6 +5,85 @@ import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 
+/* expo-video is an optional native module — dev clients built before it was
+ * added must fall back to the static PNG splash instead of crashing. */
+const expoVideo = (() => {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require("expo-video") as typeof import("expo-video");
+  } catch {
+    return null;
+  }
+})();
+
+const SPLASH_VIDEO_SOURCE = {
+  light: require("../assets/video/logo-opening-white.mp4"),
+  dark: require("../assets/video/logo-opening-dark.mp4"),
+};
+
+const SPLASH_HOLD_MS = 4_100;
+const SPLASH_FADE_MS = 320;
+
+function CustomerVideoSplash({
+  darkMode,
+  onComplete,
+}: {
+  darkMode: boolean;
+  onComplete: () => void;
+}) {
+  const ExpoVideo = expoVideo as NonNullable<typeof expoVideo>;
+  const player = ExpoVideo.useVideoPlayer(
+    darkMode ? SPLASH_VIDEO_SOURCE.dark : SPLASH_VIDEO_SOURCE.light,
+    (instance) => {
+      instance.muted = true;
+      instance.loop = false;
+      instance.play();
+    },
+  );
+  const [opacityProgress] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    Animated.timing(opacityProgress, {
+      toValue: 1,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+    const completionTimer = setTimeout(() => {
+      Animated.timing(opacityProgress, {
+        toValue: 0,
+        duration: SPLASH_FADE_MS,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) onComplete();
+      });
+    }, SPLASH_HOLD_MS);
+    return () => clearTimeout(completionTimer);
+  }, [onComplete, opacityProgress]);
+
+  return (
+    <Animated.View
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          opacity: opacityProgress,
+          backgroundColor: darkMode ? "#0A0A0C" : "#F8F9FA",
+        },
+      ]}
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading Vonix"
+    >
+      <ExpoVideo.VideoView
+        player={player}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        nativeControls={false}
+      />
+    </Animated.View>
+  );
+}
+
 export function AnimatedSplash({
   onComplete,
 }: {
@@ -60,6 +139,9 @@ export function AnimatedSplash({
   }, [opacityProgress, onComplete, scaleProgress]);
 
   if (!IS_BUSINESS_APP) {
+    if (expoVideo) {
+      return <CustomerVideoSplash darkMode={darkMode} onComplete={onComplete} />;
+    }
     return (
       <View
         style={[

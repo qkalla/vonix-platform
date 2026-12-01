@@ -115,6 +115,7 @@ module.exports = {
       },
     ],
     ["expo-audio", { recordAudioAndroid: false, microphonePermission: false, enableBackgroundPlayback: false }],
+    "expo-video",
   ],
   extra: {
     ...baseConfig.extra,
