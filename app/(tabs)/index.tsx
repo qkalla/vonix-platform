@@ -25,7 +25,6 @@ import type { AppDispatch } from "@/store/store";
 import { dismissCompletedRideRating, selectBooking, selectDestination, selectTripHistory, setDestination, setOrigin, setService } from "@/store/vonixSlices";
 import { PostRideSupportCard } from "@/components/PostRideSupportCard";
 import { ServicesGrid } from "@/components/home/ServicesGrid";
-import { SavedPlacesRow } from "@/components/home/SavedPlacesRow";
 import { PromoCarousel } from "@/components/home/PromoCarousel";
 import {
   ensureRemoteConfig,
@@ -128,18 +127,20 @@ const HomeScreen = () => {
     }
   };
 
-  const openSavedPlace = useCallback(
-    (place: { id: string; labelKey: string; location: { lat: number; lng: number } }) => {
+  const openPlaceAsDestination = useCallback(
+    (place: { place: { location: { lat: number; lng: number }; description: string } }) => {
       selectionHaptic();
-      const placeForStore = { location: place.location, description: t(place.labelKey) };
       if (origin) {
-        dispatch(setDestination(placeForStore));
+        dispatch(setDestination(place.place));
       } else {
-        dispatch(setOrigin(placeForStore));
+        dispatch(setOrigin(place.place));
       }
-      void router.push("/map");
+      void router.push({
+        pathname: "/ride-selection",
+        params: { target: origin ? "destination" : "origin" },
+      });
     },
-    [origin, dispatch, router, t],
+    [origin, dispatch, router],
   );
 
   const recentVisible = recentPlaces.filter((place) => !dismissedRecentPlaces.has(place.id));
@@ -292,11 +293,6 @@ const HomeScreen = () => {
           </View>
         </Animated.View>
 
-        {/* Saved places strip */}
-        <Animated.View style={entrance.section(6)}>
-          <SavedPlacesRow onPress={openSavedPlace} />
-        </Animated.View>
-
         {/* Fast delivery merchant row */}
         <Animated.View style={entrance.section(7)}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.merchantRow}>
@@ -323,10 +319,7 @@ const HomeScreen = () => {
                 <View style={styles.recentRow}>
                   <TapScale
                     accessibilityLabel={`${place.label}: ${place.place.description}`}
-                    onPress={() => {
-                      if (origin) dispatch(setDestination(place.place));
-                      else dispatch(setOrigin(place.place));
-                    }}
+                    onPress={() => openPlaceAsDestination(place)}
                     style={styles.recentPlaceAction}
                   >
                     <View style={styles.recentInner}>

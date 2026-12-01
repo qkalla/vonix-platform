@@ -211,7 +211,14 @@ const NavigateCard = ({
           onCancel={pinpoint.onCancel}
         />
       ) : activeBooking ? (
-        <View style={[styles.activeContent, compact && styles.compactActiveContent]}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.activeContent,
+            compact && styles.compactActiveContent,
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={styles.activeHeadingRow}>
             <View style={styles.activeHeadingCopy}>
               <Text style={[styles.heading, { color: tokens.colors.text }]}>
@@ -226,7 +233,7 @@ const NavigateCard = ({
             {fareText ? <Text style={[styles.fare, { color: tokens.colors.text }]}>{fareText}</Text> : null}
           </View>
           {isMatching ? (
-            <View style={[styles.searchStatusCard, { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.border }]}>
+            <View style={styles.searchStatusRow}>
               <ActivityIndicator size="small" color={tokens.colors.blue} />
               <View style={styles.searchCopy}>
                 <Text style={[styles.bookingStatus, { color: tokens.colors.text }]}>
@@ -243,7 +250,7 @@ const NavigateCard = ({
             </View>
           ) : bookingState.driver ? (
             <>
-              <View style={[styles.driverCard, { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.border }]}>
+              <View style={styles.driverRow}>
                 <View style={[styles.driverAvatar, { backgroundColor: tokens.colors.primarySoft }]}>
                   <Text style={[styles.driverInitials, { color: tokens.colors.blue }]}>
                     {driverInitials || "V"}
@@ -280,7 +287,7 @@ const NavigateCard = ({
                 <View style={[styles.etaCard, { backgroundColor: tokens.colors.primarySoft }]}>
                   <Ionicons
                     name="navigate-circle-outline"
-                    size={23}
+                    size={22}
                     color={tokens.colors.blue}
                   />
                   <Text style={[styles.etaHeadline, { color: tokens.colors.text }]}>
@@ -312,7 +319,7 @@ const NavigateCard = ({
               </View>
             </>
           ) : (
-            <View style={[styles.searchStatusCard, { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.border }]}>
+            <View style={styles.searchStatusRow}>
               <ActivityIndicator size="small" color={tokens.colors.blue} />
               <Text style={[styles.bookingStatus, { color: tokens.colors.text }]}>
                 {t(statusKeys[bookingState.requestStatus ?? "matching"])}
@@ -362,7 +369,7 @@ const NavigateCard = ({
               </Text>
             )}
           </TouchableOpacity>
-        </View>
+        </ScrollView>
       ) : (
         <ScrollView
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
@@ -561,17 +568,15 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     paddingBottom: 100,
   },
   activeContent: {
-    flex: 1,
     paddingHorizontal: tokens.spacing.lg,
     paddingTop: tokens.spacing.lg,
     paddingBottom: tokens.spacing.lg,
     gap: tokens.spacing.md,
   },
   compactActiveContent: {
-    flex: 0,
     paddingHorizontal: tokens.spacing.md,
-    paddingTop: tokens.spacing.md,
-    paddingBottom: tokens.spacing.md,
+    paddingTop: tokens.spacing.sm,
+    paddingBottom: tokens.spacing.sm,
     gap: tokens.spacing.sm,
   },
   activeHeadingRow: {
@@ -650,33 +655,22 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
   },
-  searchStatusCard: {
-    minHeight: 72,
+  searchStatusRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.md,
-    paddingHorizontal: tokens.spacing.md,
-    paddingVertical: tokens.spacing.sm,
-    borderRadius: tokens.radii.card,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
+    paddingVertical: tokens.spacing.xs,
   },
   searchCopy: { flex: 1, gap: tokens.spacing.xxs },
-  driverCard: {
-    minHeight: 80,
+  driverRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.md,
-    padding: tokens.spacing.md,
-    borderRadius: tokens.radii.card,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
+    paddingVertical: tokens.spacing.xs,
   },
   driverAvatar: {
-    width: 48,
-    height: 48,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: tokens.radii.pill,
@@ -711,7 +705,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     letterSpacing: 1,
   },
   etaCard: {
-    minHeight: 56,
+    minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
@@ -738,7 +732,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   actionLabel: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   actionLabelDisabled: { color: tokens.colors.muted },
   cancelButton: {
-    minHeight: 52,
+    minHeight: 46,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: tokens.radii.button,

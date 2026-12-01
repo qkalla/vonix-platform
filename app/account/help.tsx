@@ -84,7 +84,7 @@ export default function HelpScreen() {
         <PrimaryButton
           label={tt("ui.help.chatButton")}
           fullWidth
-          onPress={() => push("/account/assist" as never)}
+          onPress={() => push("/support" as never)}
         />
         <ListRow
           icon="chatbubbles-outline"

@@ -1,31 +1,21 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { AppText, ListRow, TopBar } from "@/components/ui";
 import { useUiText } from "@/components/ui/i18n";
 import { useTokens } from "@/components/ui/useTokens";
-import { useLockedPress } from "@/components/useLockedPress";
 import type { DesignTokens } from "@/constants/tokens";
-import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
-import { AIAssistantSheet } from "@/components/AIAssistantSheet";
-import { useLanguage } from "@/services/language";
 
 export default function AssistScreen() {
   const tokens = useTokens();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
   const { darkMode } = useAppTheme();
   const { tt } = useUiText();
-  const { language } = useLanguage();
   const router = useRouter();
-  const [visible, setVisible] = useState(true);
-  const { run: openAssistant } = useLockedPress(() => {
-    selectionHaptic();
-    setVisible(true);
-  });
 
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
@@ -35,7 +25,7 @@ export default function AssistScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={tt("ui.help.chatButton")}
-          onPress={() => void openAssistant()}
+          onPress={() => router.push("/support" as never)}
           style={styles.hero}
         >
           <Ionicons name="sparkles-outline" size={24} color={tokens.colors.primary} />
@@ -57,25 +47,6 @@ export default function AssistScreen() {
           showDivider
         />
       </ScrollView>
-      <AIAssistantSheet
-        visible={visible}
-        initialLanguage={language}
-        onClose={() => {
-          setVisible(false);
-          router.back();
-        }}
-        onStageItems={async (result) => {
-          setVisible(false);
-          router.push({
-            pathname: "/services/food",
-            params: { assistantResult: JSON.stringify(result) },
-          });
-        }}
-        onProceedToCheckout={() => {
-          setVisible(false);
-          router.push("/services/food");
-        }}
-      />
     </SafeAreaView>
   );
 }

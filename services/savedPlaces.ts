@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { api, ApiError } from "@/services/api";
+import { api } from "@/services/api";
 import type { VonixPlace } from "@/type";
 
 const SAVED_PLACES_KEY = "vonix.passenger.savedPlaces";
@@ -148,9 +148,9 @@ export async function savePlace(
       await writeLocalPlaces(next);
       return next;
     }
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    // Network failure — fall through to local persistence.
+  } catch {
+    // Any remote failure (offline, route not deployed, server error) —
+    // fall through to local persistence so saving never breaks.
   }
 
   const current = await readLocalPlaces();
@@ -212,9 +212,9 @@ export async function renameSavedPlace(
         await writeLocalPlaces(next);
         return next;
       }
-    } catch (error) {
-      if (error instanceof ApiError && error.status !== 404) throw error;
-      // 404 = locally-created entry — fall through to local rename.
+    } catch {
+      // Remote rename failed (offline / not deployed / not found) —
+      // fall through to local rename.
     }
   }
   const updated = current.map((item) =>
