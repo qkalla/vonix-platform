@@ -41,7 +41,7 @@ type OrderResponse = {
   };
 };
 
-const terminalStatuses = new Set(["COMPLETED", "DELIVERED", "CANCELLED"]);
+const terminalStatuses = new Set(["COMPLETED", "DELIVERED", "CANCELLED", "FAILED"]);
 
 export function useDriverLocation(orderId: string | null | undefined): {
   location: Coordinate | null;

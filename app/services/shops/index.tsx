@@ -1,206 +1,368 @@
-import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import {
+  AppText as Text,
+  EmptyState,
+  ErrorState,
+  SearchBar,
+  SecondaryButton,
+  SectionHeader,
+} from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
+import {
+  CommerceOfflineBanner,
+  StoreListSkeleton,
+} from "@/components/commerce/Skeletons";
+import { StoreCard } from "@/components/commerce/StoreCard";
+import { OrderAgainShelf } from "@/components/OrderAgainShelf";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
-import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
+import { SHOP_VERTICALS } from "@/constants/shopCatalog";
+import { sortStoresByArea } from "@/constants/yerevanCatalog";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+import {
+  getCuratedRestaurants,
+  type FoodRestaurant,
+} from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
-import { getCuratedRestaurants, type FoodRestaurant } from "@/services/foodOrders";
-import { OrderAgainShelf } from "@/components/OrderAgainShelf";
+import { useLanguage } from "@/services/language";
 import {
   applySponsoredConfig,
   ensureRemoteConfig,
   syncAppConfigFromBackend,
 } from "@/services/promotions";
+import { useAppTheme } from "@/services/theme";
 import { selectDestination } from "@/store/vonixSlices";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Image,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
-import { useLiveOrigin } from "@/hooks/useLiveOrigin";
-import { SHOP_VERTICALS, getShopVertical, type ShopVerticalId } from "@/constants/shopCatalog";
-
-type ShopVerticalParam = ShopVerticalId | "grocery" | "all";
-
-const isShopVertical = (value: string | null | undefined): value is ShopVerticalId =>
-  Boolean(value) && Boolean(SHOP_VERTICALS.find((v) => v.id === value));
 
 export default function ShopsScreen() {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
-  const styles = createStyles(tokens);
   const router = useRouter();
-  const { origin: liveOrigin, label: liveOriginLabel, isResolved: liveOriginResolved } = useLiveOrigin();
+  const {
+    origin: liveOrigin,
+    label: liveOriginLabel,
+    isResolved: liveOriginResolved,
+  } = useLiveOrigin();
   const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
+
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shops, setShops] = useState<FoodRestaurant[]>([]);
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
 
-  useEffect(() => {
-    void (async () => {
+  const loadShops = useCallback(
+    async (isRefresh = false) => {
       try {
-        setLoading(true);
+        if (!isRefresh) setLoading(true);
+        setError(null);
         await ensureRemoteConfig();
         void syncAppConfigFromBackend();
-        const catalog = await getCuratedRestaurants(language);
-        const filtered = applySponsoredConfig(
-          catalog.restaurants.filter((r) => Boolean(r.retailCategory)),
+        const catalog = await getCuratedRestaurants(
+          language,
+          undefined,
+          deliveryPlace?.location,
         );
-        setShops(filtered);
-        setLoading(false);
+        const filtered = applySponsoredConfig(
+          catalog.restaurants.filter(
+            (r) =>
+              Boolean(r.retailCategory) &&
+              r.retailCategory !== "grocery",
+          ),
+        );
+        setShops(
+          sortStoresByArea(
+            filtered,
+            deliveryPlace?.location,
+            deliveryPlace?.description || liveOriginLabel,
+          ),
+        );
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Failed to load shops");
+        setError(
+          cause instanceof Error ? cause.message : "Could not load shops.",
+        );
+      } finally {
         setLoading(false);
+        setRefreshing(false);
       }
-    })();
-  }, [language]);
+    },
+    [language],
+  );
+
+  useEffect(() => {
+    void loadShops();
+  }, [loadShops]);
 
   const visibleShops = useMemo(() => {
     if (searchQuery.trim().length < 2) return shops;
-    const q = searchQuery.toLowerCase();
-    return shops.filter((s) => s.name.toLowerCase().includes(q));
+    const q = searchQuery.trim().toLowerCase();
+    return shops.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        (s.cuisineTags ?? []).some((tag) => tag.toLowerCase().includes(q)),
+    );
   }, [shops, searchQuery]);
 
-  const openShop = useCallback((shop: FoodRestaurant) => {
-    selectionHaptic();
-    router.push({
-      pathname: "/services/food",
-      params: { store: shop.id },
-    });
-  }, [router]);
+  const allVerticals = useMemo(() => SHOP_VERTICALS, []);
+
+  const addressLabel =
+    deliveryPlace?.description?.trim() ||
+    liveOriginLabel ||
+    "Armenia";
 
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+    >
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader title={t("retail.title")} buttonMode="back" />
-      <View style={styles.content}>
-        <View style={styles.locationRow}>
-          <Ionicons name={liveOriginResolved || deliveryPlace?.description?.trim() ? "location" : "location-outline"} size={16} color={tokens.colors.blue} />
-          <Text numberOfLines={1} style={styles.locationText}>{deliveryPlace?.description?.trim() || liveOriginLabel}</Text>
-        </View>
+      <ScreenHeader title={t("food.shopsTitle")} buttonMode="back" />
+
+      <ScrollView
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void loadShops(true);
+            }}
+            tintColor={tokens.colors.primary}
+          />
+        }
+        contentContainerStyle={styles.scrollContent}
+      >
+        <CommerceOfflineBanner />
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={addressLabel}
+          onPress={() => {
+            selectionHaptic();
+            router.push("/location-picker");
+          }}
+          style={[
+            styles.addressPill,
+            { backgroundColor: tokens.colors.surfaceMuted },
+          ]}
+        >
+          <Ionicons
+            name={
+              liveOriginResolved || deliveryPlace?.description?.trim()
+                ? "location"
+                : "location-outline"
+            }
+            size={16}
+            color={tokens.colors.primary}
+          />
+          <Text
+            variant="label"
+            weight="medium"
+            numberOfLines={1}
+            style={{ color: tokens.colors.text, flex: 1 }}
+          >
+            {addressLabel}
+          </Text>
+          <Ionicons
+            name="chevron-down"
+            size={15}
+            color={tokens.colors.textMuted}
+          />
+        </TouchableOpacity>
+
         <SearchBar
-          accessibilityLabel="Search shops"
+          accessibilityLabel={t("food.searchShops")}
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder="Search shops"
+          placeholder={t("food.searchShops")}
           onClear={() => setSearchQuery("")}
-          style={styles.searchBar}
+          style={{ marginTop: 12 }}
         />
-        {SHOP_VERTICALS.length > 0 ? (
-          <View style={styles.verticalRow}>
-            {SHOP_VERTICALS.map((vertical) => (
-              <TouchableOpacity key={vertical.id} accessibilityLabel={vertical.label} onPress={() => router.push(`/services/shops/${vertical.id}`)} style={styles.verticalItem} activeOpacity={0.8}>
-                <View style={styles.verticalIconWrap}>
-                  <Ionicons name={vertical.iconName ?? "storefront-outline"} size={20} color={tokens.colors.blue} />
+
+        {/* All 15 Shop Verticals (Bolt-style 2-column category grid) */}
+        {!searchQuery.trim() ? (
+          <View style={styles.verticalGrid}>
+            {allVerticals.map((vertical) => (
+              <TapScale
+                key={vertical.id}
+                accessibilityRole="button"
+                accessibilityLabel={vertical.label}
+                onPress={() => {
+                  selectionHaptic();
+                  if (vertical.id === "pharmacy") {
+                    router.push("/services/pharmacy");
+                  } else {
+                    router.push(`/services/shops/${vertical.id}`);
+                  }
+                }}
+                style={[
+                  styles.verticalTile,
+                  {
+                    backgroundColor: tokens.colors.surfaceMuted,
+                    borderColor: tokens.colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.verticalTopRow}>
+                  {vertical.icon ? (
+                    <Image
+                      source={vertical.icon}
+                      resizeMode="contain"
+                      style={styles.verticalArt}
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        styles.verticalIconCircle,
+                        { backgroundColor: tokens.colors.primarySoft },
+                      ]}
+                    >
+                      <Ionicons
+                        name={vertical.iconName ?? "bag-outline"}
+                        size={22}
+                        color={tokens.colors.primary}
+                      />
+                    </View>
+                  )}
+                  <Ionicons
+                    name="chevron-forward"
+                    size={16}
+                    color={tokens.colors.textSubtle}
+                  />
                 </View>
-                <Text numberOfLines={1} style={styles.verticalLabel}>{vertical.label}</Text>
-              </TouchableOpacity>
+                <Text
+                  variant="label"
+                  weight="semibold"
+                  numberOfLines={1}
+                  style={{ color: tokens.colors.text, marginTop: 10 }}
+                >
+                  {vertical.label}
+                </Text>
+                <Text
+                  variant="captionSmall"
+                  numberOfLines={1}
+                  style={{ color: tokens.colors.textMuted, marginTop: 2 }}
+                >
+                  {vertical.subcategories
+                    .slice(0, 2)
+                    .map((s) => s.label)
+                    .join(" · ")}
+                </Text>
+              </TapScale>
             ))}
           </View>
         ) : null}
+
         {!searchQuery.trim() ? <OrderAgainShelf vertical="magasins" /> : null}
-        <ScrollView
-          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-          contentContainerStyle={styles.shopGrid}
-          keyboardShouldPersistTaps="handled"
-        >
+
+        <View style={{ marginTop: 16 }}>
+          <SectionHeader title={t("food.storesNearYou")} />
           {loading ? (
-            <View style={styles.centerState}>
-              <ActivityIndicator color={tokens.colors.blue} />
-            </View>
+            <StoreListSkeleton count={3} />
           ) : error ? (
-            <View style={styles.centerState}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
+            <ErrorState
+              title="Could not load shops"
+              description={error}
+              retryLabel={t("connectivity.retry")}
+              onRetry={() => void loadShops()}
+            />
           ) : visibleShops.length === 0 ? (
-            <View style={styles.centerState}>
-              <Text style={styles.muted}>{t("retail.noPartners")}</Text>
-            </View>
+            <EmptyState
+              icon="storefront-outline"
+              title="No shops found"
+              description="Try a different search term."
+              action={
+                <SecondaryButton
+                  label="Clear search"
+                  onPress={() => setSearchQuery("")}
+                />
+              }
+            />
           ) : (
-            visibleShops.map((shop: FoodRestaurant) => (
-              <TouchableOpacity key={shop.id} accessibilityRole="button" onPress={() => openShop(shop)} style={styles.shopCard} activeOpacity={0.8}>
-                <View style={styles.shopImageWrap}>
-                  {shop.photoUrl ? (
-                    <Image source={{ uri: shop.photoUrl }} resizeMode="cover" style={styles.shopImage} />
-                  ) : (
-                    <View style={styles.shopImageFallback}>
-                      <Ionicons name="bag-handle-outline" size={28} color={tokens.colors.textMuted} />
-                    </View>
-                  )}
-                  <View style={styles.ratingPill}>
-                    <Ionicons name="star" size={12} color="#FFD700" />
-                    <Text style={styles.ratingText}>{shop.rating.toFixed(1)} ★</Text>
-                  </View>
-                  <View style={styles.deliveryPill}>
-                    <Text style={styles.deliveryText}>{shop.deliveryMinutes} min</Text>
-                  </View>
-                  {shop.promoBadge && (
-                    <View style={styles.promoBadge}>
-                      <Text style={styles.promoBadgeText}>{shop.promoBadge}</Text>
-                    </View>
-                  )}
-                </View>
-                <View style={styles.shopCopy}>
-                  <View style={styles.shopNameRow}>
-                    <Text numberOfLines={1} style={styles.shopName}>{shop.name}</Text>
-                    {shop.isSponsored ? (
-                      <View style={styles.sponsoredTag}>
-                        <Text style={styles.sponsoredTagText}>Sponsored</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <View style={styles.shopMetaRow}>
-                    <Text numberOfLines={1} style={styles.shopMeta}>{shop.town}</Text>
-                    <Text numberOfLines={1} style={styles.shopMeta}>{`${shop.rating.toFixed(1)} ★`}</Text>
-                    <Text numberOfLines={1} style={styles.shopMeta}>{`${shop.deliveryMinutes} min`}</Text>
-                  </View>
-                </View>
-                <View style={styles.favoriteWrap}>
-                  <Ionicons name="heart-outline" size={20} color={tokens.colors.textMuted} />
-                </View>
-              </TouchableOpacity>
+            visibleShops.map((shop) => (
+              <StoreCard
+                key={shop.id}
+                store={shop}
+                isFavorite={favorites.has(shop.id)}
+                onToggleFavorite={(id) =>
+                  setFavorites((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  })
+                }
+                onPress={(store) => router.push(`/store/${store.id}`)}
+              />
             ))
           )}
-        </ScrollView>
-      </View>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: tokens.colors.background },
-  content: { flex: 1, paddingHorizontal: tokens.spacing.md },
-  locationRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, marginBottom: tokens.spacing.sm },
-  locationText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  searchBar: { marginBottom: tokens.spacing.sm },
-  verticalRow: { flexDirection: "row", paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.sm },
-  verticalItem: { flex: 1, alignItems: "center", gap: tokens.spacing.xxs, paddingVertical: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border },
-  verticalIconWrap: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.blueSoft, marginBottom: tokens.spacing.xxs },
-  verticalLabel: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500", textAlign: "center" },
-  shopGrid: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  shopCard: { backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border, borderRadius: tokens.radii.card, overflow: "hidden", shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 },
-  shopImageWrap: { width: "100%", height: 150, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
-  shopImage: { width: "100%", height: 150, resizeMode: "cover" },
-  shopImageFallback: { width: "100%", height: 150, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
-  ratingPill: { position: "absolute", top: 10, left: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,0,0,0.7)" },
-  ratingText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  deliveryPill: { position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,102,255,0.9)" },
-  deliveryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  promoBadge: { position: "absolute", bottom: 10, right: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "#10B981" },
-  promoBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  shopCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
-  shopNameRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
-  shopName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", flexShrink: 1 },
-  sponsoredTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surfaceMuted, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border },
-  sponsoredTagText: { color: tokens.colors.textMuted, fontSize: 10, fontWeight: "700", letterSpacing: 0.3 },
-  shopMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },
-  shopMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
-  favoriteWrap: { padding: tokens.spacing.xxs },
-  centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  errorText: { color: tokens.colors.danger, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
-  muted: { color: tokens.colors.muted, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+  },
+  addressPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 9999,
+    maxWidth: "100%",
+  },
+  verticalGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginTop: 16,
+  },
+  verticalTile: {
+    width: "48.4%",
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  verticalTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  verticalIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  verticalArt: {
+    width: 40,
+    height: 40,
+  },
 });

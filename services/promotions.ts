@@ -43,23 +43,23 @@ const FALLBACK_PROMOS: PromoCode[] = [
   {
     code: "WELCOME40",
     title: "40% Off First 3 Orders",
-    subtitle: "Up to ֏5,000 off",
+    subtitle: "Up to 5 000 ֏ off",
     discountType: "percent",
     discountValue: 40,
     minOrderAmd: 10000,
     appliesTo: "all",
     active: true,
-    badgeColor: "#10B981",
+    badgeColor: "#0F172A",
   },
   {
     code: "SHOP20",
     title: "2 000 ֏ Off Stores",
-    subtitle: "Magasins & retail stores",
+    subtitle: "Shops & markets across Armenia",
     discountType: "fixed_amd",
     discountValue: 2000,
     appliesTo: "magasins",
     active: true,
-    badgeColor: "#F59E0B",
+    badgeColor: "#0066FF",
   },
 ];
 

@@ -63,6 +63,18 @@ export type TripHistoryItem = {
   completedAt: string;
 };
 
+export type CompletedTripSummary = {
+  requestId: string;
+  service: ServiceType;
+  origin: VonixPlace;
+  destination: VonixPlace;
+  fareAmd: number | null;
+  distanceMeters: number | null;
+  durationSeconds: number | null;
+  driver: Driver | null;
+  completedAt: string;
+};
+
 export type Driver = {
   id: string;
   name: string;
@@ -105,6 +117,7 @@ export interface VonixState {
   etaAt: string | null;
   routeDurationSeconds: number | null;
   completedRequestId: string | null;
+  completedTrip: CompletedTripSummary | null;
   requestStatus: RequestStatus | null;
   driver: Driver | null;
   driverLocation: Coordinate | null;

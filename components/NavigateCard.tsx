@@ -21,6 +21,7 @@ import {
   setService,
 } from "@/store/vonixSlices";
 import type { RequestStatus, ServiceType } from "@/type";
+import { TripProgressBar } from "@/components/TripProgressBar";
 import {
   ServicePicker,
   filterForServiceType,
@@ -117,6 +118,62 @@ const NavigateCard = ({
       ? Math.ceil(driverRoute.durationSeconds)
       : cachedEtaSeconds;
   const canCancelRide = bookingState.requestStatus !== "in_progress";
+
+  // Real trip progress: approach-to-pickup fills the first 30% of the bar,
+  // the ride itself fills the remaining 70%. All values come from live
+  // telemetry (OSRM remaining distance, backend ETA) — never timers.
+  const approachBaseline = React.useRef<{ key: string; meters: number } | null>(
+    null,
+  );
+  const tripProgress = React.useMemo(() => {
+    const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+    const status = bookingState.requestStatus;
+    if (!bookingState.requestId || !status || status === "matching") return 0;
+    if (status === "completed") return 1;
+    if (status === "cancelled" || status === "failed") return 0;
+    const remaining = driverRoute?.distanceMeters ?? null;
+    if (status === "in_progress") {
+      const totalMeters = quote?.distanceMeters ?? null;
+      if (remaining !== null && totalMeters !== null && totalMeters > 0) {
+        return 0.3 + 0.7 * clamp01(1 - remaining / totalMeters);
+      }
+      if (bookingState.etaAt && bookingState.routeDurationSeconds) {
+        const remainingSeconds =
+          (Date.parse(bookingState.etaAt) - Date.now()) / 1_000;
+        if (bookingState.routeDurationSeconds > 0) {
+          return (
+            0.3 +
+            0.7 *
+              clamp01(1 - remainingSeconds / bookingState.routeDurationSeconds)
+          );
+        }
+      }
+      return 0.65;
+    }
+    // driver_assigned / en_route — driver approaching the pickup point.
+    if (remaining !== null && remaining > 0) {
+      const key = `${bookingState.requestId}:${bookingState.driver?.id ?? "driver"}:approach`;
+      if (
+        approachBaseline.current?.key !== key ||
+        approachBaseline.current.meters <= 0
+      ) {
+        approachBaseline.current = { key, meters: remaining };
+      }
+      const baseline = approachBaseline.current.meters;
+      if (baseline > 0) {
+        return 0.3 * clamp01(1 - remaining / baseline);
+      }
+    }
+    return status === "driver_assigned" ? 0.08 : 0.18;
+  }, [
+    bookingState.driver?.id,
+    bookingState.etaAt,
+    bookingState.requestId,
+    bookingState.requestStatus,
+    bookingState.routeDurationSeconds,
+    driverRoute,
+    quote?.distanceMeters,
+  ]);
 
   const [locationFieldTarget, setLocationFieldTarget] = React.useState<
     "origin" | "destination"
@@ -288,6 +345,7 @@ const NavigateCard = ({
                   </Text>
                 </View>
               ) : null}
+              <TripProgressBar progress={tripProgress} service={service} />
               <View style={styles.actionsRow}>
                 <DriverAction
                   icon="call-outline"

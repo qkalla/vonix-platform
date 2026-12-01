@@ -3,6 +3,11 @@ import * as FileSystem from "expo-file-system/legacy";
 import { api } from "@/services/api";
 import type { AppLanguage } from "@/services/language";
 import type { DynamicGeoPoint } from "@/type";
+import {
+  BUNDLED_STORES,
+  getBundledStoreMeta,
+  getFallbackMenuForStore,
+} from "@/constants/yerevanCatalog";
 
 export type FoodDataSource =
   | "network"
@@ -35,8 +40,15 @@ export type FoodRestaurant = {
    * merchant/catalog actually advertises an offer. */
   promoBadge?: string;
   rating: number;
+  ratingCount?: number;
   deliveryMinutes: number;
   minimumOrderAmd: number;
+  deliveryFeeAmd?: number;
+  freeDeliveryThresholdAmd?: number;
+  isOpen?: boolean;
+  opensAt?: string;
+  closesAt?: string;
+  cuisineTags?: string[];
   distanceMeters?: number;
   nearestBranch?: {
     id: string | null;
@@ -69,6 +81,12 @@ export type FoodMenuItem = {
   description: string;
   /** Optional spec subtitle shown under the name: "500 g", "256 GB", "400mg · 20 tabs". */
   unitLabel?: string;
+  brand?: string;
+  popular?: boolean;
+  isNew?: boolean;
+  isSpicy?: boolean;
+  isVegan?: boolean;
+  soldOut?: boolean;
   photoUrl?: string;
   photoAsset?: number;
   priceAmd: number;
@@ -118,17 +136,20 @@ const RETAIL_CATEGORY_IDS = [
   "pharmacy",
   "beauty",
   "electronics",
-  "sports",
-  "shoes",
-  "gifts",
-  "books",
-  "fashion",
-  "jewelry",
-  "home",
-  "kids",
-  "pets",
-  "toys",
   "flowers",
+  "fashion",
+  "shoes",
+  "bakery",
+  "home",
+  "gifts",
+  "pet",
+  "pets",
+  "kids",
+  "toys",
+  "sports",
+  "books",
+  "jewelry",
+  "convenience",
 ] as const;
 export type RetailCategoryId = (typeof RETAIL_CATEGORY_IDS)[number];
 function toRetailCategoryId(value: unknown): RetailCategoryId | undefined {
@@ -413,24 +434,35 @@ const bundledRestaurantData: readonly {
 ];
 
 function bundledRestaurants(language: AppLanguage): FoodRestaurant[] {
-  return bundledRestaurantData.map((restaurant) => ({
+  return BUNDLED_STORES.map((restaurant) => ({
     id: restaurant.id,
-    name: restaurant.names[language],
+    name: restaurant.names[language] ?? restaurant.names.en,
     town: restaurant.town,
     region: restaurant.region,
-    category: restaurant.category ?? "restaurant",
+    category: restaurant.category,
     retailCategory: restaurant.retailCategory,
     photoAsset: restaurant.photoAsset,
     promoBadge: restaurant.promoBadge,
-    rating: 0,
-    deliveryMinutes: 0,
-    minimumOrderAmd: 0,
+    rating: restaurant.rating,
+    ratingCount: restaurant.ratingCount,
+    deliveryMinutes: restaurant.deliveryMinutes,
+    minimumOrderAmd: restaurant.minimumOrderAmd,
+    deliveryFeeAmd: restaurant.deliveryFeeAmd,
+    freeDeliveryThresholdAmd: restaurant.freeDeliveryThresholdAmd,
+    isOpen: restaurant.isOpen,
+    opensAt: restaurant.opensAt,
+    closesAt: restaurant.closesAt,
+    cuisineTags: restaurant.cuisineTags,
   }));
 }
 
-function bundledGroceryStores(language: AppLanguage): FoodRestaurant[] {
+function bundledGroceryStores(
+  language: AppLanguage,
+  existingIds: ReadonlySet<string> = new Set(),
+): FoodRestaurant[] {
   return bundledRestaurants(language).filter(
-    (restaurant) => restaurant.category === "grocery",
+    (restaurant) =>
+      restaurant.category === "grocery" && !existingIds.has(restaurant.id),
   );
 }
 
@@ -655,8 +687,9 @@ export async function getCuratedRestaurants(
       parseRestaurantCatalog,
     );
     if (cached) {
+      const existingIds = new Set(cached.map((r) => r.id));
       return {
-        restaurants: [...cached, ...bundledGroceryStores(language)],
+        restaurants: [...cached, ...bundledGroceryStores(language, existingIds)],
         source: "offline_cache",
       };
     }
@@ -668,8 +701,9 @@ export async function getCuratedRestaurants(
   }
   const restaurants = parseRestaurantCatalog(response);
   await writeCachedFood(cacheKey, { restaurants });
+  const existingIds = new Set(restaurants.map((r) => r.id));
   return {
-    restaurants: [...restaurants, ...bundledGroceryStores(language)],
+    restaurants: [...restaurants, ...bundledGroceryStores(language, existingIds)],
     source: "network",
   };
 }
@@ -785,7 +819,19 @@ export async function getRestaurantMenu(
   } catch (cause) {
     if (signal?.aborted) throw cause;
     const cached = await readCachedFood(cacheKey, parseRestaurantMenu);
-    if (cached) return { items: cached, source: "offline_cache" };
+    if (cached && cached.length > 0) {
+      return { items: cached, source: "offline_cache" };
+    }
+    const bundledMeta = getBundledStoreMeta(restaurantId);
+    if (bundledMeta) {
+      return {
+        items: getFallbackMenuForStore(restaurantId, {
+          category: bundledMeta.category,
+          retailCategory: bundledMeta.retailCategory,
+        }),
+        source: "bundled_catalog",
+      };
+    }
     throw cause;
   }
   const items = parseRestaurantMenu(response);

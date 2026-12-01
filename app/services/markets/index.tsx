@@ -1,242 +1,384 @@
-import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import {
+  AppText as Text,
+  Chip,
+  EmptyState,
+  ErrorState,
+  SearchBar,
+  SecondaryButton,
+  SectionHeader,
+} from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
+import {
+  CommerceOfflineBanner,
+  StoreListSkeleton,
+} from "@/components/commerce/Skeletons";
+import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
+import { getCategoryIcon } from "@/constants/categoryIcons";
+import { sortStoresByArea } from "@/constants/yerevanCatalog";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+import {
+  getCuratedRestaurants,
+  type FoodRestaurant,
+} from "@/services/foodOrders";
+import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
-import { selectionHaptic } from "@/services/haptics";
-import { getCuratedRestaurants, type FoodRestaurant } from "@/services/foodOrders";
 import { selectDestination } from "@/store/vonixSlices";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Image,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
-import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+
+const MARKET_CATEGORIES = [
+  { id: "dairy", label: "Dairy", section: "Dairy" },
+  { id: "vegetables", label: "Vegetables", section: "Vegetables" },
+  { id: "meat", label: "Meat", section: "Meat" },
+  { id: "seafood", label: "Seafood", section: "Seafood" },
+  { id: "bakery", label: "Bakery", section: "Bakery" },
+  { id: "beverages", label: "Beverages", section: "Beverages" },
+  { id: "snacks", label: "Snacks", section: "Snacks" },
+  { id: "sweets", label: "Sweets", section: "Sweets" },
+  { id: "household", label: "Household", section: "Household" },
+  { id: "baby", label: "Baby", section: "Baby" },
+] as const;
 
 export default function MarketsScreen() {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
-  const styles = createStyles(tokens);
   const router = useRouter();
-  const { origin: liveOrigin, label: liveOriginLabel, isResolved: liveOriginResolved } = useLiveOrigin();
+  const {
+    origin: liveOrigin,
+    label: liveOriginLabel,
+    isResolved: liveOriginResolved,
+  } = useLiveOrigin();
   const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
+
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [markets, setMarkets] = useState<FoodRestaurant[]>([]);
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
+  const [filterMode, setFilterMode] = useState<"all" | "free_delivery" | "open">("all");
+
+  const loadMarkets = useCallback(
+    async (isRefresh = false) => {
+      try {
+        if (!isRefresh) setLoading(true);
+        setError(null);
+        const catalog = await getCuratedRestaurants(
+          language,
+          undefined,
+          deliveryPlace?.location,
+        );
+        const filtered = catalog.restaurants.filter(
+          (r) =>
+            r.category === "grocery" &&
+            (!r.retailCategory || r.retailCategory === "grocery"),
+        );
+        setMarkets(
+          sortStoresByArea(
+            filtered,
+            deliveryPlace?.location,
+            deliveryPlace?.description || liveOriginLabel,
+          ),
+        );
+      } catch (cause) {
+        setError(
+          cause instanceof Error ? cause.message : "Could not load markets.",
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [language],
+  );
 
   useEffect(() => {
-    void (async () => {
-      try {
-        setLoading(true);
-        const catalog = await getCuratedRestaurants(language);
-        const filtered = catalog.restaurants.filter((r) => r.category === "grocery");
-        setMarkets(filtered);
-        setLoading(false);
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Failed to load markets");
-        setLoading(false);
-      }
-    })();
-  }, [language]);
+    void loadMarkets();
+  }, [loadMarkets]);
 
   const visibleMarkets = useMemo(() => {
-    if (searchQuery.trim().length < 2) return markets;
-    const q = searchQuery.toLowerCase();
-    return markets.filter((m) => m.name.toLowerCase().includes(q));
-  }, [markets, searchQuery]);
+    let list = markets;
+    if (filterMode === "free_delivery") {
+      list = list.filter((m) => m.deliveryFeeAmd === 0);
+    } else if (filterMode === "open") {
+      list = list.filter((m) => m.isOpen !== false);
+    }
+    if (searchQuery.trim().length < 2) return list;
+    const q = searchQuery.trim().toLowerCase();
+    return list.filter(
+      (m) =>
+        m.name.toLowerCase().includes(q) ||
+        (m.cuisineTags ?? []).some((tag) => tag.toLowerCase().includes(q)),
+    );
+  }, [markets, searchQuery, filterMode]);
 
-  const openMarket = useCallback((market: FoodRestaurant) => {
-    selectionHaptic();
-    router.push(`/store/${market.id}`);
-  }, [router]);
+  const openMarket = useCallback(
+    (market: FoodRestaurant, section?: string) => {
+      router.push(
+        section
+          ? (`/store/${market.id}?section=${encodeURIComponent(section)}` as never)
+          : (`/store/${market.id}` as never),
+      );
+    },
+    [router],
+  );
+
+  const toggleFavorite = useCallback((storeId: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(storeId)) next.delete(storeId);
+      else next.add(storeId);
+      return next;
+    });
+  }, []);
+
+  const addressLabel =
+    deliveryPlace?.description?.trim() ||
+    liveOriginLabel ||
+    "Armenia";
 
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+    >
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader title={t("retail.title")} buttonMode="back" />
-      <View style={styles.content}>
-        <View style={styles.locationRow}>
-          <Ionicons name={liveOriginResolved || deliveryPlace?.description?.trim() ? "location" : "location-outline"} size={16} color={tokens.colors.blue} />
-          <Text numberOfLines={1} style={styles.locationText}>{deliveryPlace?.description?.trim() || liveOriginLabel}</Text>
-        </View>
+      <ScreenHeader title={t("food.marketsTitle")} buttonMode="back" />
+
+      <ScrollView
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void loadMarkets(true);
+            }}
+            tintColor={tokens.colors.primary}
+          />
+        }
+        contentContainerStyle={styles.scrollContent}
+      >
+        <CommerceOfflineBanner />
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={addressLabel}
+          onPress={() => {
+            selectionHaptic();
+            router.push("/location-picker");
+          }}
+          style={[
+            styles.addressPill,
+            { backgroundColor: tokens.colors.surfaceMuted },
+          ]}
+        >
+          <Ionicons
+            name={
+              liveOriginResolved || deliveryPlace?.description?.trim()
+                ? "location"
+                : "location-outline"
+            }
+            size={16}
+            color={tokens.colors.primary}
+          />
+          <Text
+            variant="label"
+            weight="medium"
+            numberOfLines={1}
+            style={{ color: tokens.colors.text, flex: 1 }}
+          >
+            {addressLabel}
+          </Text>
+          <Ionicons
+            name="chevron-down"
+            size={15}
+            color={tokens.colors.textMuted}
+          />
+        </TouchableOpacity>
+
         <SearchBar
-          accessibilityLabel="Search groceries"
+          accessibilityLabel={t("food.searchMarkets")}
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder="Search groceries"
+          placeholder={t("food.searchMarkets")}
           onClear={() => setSearchQuery("")}
-          style={styles.searchBar}
+          style={{ marginTop: 12 }}
         />
-        {/* Voucher & Plus cards */}
-        <View style={styles.voucherRow}>
-          <View style={[styles.voucherCard, { backgroundColor: "#F59E0B" }]}>
-            <Text style={styles.voucherAmount}>2 000 ֏ off</Text>
-            <Text style={styles.voucherCode}>SHOP20</Text>
+
+        {/* 2-column CategoryTiles (radius 16, 56px 3D art on top, label below) */}
+        {!searchQuery.trim() ? (
+          <View style={styles.categoryGrid}>
+            {MARKET_CATEGORIES.map((cat) => {
+              const icon = getCategoryIcon(cat.id);
+              return (
+                <TapScale
+                  key={cat.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={cat.label}
+                  onPress={() => {
+                    selectionHaptic();
+                    const realSupermarket =
+                      markets.find((m) =>
+                        /yerevan city|sas|shirak|vanadzor|syunik|supermarket|market/i.test(
+                          m.name,
+                        ),
+                      ) ?? markets[0];
+                    if (realSupermarket) {
+                      openMarket(realSupermarket, cat.section);
+                    }
+                  }}
+                  style={[
+                    styles.categoryTile,
+                    {
+                      backgroundColor: tokens.colors.surfaceMuted,
+                      borderColor: tokens.colors.border,
+                    },
+                  ]}
+                >
+                  {icon ? (
+                    <Image
+                      source={icon}
+                      resizeMode="contain"
+                      style={styles.categoryArt}
+                    />
+                  ) : null}
+                  <Text
+                    variant="label"
+                    weight="semibold"
+                    numberOfLines={1}
+                    style={{ color: tokens.colors.text, marginTop: 8 }}
+                  >
+                    {cat.label}
+                  </Text>
+                </TapScale>
+              );
+            })}
           </View>
-          <View style={[styles.voucherCard, { backgroundColor: "#8B5CF6" }]}>
-            <Text style={styles.voucherTitle}>Free delivery</Text>
-            <Text style={styles.voucherSubtitle}>with Plus</Text>
-          </View>
-        </View>
-        {/* 3D retail category icons */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
-          <TouchableOpacity accessibilityLabel="All" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
-            <View style={styles.categoryIconWrap}>
-              <Ionicons name="grid-outline" size={22} color={tokens.colors.textMuted} />
-            </View>
-            <Text style={styles.categoryLabel}>All</Text>
-          </TouchableOpacity>
-          <TouchableOpacity accessibilityLabel="Supermarkets" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
-            <View style={styles.categoryIconWrap}>
-              <Image source={require("@/assets/categories/food/hub_groceries.png")} resizeMode="contain" style={styles.categoryIcon} />
-            </View>
-            <Text style={styles.categoryLabel}>Supermarkets</Text>
-          </TouchableOpacity>
-          <TouchableOpacity accessibilityLabel="Pharmacies" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
-            <View style={styles.categoryIconWrap}>
-              <Image source={require("@/assets/categories/food/pharmacy.png")} resizeMode="contain" style={styles.categoryIcon} />
-            </View>
-            <Text style={styles.categoryLabel}>Pharmacies</Text>
-          </TouchableOpacity>
-          <TouchableOpacity accessibilityLabel="Flowers" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
-            <View style={styles.categoryIconWrap}>
-              <Image source={require("@/assets/categories/food/sub_roses.png")} resizeMode="contain" style={styles.categoryIcon} />
-            </View>
-            <Text style={styles.categoryLabel}>Flowers</Text>
-          </TouchableOpacity>
-          <TouchableOpacity accessibilityLabel="Bakery" onPress={() => {}} style={styles.categoryItem} activeOpacity={0.8}>
-            <View style={styles.categoryIconWrap}>
-              <Image source={require("@/assets/categories/food/sub_bakery.png")} resizeMode="contain" style={styles.categoryIcon} />
-            </View>
-            <Text style={styles.categoryLabel}>Bakery</Text>
-          </TouchableOpacity>
-        </ScrollView>
-        {/* Top items shelf */}
-        <View style={styles.topItemsSection}>
-          <Text style={styles.topItemsTitle}>Top items for 100 ֏</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.topItemsRow}>
-            {markets.slice(0, 4).map((market) => (
-              <TouchableOpacity key={market.id} onPress={() => openMarket(market)} style={styles.topItemCard} activeOpacity={0.8}>
-                <View style={styles.topItemImageWrap}>
-                  {market.photoAsset ? (
-                    <Image source={market.photoAsset} resizeMode="contain" style={styles.topItemImage} />
-                  ) : (
-                    <Ionicons name="basket-outline" size={32} color={tokens.colors.textMuted} />
-                  )}
-                </View>
-                <Text numberOfLines={1} style={styles.topItemName}>{market.name}</Text>
-              </TouchableOpacity>
-            ))}
+        ) : null}
+
+        <View style={styles.storesSection}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8, paddingBottom: 12 }}
+          >
+            <Chip
+              label={t("retail.all")}
+              selected={filterMode === "all"}
+              onPress={() => setFilterMode("all")}
+            />
+            <Chip
+              label={t("food.freeDelivery")}
+              selected={filterMode === "free_delivery"}
+              onPress={() =>
+                setFilterMode(filterMode === "free_delivery" ? "all" : "free_delivery")
+              }
+            />
+            <Chip
+              label="Open now"
+              selected={filterMode === "open"}
+              onPress={() =>
+                setFilterMode(filterMode === "open" ? "all" : "open")
+              }
+            />
           </ScrollView>
-        </View>
-        <Text style={styles.popularTitle}>Magasins populaires</Text>
-        <ScrollView
-          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-          contentContainerStyle={styles.marketGrid}
-          keyboardShouldPersistTaps="handled"
-        >
+          <SectionHeader title={t("food.storesNearYou")} />
           {loading ? (
-            <View style={styles.centerState}>
-              <ActivityIndicator color={tokens.colors.blue} />
-            </View>
+            <StoreListSkeleton count={2} />
           ) : error ? (
-            <View style={styles.centerState}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
+            <ErrorState
+              title="Could not load markets"
+              description={error}
+              retryLabel={t("connectivity.retry")}
+              onRetry={() => void loadMarkets()}
+            />
           ) : visibleMarkets.length === 0 ? (
-            <View style={styles.centerState}>
-              <Text style={styles.muted}>{t("retail.noPartners")}</Text>
-            </View>
+            <EmptyState
+              icon="basket-outline"
+              title="No markets found"
+              description="Try a different search term."
+              action={
+                <SecondaryButton
+                  label="Clear search"
+                  onPress={() => setSearchQuery("")}
+                />
+              }
+            />
           ) : (
-            visibleMarkets.map((market: FoodRestaurant) => (
-              <TouchableOpacity key={market.id} accessibilityRole="button" onPress={() => openMarket(market)} style={styles.marketCard} activeOpacity={0.8}>
-                <View style={styles.marketImageWrap}>
-                  {market.photoUrl ? (
-                    <Image source={{ uri: market.photoUrl }} resizeMode="cover" style={styles.marketImage} />
-                  ) : (
-                    <View style={styles.marketImageFallback}>
-                      <Ionicons name="basket-outline" size={28} color={tokens.colors.textMuted} />
-                    </View>
-                  )}
-                  <View style={styles.ratingPill}>
-                    <Ionicons name="star" size={12} color="#FFD700" />
-                    <Text style={styles.ratingText}>{market.rating.toFixed(1)} ★</Text>
-                  </View>
-                  <View style={styles.deliveryPill}>
-                    <Text style={styles.deliveryText}>{market.deliveryMinutes} min</Text>
-                  </View>
-                  {market.promoBadge && (
-                    <View style={styles.promoBadge}>
-                      <Text style={styles.promoBadgeText}>{market.promoBadge}</Text>
-                    </View>
-                  )}
-                </View>
-                <View style={styles.marketCopy}>
-                  <Text numberOfLines={1} style={styles.marketName}>{market.name}</Text>
-                  <View style={styles.marketMetaRow}>
-                    <Text numberOfLines={1} style={styles.marketMeta}>{market.town}</Text>
-                    <Text numberOfLines={1} style={styles.marketMeta}>{`${market.rating.toFixed(1)} ★`}</Text>
-                    <Text numberOfLines={1} style={styles.marketMeta}>{`${market.deliveryMinutes} min`}</Text>
-                  </View>
-                </View>
-                <View style={styles.favoriteWrap}>
-                  <Ionicons name="heart-outline" size={20} color={tokens.colors.textMuted} />
-                </View>
-              </TouchableOpacity>
+            visibleMarkets.map((market) => (
+              <StoreCard
+                key={market.id}
+                store={market}
+                isFavorite={favorites.has(market.id)}
+                onToggleFavorite={toggleFavorite}
+                onPress={(store) => openMarket(store)}
+              />
             ))
           )}
-        </ScrollView>
-      </View>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: tokens.colors.background },
-  content: { flex: 1, paddingHorizontal: tokens.spacing.md },
-  locationRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, marginBottom: tokens.spacing.sm },
-  locationText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  searchBar: { marginBottom: tokens.spacing.sm },
-  voucherRow: { flexDirection: "row", gap: tokens.spacing.sm, marginBottom: tokens.spacing.sm },
-  voucherCard: { flex: 1, height: 80, borderRadius: tokens.radii.card, padding: tokens.spacing.sm, justifyContent: "center" },
-  voucherAmount: { color: "#FFFFFF", fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
-  voucherCode: { color: "#FFFFFF", fontSize: tokens.typography.body.fontSize, fontWeight: "600", marginTop: tokens.spacing.xxs },
-  voucherTitle: { color: "#FFFFFF", fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  voucherSubtitle: { color: "#FFFFFF", fontSize: tokens.typography.captionSmall.fontSize, marginTop: tokens.spacing.xxs },
-  categoryRow: { paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.sm, gap: tokens.spacing.md },
-  categoryItem: { alignItems: "center", gap: tokens.spacing.xxs },
-  categoryIconWrap: { width: 52, height: 52, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
-  categoryIcon: { width: 32, height: 32 },
-  categoryLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  topItemsSection: { marginTop: tokens.spacing.sm },
-  topItemsTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700", marginBottom: tokens.spacing.sm },
-  topItemsRow: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  topItemCard: { width: 100, alignItems: "center", gap: tokens.spacing.xxs },
-  topItemImageWrap: { width: 80, height: 80, borderRadius: tokens.radii.card, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
-  topItemImage: { width: 48, height: 48 },
-  topItemName: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500", textAlign: "center" },
-  popularTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700", marginTop: tokens.spacing.md, marginBottom: tokens.spacing.sm },
-  marketGrid: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  marketCard: { backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border, borderRadius: tokens.radii.card, overflow: "hidden", shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 },
-  marketImageWrap: { width: "100%", height: 150, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
-  marketImage: { width: "100%", height: 150, resizeMode: "cover" },
-  marketImageFallback: { width: "100%", height: 150, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
-  ratingPill: { position: "absolute", top: 10, left: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,0,0,0.7)" },
-  ratingText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  deliveryPill: { position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,102,255,0.9)" },
-  deliveryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  promoBadge: { position: "absolute", bottom: 10, right: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: tokens.radii.pill, backgroundColor: "#10B981" },
-  promoBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  marketCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
-  marketName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
-  marketMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },
-  marketMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
-  favoriteWrap: { padding: tokens.spacing.xxs },
-  centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  errorText: { color: tokens.colors.danger, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
-  muted: { color: tokens.colors.muted, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+  },
+  addressPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 9999,
+    maxWidth: "100%",
+  },
+  categoryGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginTop: 16,
+  },
+  categoryTile: {
+    width: "48.4%",
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  categoryArt: {
+    width: 56,
+    height: 56,
+  },
+  storesSection: {
+    marginTop: 20,
+  },
 });

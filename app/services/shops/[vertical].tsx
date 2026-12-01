@@ -1,160 +1,468 @@
-import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import {
+  AppText as Text,
+  Chip,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  SearchBar,
+  SectionHeader,
+  StickyCartBar,
+} from "@/components/ui";
+import {
+  ItemBottomSheet,
+  type ItemSheetSelection,
+} from "@/components/commerce/ItemBottomSheet";
+import { EditorialProductCard } from "@/components/commerce/ProductCards";
+import {
+  CommerceOfflineBanner,
+  ProductGridSkeleton,
+} from "@/components/commerce/Skeletons";
+import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
-import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
-import { selectionHaptic } from "@/services/haptics";
-import { getCuratedRestaurants, type FoodRestaurant } from "@/services/foodOrders";
+import { getShopVertical } from "@/constants/shopCatalog";
+import { sortStoresByArea } from "@/constants/yerevanCatalog";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import { selectDestination } from "@/store/vonixSlices";
 import { useSelector } from "react-redux";
-import { useLiveOrigin } from "@/hooks/useLiveOrigin";
-import { SHOP_VERTICALS, getShopVertical } from "@/constants/shopCatalog";
+import {
+  draftBasketFromCart,
+  loadDraftBaskets,
+  saveDraftBasket,
+  type DraftBasket,
+} from "@/services/draftBaskets";
+import {
+  getCuratedRestaurants,
+  getRestaurantMenu,
+  type FoodMenuItem,
+  type FoodRestaurant,
+} from "@/services/foodOrders";
+import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+const BEAUTY_CHIPS = ["Skincare", "Haircare", "Makeup", "Fragrance"] as const;
 
 export default function ShopsVerticalScreen() {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
-  const styles = createStyles(tokens);
   const router = useRouter();
-  const { vertical } = useLocalSearchParams<{ vertical?: string }>();
-  const { origin: liveOrigin, label: liveOriginLabel, isResolved: liveOriginResolved } = useLiveOrigin();
+  const { origin: liveOrigin, label: liveOriginLabel } = useLiveOrigin();
   const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
+  const { vertical } = useLocalSearchParams<{ vertical?: string }>();
+
+  const verticalDef = vertical ? getShopVertical(vertical) : undefined;
+  const isBeauty = verticalDef?.id === "beauty";
+
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shops, setShops] = useState<FoodRestaurant[]>([]);
+  const [products, setProducts] = useState<FoodMenuItem[]>([]);
+  const [selectedSection, setSelectedSection] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
 
-  const verticalParam = vertical ? getShopVertical(vertical) : null;
-  const verticalDef = verticalParam;
+  const [activeBasket, setActiveBasket] = useState<DraftBasket | null>(null);
+  const [sheetItem, setSheetItem] = useState<FoodMenuItem | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<ItemSheetSelection | null>(
+    null,
+  );
+
+  const primaryShop = shops[0] ?? null;
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadDraftBaskets().then((all) => setActiveBasket(all[0] ?? null));
+    }, []),
+  );
+
+  const loadVertical = useCallback(
+    async (isRefresh = false) => {
+      try {
+        if (!isRefresh) setLoading(true);
+        setError(null);
+        const catalog = await getCuratedRestaurants(
+          language,
+          undefined,
+          deliveryPlace?.location,
+        );
+        const filtered = sortStoresByArea(
+          catalog.restaurants.filter((r) => r.retailCategory === verticalDef?.id),
+          deliveryPlace?.location,
+          deliveryPlace?.description || liveOriginLabel,
+        );
+        setShops(filtered);
+        if (filtered[0]) {
+          const menuRes = await getRestaurantMenu(filtered[0].id, language);
+          setProducts(menuRes.items);
+        } else {
+          setProducts([]);
+        }
+      } catch (cause) {
+        setError(
+          cause instanceof Error ? cause.message : "Could not load shops.",
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [language, verticalDef],
+  );
 
   useEffect(() => {
-    void (async () => {
-      try {
-        setLoading(true);
-        const catalog = await getCuratedRestaurants(language);
-        const filtered = catalog.restaurants.filter((r) => r.retailCategory === verticalParam?.id);
-        setShops(filtered);
-        setLoading(false);
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Failed to load shops");
-        setLoading(false);
+    void loadVertical();
+  }, [loadVertical]);
+
+  // Beauty hub filter chips rendered ONLY when matching sections exist
+  const availableFilterChips = useMemo(() => {
+    if (isBeauty) {
+      const present = new Set(
+        products.map((p) => (p.sectionName ?? "").toLowerCase()),
+      );
+      return BEAUTY_CHIPS.filter((chip) => present.has(chip.toLowerCase()));
+    }
+    const sections = Array.from(
+      new Set(
+        products
+          .map((p) => p.sectionName)
+          .filter((s): s is string => Boolean(s)),
+      ),
+    );
+    return sections;
+  }, [isBeauty, products]);
+
+  const visibleProducts = useMemo(() => {
+    let list = products;
+    if (selectedSection) {
+      list = list.filter(
+        (p) =>
+          (p.sectionName ?? "").toLowerCase() === selectedSection.toLowerCase(),
+      );
+    }
+    if (searchQuery.trim().length >= 2) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          (p.brand ?? "").toLowerCase().includes(q),
+      );
+    }
+    return list;
+  }, [products, selectedSection, searchQuery]);
+
+  const basketForPrimary =
+    primaryShop && activeBasket?.merchantId === primaryShop.id
+      ? activeBasket
+      : null;
+
+  const quantityForItem = useCallback(
+    (itemId: string) => {
+      if (!basketForPrimary) return 0;
+      return basketForPrimary.items
+        .filter((l) => l.menuItemId === itemId)
+        .reduce((sum, l) => sum + l.quantity, 0);
+    },
+    [basketForPrimary],
+  );
+
+  const commitSelection = useCallback(
+    async (selection: ItemSheetSelection, forceNewStore = false) => {
+      if (!primaryShop) return;
+      const all = await loadDraftBaskets();
+      const currentOther = all.find(
+        (b) => b.merchantId !== primaryShop.id && b.itemCount > 0,
+      );
+      if (currentOther && !forceNewStore) {
+        setPendingSwitch(selection);
+        return;
       }
-    })();
-  }, [language, verticalParam]);
 
-  const visibleShops = useMemo(() => {
-    if (searchQuery.trim().length < 2) return shops;
-    const q = searchQuery.toLowerCase();
-    return shops.filter((s) => s.name.toLowerCase().includes(q));
-  }, [shops, searchQuery]);
+      const existing =
+        forceNewStore || !basketForPrimary ? [] : [...basketForPrimary.items];
+      const addonKey = selection.addons.map((a) => a.id).sort().join(",");
+      const key = `${selection.item.id}-${addonKey}`;
+      const idx = existing.findIndex((l) => l.key === key);
+      if (idx >= 0) {
+        existing[idx] = {
+          ...existing[idx],
+          quantity: existing[idx].quantity + selection.quantity,
+        };
+      } else {
+        existing.push({
+          key,
+          menuItemId: selection.item.id,
+          quantity: selection.quantity,
+          selectedAddons: selection.selectedAddons,
+          item: selection.item,
+          addons: selection.addons,
+        });
+      }
 
-  const openShop = useCallback((shop: FoodRestaurant) => {
-    selectionHaptic();
-    router.push(`/store/${shop.id}`);
-  }, [router]);
+      const nextDraft = draftBasketFromCart({
+        merchantId: primaryShop.id,
+        merchantName: primaryShop.name,
+        merchantImageUrl: primaryShop.photoUrl ?? null,
+        storeCategory: primaryShop.category,
+        retailCategory: primaryShop.retailCategory ?? verticalDef?.id ?? null,
+        items: existing,
+        deliveryMinutes: primaryShop.deliveryMinutes || 35,
+      });
+      if (nextDraft) {
+        await saveDraftBasket(nextDraft);
+        setActiveBasket(nextDraft);
+      }
+    },
+    [primaryShop, basketForPrimary, verticalDef],
+  );
 
-  const title = verticalDef?.label ?? t("retail.title");
+  const updateQuickQty = useCallback(
+    async (item: FoodMenuItem, delta: number) => {
+      if (!primaryShop || !basketForPrimary) return;
+      const nextItems = basketForPrimary.items
+        .map((l) =>
+          l.menuItemId === item.id ? { ...l, quantity: l.quantity + delta } : l,
+        )
+        .filter((l) => l.quantity > 0);
+      const nextDraft = draftBasketFromCart({
+        merchantId: primaryShop.id,
+        merchantName: primaryShop.name,
+        merchantImageUrl: primaryShop.photoUrl ?? null,
+        storeCategory: primaryShop.category,
+        retailCategory: primaryShop.retailCategory ?? verticalDef?.id ?? null,
+        items: nextItems,
+        deliveryMinutes: primaryShop.deliveryMinutes || 35,
+      });
+      if (nextDraft) {
+        await saveDraftBasket(nextDraft);
+        setActiveBasket(nextDraft);
+      } else {
+        setActiveBasket(null);
+      }
+    },
+    [primaryShop, basketForPrimary, verticalDef],
+  );
+
+  const productRows = useMemo(() => {
+    const pairs: FoodMenuItem[][] = [];
+    for (let i = 0; i < visibleProducts.length; i += 2) {
+      pairs.push(visibleProducts.slice(i, i + 2));
+    }
+    return pairs;
+  }, [visibleProducts]);
+
+  const title = verticalDef?.label ?? t("food.shopsTitle");
 
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+    >
       <StatusBar style={darkMode ? "light" : "dark"} />
       <ScreenHeader title={title} buttonMode="back" />
-      <View style={styles.content}>
-        <View style={styles.locationRow}>
-          <Ionicons name={liveOriginResolved || deliveryPlace?.description?.trim() ? "location" : "location-outline"} size={16} color={tokens.colors.blue} />
-          <Text numberOfLines={1} style={styles.locationText}>{deliveryPlace?.description?.trim() || liveOriginLabel}</Text>
-        </View>
+
+      <ScrollView
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void loadVertical(true);
+            }}
+            tintColor={tokens.colors.primary}
+          />
+        }
+        contentContainerStyle={[
+          styles.scrollContent,
+          activeBasket && activeBasket.itemCount > 0
+            ? { paddingBottom: 96 }
+            : undefined,
+        ]}
+      >
+        <CommerceOfflineBanner />
+
         <SearchBar
-          accessibilityLabel={`Search ${verticalDef?.label ?? "shops"}`}
+          accessibilityLabel={`Search ${title}`}
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder={`Search ${verticalDef?.label ?? "shops"}`}
+          placeholder={`Search ${title}`}
           onClear={() => setSearchQuery("")}
-          style={styles.searchBar}
         />
-        <ScrollView
-          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-          contentContainerStyle={styles.shopGrid}
-          keyboardShouldPersistTaps="handled"
-        >
-          {loading ? (
-            <View style={styles.centerState}>
-              <ActivityIndicator color={tokens.colors.blue} />
-            </View>
-          ) : error ? (
-            <View style={styles.centerState}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : visibleShops.length === 0 ? (
-            <View style={styles.centerState}>
-              <Text style={styles.muted}>{t("retail.noPartners")}</Text>
-            </View>
-          ) : (
-            visibleShops.map((shop: FoodRestaurant) => (
-              <TouchableOpacity key={shop.id} accessibilityRole="button" onPress={() => openShop(shop)} style={styles.shopCard} activeOpacity={0.8}>
-                <View style={styles.shopImageWrap}>
-                  {shop.photoUrl ? (
-                    <Image source={{ uri: shop.photoUrl }} resizeMode="cover" style={styles.shopImage} />
-                  ) : (
-                    <View style={styles.shopImageFallback}>
-                      <Ionicons name="bag-handle-outline" size={28} color={tokens.colors.textMuted} />
+
+        {availableFilterChips.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+          >
+            {availableFilterChips.map((sec) => {
+              const active = selectedSection === sec;
+              return (
+                <Chip
+                  key={sec}
+                  label={sec}
+                  selected={active}
+                  onPress={() => setSelectedSection(active ? null : sec)}
+                />
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
+        {loading ? (
+          <View style={{ marginTop: 16 }}>
+            <ProductGridSkeleton count={4} />
+          </View>
+        ) : error ? (
+          <View style={{ marginTop: 24 }}>
+            <ErrorState
+              title="Could not load catalog"
+              description={error}
+              retryLabel={t("connectivity.retry")}
+              onRetry={() => void loadVertical()}
+            />
+          </View>
+        ) : shops.length === 0 ? (
+          <View style={{ marginTop: 24 }}>
+            <EmptyState
+              icon="storefront-outline"
+              title={`No ${title} stores yet`}
+              description="Check back soon as new Yerevan partners join Vonix."
+            />
+          </View>
+        ) : (
+          <>
+            {visibleProducts.length > 0 ? (
+              <View style={{ marginTop: 16 }}>
+                <SectionHeader title={primaryShop?.name ?? title} />
+                <View style={{ gap: 12 }}>
+                  {productRows.map((pair, idx) => (
+                    <View key={idx} style={styles.gridRow}>
+                      {pair.map((item) => (
+                        <EditorialProductCard
+                          key={item.id}
+                          item={item}
+                          quantity={quantityForItem(item.id)}
+                          storeOpen={primaryShop?.isOpen !== false}
+                          onPress={(it) => setSheetItem(it)}
+                          onQuickAdd={(it) => {
+                            if (it.optionGroups.some((g) => g.required)) {
+                              setSheetItem(it);
+                              return;
+                            }
+                            void commitSelection({
+                              item: it,
+                              quantity: 1,
+                              selectedAddons: [],
+                              addons: [],
+                              note: "",
+                            });
+                          }}
+                          onIncrement={(it) => void updateQuickQty(it, 1)}
+                          onDecrement={(it) => void updateQuickQty(it, -1)}
+                        />
+                      ))}
+                      {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
                     </View>
-                  )}
-                  <View style={styles.ratingPill}>
-                    <Ionicons name="star" size={12} color="#FFD700" />
-                    <Text style={styles.ratingText}>{shop.rating.toFixed(1)} ★</Text>
-                  </View>
-                  <View style={styles.deliveryPill}>
-                    <Text style={styles.deliveryText}>{shop.deliveryMinutes} min</Text>
-                  </View>
+                  ))}
                 </View>
-                <View style={styles.shopCopy}>
-                  <Text numberOfLines={1} style={styles.shopName}>{shop.name}</Text>
-                  <View style={styles.shopMetaRow}>
-                    <Text numberOfLines={1} style={styles.shopMeta}>{shop.town}</Text>
-                    <Text numberOfLines={1} style={styles.shopMeta}>{`${shop.rating.toFixed(1)} ★`}</Text>
-                    <Text numberOfLines={1} style={styles.shopMeta}>{`${shop.deliveryMinutes} min`}</Text>
-                  </View>
-                </View>
-                <View style={styles.favoriteWrap}>
-                  <Ionicons name="heart-outline" size={20} color={tokens.colors.textMuted} />
-                </View>
-              </TouchableOpacity>
-            ))
-          )}
-        </ScrollView>
-      </View>
+              </View>
+            ) : null}
+
+            <View style={{ marginTop: 24 }}>
+              <SectionHeader title={t("food.storesNearYou")} />
+              {shops.map((shop) => (
+                <StoreCard
+                  key={shop.id}
+                  store={shop}
+                  isFavorite={favorites.has(shop.id)}
+                  onToggleFavorite={(id) =>
+                    setFavorites((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(id)) next.delete(id);
+                      else next.add(id);
+                      return next;
+                    })
+                  }
+                  onPress={(s) => router.push(`/store/${s.id}`)}
+                />
+              ))}
+            </View>
+          </>
+        )}
+      </ScrollView>
+
+      {activeBasket && activeBasket.itemCount > 0 ? (
+        <StickyCartBar
+          itemCount={activeBasket.itemCount}
+          totalAmount={activeBasket.totalAmd}
+          actionLabel="View cart"
+          onPress={() => router.push("/cart")}
+        />
+      ) : null}
+
+      <ItemBottomSheet
+        visible={Boolean(sheetItem)}
+        item={sheetItem}
+        storeOpen={primaryShop?.isOpen !== false}
+        onClose={() => setSheetItem(null)}
+        onAddToOrder={(sel) => {
+          setSheetItem(null);
+          void commitSelection(sel);
+        }}
+      />
+
+      <Dialog
+        visible={Boolean(pendingSwitch)}
+        title={t("food.startNewOrderTitle")}
+        description={t("food.startNewOrderBody")}
+        onClose={() => setPendingSwitch(null)}
+        secondaryAction={{
+          label: t("nav.close"),
+          onPress: () => setPendingSwitch(null),
+        }}
+        primaryAction={{
+          label: t("food.startNewOrderConfirm"),
+          onPress: () => {
+            const sel = pendingSwitch;
+            setPendingSwitch(null);
+            if (sel) void commitSelection(sel, true);
+          },
+        }}
+      />
     </SafeAreaView>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: tokens.colors.background },
-  content: { flex: 1, paddingHorizontal: tokens.spacing.md },
-  locationRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, marginBottom: tokens.spacing.sm },
-  locationText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  searchBar: { marginBottom: tokens.spacing.sm },
-  shopGrid: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  shopCard: { backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border, borderRadius: tokens.radii.card, overflow: "hidden", shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 },
-  shopImageWrap: { width: "100%", height: 150, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
-  shopImage: { width: "100%", height: 150, resizeMode: "cover" },
-  shopImageFallback: { width: "100%", height: 150, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
-  ratingPill: { position: "absolute", top: 10, left: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,0,0,0.7)" },
-  ratingText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  deliveryPill: { position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,102,255,0.9)" },
-  deliveryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  shopCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
-  shopName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
-  shopMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },
-  shopMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
-  favoriteWrap: { padding: tokens.spacing.xxs },
-  centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  errorText: { color: tokens.colors.danger, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
-  muted: { color: tokens.colors.muted, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+  },
+  chipsRow: {
+    paddingVertical: 12,
+    gap: 8,
+  },
+  gridRow: {
+    flexDirection: "row",
+    gap: 12,
+  },
 });

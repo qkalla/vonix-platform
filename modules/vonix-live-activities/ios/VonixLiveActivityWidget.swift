@@ -166,7 +166,8 @@ private struct VonixLiveActivityView: View {
     VStack(alignment: .leading, spacing: 10) {
       VonixRouteProgressView(
         progress: context.state.progressRatio,
-        showsEndpoints: true
+        showsEndpoints: true,
+        markerSymbol: vehicleSymbol(context.attributes.serviceLabel)
       )
       HStack(spacing: 12) {
         metric(title: "ETA", value: etaText ?? "Updating")
@@ -373,7 +374,11 @@ private struct VonixDynamicIsland {
         }
       }
     case .inTrip:
-      VonixRouteProgressView(progress: context.state.progressRatio, showsEndpoints: false)
+      VonixRouteProgressView(
+        progress: context.state.progressRatio,
+        showsEndpoints: false,
+        markerSymbol: vehicleSymbol(context.attributes.serviceLabel)
+      )
         .frame(height: 18)
     case .completed:
       if let price = context.state.finalPrice {
@@ -406,6 +411,7 @@ private struct VonixDynamicIsland {
 private struct VonixRouteProgressView: View {
   let progress: Double
   let showsEndpoints: Bool
+  var markerSymbol: String? = nil
 
   var body: some View {
     GeometryReader { geometry in
@@ -429,6 +435,16 @@ private struct VonixRouteProgressView: View {
             .frame(width: 10, height: 10)
             .overlay(Circle().stroke(VonixLiveActivityStyle.obsidian, lineWidth: 2))
             .offset(x: 10 + usableWidth * clamped - 5)
+        }
+        if let markerSymbol {
+          Image(systemName: markerSymbol)
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 16, height: 16)
+            .background(VonixLiveActivityStyle.electricBlue)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(VonixLiveActivityStyle.obsidian, lineWidth: 1.5))
+            .offset(x: 10 + usableWidth * clamped - 8)
         }
       }
       .frame(maxHeight: .infinity)

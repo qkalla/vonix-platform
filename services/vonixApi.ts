@@ -37,6 +37,9 @@ export type BookingRequest = {
   vehicleOptionId?: string;
   deliveryDetails?: DeliveryBookingDetails;
   scheduledPickupAt?: string;
+  /** Appended cleanly inside pickupLabel / dropoffLabel within strict backend limits. */
+  pickupNote?: string;
+  dropoffNote?: string;
 };
 
 export type DeliveryBookingDetails =
@@ -432,8 +435,18 @@ export async function createBooking(
         }
       : {}),
     destination: booking.destination.location,
-    pickupLabel: bookingLabel(booking.origin.description, "pickup"),
-    dropoffLabel: bookingLabel(booking.destination.description, "drop-off"),
+    pickupLabel: bookingLabel(
+      booking.pickupNote?.trim()
+        ? `${booking.origin.description} · ${booking.pickupNote.trim()}`
+        : booking.origin.description,
+      "pickup",
+    ),
+    dropoffLabel: bookingLabel(
+      booking.dropoffNote?.trim()
+        ? `${booking.destination.description} · ${booking.dropoffNote.trim()}`
+        : booking.destination.description,
+      "drop-off",
+    ),
     quoteId: booking.quoteId,
     paymentMethod: booking.paymentMethod,
     ...(booking.vehicleOptionId
@@ -565,20 +578,48 @@ async function ensureCustomerSession(): Promise<void> {
 
 const orderStatusToRequestStatus: Record<string, RequestStatus> = {
   REQUESTED: "matching",
+  MATCHING: "matching",
+  SEARCHING: "matching",
   SEARCHING_DRIVER: "matching",
   FINDING: "matching",
   ACCEPTED: "driver_assigned",
+  ASSIGNED: "driver_assigned",
+  DRIVER_ASSIGNED: "driver_assigned",
   EN_ROUTE: "en_route",
   DRIVER_EN_ROUTE: "en_route",
+  ARRIVING: "en_route",
+  ON_THE_WAY: "en_route",
+  HEADING_TO_PICKUP: "en_route",
   ARRIVED_AT_PICKUP: "en_route",
+  ARRIVED: "en_route",
+  DRIVER_ARRIVED: "en_route",
   PREPARING: "en_route",
   READY_FOR_PICKUP: "en_route",
+  READY_FOR_DELIVERY: "en_route",
   PICKED_UP: "in_progress",
+  STARTED: "in_progress",
+  ON_TRIP: "in_progress",
+  IN_PROGRESS: "in_progress",
   IN_TRANSIT: "in_progress",
+  ON_THE_WAY_TO_DESTINATION: "in_progress",
   DELIVERED: "completed",
   COMPLETED: "completed",
+  FINISHED: "completed",
+  DONE: "completed",
   CANCELLED: "cancelled",
+  CANCELED: "cancelled",
+  FAILED: "failed",
 };
+
+export function requestStatusForOrderStatus(
+  status: string,
+): RequestStatus | null {
+  const normalized = status
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+  return orderStatusToRequestStatus[normalized] ?? null;
+}
 
 type BookingStatusResult = {
   status: RequestStatus;
@@ -620,7 +661,7 @@ export function getBookingStatus(
         };
       };
     }>(`/orders/${encodeURIComponent(requestId)}`);
-    const status = orderStatusToRequestStatus[result.order.status];
+    const status = requestStatusForOrderStatus(result.order.status);
     if (!status) {
       throw new Error("Vonix returned an unknown ride request status.");
     }

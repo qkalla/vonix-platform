@@ -4,6 +4,7 @@ import {
   type PayloadAction,
 } from "@reduxjs/toolkit";
 import type {
+  CompletedTripSummary,
   Coordinate,
   CargoVehicleClass,
   Driver,
@@ -34,6 +35,7 @@ const initialState: VonixState = {
   etaAt: null,
   routeDurationSeconds: null,
   completedRequestId: null,
+  completedTrip: null,
   requestStatus: null,
   driver: null,
   driverLocation: null,
@@ -222,6 +224,7 @@ export const vonixSlices = createSlice({
       state.etaAt = null;
       state.routeDurationSeconds = null;
       state.completedRequestId = null;
+      state.completedTrip = null;
       state.requestStatus = action.payload.status;
       state.driver = null;
       state.driverLocation = null;
@@ -323,26 +326,36 @@ export const vonixSlices = createSlice({
       if (state.bookingError === outOfOrderStatusError) {
         state.bookingError = null;
       }
-      if (
-        status === "completed" &&
-        state.requestId &&
-        state.origin &&
-        state.destination &&
-        state.quote
-      ) {
+      if (status === "completed" && state.requestId && state.origin && state.destination) {
         state.completedRequestId = state.requestId;
-        const trip: TripHistoryItem = {
+        const summary: CompletedTripSummary = {
           requestId: state.requestId,
-          status,
           service: state.service,
           origin: state.origin,
           destination: state.destination,
-          fareAmd: state.quote.fareAmd,
+          fareAmd: state.quote?.fareAmd ?? null,
+          distanceMeters: state.quote?.distanceMeters ?? null,
+          durationSeconds: state.quote?.durationSeconds ?? null,
+          driver: state.driver
+            ? { ...state.driver }
+            : null,
           completedAt: occurredAt,
         };
-        if (!state.history.some((item) => item.requestId === trip.requestId)) {
-          state.history.unshift(trip);
-          state.history.length = Math.min(state.history.length, 20);
+        state.completedTrip = summary;
+        if (state.quote) {
+          const trip: TripHistoryItem = {
+            requestId: state.requestId,
+            status,
+            service: state.service,
+            origin: state.origin,
+            destination: state.destination,
+            fareAmd: state.quote.fareAmd,
+            completedAt: occurredAt,
+          };
+          if (!state.history.some((item) => item.requestId === trip.requestId)) {
+            state.history.unshift(trip);
+            state.history.length = Math.min(state.history.length, 20);
+          }
         }
       }
       if (
@@ -427,6 +440,7 @@ export const vonixSlices = createSlice({
       state.etaAt = null;
       state.routeDurationSeconds = null;
       state.completedRequestId = null;
+      state.completedTrip = null;
       state.requestStatus = null;
       state.driver = null;
       state.driverLocation = null;
@@ -437,6 +451,7 @@ export const vonixSlices = createSlice({
     },
     dismissCompletedRideRating(state) {
       state.completedRequestId = null;
+      state.completedTrip = null;
     },
   },
 });
@@ -495,6 +510,7 @@ export const selectBooking = createSelector(
     (state: RootState) => state.vonix.requestId,
     (state: RootState) => state.vonix.terminalRequestId,
     (state: RootState) => state.vonix.completedRequestId,
+    (state: RootState) => state.vonix.completedTrip,
     (state: RootState) => state.vonix.requestStatus,
     (state: RootState) => state.vonix.etaAt,
     (state: RootState) => state.vonix.routeDurationSeconds,
@@ -509,6 +525,7 @@ export const selectBooking = createSelector(
     requestId,
     terminalRequestId,
     completedRequestId,
+    completedTrip,
     requestStatus,
     etaAt,
     routeDurationSeconds,
@@ -522,6 +539,7 @@ export const selectBooking = createSelector(
     requestId,
     terminalRequestId,
     completedRequestId,
+    completedTrip,
     requestStatus,
     etaAt,
     routeDurationSeconds,

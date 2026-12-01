@@ -1,7 +1,8 @@
-import { AppText as Text } from "@/components/ui";
+import { AppText as Text, ErrorState, Skeleton } from "@/components/ui";
+import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { OrderTrackingCard } from "@/components/OrderTrackingCard";
@@ -135,8 +136,14 @@ export default function OrderTrackingScreen() {
 
   if (loading && !order) {
     return (
-      <SafeAreaView style={styles.center} edges={["top", "bottom"]}>
-        <ActivityIndicator color={tokens.colors.blue} size="large" />
+      <SafeAreaView style={styles.skeletonScreen} edges={["top", "bottom"]}>
+        <Skeleton width="100%" height={360} radius={0} />
+        <View style={styles.skeletonSheet}>
+          <Skeleton width="50%" height={22} radius={8} />
+          <Skeleton width="80%" height={14} radius={6} />
+          <Skeleton width="100%" height={56} radius={12} />
+          <Skeleton width="100%" height={56} radius={12} />
+        </View>
       </SafeAreaView>
     );
   }
@@ -144,21 +151,13 @@ export default function OrderTrackingScreen() {
   if (!order) {
     return (
       <SafeAreaView style={styles.center} edges={["top", "bottom"]}>
-        <Ionicons
-          name="receipt-outline"
-          size={40}
-          color={tokens.colors.muted}
+        <CommerceOfflineBanner />
+        <ErrorState
+          title={t("food.orderTracking")}
+          description={error ?? "Order details are unavailable."}
+          retryLabel={t("connectivity.retry")}
+          onRetry={orderId ? () => void refresh() : close}
         />
-        <Text style={styles.errorText}>
-          {error ?? t("food.orderTracking")}
-        </Text>
-        <TouchableOpacity
-          accessibilityRole="button"
-          onPress={close}
-          style={styles.backButton}
-        >
-          <Text style={styles.backButtonText}>{t("food.closeOrders")}</Text>
-        </TouchableOpacity>
       </SafeAreaView>
     );
   }
@@ -183,6 +182,8 @@ export default function OrderTrackingScreen() {
 
 const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.colors.background },
+  skeletonScreen: { flex: 1, backgroundColor: tokens.colors.background },
+  skeletonSheet: { padding: 20, gap: 14 },
   center: {
     flex: 1,
     alignItems: "center",

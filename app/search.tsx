@@ -1,98 +1,90 @@
-import { useRouter } from "expo-router";
-import { useDispatch } from "react-redux";
-import { AppText as Text, useTokens } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import * as Location from "expo-location";
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Image, Keyboard, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { ScreenHeader } from "@/components/ScreenHeader";
+import {
+  AppText as Text,
+  Chip,
+  EmptyState,
+  ErrorState,
+  SecondaryButton,
+  SectionHeader,
+  Skeleton,
+  TextButton,
+} from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
-
+import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
+import { MonogramTile } from "@/components/commerce/StoreMedia";
+import { useTokens } from "@/components/ui/useTokens";
+import { API_BASE_URL } from "@/config";
+import { getFallbackMenuForStore } from "@/constants/yerevanCatalog";
+import { getCuratedRestaurants } from "@/services/foodOrders";
+import {
+  getRecentSearches,
+  recordSearch,
+  type HabitSearch,
+} from "@/services/habits";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
+import { formatAmd } from "@/services/orderTotals";
 import {
-  getFrequentPlaces,
-  getRecentSearches,
-  getReorderableMerchants,
-  recordSearch,
-  reorderMerchantToCart,
-  type HabitPlaceVisit,
-  type HabitSearch,
-  type ReorderableMerchant,
-} from "@/services/habits";
-import { setDestination } from "@/store/vonixSlices";
-import { API_BASE_URL } from "@/config";
-import {
-  addSearchItemToBasket,
   fetchUnifiedSearch,
   type SearchItem,
   type SearchMerchant,
-  type SearchSection,
   type UnifiedSearchResult,
 } from "@/services/search";
 import { useAppTheme } from "@/services/theme";
+import { Ionicons } from "@expo/vector-icons";
+import * as Location from "expo-location";
+import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Image,
+  Keyboard,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-type Row =
-  | { kind: "merchant"; key: string; merchant: SearchMerchant }
-  | { kind: "section"; key: string; section: SearchSection }
-  | { kind: "item"; key: string; item: SearchItem };
-
-function merchantToRows(merchants: SearchMerchant[]): Row[] {
-  return merchants.map((merchant) => ({
-    kind: "merchant",
-    key: `m-${merchant.id}`,
-    merchant,
-  }));
-}
-
-function sectionToRows(sections: SearchSection[]): Row[] {
-  return sections.map((section) => ({
-    kind: "section",
-    key: `s-${section.id}`,
-    section,
-  }));
-}
-
-function itemToRows(items: SearchItem[]): Row[] {
-  return items.map((item) => ({ kind: "item", key: `i-${item.id}`, item }));
-}
+const POPULAR_QUERIES = [
+  "Khachapuri",
+  "Shawarma",
+  "Burger",
+  "Pizza",
+  "Milk",
+  "Ibuprofen",
+  "Roses",
+] as const;
 
 export default function UnifiedSearchScreen() {
   const router = useRouter();
-  const dispatch = useDispatch();
   const { t, language } = useLanguage();
   const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<UnifiedSearchResult | null>(null);
   const [searching, setSearching] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [addedKeys, setAddedKeys] = useState<Set<string>>(new Set());
   const [recentSearches, setRecentSearches] = useState<HabitSearch[]>([]);
-  const [frequentPlaces, setFrequentPlaces] = useState<HabitPlaceVisit[]>([]);
-  const [reorderMerchants, setReorderMerchants] = useState<ReorderableMerchant[]>([]);
-  const [reorderingId, setReorderingId] = useState<string | null>(null);
   const locationRef = useRef<{ lat: number; lng: number } | null>(null);
   const inputRef = useRef<TextInput>(null);
 
   const normalized = query.trim();
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 120);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     let active = true;
-    void Promise.all([
-      getRecentSearches(8),
-      getFrequentPlaces(4),
-      getReorderableMerchants("restaurants", 4).then((food) =>
-        getReorderableMerchants("magasins", 4).then((retail) =>
-          [...food, ...retail].slice(0, 6),
-        ),
-      ),
-    ])
-      .then(([searches, places, merchants]) => {
-        if (!active) return;
-        setRecentSearches(searches);
-        setFrequentPlaces(places);
-        setReorderMerchants(merchants);
+    void getRecentSearches(8)
+      .then((searches) => {
+        if (active) setRecentSearches(searches);
       })
       .catch(() => undefined);
     return () => {
@@ -100,49 +92,23 @@ export default function UnifiedSearchScreen() {
     };
   }, []);
 
-  const openFrequentPlace = (place: HabitPlaceVisit) => {
-    selectionHaptic();
-    Keyboard.dismiss();
-    dispatch(setDestination(place.place));
-    router.push({ pathname: "/ride-selection", params: { target: "destination" } });
-  };
-
-  const reorderMerchant = async (merchant: ReorderableMerchant) => {
-    if (reorderingId) return;
-    selectionHaptic();
-    Keyboard.dismiss();
-    setReorderingId(merchant.merchantId);
-    try {
-      const ready = await reorderMerchantToCart(merchant, language);
-      if (!ready) return;
-      router.push({
-        pathname: "/services/food",
-        params: merchant.retailCategory
-          ? { store: merchant.merchantId }
-          : { merchantId: merchant.merchantId },
-      });
-    } finally {
-      setReorderingId(null);
-    }
-  };
-
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
-        const permission = await Location.requestForegroundPermissionsAsync();
-        if (!permission.granted || !active) return;
-        const position = await Location.getCurrentPositionAsync({
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (!perm.granted || !active) return;
+        const pos = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.Balanced,
         });
         if (active) {
           locationRef.current = {
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
           };
         }
       } catch {
-        // Search still works without coordinates.
+        // Location optional for search
       }
     })();
     return () => {
@@ -150,523 +116,462 @@ export default function UnifiedSearchScreen() {
     };
   }, []);
 
-  // Typing starts a new query: drop the old result set and spinner immediately.
-  const changeQuery = (next: string) => {
-    setQuery(next);
-    setResult(null);
-    setSearching(false);
-    setFailed(false);
-  };
+  const runSearch = useCallback(
+    async (q: string, signal?: AbortSignal) => {
+      setSearching(true);
+      setFailed(false);
+      try {
+        const res = await fetchUnifiedSearch(q, signal);
+        if (!signal?.aborted) {
+          setResult(res);
+          void recordSearch(q);
+        }
+      } catch {
+        if (signal?.aborted) return;
+        // Fallback to curated Yerevan catalog search when offline
+        try {
+          const catalog = await getCuratedRestaurants(language);
+          const lower = q.toLowerCase();
+          const matchedMerchants: SearchMerchant[] = catalog.restaurants
+            .filter(
+              (r) =>
+                r.name.toLowerCase().includes(lower) ||
+                (r.cuisineTags ?? []).some((tag) =>
+                  tag.toLowerCase().includes(lower),
+                ),
+            )
+            .slice(0, 8)
+            .map((r) => ({
+              id: r.id,
+              name: r.name,
+              category: r.retailCategory ?? r.category,
+              imageUrl: r.photoUrl ?? null,
+              open: r.isOpen !== false,
+              verified: true,
+              distanceKm:
+                typeof r.distanceMeters === "number"
+                  ? r.distanceMeters / 1000
+                  : null,
+              etaMinutes: r.deliveryMinutes || 25,
+              latitude: r.nearestBranch?.location.lat ?? 40.1792,
+              longitude: r.nearestBranch?.location.lng ?? 44.4991,
+            }));
+
+          const matchedItems: SearchItem[] = [];
+          for (const store of catalog.restaurants) {
+            const menu = getFallbackMenuForStore(store.id, store);
+            for (const item of menu) {
+              if (
+                item.name.toLowerCase().includes(lower) ||
+                item.description.toLowerCase().includes(lower)
+              ) {
+                matchedItems.push({
+                  id: item.id,
+                  name: item.name,
+                  baseName: item.name,
+                  description: item.description,
+                  priceAmd: item.priceAmd,
+                  currency: "AMD",
+                  imageUrl: item.photoUrl ?? null,
+                  requiresPrescription: item.requiresPrescription,
+                  merchantId: store.id,
+                  merchantName: store.name,
+                  category: store.retailCategory ?? store.category,
+                  sectionName: item.sectionName ?? "Menu",
+                });
+              }
+              if (matchedItems.length >= 16) break;
+            }
+            if (matchedItems.length >= 16) break;
+          }
+
+          setResult({
+            query: q,
+            merchants: matchedMerchants,
+            sections: [],
+            items: matchedItems,
+          });
+          setFailed(false);
+        } catch {
+          setFailed(true);
+        }
+      } finally {
+        if (!signal?.aborted) setSearching(false);
+      }
+    },
+    [language],
+  );
 
   useEffect(() => {
     if (normalized.length < 2) {
+      setResult(null);
+      setFailed(false);
+      setSearching(false);
       return;
     }
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      setSearching(true);
-      setFailed(false);
-      fetchUnifiedSearch(normalized, controller.signal, locationRef.current ?? undefined, language)
-        .then((data) => {
-          if (!controller.signal.aborted) {
-            setResult(data);
-            void recordSearch(normalized).catch(() => undefined);
-          }
-        })
-        .catch((cause: unknown) => {
-          if (controller.signal.aborted) return;
-          console.warn("Unified search is temporarily unavailable.", cause);
-          setResult(null);
-          setFailed(true);
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setSearching(false);
-        });
-    }, 280);
+      void runSearch(normalized, controller.signal);
+    }, 240);
     return () => {
       clearTimeout(timer);
       controller.abort();
-      // A newer query supersedes this request: never leave a spinner running
-      // for a request that was cancelled before its debounce elapsed.
-      setSearching(false);
     };
-  }, [language, normalized]);
+  }, [normalized, runSearch]);
 
-  const rows: Row[] = result
-    ? [
-        ...merchantToRows(result.merchants),
-        ...sectionToRows(result.sections),
-        ...itemToRows(result.items),
-      ]
-    : [];
-
-  const showEmpty = !searching && !failed && normalized.length >= 2 && rows.length === 0;
-
-  const addItemToCart = async (item: SearchItem) => {
+  const handleClearRecent = useCallback(() => {
     selectionHaptic();
-    try {
-      await addSearchItemToBasket(item);
-      setAddedKeys((current) => new Set(current).add(item.id));
-      setTimeout(() => {
-        setAddedKeys((current) => {
-          const next = new Set(current);
-          next.delete(item.id);
-          return next;
-        });
-      }, 1600);
-    } catch (cause) {
-      console.warn("Could not add search result to the draft basket.", cause);
-    }
+    setRecentSearches([]);
+  }, []);
+
+  const resolvePhotoUrl = (raw?: string | null) => {
+    if (!raw) return undefined;
+    return raw.startsWith("/")
+      ? `${API_BASE_URL.replace(/\/+$/, "")}${raw}`
+      : raw;
   };
 
-  const openMerchantId = (merchantId: string) => {
-    selectionHaptic();
-    Keyboard.dismiss();
-    router.push({
-      pathname: "/services/food",
-      params: { merchantId },
-    });
-  };
-
-  const tokens = useTokens();
-  const styles = useMemo(() => createStyles(tokens), [tokens]);
-  const palette = {
-    bg: tokens.colors.background,
-    surface: tokens.colors.surface,
-    border: tokens.colors.border,
-    text: tokens.colors.text,
-    muted: tokens.colors.textMuted,
-    accent: tokens.colors.primary,
-    successSoft: tokens.colors.successSoft,
-    success: tokens.colors.success,
-  };
-
-  const renderRow = ({ item }: { item: Row }) => {
-    if (item.kind === "merchant") {
-      const { merchant } = item;
-      return (
-        <TapScale
-          accessibilityRole="button"
-          accessibilityLabel={merchant.name}
-          onPress={() => openMerchantId(merchant.id)}
-          style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
-        >
-          {merchant.imageUrl ? (
-            <Image source={{ uri: merchant.imageUrl }} style={styles.thumb} />
-          ) : (
-            <View style={[styles.thumb, styles.thumbFallback]}>
-              <Ionicons name="storefront-outline" size={22} color={palette.accent} />
-            </View>
-          )}
-          <View style={styles.cardBody}>
-            <Text numberOfLines={1} style={[styles.cardTitle, { color: palette.text }]}>
-              {merchant.name}
-            </Text>
-            <Text numberOfLines={1} style={[styles.cardSubtitle, { color: palette.muted }]}>
-              {[
-                merchant.category.toLowerCase(),
-                merchant.open ? null : "closed",
-                merchant.distanceKm !== null
-                  ? `${merchant.distanceKm.toFixed(1)} km`
-                  : null,
-                merchant.etaMinutes !== null ? `~${merchant.etaMinutes} min` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.statusPill,
-              { backgroundColor: merchant.open ? palette.successSoft : palette.border },
-            ]}
-          >
-            <Text
-              style={[
-                styles.statusText,
-                { color: merchant.open ? palette.success : palette.muted },
-              ]}
-            >
-              {merchant.open ? "Open" : "Closed"}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={16} color={palette.muted} />
-        </TapScale>
-      );
-    }
-
-    if (item.kind === "section") {
-      const { section } = item;
-      const iconUri = section.iconUrl
-        ? section.iconUrl.startsWith("http") || !API_BASE_URL
-          ? section.iconUrl
-          : `${API_BASE_URL.replace(/\/+$/, "")}${section.iconUrl}`
-        : null;
-      return (
-        <TapScale
-          accessibilityRole="button"
-          accessibilityLabel={section.name}
-          onPress={() => openMerchantId(section.merchantId)}
-          style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
-        >
-          {iconUri ? (
-            <Image source={{ uri: iconUri }} style={styles.thumb} />
-          ) : (
-            <View style={[styles.thumb, styles.thumbFallback]}>
-              <Ionicons name="grid-outline" size={20} color={palette.accent} />
-            </View>
-          )}
-          <View style={styles.cardBody}>
-            <Text numberOfLines={1} style={[styles.cardTitle, { color: palette.text }]}>
-              {section.name}
-            </Text>
-            <Text numberOfLines={1} style={[styles.cardSubtitle, { color: palette.muted }]}>
-              {section.merchantName} · {section.category.toLowerCase()}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={16} color={palette.muted} />
-        </TapScale>
-      );
-    }
-
-    const { item: product } = item;
-    const added = addedKeys.has(product.id);
-    return (
-      <View
-        style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
-      >
-        {product.imageUrl ? (
-          <Image source={{ uri: product.imageUrl }} style={styles.thumb} />
-        ) : (
-          <View style={[styles.thumb, styles.thumbFallback]}>
-            <Ionicons name="fast-food-outline" size={20} color={palette.accent} />
-          </View>
-        )}
-        <View style={styles.cardBody}>
-          <Text numberOfLines={1} style={[styles.cardTitle, { color: palette.text }]}>
-            {product.name}
-          </Text>
-          <Text numberOfLines={1} style={[styles.cardSubtitle, { color: palette.muted }]}>
-            {product.merchantName}
-            {product.sectionName ? ` · ${product.sectionName}` : ""}
-          </Text>
-          <Text style={[styles.price, { color: palette.text }]}>
-            {product.priceAmd.toLocaleString()} ֏
-          </Text>
-        </View>
-        <TapScale
-          accessibilityRole="button"
-          accessibilityLabel={added ? "Added" : "Add to cart"}
-          onPress={() => void addItemToCart(product)}
-          style={[styles.addButton, { backgroundColor: added ? palette.success : palette.accent }]}
-        >
-          <Ionicons
-            name={added ? "checkmark" : "add"}
-            size={18}
-            color={tokens.colors.onPrimary}
-          />
-        </TapScale>
-      </View>
-    );
-  };
+  const merchants = useMemo(() => result?.merchants ?? [], [result]);
+  const items = useMemo(() => result?.items ?? [], [result]);
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
-      <ScreenHeader title={t("home.searchLocations")} forceDark={darkMode} />
-      <View style={styles.searchWrap}>
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+    >
+      <StatusBar style={darkMode ? "light" : "dark"} />
+
+      {/* Autofocused search bar + Cancel */}
+      <View
+        style={[
+          styles.headerRow,
+          { borderBottomColor: tokens.colors.divider },
+        ]}
+      >
         <View
           style={[
-            styles.inputRow,
-            { backgroundColor: palette.surface, borderColor: palette.border },
+            styles.inputWrap,
+            {
+              backgroundColor: tokens.colors.surfaceMuted,
+              borderColor: tokens.colors.border,
+            },
           ]}
         >
-          <Ionicons name="search" size={18} color={palette.muted} />
+          <Ionicons
+            name="search"
+            size={18}
+            color={tokens.colors.textMuted}
+          />
           <TextInput
             ref={inputRef}
-            autoFocus
-            autoCorrect={false}
-            onChangeText={changeQuery}
-            placeholder={t("food.searchPlaceholder")}
-            placeholderTextColor={palette.muted}
-            returnKeyType="search"
-            style={[styles.input, { color: palette.text }]}
             value={query}
+            onChangeText={setQuery}
+            placeholder="Search stores, dishes, products"
+            placeholderTextColor={tokens.colors.textSubtle}
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[styles.input, { color: tokens.colors.text }]}
           />
-          {searching ? (
-            <ActivityIndicator color={palette.accent} size="small" />
-          ) : normalized.length > 0 ? (
-            <TapScale
+          {query.length > 0 ? (
+            <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Clear search"
-              onPress={() => {
-                selectionHaptic();
-                changeQuery("");
-              }}
-              hitSlop={8}
+              onPress={() => setQuery("")}
             >
-              <Ionicons name="close-circle" size={18} color={palette.muted} />
-            </TapScale>
+              <Ionicons
+                name="close-circle"
+                size={18}
+                color={tokens.colors.textMuted}
+              />
+            </TouchableOpacity>
           ) : null}
         </View>
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+          onPress={() => {
+            Keyboard.dismiss();
+            router.back();
+          }}
+          style={styles.cancelBtn}
+        >
+          <Text
+            variant="label"
+            weight="semibold"
+            style={{ color: tokens.colors.primary }}
+          >
+            Cancel
+          </Text>
+        </TouchableOpacity>
       </View>
-      {normalized.length < 2 ? (
-        <View style={{ flex: 1, paddingHorizontal: 16 }}>
-          {/* Trending Categories */}
-          <Text style={{ fontSize: 13, fontWeight: "700", color: palette.text, marginTop: 12, marginBottom: 8 }}>
-            Trending Categories
-          </Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
-            {[
-              { label: "Burgers", icon: "fast-food-outline" },
-              { label: "Pizza", icon: "pizza-outline" },
-              { label: "Pharmacy", icon: "medkit-outline" },
-              { label: "Groceries", icon: "basket-outline" },
-              { label: "Beauty", icon: "sparkles-outline" },
-              { label: "Flowers", icon: "flower-outline" },
-            ].map((cat) => (
-              <TapScale
-                key={cat.label}
-                onPress={() => {
-                  selectionHaptic();
-                  changeQuery(cat.label);
-                }}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  borderRadius: 16,
-                  backgroundColor: palette.surface,
-                  borderWidth: 1,
-                  borderColor: palette.border,
-                }}
-              >
-                <Ionicons name={cat.icon as any} size={14} color={palette.accent} />
-                <Text style={{ fontSize: 13, fontWeight: "600", color: palette.text }}>
-                  {cat.label}
-                </Text>
-              </TapScale>
-            ))}
-          </View>
 
-          {/* Recent searches (real user history) */}
-          <Text style={{ fontSize: 13, fontWeight: "700", color: palette.text, marginBottom: 8 }}>
-            Recent searches
-          </Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
-            {(recentSearches.length
-              ? recentSearches.map((entry) => entry.query)
-              : ["Karas Burger", "Matsoni", "Vitamin C", "Umbrella", "Lavash", "Churchkhela"]
-            ).map((term) => (
-              <TapScale
-                key={term}
-                onPress={() => {
-                  selectionHaptic();
-                  changeQuery(term);
-                }}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  paddingHorizontal: 12,
-                  paddingVertical: 7,
-                  borderRadius: 12,
-                  backgroundColor: palette.surface,
-                  borderWidth: 1,
-                  borderColor: palette.border,
-                }}
-              >
-                <Ionicons name="time-outline" size={13} color={palette.muted} />
-                <Text style={{ fontSize: 12, color: palette.muted }}>
-                  {term}
-                </Text>
-              </TapScale>
-            ))}
-          </View>
+      <ScrollView
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        <CommerceOfflineBanner />
 
-          {/* Most-visited places */}
-          {frequentPlaces.length > 0 ? (
-            <>
-              <Text style={{ fontSize: 13, fontWeight: "700", color: palette.text, marginBottom: 8 }}>
-                Frequent places
-              </Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
-                {frequentPlaces.map((entry) => (
-                  <TapScale
-                    key={entry.key}
-                    onPress={() => openFrequentPlace(entry)}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                      paddingHorizontal: 12,
-                      paddingVertical: 7,
-                      borderRadius: 12,
-                      backgroundColor: palette.surface,
-                      borderWidth: 1,
-                      borderColor: palette.border,
-                    }}
-                  >
-                    <Ionicons name="location" size={13} color={palette.accent} />
-                    <Text numberOfLines={1} style={{ fontSize: 12, color: palette.text, maxWidth: 160 }}>
-                      {entry.label}
-                    </Text>
-                    {entry.visitCount > 1 ? (
-                      <Text style={{ fontSize: 10, color: palette.muted }}>×{entry.visitCount}</Text>
-                    ) : null}
-                  </TapScale>
+        {normalized.length < 2 ? (
+          <View style={{ gap: 22, marginTop: 8 }}>
+            {recentSearches.length > 0 ? (
+              <View>
+                <SectionHeader
+                  title="Recent searches"
+                  action={
+                    <TextButton
+                      label="Clear"
+                      onPress={() => void handleClearRecent()}
+                    />
+                  }
+                />
+                <View style={styles.chipsWrap}>
+                  {recentSearches.map((s) => (
+                    <Chip
+                      key={s.query}
+                      label={s.query}
+                      onPress={() => setQuery(s.query)}
+                    />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+            <View>
+              <SectionHeader title="Popular" />
+              <View style={styles.chipsWrap}>
+                {POPULAR_QUERIES.map((term) => (
+                  <Chip
+                    key={term}
+                    label={term}
+                    onPress={() => setQuery(term)}
+                  />
                 ))}
               </View>
-            </>
-          ) : null}
-
-          {/* Quick reorder */}
-          {reorderMerchants.length > 0 ? (
-            <>
-              <Text style={{ fontSize: 13, fontWeight: "700", color: palette.text, marginBottom: 8 }}>
-                Order again
-              </Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {reorderMerchants.map((merchant) => {
-                  const busy = reorderingId === merchant.merchantId;
+            </View>
+          </View>
+        ) : searching && !result ? (
+          <View style={{ gap: 12, marginTop: 12 }}>
+            {[0, 1, 2, 3].map((i) => (
+              <View key={i} style={styles.skeletonRow}>
+                <Skeleton width={48} height={48} radius={12} />
+                <View style={{ flex: 1, gap: 6 }}>
+                  <Skeleton width="55%" height={16} radius={6} />
+                  <Skeleton width="35%" height={13} radius={6} />
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : failed ? (
+          <View style={{ marginTop: 24 }}>
+            <ErrorState
+              title="Search unavailable"
+              description="Could not complete your search right now."
+              retryLabel={t("connectivity.retry")}
+              onRetry={() => void runSearch(normalized)}
+            />
+          </View>
+        ) : merchants.length === 0 && items.length === 0 ? (
+          <View style={{ marginTop: 24 }}>
+            <EmptyState
+              icon="search-outline"
+              title="No results found"
+              description={`Nothing matched "${normalized}". Try another dish or store.`}
+              action={
+                <SecondaryButton
+                  label="Clear search"
+                  onPress={() => setQuery("")}
+                />
+              }
+            />
+          </View>
+        ) : (
+          <View style={{ gap: 22, marginTop: 8 }}>
+            {merchants.length > 0 ? (
+              <View>
+                <SectionHeader title="Stores" />
+                {merchants.map((m) => {
+                  const photo = resolvePhotoUrl(m.imageUrl);
                   return (
                     <TapScale
-                      key={merchant.merchantId}
-                      disabled={busy}
-                      onPress={() => void reorderMerchant(merchant)}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                        paddingHorizontal: 12,
-                        paddingVertical: 7,
-                        borderRadius: 12,
-                        backgroundColor: palette.surface,
-                        borderWidth: 1,
-                        borderColor: palette.border,
-                        opacity: busy ? 0.6 : 1,
+                      key={m.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={m.name}
+                      onPress={() => {
+                        selectionHaptic();
+                        router.push(`/store/${m.id}`);
                       }}
+                      style={[
+                        styles.resultRow,
+                        { borderBottomColor: tokens.colors.divider },
+                      ]}
                     >
-                      {busy ? (
-                        <ActivityIndicator size="small" color={palette.accent} />
-                      ) : (
-                        <Ionicons
-                          name={merchant.retailCategory ? "bag-handle-outline" : "restaurant-outline"}
-                          size={13}
-                          color={palette.accent}
+                      {photo ? (
+                        <Image
+                          source={{ uri: photo }}
+                          resizeMode="cover"
+                          style={styles.storeThumb}
                         />
+                      ) : (
+                        <MonogramTile name={m.name} size={48} radius={12} />
                       )}
-                      <Text numberOfLines={1} style={{ fontSize: 12, color: palette.text, maxWidth: 140 }}>
-                        {merchant.merchantName}
-                      </Text>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          variant="cardTitleCompact"
+                          numberOfLines={1}
+                          style={{ color: tokens.colors.text }}
+                        >
+                          {m.name}
+                        </Text>
+                        <Text
+                          variant="caption"
+                          numberOfLines={1}
+                          style={{ color: tokens.colors.textMuted, marginTop: 2 }}
+                        >
+                          {`${m.category} · ${m.etaMinutes || 25} min`}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={18}
+                        color={tokens.colors.textSubtle}
+                      />
                     </TapScale>
                   );
                 })}
               </View>
-            </>
-          ) : null}
-        </View>
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(row) => row.key}
-          renderItem={renderRow}
-          contentContainerStyle={styles.list}
-          keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={
-            searching ? (
-              <ActivityIndicator color={palette.accent} style={styles.loader} />
-            ) : failed ? (
-              <Text style={[styles.hint, { color: palette.muted }]}>
-                {t("food.searchUnavailable")}
-              </Text>
-            ) : showEmpty ? (
-              <Text style={[styles.hint, { color: palette.muted }]}>
-                {t("food.noResults")}
-              </Text>
-            ) : null
-          }
-        />
-      )}
+            ) : null}
+
+            {items.length > 0 ? (
+              <View>
+                <SectionHeader title="Dishes & Products" />
+                {items.map((item) => {
+                  const photo = resolvePhotoUrl(item.imageUrl);
+                  return (
+                    <TapScale
+                      key={`${item.merchantId}-${item.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.name}
+                      onPress={() => {
+                        selectionHaptic();
+                        router.push(
+                          `/store/${item.merchantId}?item=${encodeURIComponent(item.id)}` as never,
+                        );
+                      }}
+                      style={[
+                        styles.resultRow,
+                        { borderBottomColor: tokens.colors.divider },
+                      ]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          variant="cardTitleCompact"
+                          numberOfLines={2}
+                          style={{ color: tokens.colors.text }}
+                        >
+                          {item.name}
+                        </Text>
+                        <Text
+                          variant="bodyCompact"
+                          weight="bold"
+                          tabular
+                          style={{ color: tokens.colors.text, marginTop: 4 }}
+                        >
+                          {formatAmd(item.priceAmd)}
+                        </Text>
+                        <Text
+                          variant="captionSmall"
+                          numberOfLines={1}
+                          style={{
+                            color: tokens.colors.primary,
+                            marginTop: 2,
+                          }}
+                        >
+                          {item.merchantName}
+                        </Text>
+                      </View>
+                      {photo ? (
+                        <Image
+                          source={{ uri: photo }}
+                          resizeMode="cover"
+                          style={styles.itemThumb}
+                        />
+                      ) : null}
+                    </TapScale>
+                  );
+                })}
+              </View>
+            ) : null}
+          </View>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-function createStyles(tokens: ReturnType<typeof useTokens>) {
-  return StyleSheet.create({
-    safe: { flex: 1 },
-    searchWrap: {
-      paddingHorizontal: tokens.spacing.screen,
-      paddingBottom: tokens.spacing.xs,
-    },
-    inputRow: {
-      minHeight: 52,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: tokens.spacing.sm,
-      paddingHorizontal: tokens.spacing.md,
-      borderRadius: tokens.radii.input,
-      borderWidth: 1,
-    },
-    input: {
-      flex: 1,
-      fontSize: tokens.typography.body.fontSize,
-      fontWeight: "500",
-      paddingVertical: tokens.spacing.sm,
-    },
-    list: {
-      paddingHorizontal: tokens.spacing.screen,
-      paddingBottom: tokens.spacing.xl,
-      gap: tokens.spacing.sm,
-    },
-    card: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: tokens.spacing.md,
-      padding: tokens.spacing.sm,
-      borderRadius: tokens.radii.card,
-      borderWidth: 1,
-    },
-    thumb: { width: 56, height: 56, borderRadius: tokens.radii.inner },
-    thumbFallback: { alignItems: "center", justifyContent: "center" },
-    cardBody: { flex: 1, gap: tokens.spacing.xxs },
-    cardTitle: { fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-    cardSubtitle: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "400" },
-    price: {
-      fontSize: tokens.typography.caption.fontSize,
-      fontWeight: "700",
-      marginTop: tokens.spacing.xxs,
-      fontVariant: ["tabular-nums"],
-    },
-    statusPill: {
-      paddingHorizontal: tokens.spacing.sm,
-      paddingVertical: tokens.spacing.xs,
-      borderRadius: tokens.radii.pill,
-    },
-    statusText: {
-      fontSize: tokens.typography.captionSmall.fontSize,
-      fontWeight: "600",
-    },
-    addButton: {
-      width: tokens.sizes.touchTarget,
-      height: tokens.sizes.touchTarget,
-      borderRadius: tokens.radii.pill,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    hintWrap: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: tokens.spacing.md,
-      padding: tokens.spacing.xl,
-    },
-    hint: {
-      fontSize: tokens.typography.caption.fontSize,
-      fontWeight: "500",
-      textAlign: "center",
-    },
-    loader: { marginTop: tokens.spacing.lg },
-  });
-}
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    gap: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  inputWrap: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    gap: 8,
+  },
+  input: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 0,
+  },
+  cancelBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+  },
+  chipsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  skeletonRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  resultRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  storeThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+  },
+  itemThumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 12,
+  },
+});

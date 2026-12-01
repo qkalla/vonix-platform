@@ -1,5 +1,6 @@
 import { AppText as Text } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
+import { MonogramTile } from "@/components/commerce/StoreMedia";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
@@ -49,12 +50,7 @@ export function OrderAgainShelf({ vertical }: { vertical: HabitOrderVertical }) 
       try {
         const ready = await reorderMerchantToCart(merchant, language);
         if (!ready) return;
-        router.push({
-          pathname: "/services/food",
-          params: merchant.retailCategory
-            ? { store: merchant.merchantId }
-            : { merchantId: merchant.merchantId },
-        });
+        router.push(`/store/${merchant.merchantId}`);
       } finally {
         setReorderingId(null);
       }
@@ -89,17 +85,12 @@ export function OrderAgainShelf({ vertical }: { vertical: HabitOrderVertical }) 
                     style={styles.image}
                   />
                 ) : (
-                  <View style={[styles.image, styles.imageFallback]}>
-                    <Ionicons
-                      name={
-                        merchant.retailCategory
-                          ? "bag-handle-outline"
-                          : "restaurant-outline"
-                      }
-                      size={22}
-                      color={tokens.colors.textMuted}
-                    />
-                  </View>
+                  <MonogramTile
+                    name={merchant.merchantName}
+                    size={56}
+                    radius={12}
+                    style={{ width: "100%", height: 76 }}
+                  />
                 )}
                 <Text numberOfLines={1} style={styles.name}>
                   {merchant.merchantName}

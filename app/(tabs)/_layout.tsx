@@ -77,8 +77,8 @@ export default function TabLayout() {
           tabBarShowLabel: false,
         }}
         listeners={{
-          tabPress: (event) => {
-            if (router.canGoBack()) event.preventDefault();
+          tabPress: () => {
+            router.navigate("/(tabs)");
           },
         }}
       />

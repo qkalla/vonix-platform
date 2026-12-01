@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -15,66 +15,86 @@ import { useLockedPress } from "@/components/useLockedPress";
 import type { DesignTokens } from "@/constants/tokens";
 import { useLanguage } from "@/services/language";
 import { submitRideReview } from "@/services/vonixApi";
+import {
+  flushPendingRideReviews,
+  queueRideReview,
+} from "@/services/pendingRideReviews";
+import type { CompletedTripSummary } from "@/type";
 
-const QUICK_TAGS = [
-  "rating.tagFriendly",
+const POSITIVE_TAGS = [
   "rating.tagSmooth",
   "rating.tagClean",
   "rating.tagOnTime",
+  "rating.tagPolite",
 ] as const;
+
+const NEGATIVE_TAGS = [
+  "rating.tagLatePickup",
+  "rating.tagRouteIssue",
+  "rating.tagVehicleCondition",
+] as const;
+
+const TIP_PILLS = [0, 500, 1000, 2000] as const;
+
+function formatAmd(value: number): string {
+  return `${new Intl.NumberFormat("hy-AM", {
+    maximumFractionDigits: 0,
+  }).format(value)} ֏`;
+}
 
 export function TripRatingSheet({
   requestId,
   visible,
   initialRating,
+  summary = null,
   onDismiss,
 }: {
   requestId: string | null;
   visible: boolean;
   initialRating?: number;
+  summary?: CompletedTripSummary | null;
   onDismiss: () => void;
 }) {
   const { t } = useLanguage();
   const tokens = useTokens();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
   const [rating, setRating] = useState(initialRating ?? 5);
-  const [tipChoice, setTipChoice] = useState<"none" | "100" | "200" | "custom">("none");
-  const [customTip, setCustomTip] = useState("");
+  const [tipAmd, setTipAmd] = useState<number>(0);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const tipAmd = useMemo(() => {
-    if (tipChoice === "100" || tipChoice === "200") return Number(tipChoice);
-    if (tipChoice === "custom") return Number(customTip) || 0;
-    return 0;
-  }, [customTip, tipChoice]);
+  const fareAmd = summary?.fareAmd ?? null;
+  const totalAmd = fareAmd === null ? null : fareAmd + tipAmd;
+  const tagKeys = rating >= 4 ? POSITIVE_TAGS : NEGATIVE_TAGS;
+
+  useEffect(() => {
+    void flushPendingRideReviews().catch((cause: unknown) => {
+      console.error("Could not flush pending ride reviews.", cause);
+    });
+  }, []);
 
   const submit = async () => {
     if (!requestId) return;
-    if (
-      tipChoice === "custom" &&
-      (!/^\d+$/.test(customTip) ||
-        !Number.isSafeInteger(tipAmd) ||
-        tipAmd < 1 ||
-        tipAmd > 1_000_000)
-    ) {
-      setError(t("rating.invalidTip"));
-      return;
-    }
     setBusy(true);
     setError(null);
+    const payload = {
+      requestId,
+      rating,
+      tipAmd,
+      tags: selectedTags.map((key) => t(key)),
+      ...(comment.trim() ? { comment: comment.trim() } : {}),
+    };
     try {
-      await submitRideReview({
-        requestId,
-        rating,
-        tipAmd,
-        tags: selectedTags.map((key) => t(key)),
-        ...(comment.trim() ? { comment: comment.trim() } : {}),
-      });
+      await submitRideReview(payload);
       onDismiss();
     } catch {
+      // Never trap the rider: queue the review for a later retry and let
+      // them leave the screen.
+      void queueRideReview(payload).catch((cause: unknown) => {
+        console.error("Could not queue the ride review for retry.", cause);
+      });
       setError(t("rating.submitError"));
     } finally {
       setBusy(false);
@@ -88,6 +108,15 @@ export function TripRatingSheet({
         : [...current, key],
     );
   };
+
+  const distanceKm =
+    summary?.distanceMeters != null
+      ? (summary.distanceMeters / 1000).toFixed(1)
+      : null;
+  const durationMin =
+    summary?.durationSeconds != null
+      ? Math.max(1, Math.round(summary.durationSeconds / 60))
+      : null;
 
   return (
     <Modal
@@ -104,7 +133,64 @@ export function TripRatingSheet({
           <Text variant="sectionTitle" weight="semibold">
             {t("rating.title")}
           </Text>
+          {summary ? (
+            <Text variant="caption" tone="muted" style={styles.summaryRoute}>
+              {summary.origin.description} → {summary.destination.description}
+            </Text>
+          ) : null}
         </View>
+
+        {summary ? (
+          <View style={styles.summaryCard}>
+            {summary.driver ? (
+              <View style={styles.driverRow}>
+                <View style={styles.driverAvatar}>
+                  <Text style={styles.driverInitials}>
+                    {summary.driver.name
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((part) => part[0]?.toUpperCase())
+                      .join("") || "V"}
+                  </Text>
+                </View>
+                <View style={styles.driverCopy}>
+                  <Text variant="label" weight="semibold" numberOfLines={1}>
+                    {summary.driver.name}
+                  </Text>
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    {[summary.driver.vehicle, summary.driver.vehicleRegistration]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+            <View style={styles.fareRows}>
+              {fareAmd !== null ? (
+                <>
+                  <FareRow label={t("rating.tripFare")} value={formatAmd(fareAmd)} />
+                  <FareRow label={t("rating.tip")} value={formatAmd(tipAmd)} />
+                  <View style={styles.fareTotalRow}>
+                    <Text variant="label" weight="semibold">
+                      {t("rating.total")}
+                    </Text>
+                    <Text variant="label" weight="semibold" tabular>
+                      {formatAmd(totalAmd ?? tipAmd)}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
+              {distanceKm || durationMin ? (
+                <Text variant="caption" tone="muted">
+                  {[distanceKm ? `${distanceKm} km` : null, durationMin ? `${durationMin} min` : null]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.ratingRow}>
           <RatingStars
@@ -119,37 +205,21 @@ export function TripRatingSheet({
           {t("rating.tipTitle")}
         </Text>
         <View style={styles.tipRow}>
-          {(["none", "100", "200", "custom"] as const).map((choice) => (
+          {TIP_PILLS.map((amount) => (
             <TipButton
-              key={choice}
-              label={
-                choice === "none"
-                  ? t("rating.noTip")
-                  : choice === "custom"
-                    ? t("rating.customTip")
-                    : `${choice} ֏`
-              }
-              selected={choice === tipChoice}
-              onPress={() => setTipChoice(choice)}
+              key={amount}
+              label={amount === 0 ? t("rating.noTip") : formatAmd(amount)}
+              selected={tipAmd === amount}
+              onPress={() => setTipAmd(amount)}
             />
           ))}
         </View>
 
-        {tipChoice === "custom" ? (
-          <TextField
-            accessibilityLabel={t("rating.customTip")}
-            keyboardType="number-pad"
-            onChangeText={(value) => setCustomTip(value.replace(/\D/g, ""))}
-            placeholder={t("rating.customTipHint")}
-            value={customTip}
-          />
-        ) : null}
-
         <Text variant="label" weight="semibold">
-          {t("rating.tagsTitle")}
+          {rating >= 4 ? t("rating.tagsTitle") : t("rating.tagsTitleIssue")}
         </Text>
         <View style={styles.tagRow}>
-          {QUICK_TAGS.map((key) => (
+          {tagKeys.map((key) => (
             <Chip
               key={key}
               label={t(key)}
@@ -192,6 +262,21 @@ export function TripRatingSheet({
         </View>
       </SafeAreaView>
     </Modal>
+  );
+}
+
+function FareRow({ label, value }: { label: string; value: string }) {
+  const tokens = useTokens();
+  const styles = useMemo(() => createStyles(tokens), [tokens]);
+  return (
+    <View style={styles.fareRow}>
+      <Text variant="caption" tone="muted">
+        {label}
+      </Text>
+      <Text variant="caption" weight="medium" tabular>
+        {value}
+      </Text>
+    </View>
   );
 }
 
@@ -252,6 +337,59 @@ const createStyles = (tokens: DesignTokens) =>
       justifyContent: "center",
       borderRadius: tokens.radii.pill,
       backgroundColor: tokens.colors.success,
+    },
+    summaryRoute: {
+      textAlign: "center",
+    },
+    summaryCard: {
+      gap: tokens.spacing.sm,
+      padding: tokens.spacing.md,
+      borderRadius: tokens.radii.card,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
+    },
+    driverRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+    },
+    driverAvatar: {
+      width: 40,
+      height: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: tokens.radii.pill,
+      backgroundColor: tokens.colors.primarySoft,
+    },
+    driverInitials: {
+      color: tokens.colors.blue,
+      fontSize: tokens.typography.label.fontSize,
+      fontWeight: "700",
+    },
+    driverCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    fareRows: {
+      gap: tokens.spacing.xxs,
+      borderTopWidth: 1,
+      borderTopColor: tokens.colors.border,
+      paddingTop: tokens.spacing.sm,
+    },
+    fareRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    fareTotalRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      borderTopWidth: 1,
+      borderTopColor: tokens.colors.border,
+      paddingTop: tokens.spacing.xs,
+      marginTop: tokens.spacing.xxs,
     },
     ratingRow: {
       alignItems: "center",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "@/store/store";
@@ -25,6 +25,7 @@ import {
   cancelBooking,
   createBooking,
   getBookingStatus,
+  requestStatusForOrderStatus,
   type DeliveryBookingDetails,
 } from "@/services/vonixApi";
 import { saveActiveTripSnapshot } from "@/services/activeTripStorage";
@@ -42,25 +43,6 @@ const requestProgression: readonly RequestStatus[] = [
   "in_progress",
   "completed",
 ];
-const liveOrderStatusToRequestStatus: Record<string, RequestStatus> = {
-  REQUESTED: "matching",
-  SEARCHING_DRIVER: "matching",
-  FINDING: "matching",
-  ACCEPTED: "driver_assigned",
-  EN_ROUTE: "en_route",
-  DRIVER_EN_ROUTE: "en_route",
-  ARRIVED_AT_PICKUP: "en_route",
-  PREPARING: "en_route",
-  READY_FOR_PICKUP: "en_route",
-  READY_FOR_DELIVERY: "en_route",
-  PICKED_UP: "in_progress",
-  IN_TRANSIT: "in_progress",
-  DELIVERED: "completed",
-  COMPLETED: "completed",
-  CANCELLED: "cancelled",
-  FAILED: "failed",
-};
-
 const RIDE_SEARCH_TIMEOUT_MS = 8 * 60 * 1000;
 
 export function useBookingFlow() {
@@ -181,6 +163,7 @@ export function useBookingFlow() {
     deliveryDetails?: DeliveryBookingDetails,
     scheduledPickupAt?: string,
     rideOptions?: import("@/type").RideOptions,
+    contactNotes?: { pickupNote?: string; dropoffNote?: string },
   ) => {
     if (
       bookingRequestInFlight.current ||
@@ -209,6 +192,12 @@ export function useBookingFlow() {
         ...(deliveryDetails ? { deliveryDetails } : {}),
         ...(scheduledPickupAt ? { scheduledPickupAt } : {}),
         ...(rideOptions ? { rideOptions } : {}),
+        ...(contactNotes?.pickupNote?.trim()
+          ? { pickupNote: contactNotes.pickupNote.trim() }
+          : {}),
+        ...(contactNotes?.dropoffNote?.trim()
+          ? { dropoffNote: contactNotes.dropoffNote.trim() }
+          : {}),
       });
       const startedAt = new Date().toISOString();
       dispatch(bookingSucceeded({ ...result, startedAt }));
@@ -341,7 +330,7 @@ export function useBookingFlow() {
       if (latestRequestStatus.current === "matching") armMatchingTimer();
       else clearMatchingTimer();
     };
-    let poll: () => Promise<void> = async () => undefined;
+    let poll: (force?: boolean) => Promise<void> = async () => undefined;
     const clearPollTimer = () => {
       if (timer) clearTimeout(timer);
       timer = undefined;
@@ -353,8 +342,8 @@ export function useBookingFlow() {
         void poll();
       }, 10_000);
     };
-    poll = async () => {
-      if (!active || socketConnected || terminal || pollInFlight) return;
+    poll = async (force = false) => {
+      if (!active || (!force && socketConnected) || terminal || pollInFlight) return;
       pollInFlight = true;
       const requestVersion = orderEventVersion;
       try {
@@ -422,7 +411,7 @@ export function useBookingFlow() {
       (event) => {
         if (!active) return;
         orderEventVersion += 1;
-        const status = liveOrderStatusToRequestStatus[event.status];
+        const status = requestStatusForOrderStatus(event.status);
         if (status) {
           trackAppliedStatus(status, event.recordedAt);
           if (
@@ -437,16 +426,27 @@ export function useBookingFlow() {
         }
       },
       (state) => {
+        const wasConnected = socketConnected;
         socketConnected = state === "connected";
-        if (socketConnected) clearPollTimer();
-        else schedulePoll();
+        if (socketConnected) {
+          clearPollTimer();
+          // Events emitted while the socket was down are never replayed —
+          // re-sync the authoritative order state as soon as we reconnect.
+          if (!wasConnected) void poll(true);
+        } else {
+          schedulePoll();
+        }
       },
     );
+    const appStateSubscription = AppState.addEventListener("change", (next) => {
+      if (next === "active" && !terminal) void poll(true);
+    });
     void poll();
     return () => {
       active = false;
       clearPollTimer();
       clearMatchingTimer();
+      appStateSubscription.remove();
       unsubscribe();
     };
   }, [applyStatus, booking.requestId, dispatch]));

@@ -1,4 +1,6 @@
 import { AppText as Text } from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
+import { selectionHaptic } from "@/services/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
@@ -65,12 +67,23 @@ export function RideOptionsSheet({
     onPress: () => void,
     icon: React.ComponentProps<typeof Ionicons>["name"],
   ) => (
-    <TouchableOpacity
+    <TapScale
       key={title}
-      accessibilityRole="checkbox"
+      accessibilityRole="button"
       accessibilityState={{ checked: selected }}
-      onPress={onPress}
-      style={styles.option}
+      onPress={() => {
+        selectionHaptic();
+        onPress();
+      }}
+      style={[
+        styles.option,
+        selected
+          ? {
+              borderColor: tokens.colors.primary,
+              backgroundColor: tokens.colors.primarySoft,
+            }
+          : undefined,
+      ]}
     >
       <View style={styles.optionIcon}>
         <Ionicons name={icon} size={20} color={tokens.colors.blue} />
@@ -84,7 +97,7 @@ export function RideOptionsSheet({
         size={21}
         color={selected ? tokens.colors.blue : tokens.colors.muted}
       />
-    </TouchableOpacity>
+    </TapScale>
   );
 
   return (

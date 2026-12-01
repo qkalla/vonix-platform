@@ -1,165 +1,491 @@
-import { AppText as Text, PrimaryButton } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import {
+  AppText as Text,
+  Divider,
+  EmptyState,
+  PrimaryButton,
+  ProgressBar,
+  QuantityStepper,
+  SectionHeader,
+  Skeleton,
+  TextField,
+} from "@/components/ui";
+import { ProductGridCard } from "@/components/commerce/ProductCards";
+import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
-import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
+import { getBundledStoreMeta } from "@/constants/yerevanCatalog";
+import {
+  deleteDraftBasket,
+  draftBasketFromCart,
+  loadDraftBaskets,
+  saveDraftBasket,
+  type DraftBasket,
+} from "@/services/draftBaskets";
+import {
+  getRestaurantMenu,
+  type FoodMenuItem,
+} from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
-import { loadDraftBaskets, deleteDraftBasket } from "@/services/draftBaskets";
+import { useLanguage } from "@/services/language";
 import { formatAmd } from "@/services/orderTotals";
+import { useAppTheme } from "@/services/theme";
+import { useFocusEffect, useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Image,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function CartScreen() {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
-  const styles = createStyles(tokens);
   const router = useRouter();
 
-  const [baskets, setBaskets] = useState<any[]>([]);
+  const [baskets, setBaskets] = useState<DraftBasket[]>([]);
   const [loading, setLoading] = useState(true);
+  const [storeNote, setStoreNote] = useState("");
+  const [recommendations, setRecommendations] = useState<FoodMenuItem[]>([]);
+
+  const loadCart = useCallback(async () => {
+    try {
+      setLoading(true);
+      const loaded = await loadDraftBaskets();
+      setBaskets(loaded);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadCart();
+    }, [loadCart]),
+  );
+
+  const activeBasket = baskets[0] ?? null;
 
   useEffect(() => {
-    void (async () => {
-      try {
-        setLoading(true);
-        const bs = await loadDraftBaskets();
-        setBaskets(bs);
-        setLoading(false);
-      } catch {
-        setLoading(false);
+    if (!activeBasket) {
+      setRecommendations([]);
+      return;
+    }
+    let active = true;
+    void getRestaurantMenu(activeBasket.merchantId, language)
+      .then((res) => {
+        if (!active) return;
+        const inCartIds = new Set(activeBasket.items.map((i) => i.menuItemId));
+        const filtered = res.items
+          .filter((i) => !inCartIds.has(i.id) && !i.requiresPrescription && !i.soldOut)
+          .slice(0, 6);
+        setRecommendations(filtered);
+      })
+      .catch(() => {
+        if (active) setRecommendations([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeBasket?.merchantId, activeBasket?.items.length, language]);
+
+  const updateItemQty = useCallback(
+    async (lineKey: string, nextQty: number) => {
+      if (!activeBasket) return;
+      selectionHaptic();
+      const nextItems = activeBasket.items
+        .map((line) =>
+          line.key === lineKey ? { ...line, quantity: nextQty } : line,
+        )
+        .filter((line) => line.quantity > 0);
+
+      if (nextItems.length === 0) {
+        await deleteDraftBasket(activeBasket.merchantId);
+        setBaskets((prev) =>
+          prev.filter((b) => b.merchantId !== activeBasket.merchantId),
+        );
+        return;
       }
-    })();
-  }, []);
 
-  const totalAmd = baskets.reduce((sum, b) => sum + (b.totalAmd ?? 0), 0);
-  const itemCount = baskets.reduce((sum, b) => sum + (b.itemCount ?? 0), 0);
+      const updated = draftBasketFromCart({
+        merchantId: activeBasket.merchantId,
+        merchantName: activeBasket.merchantName,
+        merchantImageUrl: activeBasket.merchantImageUrl,
+        storeCategory: activeBasket.storeCategory,
+        retailCategory: activeBasket.retailCategory,
+        items: nextItems,
+        deliveryMinutes: activeBasket.deliveryMinutes,
+      });
+      if (updated) {
+        await saveDraftBasket(updated);
+        setBaskets((prev) =>
+          prev.map((b) =>
+            b.merchantId === updated.merchantId ? updated : b,
+          ),
+        );
+      }
+    },
+    [activeBasket],
+  );
 
-  const handleCheckout = useCallback(() => {
-    if (!baskets.length) return;
-    selectionHaptic();
-    router.push("/checkout");
-  }, [baskets.length, router]);
+  const quickAddRecommendation = useCallback(
+    async (item: FoodMenuItem) => {
+      if (!activeBasket) return;
+      if (item.optionGroups.some((g) => g.required)) {
+        router.push(
+          `/store/${activeBasket.merchantId}?item=${encodeURIComponent(item.id)}` as never,
+        );
+        return;
+      }
+      selectionHaptic();
+      const key = `${item.id}-`;
+      const nextItems = [
+        ...activeBasket.items,
+        {
+          key,
+          menuItemId: item.id,
+          quantity: 1,
+          selectedAddons: [],
+          item,
+          addons: [],
+        },
+      ];
+      const updated = draftBasketFromCart({
+        merchantId: activeBasket.merchantId,
+        merchantName: activeBasket.merchantName,
+        merchantImageUrl: activeBasket.merchantImageUrl,
+        storeCategory: activeBasket.storeCategory,
+        retailCategory: activeBasket.retailCategory,
+        items: nextItems,
+        deliveryMinutes: activeBasket.deliveryMinutes,
+      });
+      if (updated) {
+        await saveDraftBasket(updated);
+        setBaskets((prev) =>
+          prev.map((b) =>
+            b.merchantId === updated.merchantId ? updated : b,
+          ),
+        );
+      }
+    },
+    [activeBasket, router],
+  );
 
-  const handleRemove = useCallback(async (basket: any) => {
-    selectionHaptic();
-    await deleteDraftBasket(basket.merchantId);
-    setBaskets((prev) => prev.filter((b) => b.merchantId !== basket.merchantId));
-  }, []);
+  const storeMeta = useMemo(
+    () => (activeBasket ? getBundledStoreMeta(activeBasket.merchantId) : undefined),
+    [activeBasket],
+  );
+
+  const freeThreshold = storeMeta?.freeDeliveryThresholdAmd;
+  const remainingForFree =
+    typeof freeThreshold === "number" && activeBasket
+      ? Math.max(0, freeThreshold - activeBasket.totalAmd)
+      : 0;
+  const freeProgress =
+    typeof freeThreshold === "number" && freeThreshold > 0 && activeBasket
+      ? Math.min(1, activeBasket.totalAmd / freeThreshold)
+      : 0;
 
   if (loading) {
     return (
-      <SafeAreaView edges={["top"]} style={styles.screen}>
+      <SafeAreaView
+        edges={["top", "bottom"]}
+        style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+      >
         <StatusBar style={darkMode ? "light" : "dark"} />
         <ScreenHeader title={t("cart.title")} buttonMode="back" />
-        <View style={styles.centerState}>
-          <ActivityIndicator color={tokens.colors.blue} />
+        <View style={{ paddingHorizontal: 20, gap: 14, marginTop: 12 }}>
+          <Skeleton width="45%" height={16} radius={6} />
+          <Skeleton width="100%" height={76} radius={12} />
+          <Skeleton width="100%" height={76} radius={12} />
         </View>
       </SafeAreaView>
     );
   }
 
-  if (!baskets.length) {
+  if (!activeBasket || activeBasket.items.length === 0) {
     return (
-      <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+      <SafeAreaView
+        edges={["top", "bottom"]}
+        style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+      >
         <StatusBar style={darkMode ? "light" : "dark"} />
         <ScreenHeader title={t("cart.title")} buttonMode="back" />
-        <View style={styles.emptyState}>
-          <Ionicons name="cart-outline" size={48} color={tokens.colors.textMuted} />
-          <Text style={styles.emptyTitle}>{t("cart.emptyCart")}</Text>
-          <Text style={styles.emptySubtitle}>{t("cart.emptySubtitle")}</Text>
-          <TouchableOpacity
-            accessibilityLabel={t("food.backToFood")}
-            onPress={() => router.push("/services/restaurants")}
-            style={styles.backButton}
-          >
-            <Text style={styles.backButtonText}>{t("food.backToFood")}</Text>
-          </TouchableOpacity>
+        <View style={styles.emptyWrap}>
+          <EmptyState
+            icon="cart-outline"
+            title={t("cart.emptyCart")}
+            description={t("cart.emptySubtitle")}
+            action={
+              <PrimaryButton
+                label={t("food.hubTitle")}
+                onPress={() => router.push("/services/restaurants")}
+              />
+            }
+          />
         </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+    >
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader title={t("cart.title")} buttonMode="back" />
-      <View style={styles.content}>
-        {baskets.map((basket) => (
-          <View key={basket.merchantId} style={styles.basketCard}>
-            <View style={styles.basketHeader}>
-              <Text style={styles.basketName}>{basket.merchantName}</Text>
-              <Text style={styles.basketMeta}>
-                {basket.storeCategory ?? basket.retailCategory ?? "Store"} · {basket.deliveryMinutes} min
+      <ScreenHeader
+        title={`${t("cart.title")} · ${activeBasket.merchantName}`}
+        buttonMode="back"
+      />
+
+      <ScrollView
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        <CommerceOfflineBanner />
+
+        {/* Free delivery progress bar ONLY when store threshold exists */}
+        {typeof freeThreshold === "number" && freeThreshold > 0 ? (
+          <View
+            style={[
+              styles.progressCard,
+              {
+                backgroundColor: tokens.colors.surfaceMuted,
+                borderColor: tokens.colors.border,
+              },
+            ]}
+          >
+            <View style={styles.progressHeader}>
+              <Text
+                variant="label"
+                weight="semibold"
+                style={{
+                  color:
+                    remainingForFree === 0
+                      ? tokens.colors.success
+                      : tokens.colors.text,
+                }}
+              >
+                {remainingForFree === 0
+                  ? t("cart.freeDeliveryUnlocked")
+                  : `${t("cart.freeDeliveryProgress")} · ${formatAmd(remainingForFree)}`}
               </Text>
             </View>
-            {basket.items?.map((item: any) => (
-              <View key={item.key} style={styles.basketItem}>
-                <TouchableOpacity
-                  accessibilityLabel={`Remove ${item.item.name}`}
-                  onPress={() => handleRemove(basket)}
-                  style={styles.removeButton}
-                >
-                  <Ionicons name="trash-outline" size={18} color={tokens.colors.textMuted} />
-                </TouchableOpacity>
-                <View style={styles.basketItemCopy}>
-                  <Text numberOfLines={1} style={styles.basketItemName}>{item.item.name}</Text>
-                  <Text style={styles.basketItemMeta}>
-                    {item.addons?.map((a: any) => a.label).join(", ") ?? ""}
-                  </Text>
-                </View>
-                <View style={styles.basketItemControls}>
-                  <Text style={styles.basketItemQty}>×{item.quantity}</Text>
-                  <Text style={styles.basketItemPrice}>
-                    {formatAmd((item.item.priceAmd + (item.addons?.reduce((s: number, a: any) => s + a.priceAmd, 0) ?? 0)) * item.quantity)}
-                  </Text>
-                </View>
-              </View>
-            ))}
-            <View style={styles.basketFooter}>
-              <Text style={styles.basketFooterLabel}>{t("food.itemsSubtotal")}</Text>
-              <Text style={styles.basketFooterValue}>{formatAmd(basket.totalAmd ?? 0)}</Text>
-            </View>
+            <ProgressBar progress={freeProgress} />
           </View>
-        ))}
+        ) : null}
+
+        {/* Item rows */}
+        <View style={styles.itemsList}>
+          {activeBasket.items.map((line) => {
+            const photo = line.item.photoAsset
+              ? line.item.photoAsset
+              : line.item.photoUrl
+                ? { uri: line.item.photoUrl }
+                : undefined;
+            const addonsSum = (line.addons ?? []).reduce(
+              (s, a) => s + a.priceAmd,
+              0,
+            );
+            const linePrice = (line.item.priceAmd + addonsSum) * line.quantity;
+            const optionsCaption = (line.addons ?? [])
+              .map((a) => a.label)
+              .join(", ");
+
+            return (
+              <View
+                key={line.key}
+                style={[
+                  styles.itemRow,
+                  { borderBottomColor: tokens.colors.divider },
+                ]}
+              >
+                {photo ? (
+                  <Image
+                    source={photo}
+                    resizeMode="cover"
+                    style={styles.itemPhoto}
+                  />
+                ) : null}
+
+                <View style={styles.itemCopy}>
+                  <Text
+                    variant="cardTitleCompact"
+                    numberOfLines={2}
+                    style={{ color: tokens.colors.text }}
+                  >
+                    {line.item.name}
+                  </Text>
+                  {optionsCaption ? (
+                    <Text
+                      variant="captionSmall"
+                      numberOfLines={2}
+                      style={{ color: tokens.colors.textMuted, marginTop: 2 }}
+                    >
+                      {optionsCaption}
+                    </Text>
+                  ) : null}
+                  <Text
+                    variant="bodyCompact"
+                    weight="bold"
+                    tabular
+                    style={{ color: tokens.colors.text, marginTop: 6 }}
+                  >
+                    {formatAmd(linePrice)}
+                  </Text>
+                </View>
+
+                <QuantityStepper
+                  value={line.quantity}
+                  minimum={0}
+                  maximum={20}
+                  onChange={(next) => void updateItemQty(line.key, next)}
+                />
+              </View>
+            );
+          })}
+        </View>
+
+        {/* Store note */}
+        <View style={{ marginTop: 16 }}>
+          <TextField
+            label={t("cart.storeNotePlaceholder")}
+            value={storeNote}
+            onChangeText={setStoreNote}
+            placeholder={t("cart.storeNotePlaceholder")}
+          />
+        </View>
+
+        {/* You might also like */}
+        {recommendations.length > 0 ? (
+          <View style={{ marginTop: 24 }}>
+            <Divider style={{ marginBottom: 16 }} />
+            <SectionHeader title={t("cart.youMightAlsoLike")} />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 12 }}
+            >
+              {recommendations.map((rec) => (
+                <View key={rec.id} style={{ width: 158 }}>
+                  <ProductGridCard
+                    item={rec}
+                    quantity={0}
+                    onPress={(it) =>
+                      router.push(
+                        `/store/${activeBasket.merchantId}?item=${encodeURIComponent(it.id)}` as never,
+                      )
+                    }
+                    onQuickAdd={(it) => void quickAddRecommendation(it)}
+                    onIncrement={() => {}}
+                    onDecrement={() => {}}
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      {/* Sticky bottom CTA */}
+      <View
+        style={[
+          styles.stickyBottom,
+          {
+            backgroundColor: tokens.colors.background,
+            borderTopColor: tokens.colors.divider,
+          },
+        ]}
+      >
+        <View style={styles.totalSummaryRow}>
+          <Text variant="label" style={{ color: tokens.colors.textMuted }}>
+            {`${activeBasket.itemCount} ${activeBasket.itemCount === 1 ? "item" : "items"}`}
+          </Text>
+          <Text
+            variant="cardTitle"
+            weight="bold"
+            tabular
+            style={{ color: tokens.colors.text }}
+          >
+            {formatAmd(activeBasket.totalAmd)}
+          </Text>
+        </View>
         <PrimaryButton
-          label={t("cart.proceedToCheckout")}
-          onPress={handleCheckout}
-          disabled={!itemCount}
-          style={styles.checkoutButton}
+          label={t("cart.continueToCheckout")}
+          onPress={() => {
+            selectionHaptic();
+            router.push(
+              storeNote.trim()
+                ? (`/checkout?note=${encodeURIComponent(storeNote.trim())}` as never)
+                : "/checkout",
+            );
+          }}
         />
       </View>
     </SafeAreaView>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: tokens.colors.background },
-  centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  emptyState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  emptyTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600", marginTop: tokens.spacing.sm },
-  emptySubtitle: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize, marginTop: tokens.spacing.xs },
-  backButton: { marginTop: tokens.spacing.md, paddingHorizontal: tokens.spacing.md, paddingVertical: tokens.spacing.xs, borderRadius: tokens.radii.button, backgroundColor: tokens.colors.blue },
-  backButtonText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  content: { padding: tokens.spacing.md, gap: tokens.spacing.md },
-  basketCard: { marginBottom: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border },
-  basketHeader: { padding: tokens.spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: tokens.colors.border },
-  basketName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  basketMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, marginTop: 2 },
-  basketItem: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.sm },
-  removeButton: { padding: tokens.spacing.xxs },
-  basketItemCopy: { flex: 1, gap: 2 },
-  basketItemName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize },
-  basketItemMeta: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
-  basketItemControls: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
-  basketItemQty: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  basketItemPrice: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  basketFooter: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.colors.border },
-  basketFooterLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
-  basketFooterValue: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  checkoutButton: { marginTop: tokens.spacing.lg },
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  emptyWrap: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 20,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+  },
+  progressCard: {
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 8,
+    marginBottom: 12,
+  },
+  progressHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  itemsList: {
+    marginTop: 4,
+  },
+  itemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  itemPhoto: {
+    width: 64,
+    height: 64,
+    borderRadius: 12,
+  },
+  itemCopy: {
+    flex: 1,
+  },
+  stickyBottom: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+  },
+  totalSummaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
 });

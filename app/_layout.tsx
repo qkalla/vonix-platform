@@ -16,6 +16,7 @@ import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
 import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
 import { VonixErrorBoundary } from "@/components/VonixErrorBoundary";
+import { CompletedRideRatingHost } from "@/components/CompletedRideRatingHost";
 import { View } from "react-native";
 import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
@@ -224,6 +225,7 @@ function ThemedNavigation() {
           ) : null}
         </Stack>
         </VonixErrorBoundary>
+        <CompletedRideRatingHost />
       </View>
     </ThemeProvider>
   );

@@ -1,153 +1,549 @@
-import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import {
+  AppText as Text,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  SearchBar,
+  SecondaryButton,
+  SectionHeader,
+  StickyCartBar,
+} from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
+import {
+  ItemBottomSheet,
+  type ItemSheetSelection,
+} from "@/components/commerce/ItemBottomSheet";
+import { ProductGridCard } from "@/components/commerce/ProductCards";
+import {
+  CommerceOfflineBanner,
+  ProductGridSkeleton,
+} from "@/components/commerce/Skeletons";
+import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
-import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
-import { selectionHaptic } from "@/services/haptics";
-import { getCuratedRestaurants, type FoodRestaurant } from "@/services/foodOrders";
+import { getCategoryIcon } from "@/constants/categoryIcons";
+import { sortStoresByArea } from "@/constants/yerevanCatalog";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import { selectDestination } from "@/store/vonixSlices";
 import { useSelector } from "react-redux";
-import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+import {
+  draftBasketFromCart,
+  loadDraftBaskets,
+  saveDraftBasket,
+  type DraftBasket,
+} from "@/services/draftBaskets";
+import {
+  getCuratedRestaurants,
+  getRestaurantMenu,
+  type FoodMenuItem,
+  type FoodRestaurant,
+} from "@/services/foodOrders";
+import { selectionHaptic } from "@/services/haptics";
+import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Image,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+const PHARMACY_CATEGORIES = [
+  { id: "pain", label: "Pain & Fever", section: "Pain & Fever" },
+  { id: "coldflu", label: "Cold & Flu", section: "Cold & Allergy" },
+  { id: "vitamins", label: "Vitamins", section: "Vitamins" },
+  { id: "firstaid", label: "First Aid", section: "First Aid" },
+  { id: "allergy", label: "Allergy", section: "Cold & Allergy" },
+  { id: "skincare", label: "Skincare", section: "Skincare" },
+] as const;
 
 export default function PharmacyScreen() {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
-  const styles = createStyles(tokens);
   const router = useRouter();
-  const { origin: liveOrigin, label: liveOriginLabel, isResolved: liveOriginResolved } = useLiveOrigin();
+  const { origin: liveOrigin, label: liveOriginLabel } = useLiveOrigin();
   const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
+
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pharmacies, setPharmacies] = useState<FoodRestaurant[]>([]);
+  const [products, setProducts] = useState<FoodMenuItem[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
+
+  const [activeBasket, setActiveBasket] = useState<DraftBasket | null>(null);
+  const [sheetItem, setSheetItem] = useState<FoodMenuItem | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<ItemSheetSelection | null>(
+    null,
+  );
+
+  const primaryPharmacy = pharmacies[0] ?? null;
+
+  const refreshBaskets = useCallback(async () => {
+    const all = await loadDraftBaskets();
+    setActiveBasket(all[0] ?? null);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshBaskets();
+    }, [refreshBaskets]),
+  );
+
+  const loadPharmacy = useCallback(
+    async (isRefresh = false) => {
+      try {
+        if (!isRefresh) setLoading(true);
+        setError(null);
+        const catalog = await getCuratedRestaurants(
+          language,
+          undefined,
+          deliveryPlace?.location,
+        );
+        const filtered = sortStoresByArea(
+          catalog.restaurants.filter((r) => r.retailCategory === "pharmacy"),
+          deliveryPlace?.location,
+          deliveryPlace?.description || liveOriginLabel,
+        );
+        setPharmacies(filtered);
+        if (filtered[0]) {
+          const menuRes = await getRestaurantMenu(filtered[0].id, language);
+          setProducts(menuRes.items);
+        } else {
+          setProducts([]);
+        }
+      } catch (cause) {
+        setError(
+          cause instanceof Error ? cause.message : "Could not load pharmacy.",
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [language],
+  );
 
   useEffect(() => {
-    void (async () => {
-      try {
-        setLoading(true);
-        const catalog = await getCuratedRestaurants(language);
-        const filtered = catalog.restaurants.filter((r) => r.retailCategory === "pharmacy");
-        setPharmacies(filtered);
-        setLoading(false);
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Failed to load pharmacy");
-        setLoading(false);
+    void loadPharmacy();
+  }, [loadPharmacy]);
+
+  const visibleProducts = useMemo(() => {
+    let list = products;
+    if (selectedCategory) {
+      const cat = PHARMACY_CATEGORIES.find((c) => c.id === selectedCategory);
+      if (cat) {
+        list = list.filter(
+          (p) =>
+            (p.sectionName ?? "").toLowerCase() === cat.section.toLowerCase(),
+        );
       }
-    })();
-  }, [language]);
+    }
+    if (searchQuery.trim().length >= 2) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q),
+      );
+    }
+    return list;
+  }, [products, selectedCategory, searchQuery]);
 
-  const visiblePharmacies = useMemo(() => {
-    if (searchQuery.trim().length < 2) return pharmacies;
-    const q = searchQuery.toLowerCase();
-    return pharmacies.filter((p) => p.name.toLowerCase().includes(q));
-  }, [pharmacies, searchQuery]);
+  const basketForPrimary =
+    primaryPharmacy && activeBasket?.merchantId === primaryPharmacy.id
+      ? activeBasket
+      : null;
 
-  const openPharmacy = useCallback((pharmacy: FoodRestaurant) => {
-    selectionHaptic();
-    router.push(`/store/${pharmacy.id}`);
-  }, [router]);
+  const quantityForItem = useCallback(
+    (itemId: string) => {
+      if (!basketForPrimary) return 0;
+      return basketForPrimary.items
+        .filter((l) => l.menuItemId === itemId)
+        .reduce((sum, l) => sum + l.quantity, 0);
+    },
+    [basketForPrimary],
+  );
+
+  const commitSelection = useCallback(
+    async (selection: ItemSheetSelection, forceNewStore = false) => {
+      if (!primaryPharmacy) return;
+      const all = await loadDraftBaskets();
+      const currentOther = all.find(
+        (b) => b.merchantId !== primaryPharmacy.id && b.itemCount > 0,
+      );
+      if (currentOther && !forceNewStore) {
+        setPendingSwitch(selection);
+        return;
+      }
+
+      const existing =
+        forceNewStore || !basketForPrimary ? [] : [...basketForPrimary.items];
+      const addonKey = selection.addons.map((a) => a.id).sort().join(",");
+      const key = `${selection.item.id}-${addonKey}`;
+      const idx = existing.findIndex((l) => l.key === key);
+      if (idx >= 0) {
+        existing[idx] = {
+          ...existing[idx],
+          quantity: existing[idx].quantity + selection.quantity,
+        };
+      } else {
+        existing.push({
+          key,
+          menuItemId: selection.item.id,
+          quantity: selection.quantity,
+          selectedAddons: selection.selectedAddons,
+          item: selection.item,
+          addons: selection.addons,
+        });
+      }
+
+      const nextDraft = draftBasketFromCart({
+        merchantId: primaryPharmacy.id,
+        merchantName: primaryPharmacy.name,
+        merchantImageUrl: primaryPharmacy.photoUrl ?? null,
+        storeCategory: primaryPharmacy.category,
+        retailCategory: primaryPharmacy.retailCategory ?? "pharmacy",
+        items: existing,
+        deliveryMinutes: primaryPharmacy.deliveryMinutes || 25,
+      });
+      if (nextDraft) {
+        await saveDraftBasket(nextDraft);
+        setActiveBasket(nextDraft);
+      }
+    },
+    [primaryPharmacy, basketForPrimary],
+  );
+
+  const updateQuickQty = useCallback(
+    async (item: FoodMenuItem, delta: number) => {
+      if (!primaryPharmacy || !basketForPrimary) return;
+      const key = `${item.id}-`;
+      const nextItems = basketForPrimary.items
+        .map((l) =>
+          l.menuItemId === item.id || l.key === key
+            ? { ...l, quantity: l.quantity + delta }
+            : l,
+        )
+        .filter((l) => l.quantity > 0);
+      const nextDraft = draftBasketFromCart({
+        merchantId: primaryPharmacy.id,
+        merchantName: primaryPharmacy.name,
+        merchantImageUrl: primaryPharmacy.photoUrl ?? null,
+        storeCategory: primaryPharmacy.category,
+        retailCategory: primaryPharmacy.retailCategory ?? "pharmacy",
+        items: nextItems,
+        deliveryMinutes: primaryPharmacy.deliveryMinutes || 25,
+      });
+      if (nextDraft) {
+        await saveDraftBasket(nextDraft);
+        setActiveBasket(nextDraft);
+      } else {
+        setActiveBasket(null);
+      }
+    },
+    [primaryPharmacy, basketForPrimary],
+  );
+
+  const productRows = useMemo(() => {
+    const pairs: FoodMenuItem[][] = [];
+    for (let i = 0; i < visibleProducts.length; i += 2) {
+      pairs.push(visibleProducts.slice(i, i + 2));
+    }
+    return pairs;
+  }, [visibleProducts]);
 
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+    >
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader title={t("retail.pharmacy")} buttonMode="back" />
-      <View style={styles.content}>
-        <View style={styles.locationRow}>
-          <Ionicons name={liveOriginResolved || deliveryPlace?.description?.trim() ? "location" : "location-outline"} size={16} color={tokens.colors.blue} />
-          <Text numberOfLines={1} style={styles.locationText}>{deliveryPlace?.description?.trim() || liveOriginLabel}</Text>
-        </View>
+      <ScreenHeader title={t("food.pharmacyTitle")} buttonMode="back" />
+
+      <ScrollView
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void loadPharmacy(true);
+            }}
+            tintColor={tokens.colors.primary}
+          />
+        }
+        contentContainerStyle={[
+          styles.scrollContent,
+          activeBasket && activeBasket.itemCount > 0
+            ? { paddingBottom: 96 }
+            : undefined,
+        ]}
+      >
+        <CommerceOfflineBanner />
+
+        {/* Prominent search bar first */}
         <SearchBar
-          accessibilityLabel="Search pharmacy"
+          accessibilityLabel={t("food.searchPharmacy")}
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder="Search pharmacy"
+          placeholder={t("food.searchPharmacy")}
           onClear={() => setSearchQuery("")}
-          style={styles.searchBar}
         />
-        <ScrollView
-          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-          contentContainerStyle={styles.pharmacyGrid}
-          keyboardShouldPersistTaps="handled"
+
+        {/* Trust row */}
+        <View
+          style={[
+            styles.trustRow,
+            { backgroundColor: tokens.colors.successSoft },
+          ]}
         >
-          {loading ? (
-            <View style={styles.centerState}>
-              <ActivityIndicator color={tokens.colors.blue} />
-            </View>
-          ) : error ? (
-            <View style={styles.centerState}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : visiblePharmacies.length === 0 ? (
-            <View style={styles.centerState}>
-              <Text style={styles.muted}>{t("retail.noPartners")}</Text>
-            </View>
-          ) : (
-            visiblePharmacies.map((pharmacy: FoodRestaurant) => (
-              <TouchableOpacity key={pharmacy.id} accessibilityRole="button" onPress={() => openPharmacy(pharmacy)} style={styles.pharmacyCard} activeOpacity={0.8}>
-                <View style={styles.pharmacyImageWrap}>
-                  {pharmacy.photoUrl ? (
-                    <Image source={{ uri: pharmacy.photoUrl }} resizeMode="cover" style={styles.pharmacyImage} />
-                  ) : (
-                    <View style={styles.pharmacyImageFallback}>
-                      <Ionicons name="medkit-outline" size={28} color={tokens.colors.textMuted} />
-                    </View>
-                  )}
-                  <View style={styles.ratingPill}>
-                    <Ionicons name="star" size={12} color="#FFD700" />
-                    <Text style={styles.ratingText}>{pharmacy.rating.toFixed(1)} ★</Text>
-                  </View>
-                  <View style={styles.deliveryPill}>
-                    <Text style={styles.deliveryText}>{pharmacy.deliveryMinutes} min</Text>
-                  </View>
-                </View>
-                <View style={styles.pharmacyCopy}>
-                  <Text numberOfLines={1} style={styles.pharmacyName}>{pharmacy.name}</Text>
-                  <View style={styles.pharmacyMetaRow}>
-                    <Text numberOfLines={1} style={styles.pharmacyMeta}>{pharmacy.town}</Text>
-                    <Text numberOfLines={1} style={styles.pharmacyMeta}>{`${pharmacy.rating.toFixed(1)} ★`}</Text>
-                    <Text numberOfLines={1} style={styles.pharmacyMeta}>{`${pharmacy.deliveryMinutes} min`}</Text>
-                  </View>
-                </View>
-                <View style={styles.favoriteWrap}>
-                  <Ionicons name="heart-outline" size={20} color={tokens.colors.textMuted} />
-                </View>
-              </TouchableOpacity>
-            ))
-          )}
+          <Ionicons
+            name="shield-checkmark"
+            size={18}
+            color={tokens.colors.success}
+          />
+          <Text
+            variant="label"
+            weight="semibold"
+            style={{ color: tokens.colors.success }}
+          >
+            {t("food.licensedPharmacies")}
+          </Text>
+        </View>
+
+        {/* Category tiles */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.categoryRail}
+        >
+          {PHARMACY_CATEGORIES.map((cat) => {
+            const active = selectedCategory === cat.id;
+            const icon = getCategoryIcon(cat.id);
+            return (
+              <TapScale
+                key={cat.id}
+                accessibilityRole="button"
+                accessibilityLabel={cat.label}
+                onPress={() => {
+                  selectionHaptic();
+                  setSelectedCategory(active ? null : cat.id);
+                }}
+                style={[
+                  styles.categoryTile,
+                  {
+                    backgroundColor: active
+                      ? tokens.colors.primarySoft
+                      : tokens.colors.surfaceMuted,
+                    borderColor: active
+                      ? tokens.colors.primary
+                      : tokens.colors.border,
+                  },
+                ]}
+              >
+                {icon ? (
+                  <Image
+                    source={icon}
+                    resizeMode="contain"
+                    style={styles.categoryIcon}
+                  />
+                ) : null}
+                <Text
+                  variant="captionSmall"
+                  weight={active ? "semibold" : "medium"}
+                  numberOfLines={1}
+                  style={{
+                    color: active ? tokens.colors.primary : tokens.colors.text,
+                    marginTop: 6,
+                  }}
+                >
+                  {cat.label}
+                </Text>
+              </TapScale>
+            );
+          })}
         </ScrollView>
-      </View>
+
+        {loading ? (
+          <View style={{ marginTop: 16 }}>
+            <ProductGridSkeleton count={4} />
+          </View>
+        ) : error ? (
+          <View style={{ marginTop: 24 }}>
+            <ErrorState
+              title="Could not load pharmacy"
+              description={error}
+              retryLabel={t("connectivity.retry")}
+              onRetry={() => void loadPharmacy()}
+            />
+          </View>
+        ) : visibleProducts.length === 0 ? (
+          <View style={{ marginTop: 24 }}>
+            <EmptyState
+              icon="medkit-outline"
+              title="No matching items"
+              description="Try clearing your filter or searching another medicine."
+              action={
+                <SecondaryButton
+                  label="Reset"
+                  onPress={() => {
+                    setSelectedCategory(null);
+                    setSearchQuery("");
+                  }}
+                />
+              }
+            />
+          </View>
+        ) : (
+          <View style={{ marginTop: 16 }}>
+            <SectionHeader
+              title={primaryPharmacy ? primaryPharmacy.name : t("food.pharmacyTitle")}
+            />
+            <View style={{ gap: 12 }}>
+              {productRows.map((pair, idx) => (
+                <View key={idx} style={styles.gridRow}>
+                  {pair.map((item) => (
+                    <ProductGridCard
+                      key={item.id}
+                      item={item}
+                      quantity={quantityForItem(item.id)}
+                      storeOpen={primaryPharmacy?.isOpen !== false}
+                      onPress={(it) => setSheetItem(it)}
+                      onQuickAdd={(it) =>
+                        void commitSelection({
+                          item: it,
+                          quantity: 1,
+                          selectedAddons: [],
+                          addons: [],
+                          note: "",
+                        })
+                      }
+                      onIncrement={(it) => void updateQuickQty(it, 1)}
+                      onDecrement={(it) => void updateQuickQty(it, -1)}
+                    />
+                  ))}
+                  {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {pharmacies.length > 0 ? (
+          <View style={{ marginTop: 24 }}>
+            <SectionHeader title={t("food.licensedPharmacies")} />
+            {pharmacies.map((pharmacy) => (
+              <StoreCard
+                key={pharmacy.id}
+                store={pharmacy}
+                isFavorite={favorites.has(pharmacy.id)}
+                onToggleFavorite={(id) =>
+                  setFavorites((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  })
+                }
+                onPress={(store) => router.push(`/store/${store.id}`)}
+              />
+            ))}
+          </View>
+        ) : null}
+      </ScrollView>
+
+      {activeBasket && activeBasket.itemCount > 0 ? (
+        <StickyCartBar
+          itemCount={activeBasket.itemCount}
+          totalAmount={activeBasket.totalAmd}
+          actionLabel="View cart"
+          onPress={() => router.push("/cart")}
+        />
+      ) : null}
+
+      <ItemBottomSheet
+        visible={Boolean(sheetItem)}
+        item={sheetItem}
+        storeOpen={primaryPharmacy?.isOpen !== false}
+        onClose={() => setSheetItem(null)}
+        onAddToOrder={(sel) => {
+          setSheetItem(null);
+          void commitSelection(sel);
+        }}
+      />
+
+      <Dialog
+        visible={Boolean(pendingSwitch)}
+        title={t("food.startNewOrderTitle")}
+        description={t("food.startNewOrderBody")}
+        onClose={() => setPendingSwitch(null)}
+        secondaryAction={{
+          label: t("nav.close"),
+          onPress: () => setPendingSwitch(null),
+        }}
+        primaryAction={{
+          label: t("food.startNewOrderConfirm"),
+          onPress: () => {
+            const sel = pendingSwitch;
+            setPendingSwitch(null);
+            if (sel) void commitSelection(sel, true);
+          },
+        }}
+      />
     </SafeAreaView>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: tokens.colors.background },
-  content: { flex: 1, paddingHorizontal: tokens.spacing.md },
-  locationRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, marginBottom: tokens.spacing.sm },
-  locationText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  searchBar: { marginBottom: tokens.spacing.sm },
-  pharmacyGrid: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  pharmacyCard: { backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border, borderRadius: tokens.radii.card, overflow: "hidden", shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 },
-  pharmacyImageWrap: { width: "100%", height: 150, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
-  pharmacyImage: { width: "100%", height: 150, resizeMode: "cover" },
-  pharmacyImageFallback: { width: "100%", height: 150, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
-  ratingPill: { position: "absolute", top: 10, left: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,0,0,0.7)" },
-  ratingText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  deliveryPill: { position: "absolute", top: 10, right: 10, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "rgba(0,102,255,0.9)" },
-  deliveryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  pharmacyCopy: { padding: tokens.spacing.sm, gap: tokens.spacing.xs },
-  pharmacyName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
-  pharmacyMetaRow: { flexDirection: "row", gap: tokens.spacing.xs, marginTop: tokens.spacing.xxs },
-  pharmacyMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
-  favoriteWrap: { padding: tokens.spacing.xxs },
-  centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  errorText: { color: tokens.colors.danger, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
-  muted: { color: tokens.colors.muted, fontSize: tokens.typography.body.fontSize, textAlign: "center" },
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+  },
+  trustRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    marginTop: 12,
+  },
+  categoryRail: {
+    paddingTop: 14,
+    paddingBottom: 4,
+    gap: 10,
+  },
+  categoryTile: {
+    width: 92,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  categoryIcon: {
+    width: 38,
+    height: 38,
+  },
+  gridRow: {
+    flexDirection: "row",
+    gap: 12,
+  },
 });

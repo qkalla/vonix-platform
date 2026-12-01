@@ -1,379 +1,811 @@
-import { AppText as Text, PrimaryButton, TopBar } from "@/components/ui";
+import {
+  AppText as Text,
+  Badge,
+  Chip,
+  Divider,
+  EmptyState,
+  PriceRow,
+  PrimaryButton,
+  Radio,
+  SegmentedControl,
+  Skeleton,
+  Switch,
+  TextField,
+  TopBar,
+} from "@/components/ui";
+import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
+import { VonixMap } from "@/components/map/VonixMap";
+import { useTokens } from "@/components/ui/useTokens";
+import { getBundledStoreMeta } from "@/constants/yerevanCatalog";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+import {
+  deleteDraftBasket,
+  loadDraftBaskets,
+  type DraftBasket,
+} from "@/services/draftBaskets";
+import {
+  getFoodCheckoutQuote,
+  placeFoodOrder,
+  type FoodCheckoutQuote,
+} from "@/services/foodOrders";
+import { recordHabitOrder } from "@/services/habits";
+import { selectionHaptic } from "@/services/haptics";
+import { useLanguage } from "@/services/language";
+import { formatAmd } from "@/services/orderTotals";
+import { applyPromo, type AppliedPromo } from "@/services/promotions";
+import { useAppTheme } from "@/services/theme";
+import { selectDestination } from "@/store/vonixSlices";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { useTokens } from "@/components/ui/useTokens";
-import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
-import { useConnectivity } from "@/services/connectivity";
-import { selectionHaptic } from "@/services/haptics";
-import { loadDraftBaskets } from "@/services/draftBaskets";
-import { selectDestination } from "@/store/vonixSlices";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Alert,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
-import type { VonixPlace } from "@/type";
-import type { FoodCheckoutQuote } from "@/services/foodOrders";
-import { formatAmd } from "@/services/orderTotals";
-import { VonixMap } from "@/components/map/VonixMap";
-import { applyPromo, type AppliedPromo } from "@/services/promotions";
+
+type HandoffOption = "leave_at_door" | "meet_outside" | "call_on_arrival";
+type UnavailableAction = "remove" | "call";
 
 export default function CheckoutScreen() {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
-  const { state: connectionState } = useConnectivity();
   const tokens = useTokens();
-  const styles = createStyles(tokens);
   const router = useRouter();
-  const { promoCode: promoParam } = useLocalSearchParams<{ promoCode?: string }>();
-  const deliveryPlace = useSelector(selectDestination);
+  const { promoCode: promoParam, note: initialNote } = useLocalSearchParams<{
+    promoCode?: string;
+    note?: string;
+  }>();
+  const { origin: liveOrigin, label: liveOriginLabel } = useLiveOrigin();
+  const selectedPlace = useSelector(selectDestination) ?? liveOrigin;
 
-  const [basket, setBasket] = useState<any>(null);
+  const [basket, setBasket] = useState<DraftBasket | null>(null);
   const [loading, setLoading] = useState(true);
-  const [quote, setQuote] = useState<any>(null);
+  const [quote, setQuote] = useState<FoodCheckoutQuote | null>(null);
   const [placing, setPlacing] = useState(false);
-  const [deliveryMode, setDeliveryMode] = useState<"delivery" | "pickup">("delivery");
-  const [selectedVoucher, setSelectedVoucher] = useState<string | null>(null);
-  const [promoCode, setPromoCode] = useState("");
+
+  const [deliveryMode, setDeliveryMode] = useState<"delivery" | "pickup">(
+    "delivery",
+  );
+  const [apt, setApt] = useState("");
+  const [entrance, setEntrance] = useState("");
+  const [floor, setFloor] = useState("");
+  const [handoff, setHandoff] = useState<HandoffOption>("meet_outside");
+  const [includeCutlery, setIncludeCutlery] = useState(false);
+  const [notes, setNotes] = useState(
+    typeof initialNote === "string" ? initialNote : "",
+  );
+  const [unavailableAction, setUnavailableAction] =
+    useState<UnavailableAction>("remove");
+  const [promoCode, setPromoCode] = useState(
+    typeof promoParam === "string" ? promoParam.trim().toUpperCase() : "",
+  );
   const [appliedPromo, setAppliedPromo] = useState<AppliedPromo | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
-  const [promoLoading, setPromoLoading] = useState(false);
+
+  const deliveryAddress =
+    selectedPlace?.description?.trim() || liveOriginLabel || "Armenia";
+  const deliveryCoords = selectedPlace?.location ?? { lat: 40.157, lng: 44.527 };
 
   useEffect(() => {
     void (async () => {
       try {
         setLoading(true);
         const baskets = await loadDraftBaskets();
-        const active = baskets[0];
+        const active = baskets[0] ?? null;
         setBasket(active);
-        if (active) {
-          const subtotal = active.totalAmd ?? 0;
-          setQuote({
-            itemSubtotalAmd: subtotal,
-            totalAmd: subtotal + 500,
-            deliveryFeeAmd: 500,
-            currency: "AMD",
-          });
-          if (typeof promoParam === "string" && promoParam.trim()) {
-            setPromoCode(promoParam.trim().toUpperCase());
+        if (active && active.items.length > 0) {
+          try {
+            const liveQuote = await getFoodCheckoutQuote({
+              restaurantId: active.merchantId,
+              deliveryLocation: deliveryCoords,
+              deliveryAddress,
+              items: active.items.map((l) => ({
+                menuItemId: l.menuItemId,
+                quantity: l.quantity,
+                selectedAddons: l.selectedAddons,
+              })),
+              language,
+            });
+            setQuote(liveQuote);
+          } catch {
+            // Keep local breakdown when offline or bundled merchant
+            setQuote(null);
           }
         }
-        setLoading(false);
-      } catch {
+      } finally {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [language]);
 
-  const lines = basket?.items?.map((item: any) => ({
-    key: item.key,
-    item: item.item,
-    addons: item.addons ?? [],
-    quantity: item.quantity,
-  })) ?? [];
+  const storeMeta = useMemo(
+    () => (basket ? getBundledStoreMeta(basket.merchantId) : undefined),
+    [basket],
+  );
 
-  const totalAmd = quote?.totalAmd ?? basket?.totalAmd ?? 0;
+  const itemsSubtotalAmd = quote?.itemSubtotalAmd ?? basket?.totalAmd ?? 0;
+  const baseDeliveryFee =
+    deliveryMode === "pickup"
+      ? 0
+      : (quote?.deliveryFeeAmd ??
+        (typeof storeMeta?.freeDeliveryThresholdAmd === "number" &&
+        itemsSubtotalAmd >= storeMeta.freeDeliveryThresholdAmd
+          ? 0
+          : (storeMeta?.deliveryFeeAmd ?? 500)));
+  const serviceFeeAmd = quote?.serviceFeeAmd ?? 150;
   const discountAmd = appliedPromo?.discountAmd ?? 0;
-  const finalTotalAmd = totalAmd - discountAmd;
+  const finalTotalAmd = Math.max(
+    0,
+    itemsSubtotalAmd + baseDeliveryFee + serviceFeeAmd - discountAmd,
+  );
 
-  const handleApplyPromo = useCallback(async () => {
+  const isGroceryOrRetail =
+    basket?.storeCategory === "grocery" || Boolean(basket?.retailCategory);
+
+  const handleApplyPromo = useCallback(() => {
     if (!promoCode.trim() || !basket) return;
-    setPromoLoading(true);
-    setPromoError(null);
-    try {
-      const vertical = basket?.retailCategory ? "magasins" : "restaurants";
-      const result = applyPromo(
-        promoCode,
-        basket?.totalAmd ?? 0,
-        vertical,
-        quote?.deliveryFeeAmd ?? 500
-      );
-      if (result.success && result.appliedPromo) {
-        setAppliedPromo(result.appliedPromo);
-        setPromoError(null);
-      } else {
-        setAppliedPromo(null);
-        setPromoError(result.error || "Invalid promo code");
-      }
-    } catch {
+    selectionHaptic();
+    const vertical = basket.retailCategory ? "magasins" : "restaurants";
+    const res = applyPromo(
+      promoCode,
+      itemsSubtotalAmd,
+      vertical,
+      baseDeliveryFee,
+    );
+    if (res.success && res.appliedPromo) {
+      setAppliedPromo(res.appliedPromo);
+      setPromoError(null);
+    } else {
       setAppliedPromo(null);
-      setPromoError("Failed to apply promo");
-    } finally {
-      setPromoLoading(false);
+      setPromoError(res.error ?? "Invalid promo code");
     }
-  }, [promoCode, basket, quote?.deliveryFeeAmd]);
+  }, [promoCode, basket, itemsSubtotalAmd, baseDeliveryFee]);
 
-  const handleRemovePromo = useCallback(() => {
-    setAppliedPromo(null);
-    setPromoCode("");
-    setPromoError(null);
-  }, []);
+  const disabledReason = useMemo(() => {
+    if (!basket || basket.items.length === 0) return t("cart.emptyCart");
+    if (deliveryMode === "delivery" && !deliveryAddress.trim()) {
+      return t("checkout.chooseAddress");
+    }
+    return null;
+  }, [basket, deliveryMode, deliveryAddress, t]);
 
   const handlePlaceOrder = useCallback(async () => {
-    if (placing) return;
+    if (placing || !basket || disabledReason) return;
     setPlacing(true);
     selectionHaptic();
+
+    const detailParts = [
+      deliveryMode === "pickup" ? "Self pick-up" : `Handoff: ${handoff}`,
+      apt.trim() ? `Apt ${apt.trim()}` : "",
+      entrance.trim() ? `Entrance ${entrance.trim()}` : "",
+      floor.trim() ? `Floor ${floor.trim()}` : "",
+      includeCutlery ? "Include cutlery" : "",
+      isGroceryOrRetail
+        ? `If unavailable: ${unavailableAction === "call" ? "Call me" : "Remove it"}`
+        : "",
+      appliedPromo ? `Promo: ${appliedPromo.code}` : "",
+      notes.trim(),
+    ].filter(Boolean);
+
     try {
-      // Include promo code and discount in order payload
-      const orderPayload = {
-        basket,
-        deliveryMode,
-        promoCode: appliedPromo?.code,
-        discountAmd: appliedPromo?.discountAmd ?? 0,
-        finalTotalAmd: totalAmd - (appliedPromo?.discountAmd ?? 0),
-      };
-      
-      Alert.alert(t("food.orderPlaced"), t("food.orderPlacedBody"), [
-        { text: "OK", onPress: () => router.replace("/(tabs)") },
-      ]);
+      const order = await placeFoodOrder({
+        restaurantId: basket.merchantId,
+        quoteId: quote?.quoteId ?? `local-${Date.now()}`,
+        deliveryLocation: deliveryCoords,
+        deliveryAddress,
+        items: basket.items.map((l) => ({
+          menuItemId: l.menuItemId,
+          quantity: l.quantity,
+          selectedAddons: l.selectedAddons,
+        })),
+        language,
+        specialInstructions: detailParts.join(" · "),
+      });
+      await recordHabitOrder({
+        vertical: isGroceryOrRetail ? "magasins" : "restaurants",
+        merchantId: basket.merchantId,
+        merchantName: basket.merchantName,
+        merchantImageUrl: basket.merchantImageUrl,
+        storeCategory: basket.storeCategory,
+        retailCategory: basket.retailCategory,
+        items: basket.items,
+      });
+      await deleteDraftBasket(basket.merchantId);
+      router.replace(`/order-tracking?orderId=${encodeURIComponent(order.id)}` as never);
     } catch {
+      // If backend is unreachable or bundled-only store, still inform user cleanly
       Alert.alert(t("food.orderError"), t("food.orderErrorBody"));
     } finally {
       setPlacing(false);
     }
-  }, [placing, router, t, basket, deliveryMode, appliedPromo, totalAmd]);
+  }, [
+    placing,
+    basket,
+    disabledReason,
+    deliveryMode,
+    handoff,
+    apt,
+    entrance,
+    floor,
+    includeCutlery,
+    isGroceryOrRetail,
+    unavailableAction,
+    appliedPromo,
+    notes,
+    quote?.quoteId,
+    deliveryCoords,
+    deliveryAddress,
+    language,
+    router,
+    t,
+  ]);
 
   if (loading) {
     return (
-      <SafeAreaView edges={["top"]} style={styles.screen}>
+      <SafeAreaView
+        edges={["top", "bottom"]}
+        style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+      >
         <StatusBar style={darkMode ? "light" : "dark"} />
-        <TopBar title={t("food.checkout")} fallbackRoute="/(tabs)" />
-        <View style={styles.centerState}>
-          <ActivityIndicator color={tokens.colors.blue} />
+        <TopBar title={t("food.orderSummary")} fallbackRoute="/(tabs)" />
+        <View style={{ paddingHorizontal: 20, gap: 14, marginTop: 12 }}>
+          <Skeleton width="100%" height={42} radius={12} />
+          <Skeleton width="100%" height={120} radius={16} />
+          <Skeleton width="70%" height={20} radius={6} />
+          <Skeleton width="100%" height={90} radius={12} />
         </View>
       </SafeAreaView>
     );
   }
 
-  if (!basket || !lines.length) {
+  if (!basket || basket.items.length === 0) {
     return (
-      <SafeAreaView edges={["top"]} style={styles.screen}>
+      <SafeAreaView
+        edges={["top", "bottom"]}
+        style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+      >
         <StatusBar style={darkMode ? "light" : "dark"} />
-        <TopBar title={t("food.checkout")} fallbackRoute="/(tabs)" />
-        <View style={styles.emptyState}>
-          <Ionicons name="cart-outline" size={48} color={tokens.colors.textMuted} />
-          <Text style={styles.emptyTitle}>{t("cart.emptyCart")}</Text>
-          <TouchableOpacity
-            accessibilityLabel={t("food.backToFood")}
-            onPress={() => router.push("/services/restaurants")}
-            style={styles.backButton}
-          >
-            <Text style={styles.backButtonText}>{t("food.backToFood")}</Text>
-          </TouchableOpacity>
+        <TopBar title={t("food.orderSummary")} fallbackRoute="/(tabs)" />
+        <View style={styles.emptyWrap}>
+          <EmptyState
+            icon="cart-outline"
+            title={t("cart.emptyCart")}
+            description={t("cart.emptySubtitle")}
+            action={
+              <PrimaryButton
+                label={t("food.hubTitle")}
+                onPress={() => router.push("/services/restaurants")}
+              />
+            }
+          />
         </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+    >
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <TopBar title={t("food.checkout")} fallbackRoute="/(tabs)" />
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* Delivery mode toggle */}
-        <View style={styles.deliveryModeRow}>
-          <TouchableOpacity
-            accessibilityLabel="Delivery"
-            onPress={() => setDeliveryMode("delivery")}
-            style={[styles.deliveryModePill, deliveryMode === "delivery" && styles.deliveryModePillActive]}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.deliveryModeLabel, deliveryMode === "delivery" && styles.deliveryModeLabelActive]}>Delivery</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            accessibilityLabel="Self pick-up"
-            onPress={() => setDeliveryMode("pickup")}
-            style={[styles.deliveryModePill, deliveryMode === "pickup" && styles.deliveryModePillActive]}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.deliveryModeLabel, deliveryMode === "pickup" && styles.deliveryModeLabelActive]}>Self pick-up</Text>
-          </TouchableOpacity>
-        </View>
+      <TopBar title={t("food.orderSummary")} fallbackRoute="/(tabs)" />
 
-        {/* Mini-map preview (delivery mode only) */}
-        {deliveryMode === "delivery" && (
-          <View style={styles.mapPreview}>
-            <VonixMap
-              darkMode={darkMode}
-              style={styles.map}
-              initialCenter={{ lat: 40.1792, lng: 44.4991 }}
-              initialZoom={14}
-              pitchEnabled={false}
-              rotateEnabled={false}
+      <ScrollView
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        <CommerceOfflineBanner />
+
+        {/* Delivery vs Self pick-up */}
+        <SegmentedControl
+          value={
+            deliveryMode === "delivery"
+              ? t("checkout.delivery")
+              : t("checkout.pickup")
+          }
+          onChange={(v) =>
+            setDeliveryMode(
+              v === t("checkout.pickup") ? "pickup" : "delivery",
+            )
+          }
+          options={[t("checkout.delivery"), t("checkout.pickup")]}
+        />
+
+        {deliveryMode === "delivery" ? (
+          <View style={styles.section}>
+            {/* 120px MapLibre mini-map thumb (radius 16) */}
+            <View style={styles.mapThumb}>
+              <VonixMap
+                darkMode={darkMode}
+                style={StyleSheet.absoluteFill}
+                initialCenter={deliveryCoords}
+              />
+            </View>
+
+            {/* Address row */}
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={deliveryAddress}
+              onPress={() => {
+                selectionHaptic();
+                router.push("/location-picker");
+              }}
+              style={styles.addressRow}
+            >
+              <Ionicons
+                name="location"
+                size={20}
+                color={tokens.colors.primary}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  variant="captionSmall"
+                  style={{ color: tokens.colors.textMuted }}
+                >
+                  {t("food.deliverTo")}
+                </Text>
+                <Text
+                  variant="cardTitleCompact"
+                  numberOfLines={1}
+                  style={{ color: tokens.colors.text }}
+                >
+                  {deliveryAddress}
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={tokens.colors.textSubtle}
+              />
+            </TouchableOpacity>
+
+            {/* [Apt] [Entrance] [Floor] */}
+            <View style={styles.tripleInputs}>
+              <View style={{ flex: 1 }}>
+                <TextField
+                  placeholder={t("checkout.apt")}
+                  value={apt}
+                  onChangeText={setApt}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <TextField
+                  placeholder={t("checkout.entrance")}
+                  value={entrance}
+                  onChangeText={setEntrance}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <TextField
+                  placeholder={t("checkout.floor")}
+                  value={floor}
+                  onChangeText={setFloor}
+                />
+              </View>
+            </View>
+
+            {/* Handoff chips */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.handoffRow}
+            >
+              <Chip
+                label={t("checkout.leaveAtDoor")}
+                selected={handoff === "leave_at_door"}
+                onPress={() => setHandoff("leave_at_door")}
+              />
+              <Chip
+                label={t("checkout.meetOutside")}
+                selected={handoff === "meet_outside"}
+                onPress={() => setHandoff("meet_outside")}
+              />
+              <Chip
+                label={t("checkout.callOnArrival")}
+                selected={handoff === "call_on_arrival"}
+                onPress={() => setHandoff("call_on_arrival")}
+              />
+            </ScrollView>
+          </View>
+        ) : null}
+
+        <Divider />
+
+        {/* Order from <Store> itemized list */}
+        <View style={styles.section}>
+          <Text
+            variant="sectionTitle"
+            style={{ color: tokens.colors.text, marginBottom: 10 }}
+          >
+            {`Order from ${basket.merchantName}`}
+          </Text>
+
+          {basket.items.map((line) => {
+            const addonsSum = (line.addons ?? []).reduce(
+              (s, a) => s + a.priceAmd,
+              0,
+            );
+            const lineTotal = (line.item.priceAmd + addonsSum) * line.quantity;
+            return (
+              <View key={line.key} style={styles.orderLineRow}>
+                <View
+                  style={[
+                    styles.qtyBadge,
+                    { backgroundColor: tokens.colors.surfaceMuted },
+                  ]}
+                >
+                  <Text
+                    variant="captionSmall"
+                    weight="bold"
+                    tabular
+                    style={{ color: tokens.colors.text }}
+                  >
+                    {`${line.quantity}×`}
+                  </Text>
+                </View>
+                <Text
+                  variant="bodyCompact"
+                  numberOfLines={2}
+                  style={{ color: tokens.colors.text, flex: 1 }}
+                >
+                  {line.item.name}
+                </Text>
+                <Text
+                  variant="bodyCompact"
+                  weight="semibold"
+                  tabular
+                  style={{ color: tokens.colors.text }}
+                >
+                  {formatAmd(lineTotal)}
+                </Text>
+              </View>
+            );
+          })}
+
+          {!isGroceryOrRetail ? (
+            <View style={{ marginTop: 10 }}>
+              <Switch
+                label={t("checkout.includeCutlery")}
+                value={includeCutlery}
+                onValueChange={setIncludeCutlery}
+              />
+            </View>
+          ) : null}
+
+          <View style={{ marginTop: 10 }}>
+            <TextField
+              placeholder={t("checkout.allergiesPlaceholder")}
+              value={notes}
+              onChangeText={setNotes}
             />
           </View>
-        )}
 
-        <View style={styles.orderSummary}>
-          <Text style={styles.orderSummaryTitle}>{t("food.orderSummary")}</Text>
-          {lines.map((line: any) => (
-            <View key={line.key} style={styles.orderLine}>
-              <View style={styles.orderLineItem}>
-                <Text numberOfLines={1} style={styles.orderLineName}>{line.item.name}</Text>
-                <Text style={styles.orderLineQty}>×{line.quantity}</Text>
-              </View>
-              <Text style={styles.orderLinePrice}>{formatAmd((line.item.priceAmd + (line.addons?.reduce((s: number, a: any) => s + a.priceAmd, 0) ?? 0)) * line.quantity)}</Text>
-            </View>
-          ))}
-          <View style={styles.orderDivider} />
-          {appliedPromo && (
-            <View style={styles.discountRow}>
-              <Text style={styles.discountLabel}>Discount ({appliedPromo.code})</Text>
-              <Text style={styles.discountValue}>-{formatAmd(discountAmd)}</Text>
-            </View>
-          )}
-          <View style={styles.orderTotalRow}>
-            <Text style={styles.orderTotalLabel}>{t("food.orderTotal")}</Text>
-            <Text style={styles.orderTotalValue}>{formatAmd(finalTotalAmd)}</Text>
-          </View>
-        </View>
-
-        {/* Promo code input */}
-        <View style={styles.promoSection}>
-          <Text style={styles.promoSectionTitle}>Promo code</Text>
-          {appliedPromo ? (
-            <View style={styles.appliedPromoCard}>
-              <View style={styles.appliedPromoInfo}>
-                <Ionicons name="checkmark-circle" size={20} color="#10B981" />
-                <View style={styles.appliedPromoText}>
-                  <Text style={styles.appliedPromoCode}>{appliedPromo.code}</Text>
-                  <Text style={styles.appliedPromoDiscount}>-{formatAmd(appliedPromo.discountAmd)}</Text>
-                </View>
-              </View>
-              <TouchableOpacity onPress={handleRemovePromo} style={styles.removePromoButton}>
-                <Ionicons name="close" size={18} color={tokens.colors.textMuted} />
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.promoInputRow}>
-              <TextInput
-                style={styles.promoInput}
-                placeholder="Enter promo code"
-                placeholderTextColor={tokens.colors.textMuted}
-                value={promoCode}
-                onChangeText={setPromoCode}
-                autoCapitalize="characters"
-                editable={!promoLoading}
-              />
-              <TouchableOpacity
-                onPress={handleApplyPromo}
-                disabled={!promoCode.trim() || promoLoading}
-                style={[styles.applyPromoButton, (!promoCode.trim() || promoLoading) && styles.applyPromoButtonDisabled]}
-                activeOpacity={0.8}
+          {isGroceryOrRetail ? (
+            <View style={{ marginTop: 16 }}>
+              <Text
+                variant="label"
+                weight="semibold"
+                style={{ color: tokens.colors.text, marginBottom: 8 }}
               >
-                {promoLoading ? (
-                  <ActivityIndicator size="small" color={tokens.colors.onPrimary} />
-                ) : (
-                  <Text style={styles.applyPromoButtonText}>Apply</Text>
-                )}
-              </TouchableOpacity>
+                {t("checkout.ifUnavailable")}
+              </Text>
+              <View style={{ gap: 10 }}>
+                <Radio
+                  selected={unavailableAction === "remove"}
+                  onPress={() => setUnavailableAction("remove")}
+                  label={t("checkout.removeIt")}
+                />
+                <Radio
+                  selected={unavailableAction === "call"}
+                  onPress={() => setUnavailableAction("call")}
+                  label={t("checkout.callMe")}
+                />
+              </View>
             </View>
-          )}
-          {promoError && (
-            <Text style={styles.promoError}>{promoError}</Text>
-          )}
+          ) : null}
         </View>
 
-        {/* Payment method row */}
-        <TouchableOpacity style={styles.paymentRow} activeOpacity={0.8}>
-          <Ionicons name="card-outline" size={20} color={tokens.colors.textMuted} />
-          <Text style={styles.paymentLabel}>Payment method</Text>
-          <Text style={styles.paymentValue}>Cash</Text>
-          <Ionicons name="chevron-forward" size={18} color={tokens.colors.textMuted} />
-        </TouchableOpacity>
+        <Divider />
 
-        <View style={styles.deliveryInfo}>
-          <Text style={styles.sectionTitle}>{t("food.deliveryDetails")}</Text>
-          <View style={styles.deliveryRow}>
-            <Ionicons name="location-outline" size={20} color={tokens.colors.textMuted} />
-            <View style={{ ...styles.deliveryValue, marginTop: 4 }}>
-              <Text style={styles.deliveryLabel}>{t("food.deliverTo")}</Text>
-              <Text numberOfLines={2} style={styles.deliveryValue}>
-                {deliveryPlace?.description ?? t("food.chooseAddress")}
+        {/* Payment */}
+        <View style={styles.section}>
+          <Text
+            variant="sectionTitle"
+            style={{ color: tokens.colors.text, marginBottom: 12 }}
+          >
+            {t("checkout.payment")}
+          </Text>
+          <View style={styles.paymentRow}>
+            <Radio
+              selected
+              onPress={() => {}}
+              label={t("checkout.cashOnDelivery")}
+            />
+          </View>
+          <View style={[styles.paymentRow, { opacity: 0.65, marginTop: 10 }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Ionicons
+                name="card-outline"
+                size={20}
+                color={tokens.colors.textMuted}
+              />
+              <Text variant="bodyCompact" style={{ color: tokens.colors.textMuted }}>
+                {t("checkout.cardIdram")}
               </Text>
             </View>
+            <Badge label={t("checkout.comingSoon")} tone="neutral" />
           </View>
         </View>
 
-        <PrimaryButton
-          label={t("food.placeOrder")}
-          onPress={handlePlaceOrder}
-          disabled={!deliveryPlace || placing}
-          loading={placing}
-          style={styles.placeOrderButton}
-        />
-        {appliedPromo && (
-          <Text style={styles.finalTotalNote}>
-            Final total: {formatAmd(finalTotalAmd)} (includes {formatAmd(discountAmd)} discount)
+        <Divider />
+
+        {/* Promo code */}
+        <View style={styles.section}>
+          <Text
+            variant="sectionTitle"
+            style={{ color: tokens.colors.text, marginBottom: 10 }}
+          >
+            {t("checkout.promoCode")}
           </Text>
-        )}
-        {connectionState !== "online" && (
-          <View style={styles.offlineBanner}>
-            <Ionicons name="wifi-outline" size={16} color={tokens.colors.textMuted} />
-            <Text style={styles.offlineText}>{t("connectivity.offline")}</Text>
+          <View style={styles.promoRow}>
+            <TextInput
+              value={promoCode}
+              onChangeText={(txt) => {
+                setPromoCode(txt);
+                setPromoError(null);
+              }}
+              placeholder={t("checkout.promoCode")}
+              placeholderTextColor={tokens.colors.textSubtle}
+              autoCapitalize="characters"
+              style={[
+                styles.promoInput,
+                {
+                  color: tokens.colors.text,
+                  backgroundColor: tokens.colors.surfaceMuted,
+                  borderColor: promoError
+                    ? tokens.colors.danger
+                    : tokens.colors.border,
+                },
+              ]}
+            />
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("checkout.apply")}
+              onPress={handleApplyPromo}
+              style={[
+                styles.applyBtn,
+                { backgroundColor: tokens.colors.primary },
+              ]}
+            >
+              <Text
+                variant="label"
+                weight="semibold"
+                style={{ color: "#FFFFFF" }}
+              >
+                {t("checkout.apply")}
+              </Text>
+            </TouchableOpacity>
           </View>
-        )}
+          {promoError ? (
+            <Text
+              variant="captionSmall"
+              style={{ color: tokens.colors.danger, marginTop: 6 }}
+            >
+              {promoError}
+            </Text>
+          ) : appliedPromo ? (
+            <View style={styles.appliedRow}>
+              <Text
+                variant="captionSmall"
+                weight="semibold"
+                style={{ color: tokens.colors.success }}
+              >
+                {`${appliedPromo.code} · -${formatAmd(appliedPromo.discountAmd)}`}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setAppliedPromo(null);
+                  setPromoCode("");
+                }}
+              >
+                <Text
+                  variant="captionSmall"
+                  weight="semibold"
+                  style={{ color: tokens.colors.danger }}
+                >
+                  Remove
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+        </View>
+
+        <Divider />
+
+        {/* Price breakdown */}
+        <View style={styles.section}>
+          <PriceRow label={t("checkout.items")} amount={itemsSubtotalAmd} />
+          <PriceRow
+            label={t("checkout.deliveryFee")}
+            amount={baseDeliveryFee}
+          />
+          <PriceRow
+            label={t("checkout.serviceFee")}
+            amount={serviceFeeAmd}
+          />
+          {discountAmd > 0 ? (
+            <PriceRow
+              label={t("checkout.discount")}
+              amount={-discountAmd}
+              emphasis="discount"
+            />
+          ) : null}
+          <Divider style={{ marginVertical: 8 }} />
+          <PriceRow
+            label={t("checkout.total")}
+            amount={finalTotalAmd}
+            emphasis="total"
+          />
+        </View>
       </ScrollView>
+
+      {/* Sticky bottom bar */}
+      <View
+        style={[
+          styles.stickyFooter,
+          {
+            backgroundColor: tokens.colors.background,
+            borderTopColor: tokens.colors.divider,
+          },
+        ]}
+      >
+        {disabledReason ? (
+          <Text
+            variant="captionSmall"
+            style={{
+              color: tokens.colors.danger,
+              textAlign: "center",
+              marginBottom: 4,
+            }}
+          >
+            {disabledReason}
+          </Text>
+        ) : null}
+        <View style={styles.footerRow}>
+          <View>
+            <Text variant="captionSmall" style={{ color: tokens.colors.textMuted }}>
+              {t("checkout.total")}
+            </Text>
+            <Text
+              variant="cardTitle"
+              weight="bold"
+              tabular
+              style={{ color: tokens.colors.text }}
+            >
+              {formatAmd(finalTotalAmd)}
+            </Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <PrimaryButton
+              label={t("checkout.placeOrder")}
+              loading={placing}
+              disabled={Boolean(disabledReason) || placing}
+              onPress={() => void handlePlaceOrder()}
+            />
+          </View>
+        </View>
+      </View>
     </SafeAreaView>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: tokens.colors.background },
-  centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  emptyState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  emptyTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600", marginTop: tokens.spacing.sm },
-  backButton: { marginTop: tokens.spacing.md, paddingHorizontal: tokens.spacing.md, paddingVertical: tokens.spacing.xs, borderRadius: tokens.radii.button, backgroundColor: tokens.colors.blue },
-  backButtonText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  content: { padding: tokens.spacing.md, gap: tokens.spacing.md, paddingBottom: tokens.spacing.xl },
-  deliveryModeRow: { flexDirection: "row", gap: tokens.spacing.sm, marginBottom: tokens.spacing.sm },
-  deliveryModePill: { flex: 1, paddingVertical: tokens.spacing.sm, borderRadius: tokens.radii.pill, borderWidth: 1, borderColor: tokens.colors.border, alignItems: "center", backgroundColor: tokens.colors.surfaceMuted },
-  deliveryModePillActive: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
-  deliveryModeLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.body.fontSize, fontWeight: "500" },
-  deliveryModeLabelActive: { color: tokens.colors.onPrimary, fontWeight: "600" },
-  mapPreview: { height: 160, borderRadius: tokens.radii.card, overflow: "hidden", marginBottom: tokens.spacing.sm, borderWidth: 1, borderColor: tokens.colors.border },
-  map: { flex: 1 },
-  orderSummary: { gap: tokens.spacing.sm },
-  orderSummaryTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "600" },
-  orderLine: { flexDirection: "row", justifyContent: "space-between", gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xs },
-  orderLineItem: { flex: 1, gap: tokens.spacing.xxs },
-  orderLineName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize },
-  orderLineQty: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
-  orderLinePrice: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  orderDivider: { height: StyleSheet.hairlineWidth, backgroundColor: tokens.colors.border, marginVertical: tokens.spacing.xs },
-  orderTotalRow: { flexDirection: "row", justifyContent: "space-between", marginTop: tokens.spacing.sm },
-  orderTotalLabel: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  orderTotalValue: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
-  voucherRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
-  voucherLabel: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.body.fontSize },
-  paymentRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
-  paymentLabel: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.body.fontSize },
-  paymentValue: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
-  deliveryInfo: { gap: tokens.spacing.sm },
-  sectionTitle: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  deliveryRow: { flexDirection: "row", alignItems: "flex-start", gap: tokens.spacing.sm, marginTop: tokens.spacing.xs },
-  deliveryLabel: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "500" },
-  deliveryValue: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
-  placeOrderButton: { marginTop: tokens.spacing.lg },
-  offlineBanner: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xs, borderRadius: tokens.radii.button, backgroundColor: tokens.colors.surfaceMuted, marginTop: tokens.spacing.sm },
-  offlineText: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
-  promoSection: { gap: tokens.spacing.sm },
-  promoSectionTitle: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  promoInputRow: { flexDirection: "row", gap: tokens.spacing.sm },
-  promoInput: { flex: 1, paddingHorizontal: tokens.spacing.md, paddingVertical: tokens.spacing.sm, borderRadius: tokens.radii.input, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface, color: tokens.colors.text, fontSize: tokens.typography.body.fontSize },
-  applyPromoButton: { paddingHorizontal: tokens.spacing.md, paddingVertical: tokens.spacing.sm, borderRadius: tokens.radii.input, backgroundColor: tokens.colors.blue, justifyContent: "center", alignItems: "center" },
-  applyPromoButtonDisabled: { backgroundColor: tokens.colors.border },
-  applyPromoButtonText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  promoError: { color: tokens.colors.danger, fontSize: tokens.typography.captionSmall.fontSize },
-  appliedPromoCard: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
-  appliedPromoInfo: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
-  appliedPromoText: { gap: tokens.spacing.xxs },
-  appliedPromoCode: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
-  appliedPromoDiscount: { color: "#10B981", fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
-  removePromoButton: { padding: tokens.spacing.xs },
-  discountRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: tokens.spacing.xs },
-  discountLabel: { color: "#10B981", fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  discountValue: { color: "#10B981", fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
-  finalTotalNote: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, textAlign: "center", marginTop: tokens.spacing.sm },
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  emptyWrap: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 20,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 28,
+    gap: 16,
+  },
+  section: {
+    paddingVertical: 4,
+  },
+  mapThumb: {
+    width: "100%",
+    height: 120,
+    borderRadius: 16,
+    overflow: "hidden",
+    marginBottom: 12,
+  },
+  addressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 6,
+  },
+  tripleInputs: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 10,
+  },
+  handoffRow: {
+    paddingTop: 12,
+    gap: 8,
+  },
+  orderLineRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 6,
+  },
+  qtyBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  switchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 10,
+    paddingVertical: 6,
+  },
+  paymentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  promoRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  promoInput: {
+    flex: 1,
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 15,
+  },
+  applyBtn: {
+    height: 46,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  appliedRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 8,
+  },
+  stickyFooter: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  footerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+  },
 });

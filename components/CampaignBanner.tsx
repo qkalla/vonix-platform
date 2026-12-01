@@ -1,11 +1,13 @@
 import { AppText as Text } from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
+import { useTokens } from "@/components/ui/useTokens";
+import { api } from "@/services/api";
+import { selectionHaptic } from "@/services/haptics";
+import { useLanguage } from "@/services/language";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { api } from "@/services/api";
-import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
-import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
 
 type Banner = {
   id: string;
@@ -20,82 +22,139 @@ type Banner = {
   confetti: boolean;
 };
 
-export function CampaignBanner({ audience }: { audience: "CLIENT" | "BUSINESS" }) {
+export function CampaignBanner({
+  audience,
+}: {
+  audience: "CLIENT" | "BUSINESS";
+}) {
   const { language } = useLanguage();
-  const { darkMode } = useAppTheme();
   const tokens = useTokens();
-  const styles = createStyles(tokens);
+  const router = useRouter();
   const [banner, setBanner] = useState<Banner | null>(null);
 
   useEffect(() => {
     let active = true;
-    void api.get<{ banners: Banner[] }>(
-      `/campaigns/active?audience=${audience}&locale=${language}`,
-      { authenticated: false },
-    ).then(({ banners }) => {
-      if (active) setBanner(banners[0] ?? null);
-    }).catch((error: unknown) => {
-      console.warn("Campaign banners could not be loaded.", error);
-    });
+    void api
+      .get<{ banners: Banner[] }>(
+        `/campaigns/active?audience=${audience}&locale=${language}`,
+        { authenticated: false },
+      )
+      .then(({ banners }) => {
+        if (active) setBanner(banners[0] ?? null);
+      })
+      .catch(() => {
+        // Silent fallback when offline
+      });
     return () => {
       active = false;
     };
   }, [audience, language]);
 
   if (!banner) return null;
+
   return (
-    <View
+    <TapScale
+      accessibilityRole="button"
       accessibilityLabel={`${banner.copy.title}. ${banner.copy.message}`}
+      onPress={() => {
+        if (!banner.promoCode) return;
+        selectionHaptic();
+        router.push({
+          pathname: "/checkout",
+          params: { promoCode: banner.promoCode },
+        });
+      }}
       style={[
         styles.card,
-        { backgroundColor: banner.theme.backgroundColor },
+        {
+          backgroundColor: tokens.colors.primarySoft,
+          borderColor: tokens.colors.primary,
+        },
       ]}
     >
-      <View style={[styles.icon, { backgroundColor: banner.theme.accentColor }]}>
+      <View
+        style={[
+          styles.iconWrap,
+          { backgroundColor: tokens.colors.primary },
+        ]}
+      >
         <Ionicons
-          name={banner.confetti ? "sparkles" : "megaphone-outline"}
-          size={19}
-          color={banner.theme.foregroundColor}
+          name={banner.confetti ? "sparkles" : "pricetag-outline"}
+          size={18}
+          color="#FFFFFF"
         />
       </View>
       <View style={styles.copy}>
-        <Text style={[styles.title, { color: banner.theme.foregroundColor }]}>
+        <Text
+          variant="label"
+          weight="bold"
+          numberOfLines={1}
+          style={{ color: tokens.colors.text }}
+        >
           {banner.copy.title}
         </Text>
-        <Text style={[styles.message, { color: banner.theme.foregroundColor }]}>
+        <Text
+          variant="caption"
+          numberOfLines={2}
+          style={{ color: tokens.colors.textMuted }}
+        >
           {banner.copy.message}
         </Text>
         {banner.promoCode ? (
-          <Text style={[styles.promo, { color: banner.theme.foregroundColor }]}>
-            {banner.promoCode}
-          </Text>
+          <View
+            style={[
+              styles.promoPill,
+              { backgroundColor: tokens.colors.surface },
+            ]}
+          >
+            <Text
+              variant="captionSmall"
+              weight="bold"
+              style={{ color: tokens.colors.primary, letterSpacing: 0.6 }}
+            >
+              {banner.promoCode}
+            </Text>
+          </View>
         ) : null}
       </View>
-    </View>
+      {banner.promoCode ? (
+        <Ionicons
+          name="chevron-forward"
+          size={18}
+          color={tokens.colors.primary}
+        />
+      ) : null}
+    </TapScale>
   );
 }
 
-const createStyles = (tokens: DesignTokens) => StyleSheet.create({
+const styles = StyleSheet.create({
   card: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: 12,
     marginHorizontal: 16,
     marginBottom: 14,
     padding: 14,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: tokens.colors.border,
   },
-  icon: {
-    width: 36,
-    height: 36,
+  iconWrap: {
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
   },
-  copy: { flex: 1, gap: 4 },
-  title: { fontSize: 14, fontWeight: "700" },
-  message: { fontSize: 12, lineHeight: 17 },
-  promo: { marginTop: 3, fontSize: 11, fontWeight: "700", letterSpacing: 1 },
+  copy: {
+    flex: 1,
+    gap: 3,
+  },
+  promoPill: {
+    alignSelf: "flex-start",
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
 });

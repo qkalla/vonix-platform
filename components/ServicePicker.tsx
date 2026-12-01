@@ -160,9 +160,35 @@ function RideTariffCard({
         }}
         style={[
           styles.tariffCard,
+          isDark && {
+            backgroundColor: tokens.colors.surface,
+            borderColor: tokens.colors.border,
+          },
           active && styles.tariffCardActive,
+          active && isDark && {
+            backgroundColor: tokens.colors.primarySoft,
+            borderColor: tokens.colors.blue,
+          },
         ]}
       >
+        {etaMinutes !== undefined ? (
+          <View
+            style={[
+              styles.tariffEtaChip,
+              active && { backgroundColor: tokens.colors.blue },
+            ]}
+          >
+            <Text
+              style={[
+                styles.tariffEtaChipText,
+                active && { color: "#FFFFFF" },
+              ]}
+              numberOfLines={1}
+            >
+              {`${etaMinutes} min`}
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.tariffArtwork}>
           <RideVehicleArtwork
             type={vehicleType}
@@ -171,20 +197,22 @@ function RideTariffCard({
             style={styles.tariffImage}
           />
         </View>
-        <View style={styles.tariffTitleRow}>
-          <Text numberOfLines={1} style={styles.tariffName}>
-            {t(`service.${service.id === "select" ? "electro" : service.id}`)}
-          </Text>
-          {etaMinutes !== undefined ? (
-            <Text style={styles.tariffEtaInline} numberOfLines={1}>
-              {etaMinutes} min
-            </Text>
-          ) : null}
-        </View>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.82}
+          style={[styles.tariffName, isDark && { color: tokens.colors.text }]}
+        >
+          {t(`service.${service.id === "select" ? "electro" : service.id}`)}
+        </Text>
         <View style={styles.tariffPriceRow}>
           <Text
             numberOfLines={1}
-            style={[styles.tariffFare, active && { color: tokens.colors.blue }]}
+            style={[
+              styles.tariffFare,
+              isDark && { color: tokens.colors.text },
+              active && { color: tokens.colors.blue },
+            ]}
           >
             {fareAmd === undefined ? "—" : amd(fareAmd)}
           </Text>
@@ -386,6 +414,18 @@ export function ServicePicker({
                     </Text>
                 </View>
               ) : null}
+              {(service.id === "moped" || service.id === "cargo") && (
+                <View style={styles.pillSubtitleRow}>
+                  {(service.id === "moped"
+                    ? ["Traffic-smart routes", "Express Courier"]
+                    : ["Heavy Logistics", "Moving Services"]
+                  ).map((tag) => (
+                    <View key={tag} style={[styles.pillTag, { backgroundColor: tokens.colors.primarySoft }]}>
+                      <Text style={[styles.pillTagText, { color: tokens.colors.primary }]}>{tag}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
             </View>
             {category === "ride" ? (
               <View style={styles.ridePrice}>
@@ -454,11 +494,11 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffCard: {
     position: "relative",
     overflow: "visible",
-    width: 124,
-    minHeight: 116,
+    width: 122,
+    minHeight: 118,
     paddingHorizontal: 8,
-    paddingTop: 6,
-    paddingBottom: 8,
+    paddingTop: 8,
+    paddingBottom: 9,
     borderRadius: 16,
     borderWidth: 1.5,
     borderColor: tokens.colors.border,
@@ -466,6 +506,22 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     ...tokens.shadows.floating,
     shadowOpacity: 0.05,
     elevation: 1,
+  },
+  tariffEtaChip: {
+    position: "absolute",
+    top: 6,
+    left: 6,
+    zIndex: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: tokens.colors.surfaceMuted,
+  },
+  tariffEtaChipText: {
+    color: tokens.colors.textMuted,
+    fontSize: 10,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   tariffCardActive: {
     borderColor: tokens.colors.blue,
@@ -480,15 +536,16 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: 16,
   },
   tariffArtwork: {
-    height: 60,
+    height: 68,
     alignItems: "center",
     justifyContent: "center",
+    marginTop: 4,
   },
   tariffImage: {
     position: "relative",
     overflow: "visible",
-    width: 96,
-    height: 58,
+    width: 106,
+    height: 64,
   },
   tariffEtaInline: {
     color: tokens.colors.textMuted,
@@ -509,10 +566,11 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   tariffName: {
     color: tokens.colors.text,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "600",
     textAlign: "center",
-    flexShrink: 1,
+    marginTop: 2,
+    marginBottom: 2,
   },
   tariffTitleRow: {
     flexDirection: "row",
@@ -561,8 +619,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   pill: {
     position: "relative",
     overflow: "hidden",
-    minHeight: 84,
-    minWidth: 200,
+    minHeight: 100,
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
@@ -572,8 +630,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.white,
     ...tokens.shadows.floating,
-    shadowOpacity: 0.055,
-    elevation: 1,
+    shadowOpacity: 0.07,
+    elevation: 2,
   },
   activeGradient: {
     ...StyleSheet.absoluteFill,
@@ -605,12 +663,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   iconWrap: {
     position: "relative",
-    width: 60,
-    height: 60,
+    width: 76,
+    height: 76,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: 18,
     backgroundColor: tokens.colors.primarySoft,
   },
   rideIconWrap: { width: 42, height: 42, borderRadius: tokens.radii.inner },
@@ -622,8 +680,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   iconImage: {
     position: "relative",
     overflow: "hidden",
-    width: 56,
-    height: 56,
+    width: 70,
+    height: 70,
   },
   rideIconImage: {
     position: "relative",
@@ -679,5 +737,20 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
     textAlign: "right",
+  },
+  pillSubtitleRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 6,
+  },
+  pillTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  pillTagText: {
+    fontSize: 11,
+    fontWeight: "600",
   },
 });

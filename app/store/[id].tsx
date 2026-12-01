@@ -1,261 +1,1039 @@
-import { AppText as Text, IconButton, PrimaryButton, SearchBar } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
-import { ScreenHeader } from "@/components/ScreenHeader";
+import {
+  AppText as Text,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  SearchBar,
+  SecondaryButton,
+  StickyCartBar,
+} from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
+import {
+  ItemBottomSheet,
+  type ItemSheetSelection,
+} from "@/components/commerce/ItemBottomSheet";
+import {
+  EditorialProductCard,
+  ProductGridCard,
+  RestaurantProductRow,
+} from "@/components/commerce/ProductCards";
+import {
+  CommerceOfflineBanner,
+  StorefrontSkeleton,
+} from "@/components/commerce/Skeletons";
+import {
+  formatRatingDisplay,
+  StoreCover,
+  StoreLogo,
+} from "@/components/commerce/StoreMedia";
 import { useTokens } from "@/components/ui/useTokens";
-import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
+import {
+  draftBasketFromCart,
+  findDraftBasket,
+  loadDraftBaskets,
+  saveDraftBasket,
+  type DraftBasket,
+} from "@/services/draftBaskets";
+import {
+  getCuratedRestaurants,
+  getRestaurantMenu,
+  type FoodMenuItem,
+  type FoodRestaurant,
+} from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
-import { saveDraftBasket, draftBasketFromCart } from "@/services/draftBaskets";
-import { getCuratedRestaurants, type FoodRestaurant, type FoodMenuItem, type FoodAddon } from "@/services/foodOrders";
+import { useLanguage } from "@/services/language";
 import { formatAmd } from "@/services/orderTotals";
-import { selectDestination } from "@/store/vonixSlices";
-import { useSelector } from "react-redux";
-import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+import { useAppTheme } from "@/services/theme";
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Image,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Platform,
+  ScrollView,
+  Share,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-type CartLine = {
-  key: string;
-  item: FoodMenuItem;
-  addons: FoodAddon[];
-  quantity: number;
+type SectionGroup = {
+  title: string;
+  items: FoodMenuItem[];
 };
 
 export default function StoreScreen() {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
-  const styles = createStyles(tokens);
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id?: string }>();
-  const { origin: liveOrigin, label: liveOriginLabel, isResolved: liveOriginResolved } = useLiveOrigin();
-  const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
+  const { id, item: initialItemId, section: initialSection } =
+    useLocalSearchParams<{
+      id?: string;
+      item?: string;
+      section?: string;
+    }>();
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [restaurant, setRestaurant] = useState<any>(null);
+  const [store, setStore] = useState<FoodRestaurant | null>(null);
   const [menu, setMenu] = useState<FoodMenuItem[]>([]);
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [activeSection, setActiveSection] = useState<string>("");
+
+  const [basket, setBasket] = useState<DraftBasket | null>(null);
+  const [sheetItem, setSheetItem] = useState<FoodMenuItem | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<ItemSheetSelection | null>(
+    null,
+  );
+
+  const scrollRef = useRef<ScrollView>(null);
+  const sectionOffsetsRef = useRef<Record<string, number>>({});
+  const handledInitialItemRef = useRef(false);
+
+  const loadStore = useCallback(async () => {
+    if (!id) {
+      setError(t("food.storeNotFound"));
+      setLoading(false);
+      return;
+    }
+    try {
+      setLoading(true);
+      setError(null);
+      const catalog = await getCuratedRestaurants(language);
+      const found = catalog.restaurants.find((r) => r.id === id) ?? null;
+      setStore(found);
+      if (!found) {
+        setError(t("food.storeNotFound"));
+        setLoading(false);
+        return;
+      }
+      const menuRes = await getRestaurantMenu(found.id, language);
+      setMenu(menuRes.items);
+      const existingDraft = await findDraftBasket(found.id);
+      setBasket(existingDraft);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not load store.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [id, language, t]);
 
   useEffect(() => {
-    void (async () => {
-      try {
-        setLoading(true);
-        const catalog = await getCuratedRestaurants(language);
-        const found = catalog.restaurants.find((r) => r.id === id);
-        setRestaurant(found);
-        if (found) {
-          // Build a simple menu from the restaurant data
-          setMenu([
-            { id: "item-1", name: "Signature Dish", description: "Chef's special", priceAmd: 1500, requiresPrescription: false, optionGroups: [] },
-            { id: "item-2", name: "Classic Choice", description: "Popular favorite", priceAmd: 1200, requiresPrescription: false, optionGroups: [] },
-            { id: "item-3", name: "Fresh Salad", description: "Seasonal vegetables", priceAmd: 900, requiresPrescription: false, optionGroups: [] },
-          ]);
-        }
-        setLoading(false);
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Failed to load store");
-        setLoading(false);
-      }
-    })();
-  }, [language, id]);
+    void loadStore();
+  }, [loadStore]);
 
-  const cartTotal = cart.reduce((sum, line) => sum + line.item.priceAmd * line.quantity, 0);
-  const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
+  useFocusEffect(
+    useCallback(() => {
+      if (!id) return;
+      void findDraftBasket(id).then((d) => setBasket(d));
+    }, [id]),
+  );
 
-  const toggleItem = useCallback((item: FoodMenuItem, addons: FoodAddon[] = []) => {
-    selectionHaptic();
-    const existingKey = `${item.id}-${addons.map((a) => a.id).join(",")}`;
-    const existing = cart.find((l) => l.key === existingKey);
-    if (existing) {
-      setCart((prev) =>
-        prev.map((l) => (l.key === existingKey ? { ...l, quantity: l.quantity + 1 } : l)),
-      );
-    } else {
-      setCart((prev) => [...prev, { key: existingKey, item, addons, quantity: 1 }]);
+  // Open ?item=... automatically once menu loads
+  useEffect(() => {
+    if (handledInitialItemRef.current || !initialItemId || menu.length === 0) {
+      return;
     }
-  }, [cart]);
+    const target = menu.find((m) => m.id === initialItemId);
+    if (target) {
+      handledInitialItemRef.current = true;
+      setSheetItem(target);
+    }
+  }, [initialItemId, menu]);
 
-  const removeItem = useCallback((key: string) => {
-    selectionHaptic();
-    setCart((prev) => prev.filter((l) => l.key !== key));
-  }, []);
+  const popularItems = useMemo(
+    () => menu.filter((item) => item.popular === true),
+    [menu],
+  );
 
-  const changeQty = useCallback((key: string, delta: number) => {
-    setCart((prev) =>
-      prev.map((l) =>
-        l.key === key ? { ...l, quantity: Math.max(0, l.quantity + delta) } : l,
-      )
+  const filteredMenu = useMemo(() => {
+    if (searchQuery.trim().length < 2) return menu;
+    const q = searchQuery.trim().toLowerCase();
+    return menu.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        (item.brand ?? "").toLowerCase().includes(q),
     );
-  }, []);
+  }, [menu, searchQuery]);
 
-  const handleCheckout = useCallback(() => {
-    if (!cart.length) return;
-    selectionHaptic();
-    const draft = draftBasketFromCart({
-      merchantId: restaurant?.id ?? "unknown",
-      merchantName: restaurant?.name ?? "Store",
-      merchantImageUrl: restaurant?.photoUrl ?? null,
-      storeCategory: restaurant?.category ?? null,
-      retailCategory: restaurant?.retailCategory ?? null,
-      items: cart.map((line) => ({
-        key: line.key,
-        menuItemId: line.item.id,
-        quantity: line.quantity,
-        selectedAddons: line.addons.map((a) => ({ groupId: "default", optionIds: [a.id] })),
-        item: line.item,
-        addons: line.addons,
-      })),
-      deliveryMinutes: restaurant?.deliveryMinutes ?? 30,
-    });
-    if (draft) {
-      void saveDraftBasket(draft);
+  const sections = useMemo<SectionGroup[]>(() => {
+    const map = new Map<string, FoodMenuItem[]>();
+    for (const item of filteredMenu) {
+      const sec = item.sectionName?.trim() || "Menu";
+      const arr = map.get(sec) ?? [];
+      arr.push(item);
+      map.set(sec, arr);
     }
-    router.push("/checkout");
-  }, [cart.length, restaurant, router]);
+    return Array.from(map.entries()).map(([title, items]) => ({
+      title,
+      items,
+    }));
+  }, [filteredMenu]);
+
+  useEffect(() => {
+    if (sections.length === 0) return;
+    if (initialSection) {
+      const matched = sections.find(
+        (s) => s.title.toLowerCase() === initialSection.toLowerCase(),
+      );
+      if (matched) {
+        setActiveSection(matched.title);
+        return;
+      }
+    }
+    if (!activeSection || !sections.some((s) => s.title === activeSection)) {
+      setActiveSection(sections[0].title);
+    }
+  }, [sections, initialSection, activeSection]);
+
+  const quantityForItem = useCallback(
+    (itemId: string) => {
+      if (!basket) return 0;
+      return basket.items
+        .filter((l) => l.menuItemId === itemId)
+        .reduce((sum, l) => sum + l.quantity, 0);
+    },
+    [basket],
+  );
+
+  const commitSelection = useCallback(
+    async (selection: ItemSheetSelection, forceNewStore = false) => {
+      if (!store) return;
+      const all = await loadDraftBaskets();
+      const otherStore = all.find(
+        (b) => b.merchantId !== store.id && b.itemCount > 0,
+      );
+      if (otherStore && !forceNewStore) {
+        setPendingSwitch(selection);
+        return;
+      }
+
+      const existing = forceNewStore || !basket ? [] : [...basket.items];
+      const addonKey = selection.addons.map((a) => a.id).sort().join(",");
+      const key = `${selection.item.id}-${addonKey}`;
+      const idx = existing.findIndex((l) => l.key === key);
+      if (idx >= 0) {
+        existing[idx] = {
+          ...existing[idx],
+          quantity: existing[idx].quantity + selection.quantity,
+        };
+      } else {
+        existing.push({
+          key,
+          menuItemId: selection.item.id,
+          quantity: selection.quantity,
+          selectedAddons: selection.selectedAddons,
+          item: selection.item,
+          addons: selection.addons,
+        });
+      }
+
+      const nextDraft = draftBasketFromCart({
+        merchantId: store.id,
+        merchantName: store.name,
+        merchantImageUrl: store.photoUrl ?? null,
+        storeCategory: store.category,
+        retailCategory: store.retailCategory ?? null,
+        items: existing,
+        deliveryMinutes: store.deliveryMinutes || 30,
+      });
+      if (nextDraft) {
+        await saveDraftBasket(nextDraft);
+        setBasket(nextDraft);
+      }
+    },
+    [store, basket],
+  );
+
+  const updateQuickQty = useCallback(
+    async (item: FoodMenuItem, delta: number) => {
+      if (!store || !basket) return;
+      const nextItems = basket.items
+        .map((l) =>
+          l.menuItemId === item.id ? { ...l, quantity: l.quantity + delta } : l,
+        )
+        .filter((l) => l.quantity > 0);
+      const nextDraft = draftBasketFromCart({
+        merchantId: store.id,
+        merchantName: store.name,
+        merchantImageUrl: store.photoUrl ?? null,
+        storeCategory: store.category,
+        retailCategory: store.retailCategory ?? null,
+        items: nextItems,
+        deliveryMinutes: store.deliveryMinutes || 30,
+      });
+      if (nextDraft) {
+        await saveDraftBasket(nextDraft);
+        setBasket(nextDraft);
+      } else {
+        setBasket(null);
+      }
+    },
+    [store, basket],
+  );
+
+  const handleQuickAdd = useCallback(
+    (item: FoodMenuItem) => {
+      if (
+        item.requiresPrescription ||
+        item.optionGroups.some((g) => g.required)
+      ) {
+        setSheetItem(item);
+        return;
+      }
+      void commitSelection({
+        item,
+        quantity: 1,
+        selectedAddons: [],
+        addons: [],
+        note: "",
+      });
+    },
+    [commitSelection],
+  );
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = event.nativeEvent.contentOffset.y + 80;
+      let current = sections[0]?.title ?? "";
+      for (const sec of sections) {
+        const offset = sectionOffsetsRef.current[sec.title];
+        if (typeof offset === "number" && y >= offset) {
+          current = sec.title;
+        }
+      }
+      if (current && current !== activeSection) {
+        setActiveSection(current);
+      }
+    },
+    [sections, activeSection],
+  );
+
+  const scrollToSection = useCallback((title: string) => {
+    selectionHaptic();
+    setActiveSection(title);
+    const y = sectionOffsetsRef.current[title];
+    if (typeof y === "number") {
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - 56), animated: true });
+    }
+  }, []);
 
   if (loading) {
     return (
-      <SafeAreaView edges={["top"]} style={styles.screen}>
+      <SafeAreaView
+        edges={["top", "bottom"]}
+        style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+      >
         <StatusBar style={darkMode ? "light" : "dark"} />
-        <ScreenHeader title={t("food.title")} buttonMode="back" />
-        <View style={styles.centerState}>
-          <ActivityIndicator color={tokens.colors.blue} />
+        <StorefrontSkeleton />
+      </SafeAreaView>
+    );
+  }
+
+  if (error || !store) {
+    return (
+      <SafeAreaView
+        edges={["top", "bottom"]}
+        style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+      >
+        <StatusBar style={darkMode ? "light" : "dark"} />
+        <View style={styles.errorTopBar}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={() => router.back()}
+            style={[
+              styles.floatingCircle,
+              { backgroundColor: tokens.colors.surfaceMuted },
+            ]}
+          >
+            <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
+          </TouchableOpacity>
+        </View>
+        <View style={styles.centerWrap}>
+          <ErrorState
+            title={t("food.storeNotFound")}
+            description={error ?? "Could not load this store."}
+            retryLabel={t("connectivity.retry")}
+            onRetry={() => void loadStore()}
+          />
         </View>
       </SafeAreaView>
     );
   }
 
-  if (!restaurant) {
-    return (
-      <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
-        <StatusBar style={darkMode ? "light" : "dark"} />
-        <ScreenHeader title={t("food.title")} buttonMode="back" />
-        <View style={styles.emptyState}>
-          <Ionicons name="storefront-outline" size={48} color={tokens.colors.textMuted} />
-          <Text style={styles.emptyTitle}>{error || t("food.storeNotFound")}</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
+  const isOpen = store.isOpen !== false;
+  const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
+  const etaMin = store.deliveryMinutes > 0 ? store.deliveryMinutes : 25;
+  const isGridRetail =
+    store.category === "grocery" || Boolean(store.retailCategory);
+  const isEditorialRetail =
+    store.retailCategory !== undefined &&
+    store.retailCategory !== "grocery" &&
+    store.retailCategory !== "pharmacy";
 
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+    <SafeAreaView
+      edges={["bottom"]}
+      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+    >
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader title={restaurant.name} buttonMode="back" />
-      <View style={styles.content}>
-        <View style={styles.storeHeader}>
-          <View style={styles.storeImageWrap}>
-            {restaurant.photoUrl ? (
-              <Image source={{ uri: restaurant.photoUrl }} resizeMode="cover" style={styles.storeImage} />
-            ) : (
-              <View style={styles.storeImageFallback}>
-                <Ionicons name="storefront-outline" size={32} color={tokens.colors.textMuted} />
+
+      <ScrollView
+        ref={scrollRef}
+        onScroll={handleScroll}
+        scrollEventThrottle={32}
+        stickyHeaderIndices={[1]}
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={
+          basket && basket.itemCount > 0 ? { paddingBottom: 100 } : { paddingBottom: 32 }
+        }
+      >
+        {/* Child 0: Storefront Header */}
+        <View>
+          <View style={styles.coverWrap}>
+            <StoreCover
+              name={store.name}
+              photoUrl={store.photoUrl}
+              photoAsset={store.photoAsset}
+              height={260}
+              radius={0}
+              isOpen={isOpen}
+              opensAt={store.opensAt}
+            />
+            <SafeAreaView edges={["top"]} style={styles.floatingBar}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+                onPress={() => router.back()}
+                style={styles.floatingCircle}
+              >
+                <Ionicons name="arrow-back" size={20} color="#0F172A" />
+              </TouchableOpacity>
+              <View style={styles.floatingRight}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={isFavorite ? "Unsave" : "Save"}
+                  onPress={() => {
+                    selectionHaptic();
+                    setIsFavorite((p) => !p);
+                  }}
+                  style={styles.floatingCircle}
+                >
+                  <Ionicons
+                    name={isFavorite ? "heart" : "heart-outline"}
+                    size={20}
+                    color={isFavorite ? "#EF4444" : "#0F172A"}
+                  />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Share"
+                  onPress={() => {
+                    selectionHaptic();
+                    void Share.share({ message: `${store.name} on Vonix` });
+                  }}
+                  style={styles.floatingCircle}
+                >
+                  <Ionicons name="share-outline" size={20} color="#0F172A" />
+                </TouchableOpacity>
               </View>
-            )}
+            </SafeAreaView>
+
+            {/* Bottom gradient overlay for text legibility */}
+            <LinearGradient
+              colors={["transparent", "rgba(0,0,0,0.5)"]}
+              start={{ x: 0, y: 0.4 }}
+              end={{ x: 0, y: 1 }}
+              style={styles.coverGradient}
+              pointerEvents="none"
+            />
+
+            {/* Rating badge — top-right overlay on photo */}
+            {ratingLabel ? (
+              <View style={styles.coverRatingBadge}>
+                <Ionicons name="star" size={12} color="#F59E0B" />
+                <Text style={styles.coverRatingText}>{ratingLabel}</Text>
+              </View>
+            ) : null}
+
+            {/* 64px circular logo overlapping bottom-left by 32px */}
+            <View style={styles.logoOverlap}>
+              <StoreLogo
+                name={store.name}
+                photoUrl={store.photoUrl}
+                photoAsset={store.photoAsset}
+                size={64}
+              />
+            </View>
           </View>
-          <View style={styles.storeCopy}>
-            <Text style={styles.storeName}>{restaurant.name}</Text>
-            <Text style={styles.storeMeta}>
-              {[restaurant.town, `${restaurant.rating.toFixed(1)} ★`, `${restaurant.deliveryMinutes} min`].filter(Boolean).join(" · ")}
-            </Text>
-          </View>
-        </View>
-        <ScrollView
-          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-          contentContainerStyle={styles.menuList}
-          keyboardShouldPersistTaps="handled"
-        >
-          {menu.map((item) => {
-            const line = cart.find((l) => l.item.id === item.id && JSON.stringify(l.addons.map((a) => a.id)) === JSON.stringify([]));
-            const qty = line?.quantity ?? 0;
-            return (
-              <View key={item.id} style={styles.menuItemCard}>
-                <View style={styles.menuItemRow}>
-                  <View style={styles.menuItemCopy}>
-                    <Text numberOfLines={1} style={styles.menuItemName}>{item.name}</Text>
-                    {(() => {
-                      const desc = item.description?.trim();
-                      return desc && !desc.toLowerCase().startsWith("demo ") ? (
-                        <Text numberOfLines={1} style={styles.menuItemDesc}>{desc}</Text>
-                      ) : null;
-                    })()}
-                    <Text style={styles.menuItemPrice}>{formatAmd(item.priceAmd)}</Text>
-                  </View>
-                  <View style={styles.menuItemControls}>
-                    {qty > 0 ? (
-                      <View style={styles.stepper}>
-                        <TouchableOpacity onPress={() => changeQty(line!.key, -1)} style={styles.stepperButton} activeOpacity={0.8}>
-                          <Ionicons name="remove" size={16} color={tokens.colors.textMuted} />
-                        </TouchableOpacity>
-                        <Text style={styles.stepperQty}>{qty}</Text>
-                        <TouchableOpacity onPress={() => changeQty(line!.key, 1)} style={styles.stepperButton} activeOpacity={0.8}>
-                          <Ionicons name="add" size={16} color={tokens.colors.blue} />
-                        </TouchableOpacity>
-                      </View>
-                    ) : (
-                      <TouchableOpacity onPress={() => toggleItem(item)} style={styles.addButton} activeOpacity={0.8}>
-                        <Ionicons name="add" size={18} color={tokens.colors.onPrimary} />
-                      </TouchableOpacity>
-                    )}
-                  </View>
+
+          <View style={styles.headerMeta}>
+            <CommerceOfflineBanner />
+
+            <View style={styles.titleRow}>
+              <Text
+                variant="screenTitle"
+                style={{ color: tokens.colors.text, flex: 1 }}
+              >
+                {store.name}
+              </Text>
+              {ratingLabel ? (
+                <View style={styles.ratingBadge}>
+                  <Ionicons name="star" size={15} color="#F59E0B" />
+                  <Text
+                    variant="label"
+                    weight="semibold"
+                    tabular
+                    style={{ color: tokens.colors.text }}
+                  >
+                    {ratingLabel}
+                  </Text>
                 </View>
+              ) : null}
+            </View>
+
+            <Text
+              variant="caption"
+              style={{ color: tokens.colors.textMuted, marginTop: 4 }}
+            >
+              {[
+                ...(store.cuisineTags ?? []).slice(0, 3),
+                store.town,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+
+            {/* 3 info pills */}
+            <View style={styles.infoPillsRow}>
+              <View
+                style={[
+                  styles.infoPill,
+                  { backgroundColor: tokens.colors.surfaceMuted },
+                ]}
+              >
+                <Ionicons
+                  name="time-outline"
+                  size={14}
+                  color={tokens.colors.text}
+                />
+                <Text
+                  variant="captionSmall"
+                  weight="semibold"
+                  tabular
+                  style={{ color: tokens.colors.text }}
+                >
+                  {`${etaMin}-${etaMin + 10} min`}
+                </Text>
               </View>
-            );
-          })}
-        </ScrollView>
-      </View>
-      <View style={styles.bottomBar}>
-        <View style={styles.bottomBarCopy}>
-          <Text style={styles.bottomBarItems}>{cartCount} item{cartCount !== 1 ? "s" : ""}</Text>
-          <Text style={styles.bottomBarTotal}>{formatAmd(cartTotal)}</Text>
+
+              <View
+                style={[
+                  styles.infoPill,
+                  { backgroundColor: tokens.colors.surfaceMuted },
+                ]}
+              >
+                <Text
+                  variant="captionSmall"
+                  weight="semibold"
+                  tabular
+                  style={{
+                    color:
+                      store.deliveryFeeAmd === 0
+                        ? tokens.colors.success
+                        : tokens.colors.text,
+                  }}
+                >
+                  {store.deliveryFeeAmd === 0
+                    ? t("food.freeDelivery")
+                    : `${t("checkout.deliveryFee")} ${formatAmd(store.deliveryFeeAmd ?? 500)}`}
+                </Text>
+              </View>
+
+              {store.minimumOrderAmd > 0 ? (
+                <View
+                  style={[
+                    styles.infoPill,
+                    { backgroundColor: tokens.colors.surfaceMuted },
+                  ]}
+                >
+                  <Text
+                    variant="captionSmall"
+                    weight="semibold"
+                    tabular
+                    style={{ color: tokens.colors.text }}
+                  >
+                    {`Min ${formatAmd(store.minimumOrderAmd)}`}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Status pill */}
+            <View
+              style={[
+                styles.statusPill,
+                {
+                  backgroundColor: isOpen
+                    ? tokens.colors.successSoft
+                    : tokens.colors.dangerSoft,
+                },
+              ]}
+            >
+              <Text
+                variant="captionSmall"
+                weight="semibold"
+                style={{
+                  color: isOpen ? tokens.colors.success : tokens.colors.danger,
+                }}
+              >
+                {isOpen
+                  ? store.closesAt
+                    ? `Open until ${store.closesAt}`
+                    : "Open now"
+                  : store.opensAt
+                    ? `Closed · opens ${store.opensAt}`
+                    : t("food.storeClosed")}
+              </Text>
+            </View>
+
+            <SearchBar
+              accessibilityLabel={`Search in ${store.name}`}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={`Search in ${store.name}`}
+              onClear={() => setSearchQuery("")}
+              style={{ marginTop: 14 }}
+            />
+
+            {/* Horizontal Popular shelf (ONLY if items have popular badge) */}
+            {popularItems.length > 0 && !searchQuery.trim() ? (
+              <View style={{ marginTop: 18 }}>
+                <Text
+                  variant="sectionTitle"
+                  style={{ color: tokens.colors.text, marginBottom: 10 }}
+                >
+                  Popular
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 10 }}
+                >
+                  {popularItems.map((item) => {
+                    const photo = item.photoAsset
+                      ? item.photoAsset
+                      : item.photoUrl
+                        ? { uri: item.photoUrl }
+                        : undefined;
+                    return (
+                      <TapScale
+                        key={`pop-${item.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={item.name}
+                        onPress={() => {
+                          selectionHaptic();
+                          setSheetItem(item);
+                        }}
+                        style={[
+                          styles.popularCard,
+                          {
+                            backgroundColor: tokens.colors.surface,
+                            borderColor: tokens.colors.border,
+                          },
+                        ]}
+                      >
+                        {photo ? (
+                          <Image
+                            source={photo}
+                            resizeMode="cover"
+                            style={styles.popularPhoto}
+                          />
+                        ) : null}
+                        <Text
+                          variant="label"
+                          weight="semibold"
+                          numberOfLines={2}
+                          style={{ color: tokens.colors.text }}
+                        >
+                          {item.name}
+                        </Text>
+                        <Text
+                          variant="caption"
+                          weight="bold"
+                          tabular
+                          style={{ color: tokens.colors.primary, marginTop: 4 }}
+                        >
+                          {formatAmd(item.priceAmd)}
+                        </Text>
+                      </TapScale>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
+          </View>
         </View>
-        <PrimaryButton
-          label={t("cart.proceedToCheckout")}
-          onPress={handleCheckout}
-          disabled={!cart.length}
-          style={styles.bottomBarButton}
+
+        {/* Child 1: Sticky Section Tabs */}
+        <View
+          style={[
+            styles.stickyTabsWrap,
+            {
+              backgroundColor: tokens.colors.background,
+              borderBottomColor: tokens.colors.divider,
+            },
+          ]}
+        >
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.stickyTabsRow}
+          >
+            {sections.map((sec) => {
+              const active = sec.title === activeSection;
+              return (
+                <TouchableOpacity
+                  key={sec.title}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => scrollToSection(sec.title)}
+                  style={[
+                    styles.tabItem,
+                    active && { backgroundColor: tokens.colors.primary },
+                  ]}
+                >
+                  <Text
+                    variant="label"
+                    weight={active ? "semibold" : "medium"}
+                    style={{
+                      color: active
+                        ? "#FFFFFF"
+                        : tokens.colors.textMuted,
+                    }}
+                  >
+                    {sec.title}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {/* Child 2: Menu / Catalog Sections */}
+        <View style={styles.menuBody}>
+          {sections.length === 0 ? (
+            <View style={{ marginTop: 24 }}>
+              <EmptyState
+                icon="search-outline"
+                title="No matching items"
+                description="Try searching for a different keyword."
+                action={
+                  <SecondaryButton
+                    label="Clear search"
+                    onPress={() => setSearchQuery("")}
+                  />
+                }
+              />
+            </View>
+          ) : (
+            sections.map((sec) => {
+              const pairs: FoodMenuItem[][] = [];
+              if (isGridRetail) {
+                for (let i = 0; i < sec.items.length; i += 2) {
+                  pairs.push(sec.items.slice(i, i + 2));
+                }
+              }
+
+              return (
+                <View
+                  key={sec.title}
+                  onLayout={(e) => {
+                    const y = e.nativeEvent.layout.y;
+                    sectionOffsetsRef.current[sec.title] = y;
+                    if (
+                      initialSection &&
+                      sec.title.toLowerCase() === initialSection.toLowerCase()
+                    ) {
+                      scrollRef.current?.scrollTo({
+                        y: Math.max(0, y - 56),
+                        animated: false,
+                      });
+                    }
+                  }}
+                  style={styles.sectionContainer}
+                >
+                  <Text
+                    variant="sectionTitle"
+                    style={{ color: tokens.colors.text, marginBottom: 10 }}
+                  >
+                    {sec.title}
+                  </Text>
+
+                  {!isGridRetail ? (
+                    sec.items.map((item) => (
+                      <RestaurantProductRow
+                        key={item.id}
+                        item={item}
+                        quantity={quantityForItem(item.id)}
+                        storeOpen={isOpen}
+                        onPress={(it) => setSheetItem(it)}
+                        onQuickAdd={handleQuickAdd}
+                        onIncrement={(it) => void updateQuickQty(it, 1)}
+                        onDecrement={(it) => void updateQuickQty(it, -1)}
+                      />
+                    ))
+                  ) : (
+                    <View style={{ gap: 12 }}>
+                      {pairs.map((pair, idx) => (
+                        <View key={idx} style={styles.gridRow}>
+                          {pair.map((item) =>
+                            isEditorialRetail ? (
+                              <EditorialProductCard
+                                key={item.id}
+                                item={item}
+                                quantity={quantityForItem(item.id)}
+                                storeOpen={isOpen}
+                                onPress={(it) => setSheetItem(it)}
+                                onQuickAdd={handleQuickAdd}
+                                onIncrement={(it) => void updateQuickQty(it, 1)}
+                                onDecrement={(it) => void updateQuickQty(it, -1)}
+                              />
+                            ) : (
+                              <ProductGridCard
+                                key={item.id}
+                                item={item}
+                                quantity={quantityForItem(item.id)}
+                                storeOpen={isOpen}
+                                onPress={(it) => setSheetItem(it)}
+                                onQuickAdd={handleQuickAdd}
+                                onIncrement={(it) => void updateQuickQty(it, 1)}
+                                onDecrement={(it) => void updateQuickQty(it, -1)}
+                              />
+                            ),
+                          )}
+                          {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              );
+            })
+          )}
+        </View>
+      </ScrollView>
+
+      {basket && basket.itemCount > 0 ? (
+        <StickyCartBar
+          itemCount={basket.itemCount}
+          totalAmount={basket.totalAmd}
+          actionLabel="View cart"
+          onPress={() => router.push("/cart")}
         />
-      </View>
+      ) : null}
+
+      <ItemBottomSheet
+        visible={Boolean(sheetItem)}
+        item={sheetItem}
+        storeOpen={isOpen}
+        onClose={() => setSheetItem(null)}
+        onAddToOrder={(sel) => {
+          setSheetItem(null);
+          void commitSelection(sel);
+        }}
+      />
+
+      <Dialog
+        visible={Boolean(pendingSwitch)}
+        title={t("food.startNewOrderTitle")}
+        description={t("food.startNewOrderBody")}
+        onClose={() => setPendingSwitch(null)}
+        secondaryAction={{
+          label: t("nav.close"),
+          onPress: () => setPendingSwitch(null),
+        }}
+        primaryAction={{
+          label: t("food.startNewOrderConfirm"),
+          onPress: () => {
+            const sel = pendingSwitch;
+            setPendingSwitch(null);
+            if (sel) void commitSelection(sel, true);
+          },
+        }}
+      />
     </SafeAreaView>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: tokens.colors.background },
-  content: { flex: 1, paddingHorizontal: tokens.spacing.md },
-  centerState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  emptyState: { alignItems: "center", justifyContent: "center", padding: tokens.spacing.xl },
-  emptyTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  storeHeader: { padding: tokens.spacing.md, gap: tokens.spacing.sm },
-  storeImageWrap: { width: 64, height: 64, borderRadius: tokens.radii.card, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
-  storeImage: { width: "100%", height: "100%", resizeMode: "cover" },
-  storeImageFallback: { width: "100%", height: "100%", alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
-  storeCopy: { flex: 1, gap: 2 },
-  storeName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  storeMeta: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
-  categoryRow: { paddingHorizontal: tokens.spacing.md, marginBottom: tokens.spacing.sm },
-  categoryPill: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surfaceMuted },
-  categoryLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize, fontWeight: "500" },
-  categoryLabelActive: { color: tokens.colors.blue },
-  categoryUnderline: { height: 2, width: 20, borderRadius: 1, backgroundColor: tokens.colors.blue, marginTop: 4 },
-  menuList: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  menuItemCard: { padding: tokens.spacing.sm, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: tokens.colors.border, marginBottom: tokens.spacing.xs },
-  menuItemRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
-  menuItemCopy: { flex: 1, gap: 2 },
-  menuItemName: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  menuItemDesc: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
-  menuItemPrice: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  menuItemControls: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
-  stepper: { flexDirection: "row", alignItems: "center", gap: 4 },
-  stepperButton: { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
-  stepperQty: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  addButton: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.blue },
-  bottomBar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: tokens.spacing.md, paddingVertical: tokens.spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
-  bottomBarCopy: { gap: 2 },
-  bottomBarItems: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize },
-  bottomBarTotal: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-  bottomBarButton: { marginLeft: tokens.spacing.sm },
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  errorTopBar: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+  },
+  centerWrap: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 20,
+  },
+  coverWrap: {
+    position: "relative",
+    width: "100%",
+    height: 260,
+  },
+  coverGradient: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: "60%",
+  },
+  coverRatingBadge: {
+    position: "absolute",
+    top: 56,
+    right: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 20,
+  },
+  coverRatingText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  floatingBar: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
+  floatingRight: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  floatingCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255, 255, 255, 0.92)",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  logoOverlap: {
+    position: "absolute",
+    left: 20,
+    bottom: -32,
+  },
+  headerMeta: {
+    paddingHorizontal: 20,
+    paddingTop: 42,
+    paddingBottom: 12,
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  ratingBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingTop: 6,
+  },
+  infoPillsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 12,
+  },
+  infoPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  statusPill: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    marginTop: 10,
+  },
+  popularCard: {
+    width: 156,
+    padding: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  popularPhoto: {
+    width: "100%",
+    height: 92,
+    borderRadius: 10,
+    marginBottom: 8,
+  },
+  stickyTabsWrap: {
+    borderBottomWidth: 0,
+  },
+  stickyTabsRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  tabItem: {
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabUnderline: {
+    width: "100%",
+    height: 2,
+    borderRadius: 1,
+    marginTop: 10,
+  },
+  menuBody: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+  },
+  sectionContainer: {
+    marginBottom: 24,
+  },
+  gridRow: {
+    flexDirection: "row",
+    gap: 12,
+  },
 });

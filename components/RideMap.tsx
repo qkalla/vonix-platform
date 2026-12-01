@@ -554,6 +554,7 @@ export function RideMap({
           }}
           style={[
             styles.fitButton,
+            { bottom: Math.max(tokens.spacing.lg, bottomPadding + 68) },
             forceDarkMap && {
               backgroundColor: tokens.colors.surface,
               borderColor: tokens.colors.border,
@@ -598,6 +599,7 @@ export function RideMap({
         }}
         style={[
           styles.centerButton,
+          { bottom: Math.max(tokens.spacing.lg, bottomPadding + 14) },
           forceDarkMap && {
             backgroundColor: tokens.colors.surface,
             borderColor: tokens.colors.border,
@@ -751,9 +753,17 @@ export function RideMap({
             >
               {liveTrip
                 ? "Driver route"
-                : trafficDelayMinutes === null
-                ? t("map.routeTime")
-                : `${t("map.traffic")} +${trafficDelayMinutes} min`}
+                : trafficDelayMinutes !== null && trafficDelayMinutes > 0
+                  ? `${t("map.traffic")} +${trafficDelayMinutes} min`
+                  : durationMinutes !== null
+                    ? t("booking.arrivalAt").replace(
+                        "{time}",
+                        new Intl.DateTimeFormat(undefined, {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }).format(new Date(Date.now() + durationMinutes * 60_000)),
+                      )
+                    : t("map.routeTime")}
             </Text>
           </View>
           <View style={styles.metricDivider} />
@@ -800,7 +810,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   fitButton: {
     position: "absolute",
     right: tokens.spacing.md,
-    top: tokens.spacing.lg,
     width: tokens.sizes.touchTarget,
     height: tokens.sizes.touchTarget,
     alignItems: "center",

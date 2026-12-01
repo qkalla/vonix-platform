@@ -249,6 +249,23 @@ const MapContent = ({
     driverEtaRoute,
     trackingOrderId,
   ]);
+  const [liveActivityTick, setLiveActivityTick] = useState(0);
+  useEffect(() => {
+    if (
+      !liveActivityOrderId ||
+      !booking.requestStatus ||
+      booking.requestStatus === "completed" ||
+      booking.requestStatus === "cancelled" ||
+      booking.requestStatus === "failed"
+    ) {
+      return;
+    }
+    const timer = setInterval(
+      () => setLiveActivityTick((tick) => tick + 1),
+      30_000,
+    );
+    return () => clearInterval(timer);
+  }, [booking.requestStatus, liveActivityOrderId]);
   useEffect(() => {
     if (!liveActivityOrderId || booking.requestId !== liveActivityOrderId) {
       return;
@@ -300,8 +317,17 @@ const MapContent = ({
       }
       return;
     }
-    const orderStatus = liveActivityOrderStatusForRequestStatus(status);
-    if (!orderStatus) return;
+    const mappedStatus = liveActivityOrderStatusForRequestStatus(status);
+    if (!mappedStatus) return;
+    // Real "driver has arrived" detection: driver GPS within ~80 m of pickup.
+    const driverPoint =
+      backendTracking.routeLocation ?? booking.driverLocation ?? null;
+    const arrivedAtPickup =
+      (status === "driver_assigned" || status === "en_route") &&
+      driverPoint !== null &&
+      origin !== null &&
+      distanceMeters(driverPoint, origin.location) < 80;
+    const orderStatus = arrivedAtPickup ? "ARRIVED" : mappedStatus;
     publishLiveActivity({
       orderStatus,
       progressRatio: routeProgress ?? requestStatusProgress(status),
@@ -317,16 +343,20 @@ const MapContent = ({
         : {}),
     });
   }, [
+    backendTracking.routeLocation,
     booking.driver?.name,
     booking.driver?.serviceTier,
     booking.driver?.vehicle,
     booking.driver?.vehicleRegistration,
+    booking.driverLocation,
     booking.etaAt,
     booking.requestId,
     booking.requestStatus,
     driverEtaRoute,
     endLiveActivity,
     liveActivityOrderId,
+    liveActivityTick,
+    origin,
     publishLiveActivity,
     quote,
   ]);

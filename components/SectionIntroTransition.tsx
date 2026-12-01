@@ -13,8 +13,8 @@ type Props = {
   onIntroVisibilityChange?: (visible: boolean) => void;
 };
 
-const INTRO_DURATION_MS = 3000;
-const INTRO_FADE_MS = 300;
+const INTRO_DURATION_MS = 950;
+const INTRO_FADE_MS = 240;
 const completedIntros = new Set<VonixSection>();
 
 export function SectionIntroTransition({

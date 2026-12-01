@@ -1,4 +1,13 @@
-import { AppText as Text } from "@/components/ui";
+import {
+  AppText as Text,
+  BottomSheet,
+  Divider,
+  EmptyState,
+  PrimaryButton,
+  SecondaryButton,
+} from "@/components/ui";
+import { MonogramTile } from "@/components/commerce/StoreMedia";
+import { formatAmd } from "@/services/orderTotals";
 import { Ionicons } from "@expo/vector-icons";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
@@ -35,8 +44,11 @@ import {
 import {
   foodOrderStatusFromApi,
   foodOrderStatusTranslationKey,
+  getCustomerFoodOrderHistory,
+  type FoodOrder,
   type FoodStoreCategory,
 } from "@/services/foodOrders";
+import { TapScale } from "@/components/ui/VonixMotion";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
@@ -91,8 +103,10 @@ export default function Activity() {
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
   const [serverHistory, setServerHistory] = useState<UnifiedHistoryEntry[]>([]);
+  const [activeFoodOrders, setActiveFoodOrders] = useState<FoodOrder[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<"active" | "past">("active");
+  const [selectedEntry, setSelectedEntry] = useState<UnifiedHistoryEntry | null>(null);
   const router = useRouter();
   const dispatch = useDispatch();
   const isActive = Boolean(booking.requestId && booking.requestStatus);
@@ -143,6 +157,20 @@ export default function Activity() {
               .catch((cause: unknown) => {
                 console.warn("Could not load unified order history.", cause);
               }),
+            getCustomerFoodOrderHistory()
+              .then((orders) => {
+                if (!cancelled) {
+                  setActiveFoodOrders(
+                    orders.filter(
+                      (o) =>
+                        o.status !== "delivered" &&
+                        o.status !== "cancelled" &&
+                        o.status !== "failed",
+                    ),
+                  );
+                }
+              })
+              .catch(() => undefined),
           ]);
         })
         .finally(() => {
@@ -248,8 +276,16 @@ export default function Activity() {
 
   const handleReorder = (entry: UnifiedHistoryEntry) => {
     selectionHaptic();
-    if (entry.kind === "store" && entry.merchantName) {
-      router.push(`/services/food?store=${encodeURIComponent(entry.merchantName)}` as never);
+    if (entry.kind === "store") {
+      if (entry.storeCategory === "grocery") {
+        router.push("/services/markets");
+      } else if (entry.storeCategory === "pharmacy") {
+        router.push("/services/pharmacy");
+      } else if (entry.storeCategory === "shop" || entry.storeCategory === "beauty") {
+        router.push("/services/shops");
+      } else {
+        router.push("/services/restaurants");
+      }
     } else {
       router.push("/" as never);
     }
@@ -333,30 +369,75 @@ export default function Activity() {
                 </TouchableOpacity>
               </Link>
             )}
-            {isActive && !activeOrder && (
-              <View style={styles.emptyActive}>
-                <View style={styles.emptyIcon}>
-                  <Ionicons name="navigate-outline" size={23} color={tokens.colors.blue} />
+            {activeFoodOrders.map((order) => (
+              <TapScale
+                key={order.id}
+                accessibilityRole="button"
+                accessibilityLabel={order.restaurantName}
+                onPress={() => {
+                  selectionHaptic();
+                  router.push(`/order-tracking?orderId=${encodeURIComponent(order.id)}` as never);
+                }}
+                style={styles.activeCard}
+              >
+                <View style={styles.activeHeading}>
+                  <MonogramTile name={order.restaurantName} size={44} radius={12} />
+                  <View style={styles.activeTitleGroup}>
+                    <Text style={styles.activeService} numberOfLines={1}>
+                      {order.restaurantName}
+                    </Text>
+                    <Text style={styles.activeStatus} numberOfLines={1}>
+                      {t(foodOrderStatusTranslationKey(order.status, order.storeCategory))}
+                    </Text>
+                  </View>
+                  <View style={styles.livePill}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.liveText}>{t("activity.live")}</Text>
+                  </View>
                 </View>
-                <Text style={styles.emptyTitle}>{t("activity.noTrips")}</Text>
-                <Link href="/" asChild>
-                  <TouchableOpacity style={styles.planButton}>
-                    <Text style={styles.planButtonText}>{t("activity.planTrip")}</Text>
-                  </TouchableOpacity>
-                </Link>
-              </View>
-            )}
+                <View style={styles.activeFooter}>
+                  <Text style={[styles.activeFooterText, { fontVariant: ["tabular-nums"] }]}>
+                    {`${t("activity.track")} · ${formatAmd(order.totalAmd)}`}
+                  </Text>
+                  <Ionicons name="arrow-forward" size={17} color={tokens.colors.blue} />
+                </View>
+              </TapScale>
+            ))}
+
+            {!activeOrder && !isActive && activeFoodOrders.length === 0 ? (
+              <EmptyState
+                icon="receipt-outline"
+                title={t("orders.noActive")}
+                description={t("activity.noTrips")}
+                action={
+                  <PrimaryButton
+                    label={t("food.hubTitle")}
+                    onPress={() => router.push("/services/restaurants")}
+                  />
+                }
+              />
+            ) : null}
           </>
         ) : (
           pastHistory.length ? (
             pastHistory.map((entry) => (
-              <View key={entry.id} style={styles.tripCard}>
+              <TouchableOpacity
+                key={entry.id}
+                accessibilityRole="button"
+                accessibilityLabel={entryServiceLabel(entry)}
+                onPress={() => {
+                  selectionHaptic();
+                  setSelectedEntry(entry);
+                }}
+                activeOpacity={0.8}
+                style={styles.tripCard}
+              >
                 <View style={styles.tripIcon}>
                   {entry.kind === "store" ? (
-                    <Ionicons
-                      name={storeCategoryIcon(entry.storeCategory)}
-                      size={24}
-                      color={tokens.colors.blue}
+                    <MonogramTile
+                      name={entryServiceLabel(entry)}
+                      size={44}
+                      radius={12}
                     />
                   ) : (
                     <MobilityArtwork type={entry.service ?? "taxi"} size={27} />
@@ -438,21 +519,75 @@ export default function Activity() {
                     </TouchableOpacity>
                   </View>
                 </View>
-              </View>
+              </TouchableOpacity>
             ))
           ) : (
-            <View style={styles.emptyHistory}>
-              <Ionicons name="time-outline" size={19} color={tokens.colors.blue} />
-              <Text style={styles.emptyHistoryText}>
-                {t("activity.completedList")}
-              </Text>
-            </View>
+            <EmptyState
+              icon="time-outline"
+              title={t("orders.noPast")}
+              description={t("activity.completedList")}
+            />
           )
         )}
         <Text style={styles.disclaimer}>
           {t("activity.sessionNote")}
         </Text>
       </ScrollView>
+
+      <BottomSheet
+        visible={Boolean(selectedEntry)}
+        onClose={() => setSelectedEntry(null)}
+        title={selectedEntry ? entryServiceLabel(selectedEntry) : ""}
+      >
+        {selectedEntry ? (
+          <View style={{ gap: 12, paddingBottom: 12 }}>
+            <Text variant="label" style={{ color: tokens.colors.primary }}>
+              {entryStatusLabel(selectedEntry)}
+            </Text>
+            <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
+              {new Date(selectedEntry.timestamp).toLocaleString()}
+            </Text>
+            <Divider />
+            <Text variant="bodyCompact" style={{ color: tokens.colors.text }}>
+              {selectedEntry.originLabel}
+            </Text>
+            <Text variant="bodyCompact" style={{ color: tokens.colors.textMuted }}>
+              {selectedEntry.destinationLabel}
+            </Text>
+            {selectedEntry.fareAmd ? (
+              <>
+                <Divider />
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text variant="label" style={{ color: tokens.colors.textMuted }}>
+                    {t("checkout.total")}
+                  </Text>
+                  <Text variant="cardTitle" weight="bold" tabular style={{ color: tokens.colors.text }}>
+                    {formatAmd(selectedEntry.fareAmd)}
+                  </Text>
+                </View>
+              </>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
+              <View style={{ flex: 1 }}>
+                <SecondaryButton
+                  label={t("activity.shareReceipt")}
+                  onPress={() => void shareReceipt(selectedEntry)}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  label={t("orders.reorder")}
+                  onPress={() => {
+                    const target = selectedEntry;
+                    setSelectedEntry(null);
+                    handleReorder(target);
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+        ) : null}
+      </BottomSheet>
     </SafeAreaView>
   );
 }
