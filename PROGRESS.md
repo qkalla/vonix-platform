@@ -42,3 +42,11 @@
 - [x] Yerevan geocoding: built-in POI/district index + Nominatim fallback in places autocomplete; bounds-retry; SearchBar duplicate ✕ removed, "Set pin on map" card removed (Map button opens full-screen picker)
 - [x] Vehicle marker: vehicleMotion.ts forward-bearing helpers (atan2, shortest-angle delta, <8m jitter ignore); Smooth3DVehicleMarker/RideMap/OrderTrackingCard updated
 - [x] Gates: tsc 0 errors (app+backend), eslint 0 errors, jest 246/251 (5 pre-existing stale failures: tokensAndUi palette, foodOrders catalog counts)
+
+# Release builds + ride swap + royal blue (partial flagship pass)
+
+- [x] Release iOS builds installed on iPhone 15 Pro: com.vonix.app + com.vonix.business (xcodebuild -configuration Release, devicectl install)
+- [x] ios-business Pods regenerated (stale @expo/ui path broke ExpoUI header) — Podfile.lock/pbxproj committed
+- [x] Booking swap: swapRouteEndpoints reducer (atomic origin/destination swap + stop reversal + quote invalidation), circular ⇅ button on route card, unit test added (10/10 slice tests pass)
+- [x] tokens.colors.royal #2563EB added (light+dark); cargo/moped accents routed through it
+- [ ] FLAGSHIP REMAINING: ride dome/rotary-arc/drawer redesign, cargo+moped structural rebuild, food/markets/shops hub + storefront hero/drill-down upgrades — scoped but not implemented this pass
