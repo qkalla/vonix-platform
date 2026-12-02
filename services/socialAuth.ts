@@ -47,13 +47,16 @@ export function isAppleSignInAvailable(): boolean {
 export async function postSocialCredential(
   provider: "apple" | "google",
   idToken: string,
-  profile?: { firstName?: string; lastName?: string },
+  profile?: { firstName?: string; lastName?: string; authorizationCode?: string },
 ): Promise<SocialSession> {
   const value = await api.post<unknown>(
     "/auth/social",
     {
       provider,
       idToken,
+      ...(profile?.authorizationCode
+        ? { authorizationCode: profile.authorizationCode }
+        : {}),
       ...(profile?.firstName ? { firstName: profile.firstName } : {}),
       ...(profile?.lastName ? { lastName: profile.lastName } : {}),
     },
@@ -112,5 +115,6 @@ export async function signInWithApple(): Promise<SocialSession> {
   return postSocialCredential("apple", credential.identityToken, {
     firstName: credential.fullName?.givenName ?? undefined,
     lastName: credential.fullName?.familyName ?? undefined,
+    authorizationCode: credential.authorizationCode ?? undefined,
   });
 }

@@ -32,6 +32,7 @@ import { redis } from "./redis.js";
 import { z } from "zod";
 import { creditSignupVonixCoins } from "./vonixCoins.js";
 import { verifySocialIdentity } from "./socialAuth.js";
+import { revokeAppleSignIn, storeAppleRefreshToken } from "./appleTokens.js";
 
 const whatsappSendOtpSchema = z.object({
   phoneNumber: z.string().trim().min(7).max(32),
@@ -62,6 +63,7 @@ const deactivateSchema = z
 const socialLoginSchema = z.object({
   provider: z.enum(["apple", "google"]),
   idToken: z.string().min(20).max(8192),
+  authorizationCode: z.string().min(1).max(4096).optional(),
   firstName: z.string().trim().min(1).max(80).optional(),
   lastName: z.string().trim().min(1).max(80).optional(),
 }).strict();
@@ -516,6 +518,9 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
 
     if (!user) throw new ApiError(401, "INVALID_SOCIAL_TOKEN", "The sign-in credential could not be verified.");
     await clearFailedAttempts(user.id);
+    if (identity.provider === "apple" && input.authorizationCode) {
+      await storeAppleRefreshToken(user.id, input.authorizationCode);
+    }
     const session = await issueRefresh(user.id, reply, { revokeExisting: true });
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },
@@ -764,6 +769,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         data: { revokedAt: now },
       }),
     ]);
+    try {
+      await revokeAppleSignIn(user.id);
+    } catch (error) {
+      request.log.warn(
+        { errorName: error instanceof Error ? error.name : "UnknownError" },
+        "Apple token revocation failed during account deactivation.",
+      );
+    }
     reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
     return reply.code(204).send();
   });

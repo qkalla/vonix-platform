@@ -41,7 +41,7 @@ export async function trackingRoutes(app: FastifyInstance): Promise<void> {
       order.driver?.userId === request.user.sub ||
       order.merchant?.userId === request.user.sub;
     if (!allowed && !request.user.roles.includes("ADMIN")) {
-      throw new ApiError(403, "FORBIDDEN", "You cannot view this route.");
+      throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     }
     const points = await prisma.trackingLog.findMany({
       where: { orderId },

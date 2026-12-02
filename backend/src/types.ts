@@ -23,5 +23,6 @@ declare module "fastify" {
   interface FastifyInstance {
     authenticate: (request: import("fastify").FastifyRequest) => Promise<void>;
     requireRegisteredUser: (request: import("fastify").FastifyRequest) => Promise<void>;
+    routeTable: { method: string; url: string }[];
   }
 }

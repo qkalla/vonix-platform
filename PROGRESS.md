@@ -8,4 +8,5 @@
 - [x] A5 pendingIntent: services/pendingIntent.ts (30 min, single-use, nonce), PostAuthResume in root layout restores returnTo + welcome-back toast
 - [x] A6 server enforcement: default-deny preHandler + allowlist, isGuest in AccessClaims, GUEST_NOT_ALLOWED on order creation, savedAddresses max 20, DELETE push-token, backend/test/defaultDeny.test.ts
 - [x] A7 RED_TEAM.md
+- [x] A-gap closure: Apple token revocation on deactivate (authorizationCode → encrypted refresh token → /auth/revoke), full route-table security test (401 no-token/foreign-token, 403 suspended, 403 guest mutations, 404 IDOR across ALL registered routes), ownership 403→404 hardening, guest block on savedAddresses, review/feedback client guards
 - [ ] Part B — waiting for command

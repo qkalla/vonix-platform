@@ -183,13 +183,13 @@ const PUBLIC_API_PATTERNS: readonly RegExp[] = [
   /^\/(?:api|api\/v1|v1)\/food\/restaurants/,
 ];
 
-function isProtectedApiPath(method: string, url: string): boolean {
+export function isProtectedApiPath(method: string, url: string): boolean {
   if (method === "OPTIONS") return false;
   const path = url.split("?")[0] ?? "";
   return /^\/(?:api|v1)(?:\/|$)/.test(path);
 }
 
-function isPublicApiPath(method: string, url: string): boolean {
+export function isPublicApiPath(method: string, url: string): boolean {
   const path = url.split("?")[0] ?? "";
   if (path.includes("/webhook")) return true;
   if (method === "POST" && /^\/(?:api|api\/v1|v1)\/routes\/quote\/?$/.test(path)) {
@@ -266,6 +266,16 @@ export function buildServer() {
   app.register(websocket, { options: { maxPayload: 16 * 1024 } });
   app.register(multipart, {
     limits: { fileSize: 10 * 1024 * 1024, files: 4, fields: 8, parts: 12 },
+  });
+
+  const routeTable: { method: string; url: string }[] = [];
+  app.decorate("routeTable", routeTable);
+  app.addHook("onRoute", (route) => {
+    const methods = Array.isArray(route.method) ? route.method : [route.method];
+    for (const method of methods) {
+      if (method === "HEAD" || method === "OPTIONS") continue;
+      routeTable.push({ method, url: route.url });
+    }
   });
 
   app.decorate("authenticate", async (request) => {

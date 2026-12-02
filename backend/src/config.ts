@@ -130,6 +130,17 @@ const envSchema = z.object({
   OTP_SANDBOX_ALLOWLIST: z.string().default(""),
   DEV_OTP_BYPASS: z.stringbool().default(false),
   APPLE_AUDIENCES: z.string().default("com.vonix.app,com.vonix.business"),
+  APPLE_CLIENT_ID: optionalNonEmptyString,
+  APPLE_TEAM_ID: optionalNonEmptyString,
+  APPLE_KEY_ID: optionalNonEmptyString,
+  APPLE_PRIVATE_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string"
+        ? value.replace(/\\n/g, "\n").trim()
+        : value,
+    z.string().min(1).optional(),
+  ),
+  APPLE_TOKEN_STORAGE_SECRET: optionalNonEmptyString,
   GOOGLE_CLIENT_IDS: z.string().default(""),
   SUMSUB_APP_TOKEN: optionalNonEmptyString,
   SUMSUB_SECRET_KEY: optionalNonEmptyString,

@@ -516,6 +516,11 @@ export async function submitRideReview(input: {
     .filter((value): value is string => Boolean(value))
     .join(" · ")
     .slice(0, 1000);
+  if (
+    !(await requireSignIn({ type: "review", returnTo: "/activity" }))
+  ) {
+    throw new AuthRequiredError();
+  }
   await api.post(
     `/orders/${encodeURIComponent(input.requestId)}/reviews`,
     {
@@ -541,6 +546,11 @@ export async function submitFoodOrderFeedback(input: {
     input.merchantRating > 5
   ) {
     throw new Error("Food order feedback ratings must be between one and five.");
+  }
+  if (
+    !(await requireSignIn({ type: "review", returnTo: "/activity" }))
+  ) {
+    throw new AuthRequiredError();
   }
   await api.post(
     `/orders/${encodeURIComponent(input.orderId)}/feedback`,

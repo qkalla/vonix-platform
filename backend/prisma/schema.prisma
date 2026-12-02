@@ -263,6 +263,7 @@ model User {
   phone                    String?                   @unique
   appleSub                 String?                   @unique
   googleSub                String?                   @unique
+  appleRefreshToken        String?
   passwordHash             String
   firstName                String
   middleName               String?

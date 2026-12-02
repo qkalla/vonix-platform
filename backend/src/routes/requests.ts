@@ -327,7 +327,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!order) throw new ApiError(404, "REQUEST_NOT_FOUND", "Ride request not found.");
     if (order.customerId !== request.user.sub) {
-      throw new ApiError(403, "FORBIDDEN", "You cannot cancel this ride request.");
+      throw new ApiError(404, "REQUEST_NOT_FOUND", "Ride request not found.");
     }
     if (order.status === "CANCELLED") return { status: "cancelled" };
     if (

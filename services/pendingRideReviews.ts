@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { submitRideReview } from "@/services/vonixApi";
+import { AuthRequiredError } from "@/services/authGuard";
 
 const STORAGE_KEY = "vonix.pendingRideReviews.v1";
 const MAX_PENDING = 20;
@@ -52,8 +53,8 @@ export async function flushPendingRideReviews(): Promise<void> {
   for (const review of pending) {
     try {
       await submitRideReview(review);
-    } catch {
-      remaining.push(review);
+    } catch (cause) {
+      if (!(cause instanceof AuthRequiredError)) remaining.push(review);
     }
   }
   await writePending(remaining);

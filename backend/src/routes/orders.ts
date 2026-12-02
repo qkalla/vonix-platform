@@ -810,7 +810,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!order) throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     if (order.customerId !== request.user.sub) {
-      throw new ApiError(403, "FORBIDDEN", "You cannot cancel this order.");
+      throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     }
     if (
       order.status !== OrderStatus.CANCELLED &&
@@ -870,7 +870,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!order) throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     if (order.customerId !== request.user.sub) {
-      throw new ApiError(403, "FORBIDDEN", "You cannot cancel this order.");
+      throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     }
     if (order.status === OrderStatus.CANCELLED) return { status: OrderStatus.CANCELLED };
     const isStoreOrder =
@@ -929,7 +929,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!order) throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     if (order.customerId !== request.user.sub) {
-      throw new ApiError(403, "FORBIDDEN", "Only the customer can review this order.");
+      throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     }
     if (order.status !== OrderStatus.DELIVERED && order.status !== OrderStatus.COMPLETED) {
       throw new ApiError(409, "ORDER_NOT_COMPLETED", "Reviews are available after delivery.");
@@ -1087,7 +1087,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!order) throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     if (order.customerId !== request.user.sub) {
-      throw new ApiError(403, "FORBIDDEN", "Only the customer can review this order.");
+      throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     }
     if (
       order.status !== OrderStatus.DELIVERED &&
@@ -1200,7 +1200,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       order.driver?.userId,
       order.merchant?.userId,
     ].includes(request.user.sub) || request.user.roles.includes(Role.ADMIN);
-    if (!permitted) throw new ApiError(403, "FORBIDDEN", "You cannot access this order.");
+    if (!permitted) throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     return {
       order: {
         ...order,
@@ -1281,7 +1281,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       (!order.merchantId ||
         order.storeStatus === "READY_FOR_PICKUP");
     if (!isDriver && !isMerchant && !isAdmin && !isDriverCandidate) {
-      throw new ApiError(403, "FORBIDDEN", "You cannot change this order.");
+      throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     }
     if (!transitions[order.status].includes(status)) {
       throw new ApiError(409, "INVALID_ORDER_TRANSITION", "This order status transition is not allowed.");

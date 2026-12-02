@@ -75,6 +75,13 @@ export async function savedAddressesRoutes(app: FastifyInstance): Promise<void> 
         "A customer account is required to manage saved addresses.",
       );
     }
+    if (request.user.isGuest) {
+      throw new ApiError(
+        403,
+        "GUEST_NOT_ALLOWED",
+        "Create an account or sign in to manage saved addresses.",
+      );
+    }
   });
 
   app.get("/", async (request) => {
