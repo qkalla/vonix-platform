@@ -470,4 +470,41 @@ describe("Vonix booking state", () => {
     expect(state.quote).toBeNull();
     expect(state.quoteStatus).toBe("idle");
   });
+
+  it("adds and removes intermediate stops, invalidating the quote each time", () => {
+    let state = reducer(undefined, { type: "init" });
+    state = reducer(state, setOrigin({
+      location: { lat: 40.18, lng: 44.5 },
+      description: "Pickup",
+    }));
+    state = reducer(state, setDestination({
+      location: { lat: 40.19, lng: 44.51 },
+      description: "Dropoff",
+    }));
+    state = { ...state, quote: { id: "q", distanceMeters: 1, durationSeconds: 1, fareAmd: 1, route: [] }, quoteStatus: "ready" as const };
+
+    state = reducer(state, addRouteStop());
+    expect(state.stops).toEqual([null]);
+    expect(state.quote).toBeNull();
+    expect(state.quoteStatus).toBe("idle");
+
+    state = reducer(state, setRouteStop({
+      index: 0,
+      place: { location: { lat: 40.185, lng: 44.51 }, description: "Opera" },
+    }));
+    expect(state.stops[0]?.description).toBe("Opera");
+
+    state = reducer(state, addRouteStop());
+    state = reducer(state, addRouteStop());
+    expect(state.stops).toHaveLength(3);
+
+    state = reducer(state, removeRouteStop(1));
+    expect(state.stops).toHaveLength(2);
+    expect(state.stops[0]?.description).toBe("Opera");
+    expect(state.quote).toBeNull();
+
+    // out-of-range removals are no-ops
+    state = reducer(state, removeRouteStop(9));
+    expect(state.stops).toHaveLength(2);
+  });
 });

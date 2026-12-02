@@ -12,7 +12,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { DriverStatusCard } from "@/components/DriverStatusCard";
 import SearchBar, { type SearchTarget } from "@/components/SearchBar";
-import { ServicePicker, type ServiceFilter, serviceTypeForFilter } from "@/components/ServicePicker";
+import type { ServiceFilter } from "@/components/ServicePicker";
+import { serviceTypeForFilter } from "@/components/ServicePicker";
+import { RideArcPicker } from "@/components/RideArcPicker";
 import { VehicleOptionCard } from "@/components/VehicleOptionCard";
 import { RideOptionsSheet } from "@/components/RideOptionsSheet";
 import { RouteStopsSheet } from "@/components/RouteStopsSheet";
@@ -196,6 +198,8 @@ export function ServiceBookingScreen({
     Boolean(initialTarget) && !isRide,
   );
   const [rideOptionsVisible, setRideOptionsVisible] = useState(false);
+  const [rideDetailsOpen, setRideDetailsOpen] = useState<"note" | "fare" | "prefs" | false>(false);
+  const maxRouteStops = isRide ? 3 : 6;
   const [stopsSheetVisible, setStopsSheetVisible] = useState(false);
   const [cargoUpgradeVisible, setCargoUpgradeVisible] = useState(false);
   const [parcelAcknowledgementKey, setParcelAcknowledgementKey] = useState("");
@@ -644,7 +648,7 @@ export function ServiceBookingScreen({
   };
 
   const addStopAndSearch = () => {
-    if (stops.length >= 6 || booking.isSubmitting) return;
+    if (stops.length >= maxRouteStops || booking.isSubmitting) return;
     const index = stops.length;
     dispatch(addRouteStop());
     focusRouteTarget("destination", index);
@@ -890,6 +894,26 @@ export function ServiceBookingScreen({
       {pinpoint.active ? (
         <CenterPin top={Math.round(windowHeight / 2)} />
       ) : null}
+      {isRide && !searchFocused && !pinpoint.active && quote ? (
+        <View
+          pointerEvents="none"
+          style={[styles.rideMetricsPill, { top: insets.top + 10 }]}
+        >
+          <Text style={styles.rideMetricsDistance} numberOfLines={1}>
+            {quote.distanceMeters >= 1000
+              ? `${(quote.distanceMeters / 1000).toFixed(1)} km`
+              : `${Math.round(quote.distanceMeters)} m`}
+          </Text>
+          <View style={styles.rideMetricsDivider} />
+          <Text style={styles.rideMetricsEta} numberOfLines={1}>
+            {estimatedEtaMinutes !== undefined ? `~${estimatedEtaMinutes} min` : "—"}
+          </Text>
+          <View style={styles.rideMetricsDivider} />
+          <Text style={styles.rideMetricsFare} numberOfLines={1}>
+            {formatAmd(quote.fareAmd)}
+          </Text>
+        </View>
+      ) : null}
       <KeyboardAvoidingView
         pointerEvents="box-none"
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -907,6 +931,7 @@ export function ServiceBookingScreen({
               backgroundColor: tokens.colors.surface,
             },
             uiDark && styles.darkSheet,
+            isRide && !searchFocused && !pinpoint.active && styles.rideDomeSheet,
           ]}
         >
           {isDeliveryBooking && !searchFocused && !pinpoint.active ? (
@@ -1009,6 +1034,7 @@ export function ServiceBookingScreen({
           <ScrollView
             style={[
               styles.bookingScroll,
+              isRide && styles.rideDomeScroll,
               uiDark && styles.darkBookingScroll,
             ]}
             contentContainerStyle={[
@@ -1067,7 +1093,7 @@ export function ServiceBookingScreen({
             <TouchableOpacity
               accessibilityLabel={t("booking.addStop")}
               accessibilityRole="button"
-              disabled={Boolean(bookingState.requestId) || stops.length >= 6}
+              disabled={Boolean(bookingState.requestId) || stops.length >= maxRouteStops}
               onPress={addStopAndSearch}
               style={styles.addStopIconButton}
               hitSlop={6}
@@ -1252,40 +1278,278 @@ export function ServiceBookingScreen({
           />
         ) : null}
         {isRide ? (
-          <ServicePicker
-            category="ride"
-            selected={selectedFilter}
-            availableFilters={RIDE_FILTERS}
-            disabled={booking.isSubmitting}
-            onSelect={setRideFilter}
-            forceDark={uiDark}
-            fareByFilter={Object.fromEntries(
-              RIDE_FILTERS.map((filter) => {
-                const categoryQuote =
-                  rideCategoryQuotes[rideFareClassForFilter(filter)];
-                return [
-                  filter,
-                  selectedFilter === filter
-                    ? (quote?.fareAmd ?? categoryQuote?.fareAmd)
-                    : categoryQuote?.fareAmd,
-                ];
-              }),
-            )}
-            fareDiscountByFilter={Object.fromEntries(
-              RIDE_FILTERS.map((filter) => {
-                const categoryQuote =
-                  rideCategoryQuotes[rideFareClassForFilter(filter)];
-                return [
-                  filter,
-                  selectedFilter === filter
-                    ? (quote?.welcomeDiscountAmd ??
-                      categoryQuote?.welcomeDiscountAmd)
-                    : categoryQuote?.welcomeDiscountAmd,
-                ];
-              }),
-            )}
-            etaMinutes={estimatedEtaMinutes}
-          />
+          <>
+            <RideArcPicker
+              selected={selectedFilter}
+              onSelect={setRideFilter}
+              disabled={booking.isSubmitting}
+              fareByFilter={Object.fromEntries(
+                RIDE_FILTERS.map((filter) => {
+                  const categoryQuote =
+                    rideCategoryQuotes[rideFareClassForFilter(filter)];
+                  return [
+                    filter,
+                    selectedFilter === filter
+                      ? (quote?.fareAmd ?? categoryQuote?.fareAmd)
+                      : categoryQuote?.fareAmd,
+                  ];
+                }),
+              )}
+              fareDiscountByFilter={Object.fromEntries(
+                RIDE_FILTERS.map((filter) => {
+                  const categoryQuote =
+                    rideCategoryQuotes[rideFareClassForFilter(filter)];
+                  return [
+                    filter,
+                    selectedFilter === filter
+                      ? (quote?.welcomeDiscountAmd ??
+                        categoryQuote?.welcomeDiscountAmd)
+                      : categoryQuote?.welcomeDiscountAmd,
+                  ];
+                }),
+              )}
+              etaMinutes={estimatedEtaMinutes}
+            />
+            <View style={styles.detailsPillRow}>
+              {(["note", "fare", "prefs"] as const).map((pill) => (
+                <TouchableOpacity
+                  key={pill}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    selectionHaptic();
+                    setRideDetailsOpen((open) =>
+                      open === pill ? false : pill,
+                    );
+                  }}
+                  style={[
+                    styles.detailsPill,
+                    {
+                      backgroundColor:
+                        rideDetailsOpen === pill
+                          ? tokens.colors.blueSoft
+                          : uiDark
+                            ? tokens.colors.surface
+                            : "#F3F4F6",
+                      borderColor:
+                        rideDetailsOpen === pill
+                          ? tokens.colors.blue
+                          : "transparent",
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      pill === "note"
+                        ? "chatbox-outline"
+                        : pill === "fare"
+                          ? "receipt-outline"
+                          : "options-outline"
+                    }
+                    size={13}
+                    color={
+                      rideDetailsOpen === pill
+                        ? tokens.colors.blue
+                        : tokens.colors.muted
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.detailsPillText,
+                      {
+                        color:
+                          rideDetailsOpen === pill
+                            ? tokens.colors.blue
+                            : tokens.colors.text,
+                      },
+                    ]}
+                  >
+                    {pill === "note"
+                      ? t("booking.noteForDriver")
+                      : pill === "fare"
+                        ? t("booking.fareBreakdown")
+                        : t("booking.preferences")}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {rideDetailsOpen ? (
+              <View
+                style={[
+                  styles.detailsPanel,
+                  {
+                    backgroundColor: uiDark
+                      ? tokens.colors.surface
+                      : "#F9FAFB",
+                    borderColor: tokens.colors.border,
+                  },
+                ]}
+              >
+                {rideDetailsOpen === "note" ? (
+                  <>
+                    <Text style={styles.detailsLabel}>
+                      {t("rideOptions.instructions")}
+                    </Text>
+                    <View style={styles.tagRow}>
+                      {(
+                        [
+                          ["booking.mainEntrance", "Main entrance"],
+                          ["booking.atTheCorner", "At the corner"],
+                          ["booking.callOnArrival", "Call on arrival"],
+                        ] as const
+                      ).map(([key, fallback]) => (
+                        <TouchableOpacity
+                          key={key}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            selectionHaptic();
+                            const tag = t(key) || fallback;
+                            setRideOptions((current) => ({
+                              ...current,
+                              driverInstructions: current.driverInstructions
+                                ? `${current.driverInstructions}, ${tag}`
+                                : tag,
+                            }));
+                          }}
+                          style={[
+                            styles.detailsTag,
+                            { backgroundColor: tokens.colors.surface },
+                          ]}
+                        >
+                          <Text style={styles.detailsTagText}>{t(key)}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <TextInput
+                      style={[
+                        styles.detailsInput,
+                        {
+                          color: tokens.colors.text,
+                          backgroundColor: tokens.colors.surface,
+                          borderColor: tokens.colors.border,
+                        },
+                      ]}
+                      placeholder={t("rideOptions.instructionsHint")}
+                      placeholderTextColor={tokens.colors.muted}
+                      value={rideOptions.driverInstructions}
+                      onChangeText={(driverInstructions) =>
+                        setRideOptions((current) => ({
+                          ...current,
+                          driverInstructions,
+                        }))
+                      }
+                      maxLength={280}
+                      multiline
+                    />
+                  </>
+                ) : null}
+                {rideDetailsOpen === "prefs" ? (
+                  <>
+                    {(
+                      [
+                        ["childSeat", t("rideOptions.childSeat")],
+                        ["petTransport", t("rideOptions.pet")],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <TouchableOpacity
+                        key={key}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{
+                          checked: rideOptions[key],
+                        }}
+                        onPress={() => {
+                          selectionHaptic();
+                          setRideOptions((current) => ({
+                            ...current,
+                            [key]: !current[key],
+                          }));
+                        }}
+                        style={styles.detailsToggleRow}
+                      >
+                        <Ionicons
+                          name={
+                            rideOptions[key]
+                              ? "checkbox"
+                              : "square-outline"
+                          }
+                          size={20}
+                          color={
+                            rideOptions[key]
+                              ? tokens.colors.blue
+                              : tokens.colors.muted
+                          }
+                        />
+                        <Text style={styles.detailsToggleText}>{label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                ) : null}
+                {rideDetailsOpen === "fare" ? (
+                  <View style={styles.fareRows}>
+                    {quote ? (
+                      <>
+                        <View style={styles.fareRow}>
+                          <Text style={styles.fareRowLabel}>
+                            {t("booking.routeFare")}
+                          </Text>
+                          <Text style={styles.fareRowValue}>
+                            {formatAmd(
+                              quote.fareAmd -
+                                (quote.welcomeDiscountAmd ?? 0),
+                            )}
+                          </Text>
+                        </View>
+                        <View style={styles.fareRow}>
+                          <Text style={styles.fareRowLabel}>
+                            {t("booking.distanceTime")}
+                          </Text>
+                          <Text style={styles.fareRowValue}>
+                            {quote.distanceMeters >= 1000
+                              ? `${(quote.distanceMeters / 1000).toFixed(1)} km`
+                              : `${Math.round(quote.distanceMeters)} m`}
+                            {" · "}
+                            {Math.max(
+                              1,
+                              Math.round(quote.durationSeconds / 60),
+                            )}{" "}
+                            min
+                          </Text>
+                        </View>
+                        {(quote.welcomeDiscountAmd ?? 0) > 0 ? (
+                          <View style={styles.fareRow}>
+                            <Text style={styles.fareRowLabel}>
+                              {t("booking.welcomeDiscount").replace(/\s*−?\{amount\}/g, "").trim()}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.fareRowValue,
+                                { color: "#2563EB" },
+                              ]}
+                            >
+                              −{formatAmd(quote.welcomeDiscountAmd ?? 0)}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <View
+                          style={[styles.fareRow, styles.fareTotalRow]}
+                        >
+                          <Text style={styles.fareTotalLabel}>
+                            {t("booking.estimatedTotal")}
+                          </Text>
+                          <Text style={styles.fareTotalValue}>
+                            {formatAmd(quote.fareAmd)}
+                          </Text>
+                        </View>
+                      </>
+                    ) : (
+                      <Text style={styles.fareRowLabel}>
+                        {t("booking.reasonQuote")}
+                      </Text>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </>
         ) : null}
           </ScrollView>
         ) : null}
@@ -1401,13 +1665,36 @@ export function ServiceBookingScreen({
                 {t(`payment.${paymentMethod}`)}
               </Text>
             </TouchableOpacity>
+            {isRide ? (
+              <TouchableOpacity
+                accessibilityLabel={t("booking.preferences")}
+                accessibilityRole="button"
+                onPress={() => {
+                  selectionHaptic();
+                  setRideDetailsOpen((open) =>
+                    open === "prefs" ? false : "prefs",
+                  );
+                }}
+                style={[
+                  styles.paymentButton,
+                  styles.ridePrefsButton,
+                  uiDark && styles.paymentButtonDark,
+                ]}
+              >
+                <Ionicons
+                  name="options-outline"
+                  size={18}
+                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+                />
+              </TouchableOpacity>
+            ) : null}
             </View>
           </View>
         ) : null}
         </View>
       </KeyboardAvoidingView>
       <PlaceCard
-        allowStop={stops.length < 6}
+        allowStop={stops.length < maxRouteStops}
         onClose={() => setPlaceCard(null)}
         onConfirm={confirmPlaceCard}
         place={
@@ -2164,4 +2451,102 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontSize: 13,
     fontWeight: "700",
   },
+
+  rideDomeSheet: {
+    left: 10,
+    right: 10,
+    borderTopLeftRadius: 44,
+    borderTopRightRadius: 44,
+  },
+  rideDomeScroll: {
+    borderTopLeftRadius: 44,
+    borderTopRightRadius: 44,
+  },
+  rideMetricsPill: {
+    position: "absolute",
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.94)",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(0,0,0,0.08)",
+    shadowColor: "#000",
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+    zIndex: 9,
+  },
+  rideMetricsDistance: { color: "#111827", fontSize: 12, fontWeight: "700" },
+  rideMetricsEta: { color: "#2563EB", fontSize: 12, fontWeight: "700" },
+  rideMetricsFare: { color: "#111827", fontSize: 12, fontWeight: "800" },
+  rideMetricsDivider: {
+    width: 1,
+    height: 12,
+    backgroundColor: "rgba(0,0,0,0.12)",
+  },
+  detailsPillRow: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 4,
+  },
+  detailsPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  detailsPillText: { fontSize: 12, fontWeight: "600" },
+  detailsPanel: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 12,
+    gap: 10,
+  },
+  detailsLabel: { color: tokens.colors.text, fontSize: 13, fontWeight: "700" },
+  tagRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  detailsTag: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+  },
+  detailsTagText: { color: tokens.colors.text, fontSize: 11, fontWeight: "600" },
+  detailsInput: {
+    minHeight: 56,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    textAlignVertical: "top",
+  },
+  detailsToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 6,
+  },
+  detailsToggleText: { color: tokens.colors.text, fontSize: 13, fontWeight: "600", flex: 1 },
+  fareRows: { gap: 8 },
+  fareRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  fareRowLabel: { color: tokens.colors.muted, fontSize: 12, fontWeight: "600" },
+  fareRowValue: { color: tokens.colors.text, fontSize: 12, fontWeight: "700" },
+  fareTotalRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.colors.border,
+    paddingTop: 8,
+    marginTop: 2,
+  },
+  fareTotalLabel: { color: tokens.colors.text, fontSize: 13, fontWeight: "800" },
+  fareTotalValue: { color: "#2563EB", fontSize: 15, fontWeight: "800" },
+  ridePrefsButton: { paddingHorizontal: 12 },
 });
