@@ -14,6 +14,7 @@ import {
   driverAssigned,
   requestStatusChanged,
   requestRematched,
+  resetBooking,
   selectBooking,
   selectDestination,
   selectOrigin,
@@ -35,6 +36,7 @@ import { getStoredPaymentMethod } from "@/services/paymentMethod";
 import { successHaptic } from "@/services/haptics";
 import { subscribeToOrderStatus } from "@/services/trackingSocket";
 import type { RequestStatus, RootState } from "@/type";
+import { AuthRequiredError } from "@/services/authGuard";
 
 const requestProgression: readonly RequestStatus[] = [
   "matching",
@@ -216,6 +218,9 @@ export function useBookingFlow() {
       successHaptic();
       router.replace(`/map?orderId=${encodeURIComponent(result.requestId)}`);
     } catch (cause) {
+      if (cause instanceof AuthRequiredError) {
+        dispatch(resetBooking());
+      } else {
       const serverMessage =
         cause instanceof Error ? cause.message : "Unable to request a booking.";
       const isValidationOrConflict =
@@ -232,6 +237,7 @@ export function useBookingFlow() {
           message,
           [{ text: "OK" }],
         );
+      }
       }
     } finally {
       bookingRequestInFlight.current = false;

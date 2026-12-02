@@ -37,6 +37,7 @@ import { useAppTheme } from "@/services/theme";
 import type { AppDispatch } from "@/store/store";
 import { setDestination } from "@/store/vonixSlices";
 import type { VonixPlace } from "@/type";
+import { AuthRequiredError } from "@/services/authGuard";
 
 export default function SavedPlacesScreen() {
   const tokens = useTokens();
@@ -148,9 +149,11 @@ export default function SavedPlacesScreen() {
       selectionHaptic();
       setSheetOpen(false);
     } catch (cause) {
-      setFormError(
-        cause instanceof Error ? cause.message : "Could not save this place.",
-      );
+      if (!(cause instanceof AuthRequiredError)) {
+        setFormError(
+          cause instanceof Error ? cause.message : "Could not save this place.",
+        );
+      }
     } finally {
       setSaving(false);
     }

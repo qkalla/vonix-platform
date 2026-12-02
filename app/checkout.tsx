@@ -50,6 +50,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
+import { AuthRequiredError } from "@/services/authGuard";
 
 type HandoffOption = "leave_at_door" | "meet_outside" | "call_on_arrival";
 type UnavailableAction = "remove" | "call";
@@ -208,6 +209,7 @@ export default function CheckoutScreen() {
         })),
         language,
         specialInstructions: detailParts.join(" · "),
+        merchantName: basket.merchantName,
       });
       await recordHabitOrder({
         vertical: isGroceryOrRetail ? "magasins" : "restaurants",
@@ -220,9 +222,12 @@ export default function CheckoutScreen() {
       });
       await deleteDraftBasket(basket.merchantId);
       router.replace(`/order-tracking?orderId=${encodeURIComponent(order.id)}` as never);
-    } catch {
-      // If backend is unreachable or bundled-only store, still inform user cleanly
-      Alert.alert(t("food.orderError"), t("food.orderErrorBody"));
+    } catch (cause) {
+      // AuthRequiredError means the sign-in sheet is already open.
+      if (!(cause instanceof AuthRequiredError)) {
+        // If backend is unreachable or bundled-only store, still inform user cleanly
+        Alert.alert(t("food.orderError"), t("food.orderErrorBody"));
+      }
     } finally {
       setPlacing(false);
     }

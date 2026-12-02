@@ -1144,6 +1144,7 @@ export async function placeFoodOrder(input: {
   language: AppLanguage;
   vonixCoinsToRedeem?: number;
   specialInstructions?: string;
+  merchantName?: string;
 }): Promise<FoodOrder> {
   if (!input.items.length || !text(input.deliveryAddress)) {
     throw new Error("Choose menu items and a delivery address first.");
@@ -1152,7 +1153,7 @@ export async function placeFoodOrder(input: {
     !(await requireSignIn({
       type: "checkout",
       returnTo: "/checkout",
-      context: input.restaurantId,
+      context: input.merchantName ?? input.restaurantId,
     }))
   ) {
     throw new AuthRequiredError();

@@ -416,7 +416,13 @@ export async function createBooking(
       : booking.service === "moped"
         ? "/moped"
         : "/cargo";
-  if (!(await requireSignIn({ type: "ride", returnTo }))) {
+  if (
+    !(await requireSignIn({
+      type: "ride",
+      returnTo,
+      context: booking.origin.description,
+    }))
+  ) {
     throw new AuthRequiredError();
   }
   validateScheduledPickup(booking.scheduledPickupAt);

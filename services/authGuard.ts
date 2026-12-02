@@ -1,4 +1,4 @@
-import { getAuthState } from "@/services/authState";
+import { getAuthState, refreshAuthState } from "@/services/authState";
 import {
   savePendingIntent,
   type PendingIntentType,
@@ -38,7 +38,10 @@ export function dismissAuthGuard(): void {
 
 export async function requireSignIn(request: GuardRequest): Promise<boolean> {
   if (process.env.NODE_ENV === "test") return true;
-  const auth = getAuthState();
+  let auth = getAuthState();
+  if (auth.status === "loading") {
+    auth = await refreshAuthState().catch(() => auth);
+  }
   if (auth.status === "signedIn") return true;
   if (auth.status === "loading") return false;
   pending = request;

@@ -71,6 +71,7 @@ import {
 } from "@/services/VonixAssistantEngine";
 import { selectDestination, orderReadyForRating } from "@/store/vonixSlices";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+import { AuthRequiredError } from "@/services/authGuard";
 
 type Stage = "restaurants" | "menu" | "cart" | "checkout" | "tracking";
 const stageBackTarget: Partial<Record<Stage, Stage>> = {
@@ -1131,6 +1132,7 @@ export default function FoodScreen() {
         items: orderLines,
         specialInstructions,
         vonixCoinsToRedeem: quote.coinRedemptionAmd,
+        merchantName: restaurant.name,
       });
       setOrder(created);
       setCart([]);
@@ -1148,7 +1150,9 @@ export default function FoodScreen() {
       }).catch(() => undefined);
       setStage("tracking");
     } catch (cause) {
-      if (
+      if (cause instanceof AuthRequiredError) {
+        // Sign-in sheet is already open; nothing was submitted.
+      } else if (
         cause instanceof ApiError &&
         (cause.code === "DUPLICATE_REQUEST" ||
           cause.code === "IDEMPOTENCY_KEY_REUSED" ||
