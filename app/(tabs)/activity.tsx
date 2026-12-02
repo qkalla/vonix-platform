@@ -9,7 +9,7 @@ import {
 import { MonogramTile } from "@/components/commerce/StoreMedia";
 import { formatAmd } from "@/services/orderTotals";
 import { Ionicons } from "@expo/vector-icons";
-import { Link, useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   RefreshControl,
@@ -46,6 +46,7 @@ import {
   foodOrderStatusTranslationKey,
   getCustomerFoodOrderHistory,
   type FoodOrder,
+  type FoodOrderStatus,
   type FoodStoreCategory,
 } from "@/services/foodOrders";
 import { TapScale } from "@/components/ui/VonixMotion";
@@ -62,17 +63,20 @@ const serviceKey: Record<ServiceType, string> = {
   cargo: "service.cargo",
 };
 
-const statusKey = (status: RequestStatus, service: ServiceType) => {
-  if (status === "matching") return "status.matching";
-  if (status === "driver_assigned") return "status.assigned";
-  if (status === "en_route") return "status.arriving";
-  if (status === "in_progress") {
-    return service === "taxi" ? "status.progress" : "status.pickedUp";
-  }
-  if (status === "completed") return "status.completed";
-  if (status === "cancelled") return "status.cancelled";
-  return "status.failed";
-};
+const ACTIVE_RIDE_STATUSES: readonly RequestStatus[] = [
+  "matching",
+  "driver_assigned",
+  "en_route",
+  "in_progress",
+];
+
+const ACTIVE_FOOD_ORDER_STATUSES = new Set<FoodOrderStatus>([
+  "placed",
+  "confirmed",
+  "preparing",
+  "picked_up",
+  "delivering",
+]);
 
 const storeCategoryIcon = (
   category: string | null,
@@ -112,7 +116,11 @@ export default function Activity() {
   const router = useRouter();
   const dispatch = useDispatch();
   const auth = useAuthState();
-  const isActive = Boolean(booking.requestId && booking.requestStatus);
+  const isActiveRide = Boolean(
+    booking.requestId &&
+      booking.requestStatus &&
+      ACTIVE_RIDE_STATUSES.includes(booking.requestStatus),
+  );
 
   React.useEffect(() => {
     if (auth.status === "loading") return;
@@ -122,7 +130,7 @@ export default function Activity() {
     }
   }, [auth.status, router]);
 
-  const activeOrder: CustomerOrderSummary | null = isActive
+  const activeOrder: CustomerOrderSummary | null = isActiveRide
     ? {
         id: booking.requestId!,
         orderNumber: null,
@@ -172,12 +180,7 @@ export default function Activity() {
               .then((orders) => {
                 if (!cancelled) {
                   setActiveFoodOrders(
-                    orders.filter(
-                      (o) =>
-                        o.status !== "delivered" &&
-                        o.status !== "cancelled" &&
-                        o.status !== "failed",
-                    ),
+                    orders.filter((o) => ACTIVE_FOOD_ORDER_STATUSES.has(o.status)),
                   );
                 }
               })
@@ -346,44 +349,7 @@ export default function Activity() {
           <>
             {activeOrder ? (
               <LiveOrderTimeline order={activeOrder} onPress={() => router.push("/map" as never)} />
-            ) : (
-              <Link href="/map" asChild>
-                <TouchableOpacity style={styles.activeCard}>
-                  <View style={styles.activeHeading}>
-                    <View style={styles.serviceIcon}>
-                      <MobilityArtwork type={service} size={32} />
-                    </View>
-                    <View style={styles.activeTitleGroup}>
-                      <Text style={styles.activeService}>
-                        {t(serviceKey[service])}
-                      </Text>
-                      <Text style={styles.activeStatus}>
-                        {t(statusKey(booking.requestStatus!, service))}
-                      </Text>
-                    </View>
-                    <View style={styles.livePill}>
-                      <View style={styles.liveDot} />
-                      <Text style={styles.liveText}>{t("activity.live")}</Text>
-                    </View>
-                  </View>
-                  {booking.driver ? (
-                    <View style={styles.driverRow}>
-                      <Ionicons name="person-circle-outline" size={19} color={tokens.colors.muted} />
-                      <Text style={styles.driverText}>
-                        {booking.driver.name} · {booking.driver.vehicle}
-                        {booking.driver.rating === null
-                          ? ""
-                          : ` · ${t("driver.rating")} ${booking.driver.rating.toFixed(1)}`}
-                      </Text>
-                    </View>
-                  ) : null}
-                  <View style={styles.activeFooter}>
-                    <Text style={styles.activeFooterText}>{t("activity.track")}</Text>
-                    <Ionicons name="arrow-forward" size={17} color={tokens.colors.blue} />
-                  </View>
-                </TouchableOpacity>
-              </Link>
-            )}
+            ) : null}
             {activeFoodOrders.map((order) => (
               <TapScale
                 key={order.id}
@@ -419,7 +385,7 @@ export default function Activity() {
               </TapScale>
             ))}
 
-            {!activeOrder && !isActive && activeFoodOrders.length === 0 ? (
+            {!activeOrder && !isActiveRide && activeFoodOrders.length === 0 ? (
               <EmptyState
                 icon="receipt-outline"
                 title={t("orders.noActive")}

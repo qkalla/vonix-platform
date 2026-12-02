@@ -33,6 +33,7 @@ import {
 } from "@/services/promotions";
 import { useUiText } from "@/components/ui/i18n";
 import { useConnectivity } from "@/services/connectivity";
+import { useAuthState } from "@/services/authState";
 
 const HomeScreen = () => {
   const { t } = useLanguage();
@@ -47,6 +48,8 @@ const HomeScreen = () => {
   const destination = useSelector(selectDestination);
   const tripHistory = useSelector(selectTripHistory);
   const bookingState = useSelector(selectBooking);
+  const auth = useAuthState();
+  const isSignedIn = auth.status === "signedIn";
   const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>([]);
   const [dismissedRecentPlaces, setDismissedRecentPlaces] = useState<Set<string>>(() => new Set());
 
@@ -70,6 +73,10 @@ const HomeScreen = () => {
     useCallback(() => {
       let cancelled = false;
       const load = async () => {
+        if (!isSignedIn) {
+          setActiveOrders([]);
+          return;
+        }
         try {
           const orders = await getCustomerOrders(50);
           if (!cancelled) {
@@ -85,7 +92,7 @@ const HomeScreen = () => {
         cancelled = true;
         clearInterval(timer);
       };
-    }, []),
+    }, [isSignedIn]),
   );
 
   useFocusEffect(
@@ -166,13 +173,15 @@ const HomeScreen = () => {
         <Animated.View style={[styles.topRow, entrance.logo()]}>
           <HeaderLogo />
           <View style={styles.headerActions}>
-            <IconButton
-              accessibilityLabel={t("tabs.orders")}
-              icon="receipt-outline"
-              tone="ghost"
-              iconSize={27}
-              onPress={() => router.push("/(tabs)/activity")}
-            />
+            {isSignedIn ? (
+              <IconButton
+                accessibilityLabel={t("tabs.orders")}
+                icon="receipt-outline"
+                tone="ghost"
+                iconSize={27}
+                onPress={() => router.push("/(tabs)/activity")}
+              />
+            ) : null}
             <IconButton
               accessibilityLabel={t("tabs.account")}
               icon="person-circle-outline"
@@ -340,7 +349,7 @@ const HomeScreen = () => {
       </ScrollView>
 
       {/* Floating live order tracking pill — the single order indicator on Home */}
-      {activeOrder ? (
+      {isSignedIn && activeOrder ? (
         <View style={styles.floatingPill}>
           <TouchableOpacity
             accessibilityLabel={t("home.orderInProgress")}

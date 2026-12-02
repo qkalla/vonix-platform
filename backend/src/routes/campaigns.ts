@@ -44,44 +44,49 @@ function requireAdmin(roles: readonly string[]): void {
   }
 }
 
+export async function listActiveCampaignBanners(
+  audience: z.infer<typeof audienceSchema>,
+  locale: z.infer<typeof localeSchema>,
+) {
+  const now = new Date();
+  const banners = await prisma.campaignBanner.findMany({
+    where: {
+      isActive: true,
+      startsAt: { lte: now },
+      endsAt: { gt: now },
+      audience: { has: audience },
+    },
+    orderBy: [{ startsAt: "desc" }, { createdAt: "desc" }],
+    select: {
+      id: true,
+      slug: true,
+      eventPreset: true,
+      startsAt: true,
+      endsAt: true,
+      localizedCopy: true,
+      theme: true,
+      promoCode: true,
+      confetti: true,
+    },
+    take: 10,
+  });
+  return banners.map((banner) => {
+    const copy = banner.localizedCopy as Record<string, unknown>;
+    return {
+      ...banner,
+      locale,
+      copy: copy[locale] ?? copy.en ?? null,
+    };
+  }).filter((banner) => banner.copy !== null);
+}
+
 export async function campaignRoutes(app: FastifyInstance): Promise<void> {
   app.get("/active", async (request) => {
     const query = z.object({
       audience: audienceSchema.default("CLIENT"),
       locale: localeSchema.default("en"),
     }).strict().parse(request.query);
-    const now = new Date();
-    const banners = await prisma.campaignBanner.findMany({
-      where: {
-        isActive: true,
-        startsAt: { lte: now },
-        endsAt: { gt: now },
-        audience: { has: query.audience },
-      },
-      orderBy: [{ startsAt: "desc" }, { createdAt: "desc" }],
-      select: {
-        id: true,
-        slug: true,
-        eventPreset: true,
-        startsAt: true,
-        endsAt: true,
-        localizedCopy: true,
-        theme: true,
-        promoCode: true,
-        confetti: true,
-      },
-      take: 10,
-    });
-    return {
-      banners: banners.map((banner) => {
-        const copy = banner.localizedCopy as Record<string, unknown>;
-        return {
-          ...banner,
-          locale: query.locale,
-          copy: copy[query.locale] ?? copy.en ?? null,
-        };
-      }).filter((banner) => banner.copy !== null),
-    };
+    return { banners: await listActiveCampaignBanners(query.audience, query.locale) };
   });
 
   app.post("/", { preHandler: app.authenticate }, async (request, reply) => {

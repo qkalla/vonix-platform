@@ -17,6 +17,10 @@ const PUBLIC_URLS = [
   "/v1/catalog/templates",
   "/v1/security/pow-challenge",
   "/v1/navigation/tts?text=hello",
+  "/v1/app/config",
+  "/v1/promotions/active",
+  "/api/v1/app/config",
+  "/api/v1/promotions/active",
 ];
 
 test("default-deny: protected API routes return 401 without a token", async () => {

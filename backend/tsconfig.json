@@ -12,7 +12,9 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
     "declaration": true,
-    "sourceMap": true
+    "sourceMap": true,
+    "noEmit": false,
+    "noEmitOnError": false
   },
   "include": [
     "src/**/*.ts"

@@ -9,6 +9,7 @@ import {
   Image,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
   type ImageSourcePropType,
 } from "react-native";
@@ -41,7 +42,8 @@ export function PromoCarousel({ promos, onPromoPress }: Props) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isUserInteracting, setIsUserInteracting] = useState(false);
 
-  const CARD_WIDTH = 286;
+  const { width: screenWidth } = useWindowDimensions();
+  const CARD_WIDTH = Math.min(300, Math.max(240, screenWidth - 96));
   const CARD_GAP = 12;
 
   const scrollToIndex = useCallback(
@@ -53,7 +55,7 @@ export function PromoCarousel({ promos, onPromoPress }: Props) {
       });
       setCurrentIndex(index);
     },
-    [promos.length],
+    [promos.length, CARD_WIDTH],
   );
 
   useEffect(() => {
@@ -200,7 +202,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   scrollContent: {
-    paddingHorizontal: 16,
     gap: 12,
   },
   card: {
