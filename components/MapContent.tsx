@@ -755,7 +755,7 @@ const MapContent = ({
       description = (await reverseGeocode(snapped, language)).description;
     } catch (cause) {
       console.warn("Could not resolve a street address for the selected map point.", cause);
-      description = t("search.pinnedLocation");
+      description = t("search.mapPoint");
     }
     if (sequence !== snapSequence.current) return;
     const place = {

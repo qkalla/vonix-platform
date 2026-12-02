@@ -484,7 +484,7 @@ export function ServiceBookingScreen({
       description = (await reverseGeocode(coordinate, language)).description;
     } catch (cause) {
       console.warn("Could not resolve a street address for the selected map point.", cause);
-      description = t("search.pinnedLocation");
+      description = t("search.mapPoint");
     }
     if (sequence !== mapSelectionSequence.current) return;
     const place = {
@@ -523,7 +523,7 @@ export function ServiceBookingScreen({
     const place: VonixPlace = {
       location: placeCard.coordinate,
       description:
-        placeCard.description ?? t("search.pinnedLocation"),
+        placeCard.description ?? t("search.mapPoint"),
     };
     if (chosen === "stop") {
       dispatch(addRouteStop());
@@ -1018,7 +1018,7 @@ export function ServiceBookingScreen({
             scrollEnabled={
               !isRide || measuredRideSheetHeight > maxRideSheetHeight
             }
-            keyboardShouldPersistTaps="handled"
+            keyboardShouldPersistTaps="always"
             keyboardDismissMode="on-drag"
             onScrollBeginDrag={() => Keyboard.dismiss()}
             onContentSizeChange={(_, height) => {

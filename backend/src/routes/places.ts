@@ -6,11 +6,11 @@ import { ApiError } from "../errors.js";
 const reverseQuerySchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90),
   lng: z.coerce.number().finite().min(-180).max(180),
-  languageCode: z.enum(["en", "hy", "ru"]).default("en"),
+  languageCode: z.enum(["en", "hy", "ru", "fr"]).default("en"),
 });
 const autocompleteBodySchema = z.object({
   input: z.string().trim().min(2).max(200),
-  languageCode: z.enum(["en", "hy", "ru"]).default("en"),
+  languageCode: z.enum(["en", "hy", "ru", "fr"]).default("en"),
 });
 
 type NominatimAddress = {
@@ -181,6 +181,36 @@ const YEREVAN_POIS: YerevanPoi[] = [
   { names: ["pioneer street", "pioneer st", "pioner"], lat: 40.1780, lng: 44.4880, subtitle: "Yerevan" },
 ];
 
+// Armenian and Russian queries cannot match the Latin POI index directly.
+// Transliterate both scripts to Latin so "Էրեբունի" / "Эребуни" hit the same
+// entries as "erebuni" without needing duplicate name tables.
+const ARMENIAN_LATIN: Record<string, string> = {
+  "ա": "a", "բ": "b", "գ": "g", "դ": "d", "ե": "e", "զ": "z", "է": "e",
+  "ը": "e", "թ": "t", "ժ": "zh", "ի": "i", "լ": "l", "խ": "kh", "ծ": "c",
+  "կ": "k", "հ": "h", "ձ": "j", "ղ": "gh", "ճ": "ch", "մ": "m", "յ": "y",
+  "ն": "n", "շ": "sh", "ո": "o", "չ": "ch", "պ": "p", "ջ": "j", "ռ": "r",
+  "ս": "s", "վ": "v", "տ": "t", "ր": "r", "ց": "c", "ւ": "w", "փ": "p",
+  "ք": "q", "օ": "o", "ֆ": "f",
+};
+const CYRILLIC_LATIN: Record<string, string> = {
+  "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
+  "ж": "zh", "з": "z", "и": "i", "й": "i", "к": "k", "л": "l", "м": "m",
+  "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+  "ф": "f", "х": "kh", "ц": "c", "ч": "ch", "ш": "sh", "щ": "sh",
+  "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+};
+
+function transliterateQuery(value: string): string {
+  // "ու" is a single vowel sound (u), not ւ(w)+ու — collapse it first so
+  // "էրեբունի" transliterates to "erebuni", not "erebwuni".
+  const prepared = value.toLocaleLowerCase().replace(/ու/g, "u");
+  let out = "";
+  for (const char of prepared) {
+    out += ARMENIAN_LATIN[char] ?? CYRILLIC_LATIN[char] ?? char;
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
 function normalizePoiText(value: string): string {
   return value
     .toLocaleLowerCase()
@@ -190,28 +220,36 @@ function normalizePoiText(value: string): string {
 }
 
 function matchYerevanPois(input: string): PlaceSearchSuggestion[] {
-  const query = normalizePoiText(input);
-  if (query.length < 3) return [];
-  const tokens = query.split(" ");
+  const rawQuery = normalizePoiText(input);
+  if (rawQuery.length < 3) return [];
+  // Latin form plus transliterated Armenian/Russian forms, deduped.
+  const variants = [...new Set(
+    [rawQuery, transliterateQuery(rawQuery)].filter((v) => v.length >= 3),
+  )];
   const scored: { poi: YerevanPoi; score: number; name: string }[] = [];
   for (const poi of YEREVAN_POIS) {
     for (const rawName of poi.names) {
       const name = normalizePoiText(rawName);
       if (!name) continue;
       let score = 0;
-      if (name === query) score = 100;
-      else if (name.startsWith(query) || query.startsWith(name)) score = 80;
-      else if (name.includes(query) || query.includes(name)) score = 60;
-      else {
-        const nameTokens = name.split(" ");
-        const overlap = tokens.filter((token) =>
-          nameTokens.some((part) => part === token || part.startsWith(token)),
-        ).length;
-        if (overlap >= Math.min(2, tokens.length) && overlap === tokens.length) {
-          score = 40 + overlap * 5;
-        } else if (overlap > 0 && tokens.length <= 2) {
-          score = 30 + overlap * 5;
+      for (const variant of variants) {
+        const variantTokens = variant.split(" ");
+        let variantScore = 0;
+        if (name === variant) variantScore = 100;
+        else if (name.startsWith(variant) || variant.startsWith(name)) variantScore = 80;
+        else if (name.includes(variant) || variant.includes(name)) variantScore = 60;
+        else {
+          const nameTokens = name.split(" ");
+          const overlap = variantTokens.filter((token) =>
+            nameTokens.some((part) => part === token || part.startsWith(token)),
+          ).length;
+          if (overlap >= Math.min(2, variantTokens.length) && overlap === variantTokens.length) {
+            variantScore = 40 + overlap * 5;
+          } else if (overlap > 0 && variantTokens.length <= 2) {
+            variantScore = 30 + overlap * 5;
+          }
         }
+        score = Math.max(score, variantScore);
       }
       if (score > 0) {
         scored.push({ poi, score, name });
@@ -258,7 +296,14 @@ function uniqueParts(parts: Array<string | undefined>): string[] {
 function formatDescription(address: NominatimAddress | undefined): string | null {
   if (!address) return null;
   const road = text(address.road) ?? text(address.pedestrian) ?? text(address.footway);
-  const street = [text(address.house_number), road].filter(Boolean).join(" ");
+  const houseNumber = text(address.house_number);
+  // OSM often lacks house numbers in Yerevan: compose "Near <street>" so the
+  // pin still resolves to a real street + district instead of a generic label.
+  const street = houseNumber
+    ? [houseNumber, road].filter(Boolean).join(" ")
+    : road
+      ? `Near ${road}`
+      : "";
   const locality =
     text(address.neighbourhood) ??
     text(address.suburb) ??
@@ -396,6 +441,9 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
         fallbackUrl.searchParams.set("addressdetails", "1");
         fallbackUrl.searchParams.set("countrycodes", "am");
         fallbackUrl.searchParams.set("limit", "6");
+        // Yerevan viewbox bias (left,top,right,bottom): prefer in-city hits
+        // without excluding country-wide matches.
+        fallbackUrl.searchParams.set("viewbox", "44.36,40.28,44.62,40.06");
         fallbackUrl.searchParams.set("accept-language", languageCode);
         const fallbackResult = await fetchGeocoder(fallbackUrl);
         if (Array.isArray(fallbackResult)) {
@@ -524,6 +572,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
         fallbackUrl.searchParams.set("addressdetails", "1");
         fallbackUrl.searchParams.set("countrycodes", "am");
         fallbackUrl.searchParams.set("limit", "6");
+        fallbackUrl.searchParams.set("viewbox", "44.36,40.28,44.62,40.06");
         fallbackUrl.searchParams.set(
           "accept-language",
           languageCode,

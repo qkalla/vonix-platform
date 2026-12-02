@@ -70,12 +70,12 @@ test("reverse geocoding validates geographic bounds", async () => {
 
 test("address autocomplete maps Photon results into readable locations", async (context) => {
   const originalFetch = globalThis.fetch;
-  let requestedUrl = "";
+  const requestedUrls: string[] = [];
   context.mock.method(
     globalThis,
     "fetch",
     async (input: string | URL | Request) => {
-      requestedUrl = String(input);
+      requestedUrls.push(String(input));
       return new Response(
         JSON.stringify({
           features: [{
@@ -107,17 +107,27 @@ test("address autocomplete maps Photon results into readable locations", async (
     });
 
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.json(), {
-      suggestions: [{
-        placeId: "W:123",
-        label: "Mashtots Avenue",
-        subtitle: "12 Mashtots Avenue, Kentron, Yerevan, Armenia",
-        location: { lng: 44.5151, lat: 40.1792 },
-      }],
-    });
-    assert.equal(new URL(requestedUrl).searchParams.get("q"), "Mashtots 12");
-    assert.equal(new URL(requestedUrl).searchParams.get("lang"), "en");
-    assert.equal(new URL(requestedUrl).searchParams.get("limit"), "6");
+    const photonSuggestion = {
+      placeId: "W:123",
+      label: "Mashtots Avenue",
+      subtitle: "12 Mashtots Avenue, Kentron, Yerevan, Armenia",
+      location: { lng: 44.5151, lat: 40.1792 },
+    };
+    const suggestions = response.json().suggestions as unknown[];
+    // The built-in Yerevan POI index may add landmark hits ahead of the
+    // provider row; the Photon result must always be present and well-formed.
+    assert.ok(
+      suggestions.some(
+        (item) => JSON.stringify(item) === JSON.stringify(photonSuggestion),
+      ),
+      `missing Photon suggestion in ${JSON.stringify(suggestions)}`,
+    );
+    const photonUrl = new URL(
+      requestedUrls.find((url) => url.includes("photon")) ?? requestedUrls[0] ?? "",
+    );
+    assert.equal(photonUrl.searchParams.get("q"), "Mashtots 12");
+    assert.equal(photonUrl.searchParams.get("lang"), "en");
+    assert.equal(photonUrl.searchParams.get("limit"), "6");
   } finally {
     globalThis.fetch = originalFetch;
     await app.close();
@@ -140,6 +150,92 @@ test("address autocomplete rejects short or malformed queries", async () => {
     });
     assert.equal(response.statusCode, 400);
   } finally {
+    await app.close();
+  }
+});
+
+test("autocomplete matches Armenian and Russian spellings of Yerevan places", async (context) => {
+  const originalFetch = globalThis.fetch;
+  context.mock.method(globalThis, "fetch", async () =>
+    new Response(JSON.stringify({ features: [] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+  const app = Fastify();
+  app.register(placesRoutes, { prefix: "/v1/places" });
+  try {
+    for (const input of ["էրեբունի", "Эребуни", "erebuni"]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/places/autocomplete",
+        payload: { input, languageCode: "hy" },
+      });
+      assert.equal(response.statusCode, 200, input);
+      const labels = (response.json().suggestions as { label: string }[]).map((s) => s.label);
+      assert.ok(
+        labels.some((label) => /erebuni/i.test(label)),
+        `expected an Erebuni result for "${input}", got ${JSON.stringify(labels)}`,
+      );
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await app.close();
+  }
+});
+
+test("autocomplete accepts French language code", async (context) => {
+  const originalFetch = globalThis.fetch;
+  context.mock.method(globalThis, "fetch", async () =>
+    new Response(JSON.stringify({ features: [] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+  const app = Fastify();
+  app.register(placesRoutes, { prefix: "/v1/places" });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/places/autocomplete",
+      payload: { input: "erebuni", languageCode: "fr" },
+    });
+    assert.equal(response.statusCode, 200);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await app.close();
+  }
+});
+
+test("reverse geocoding composes 'Near <street>' when no house number exists", async (context) => {
+  const originalFetch = globalThis.fetch;
+  context.mock.method(globalThis, "fetch", async () =>
+    new Response(
+      JSON.stringify({
+        address: {
+          road: "Erebuni Street",
+          suburb: "Erebuni",
+          city: "Yerevan",
+          country: "Armenia",
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ),
+  );
+  const app = Fastify();
+  app.register(placesRoutes, { prefix: "/v1/places" });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/places/reverse?lat=40.1635&lng=44.462&languageCode=en",
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(
+      response.json().description,
+      "Near Erebuni Street, Erebuni, Yerevan, Armenia",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
     await app.close();
   }
 });

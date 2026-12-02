@@ -210,7 +210,7 @@ export default function SearchBar({
         .finally(() => {
           if (!controller.signal.aborted) setSearchingQuery("");
         });
-    }, 300);
+    }, 120);
 
     return () => {
       clearTimeout(timer);
@@ -348,6 +348,7 @@ export default function SearchBar({
             hitSlop={6}
             onPress={() => {
               selectionHaptic();
+              Keyboard.dismiss();
               onChooseOnMap();
             }}
             style={[
@@ -476,7 +477,7 @@ export default function SearchBar({
             }
             style={styles.suggestionList}
             contentContainerStyle={styles.suggestionsContent}
-            keyboardShouldPersistTaps="handled"
+            keyboardShouldPersistTaps="always"
             nestedScrollEnabled
             showsVerticalScrollIndicator
           />

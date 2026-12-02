@@ -276,11 +276,18 @@ export async function reverseGeocode(
   ) {
     throw new Error("Cannot reverse-geocode invalid coordinates.");
   }
-  const response = await fetchLocation(
-    `${serviceBaseUrl()}/v1/places/reverse?lat=${point.lat}&lng=${point.lng}&languageCode=${language}`,
-    undefined,
-    signal,
-  );
+  const url = `${serviceBaseUrl()}/v1/places/reverse?lat=${point.lat}&lng=${point.lng}&languageCode=${language}`;
+  let response: Response;
+  try {
+    response = await fetchLocation(url, undefined, signal);
+  } catch (cause) {
+    // Cellular flaps: one short retry before surfacing the failure so the
+    // pin-picker almost never falls back to a generic label.
+    if (signal?.aborted) throw cause;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    if (signal?.aborted) throw cause;
+    response = await fetchLocation(url, undefined, signal);
+  }
   if (!response.ok) {
     throw new Error(`Vonix reverse geocoder returned ${response.status}.`);
   }

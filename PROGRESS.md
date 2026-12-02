@@ -50,3 +50,10 @@
 - [x] Booking swap: swapRouteEndpoints reducer (atomic origin/destination swap + stop reversal + quote invalidation), circular ⇅ button on route card, unit test added (10/10 slice tests pass)
 - [x] tokens.colors.royal #2563EB added (light+dark); cargo/moped accents routed through it
 - [ ] FLAGSHIP REMAINING: ride dome/rotary-arc/drawer redesign, cargo+moped structural rebuild, food/markets/shops hub + storefront hero/drill-down upgrades — scoped but not implemented this pass
+
+# Step 1: auth-leak audit, 1-tap map, multilingual Yerevan geocoding
+
+- [x] Auth leak audit: guest /auth/guest tokens already map to signedOut (noteGuestSessionToken + isGuest flag from prior commit); verified markSignedIn only fires from explicit OTP/email/social login; requireSignIn gates createBooking/foodOrders/reviews; added regression test (guest token -> signedOut)
+- [x] 1-tap Map button: Keyboard.dismiss() + immediate onChooseOnMap; keyboardShouldPersistTaps="always" on SearchBar FlatList, app/search.tsx, ServiceBookingScreen scroll
+- [x] Geocoding: backend places.ts — "fr" added to language enums, Nominatim fallback viewbox bias (Yerevan bbox), Armenian+Russian->Latin transliteration for the built-in POI index (su fix so "էրեբունի"->"erebuni"), "Near <street>" composition when OSM lacks house_number; client 120ms debounce + reverseGeocode single retry; "Pinned location" removed everywhere -> search.mapPoint (en/ru/fr, hy fallback)
+- [x] Tests: backend places.test.ts 7/7 (hy/ru/erebuni multilingual, fr locale, Near-street reverse); authState guest test; jest 248/253 (5 pre-existing)

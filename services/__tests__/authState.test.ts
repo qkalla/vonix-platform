@@ -2,6 +2,7 @@ import { loginWithPassword } from "../emailAuth";
 import {
   getAuthState,
   markSignedOut,
+  noteGuestSessionToken,
   refreshAuthState,
 } from "../authState";
 
@@ -139,6 +140,19 @@ describe("post-login auth state", () => {
 
     expect(getAuthState().status).toBe("signedOut");
     expect(getAuthState().isGuest).toBe(true);
+  });
+
+  it("noteGuestSessionToken keeps guests signed out and flags the cache", async () => {
+    // Regression: fetching a fare quote mints a guest token via
+    // /auth/guest. That must NEVER promote authState to signedIn or the
+    // account tab shows a phantom "Vonix member" profile.
+    await noteGuestSessionToken();
+
+    expect(getAuthState()).toEqual({
+      status: "signedOut",
+      isGuest: true,
+      deactivated: false,
+    });
   });
 
   it("stays signed in when /auth/me fails transiently after login", async () => {

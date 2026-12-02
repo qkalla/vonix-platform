@@ -75,7 +75,7 @@ export default function LocationPickerScreen() {
       description = (await reverseGeocode(coordinate, language)).description;
     } catch (cause) {
       console.warn("Could not resolve the selected delivery location.", cause);
-      description = t("search.pinnedLocation");
+      description = t("search.mapPoint");
     }
     if (currentSequence !== sequence.current) return;
     setPin({ coordinate, place: { location: coordinate, description } });
@@ -105,7 +105,7 @@ export default function LocationPickerScreen() {
             coordinate,
             place: {
               location: coordinate,
-              description: t("search.pinnedLocation"),
+              description: t("search.mapPoint"),
             },
           });
           setResolving(false);
@@ -217,7 +217,7 @@ export default function LocationPickerScreen() {
           <Smooth3DVehicleMarker
             category="flag"
             coordinate={pin.coordinate}
-            title={t("search.pinnedLocation")}
+            title={t("search.mapPoint")}
             description={pin.place.description}
             deadReckoning={false}
           />
@@ -226,7 +226,7 @@ export default function LocationPickerScreen() {
           <Smooth3DVehicleMarker
             category="flag"
             coordinate={selectedPlace.location}
-            title={t("search.pinnedLocation")}
+            title={t("search.mapPoint")}
             description={selectedPlace.description}
             deadReckoning={false}
           />

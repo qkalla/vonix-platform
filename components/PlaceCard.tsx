@@ -3,6 +3,7 @@ import { Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { AppText } from "@/components/ui/primitives";
 import { useTokens } from "@/components/ui/useTokens";
+import { useLanguage } from "@/services/language";
 
 export type PlaceCardTarget = "origin" | "destination" | "stop";
 
@@ -37,11 +38,12 @@ export function PlaceCard({
   onClose: () => void;
 }) {
   const tokens = useTokens();
+  const { t } = useLanguage();
   const [chosen, setChosen] = useState<PlaceCardTarget | null>(null);
   const [entranceNote, setEntranceNote] = useState("");
   const activeTarget = chosen ?? target;
   const resolving = Boolean(place?.resolving);
-  const headline = place?.description?.split(",")[0]?.trim() || "Pinned location";
+  const headline = place?.description?.split(",")[0]?.trim() || t("search.mapPoint");
   const detail = place?.description
     ?? (place ? `${place.coordinate.lat.toFixed(5)}, ${place.coordinate.lng.toFixed(5)}` : "");
 
