@@ -7,6 +7,11 @@ import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { formatAmd } from "@/services/orderTotals";
 import type { DeliveryBookingDetails } from "@/services/vonixApi";
+import {
+  buildCargoDeliveryDetails,
+  cargoAddOnFareAmd,
+  CARGO_SIZE_ORDER,
+} from "@/services/deliveryPricing";
 import { selectCargoVehicleClass, setCargoVehicleClass } from "@/store/vonixSlices";
 import type { AppDispatch } from "@/store/store";
 import type { CargoVehicleClass } from "@/type";
@@ -16,15 +21,9 @@ import { useDispatch, useSelector } from "react-redux";
 
 type VehicleClass = CargoVehicleClass;
 
-const cargoOptions: { id: VehicleClass }[] = [
-  { id: "small_van" },
-  { id: "medium_truck" },
-  { id: "heavy_mover" },
-];
-
-const loaderSurcharge = (movers: 0 | 1 | 2) =>
-  movers === 1 ? 2500 : movers === 2 ? 4500 : 0;
-const packingSurcharge = 1500;
+const cargoOptions: { id: VehicleClass }[] = CARGO_SIZE_ORDER.map((id) => ({
+  id,
+}));
 
 export default function CargoScreen() {
   const { t } = useLanguage();
@@ -36,18 +35,16 @@ export default function CargoScreen() {
   const [movers, setMovers] = useState<0 | 1 | 2>(0);
   const [packingMaterials, setPackingMaterials] = useState(false);
 
-  const addOnFareAmd =
-    loaderSurcharge(movers) + (packingMaterials ? packingSurcharge : 0);
+  const addOnFareAmd = cargoAddOnFareAmd(movers, packingMaterials);
 
   const deliveryDetails = useMemo<DeliveryBookingDetails>(
-    () => ({
-      service: "cargo",
-      vehicleClass,
-      movers,
-      packingMaterials,
-      addOnFareAmd,
-    }),
-    [addOnFareAmd, movers, packingMaterials, vehicleClass],
+    () =>
+      buildCargoDeliveryDetails({
+        vehicleClass,
+        movers,
+        packingMaterials,
+      }),
+    [movers, packingMaterials, vehicleClass],
   );
 
   const chooseVehicleClass = (nextClass: VehicleClass) => {
@@ -71,6 +68,8 @@ export default function CargoScreen() {
             {
               backgroundColor: tokens.colors.surface,
               borderColor: tokens.colors.border,
+              borderLeftColor: tokens.colors.royal,
+              borderLeftWidth: 3,
             },
           ]}
         >

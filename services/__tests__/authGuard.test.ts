@@ -127,4 +127,56 @@ describe("requireSignIn guest gate", () => {
     expect(mockedPost).not.toHaveBeenCalled();
     expect(mockedGetAuthState).toHaveBeenCalled();
   });
+
+  it("blocks cargo and moped bookings for signed-out users before any API call", async () => {
+    mockedGetAuthState.mockReturnValue({
+      status: "signedOut",
+      user: null,
+      isGuest: true,
+    } as never);
+
+    const base = {
+      origin: {
+        location: { lat: 40.18, lng: 44.5 },
+        description: "Pickup",
+      },
+      destination: {
+        location: { lat: 40.19, lng: 44.51 },
+        description: "Dropoff",
+      },
+      quoteId: "quote-1",
+      paymentMethod: "cash" as const,
+    };
+
+    await expect(
+      createBooking({
+        ...base,
+        service: "cargo",
+        deliveryDetails: {
+          service: "cargo",
+          vehicleClass: "small_van",
+          movers: 1,
+          packingMaterials: false,
+          addOnFareAmd: 2500,
+        },
+      }),
+    ).rejects.toBeInstanceOf(AuthRequiredError);
+
+    await expect(
+      createBooking({
+        ...base,
+        service: "moped",
+        deliveryDetails: {
+          service: "moped",
+          packageType: "envelope",
+          recipientName: "Anna",
+          recipientPhone: "+37499123456",
+          apartment: "",
+          doorToDoor: true,
+        },
+      }),
+    ).rejects.toBeInstanceOf(AuthRequiredError);
+
+    expect(mockedPost).not.toHaveBeenCalled();
+  });
 });

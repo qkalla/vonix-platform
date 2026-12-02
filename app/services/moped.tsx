@@ -14,79 +14,51 @@ import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { formatAmd } from "@/services/orderTotals";
 import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
+import {
+  buildMopedDeliveryDetails,
+  isMopedDeliveryComplete,
+  MOPED_PACKAGE_OPTIONS,
+  mopedPackageEtaMinutes,
+  mopedPackageFareAmd,
+  type MopedPackageType,
+} from "@/services/deliveryPricing";
 import { useAppTheme } from "@/services/theme";
 import type { DeliveryBookingDetails } from "@/services/vonixApi";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
-type PackageType = "envelope" | "medium_box" | "large_parcel";
 type DeliveryMode = "send" | "receive";
-
-const packageOptions: {
-  id: PackageType;
-  icon: keyof typeof Ionicons.glyphMap;
-  title: string;
-  detail: string;
-  maxKg: number;
-  baseFareAmd: number;
-  etaMinutes: number;
-}[] = [
-  {
-    id: "envelope",
-    icon: "mail-outline",
-    title: "Envelope / Docs",
-    detail: "Up to 2 kg",
-    maxKg: 2,
-    baseFareAmd: 1500,
-    etaMinutes: 20,
-  },
-  {
-    id: "medium_box",
-    icon: "cube-outline",
-    title: "Medium Box",
-    detail: "Up to 10 kg",
-    maxKg: 10,
-    baseFareAmd: 3500,
-    etaMinutes: 30,
-  },
-  {
-    id: "large_parcel",
-    icon: "archive-outline",
-    title: "Large Parcel",
-    detail: "Up to 20 kg",
-    maxKg: 20,
-    baseFareAmd: 6000,
-    etaMinutes: 45,
-  },
-];
 
 export default function MopedScreen() {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("send");
-  const [packageType, setPackageType] = useState<PackageType>("envelope");
+  const [packageType, setPackageType] = useState<MopedPackageType>("envelope");
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("+374");
   const [note, setNote] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card">("cash");
 
   const deliveryDetails = useMemo<DeliveryBookingDetails>(
-    () => ({
-      service: "moped",
-      packageType,
-      recipientName: recipientName.trim(),
-      recipientPhone: normalizePhoneInput(recipientPhone),
-      apartment: note.trim(),
-      doorToDoor: true,
-    }),
+    () =>
+      buildMopedDeliveryDetails({
+        packageType,
+        recipientName: recipientName.trim(),
+        recipientPhone: normalizePhoneInput(recipientPhone),
+        note,
+      }),
     [note, packageType, recipientName, recipientPhone],
   );
 
   const deliveryValid =
     deliveryMode === "send"
-      ? recipientName.trim().length > 1 && isValidE164Phone(recipientPhone)
+      ? isMopedDeliveryComplete(
+          "send",
+          recipientName,
+          normalizePhoneInput(recipientPhone),
+        ) && isValidE164Phone(recipientPhone)
       : true;
 
   return (
@@ -122,12 +94,18 @@ export default function MopedScreen() {
       deliveryOptions={(fareAmd, etaMinutes) => (
         <View style={styles.section}>
           <SegmentedControl
-            value={deliveryMode === "send" ? "Send a package" : "Receive a package"}
+            value={
+              deliveryMode === "send"
+                ? t("delivery.sendPackage")
+                : t("delivery.receivePackage")
+            }
             onChange={(val) => {
               selectionHaptic();
-              setDeliveryMode(val === "Receive a package" ? "receive" : "send");
+              setDeliveryMode(
+                val === t("delivery.receivePackage") ? "receive" : "send",
+              );
             }}
-            options={["Send a package", "Receive a package"]}
+            options={[t("delivery.sendPackage"), t("delivery.receivePackage")]}
           />
 
           <Text
@@ -142,16 +120,16 @@ export default function MopedScreen() {
             contentContainerStyle={styles.packageTierRow}
             showsHorizontalScrollIndicator={false}
           >
-            {packageOptions.map((option) => {
+            {MOPED_PACKAGE_OPTIONS.map((option) => {
               const selected = packageType === option.id;
               const shownFare =
                 selected && typeof fareAmd === "number" && fareAmd > 0
                   ? fareAmd
-                  : option.baseFareAmd;
+                  : mopedPackageFareAmd(option.id);
               const shownEta =
                 selected && typeof etaMinutes === "number" && etaMinutes > 0
                   ? etaMinutes
-                  : option.etaMinutes;
+                  : mopedPackageEtaMinutes(option.id);
 
               return (
                 <TapScale
@@ -197,14 +175,14 @@ export default function MopedScreen() {
                     numberOfLines={1}
                     style={{ color: tokens.colors.text }}
                   >
-                    {option.title}
+                    {t(option.titleKey)}
                   </Text>
                   <Text
                     variant="captionSmall"
                     numberOfLines={1}
                     style={{ color: tokens.colors.textMuted }}
                   >
-                    {option.detail}
+                    {t(option.detailKey)}
                   </Text>
                   <View style={styles.tierFooter}>
                     <Text
@@ -263,15 +241,15 @@ export default function MopedScreen() {
                 value={recipientPhone}
               />
               <TextField
-                label="Delivery note"
+                label={t("delivery.noteLabel")}
                 value={note}
                 onChangeText={setNote}
-                placeholder="Entrance, floor, or fragile note (optional)"
+                placeholder={t("delivery.notePlaceholder")}
               />
             </View>
           ) : (
             <Text variant="bodyCompact" style={{ color: tokens.colors.textMuted }}>
-              Provide the pickup location on the map when confirming your courier.
+              {t("delivery.receiveHint")}
             </Text>
           )}
 
@@ -322,7 +300,7 @@ export default function MopedScreen() {
                       : tokens.colors.text,
                 }}
               >
-                Cash
+                {t("payment.cash")}
               </Text>
             </TapScale>
 
@@ -367,7 +345,7 @@ export default function MopedScreen() {
                       : tokens.colors.text,
                 }}
               >
-                Card
+                {t("payment.card")}
               </Text>
             </TapScale>
           </View>
