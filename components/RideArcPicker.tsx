@@ -14,11 +14,11 @@ import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 import type { ServiceFilter } from "@/components/ServicePicker";
 
-const CIRCLE_SIZE = 96;
-const CARD_GAP = 16;
-const STRIDE = CIRCLE_SIZE + CARD_GAP;
-const ARC_LIFT = 30;
-const SIDE_SCALE = 0.85;
+const CARD_WIDTH = 84;
+const CARD_GAP = 14;
+const STRIDE = CARD_WIDTH + CARD_GAP;
+const ARC_LIFT = 26;
+const SIDE_SCALE = 0.84;
 
 const TARIFFS: {
   id: ServiceFilter;
@@ -40,7 +40,7 @@ const amd = (amount: number) =>
     maximumFractionDigits: 0,
   }).format(amount);
 
-function ArcBadge({
+function ArcCard({
   item,
   index,
   scrollX,
@@ -68,22 +68,22 @@ function ArcBadge({
   onSelect: () => void;
 }) {
   const animatedStyle = useAnimatedStyle(() => {
-    // Parabolic dome arc: badges ride highest at the list center and sink
-    // toward the edges, scaling down as they recede.
+    // Parabolic arc: cards lift toward the dome crest at the list center and
+    // sink toward the edges, scaling down as they recede.
     const center = scrollX.value + listWidth / 2 - STRIDE / 2;
-    const cardCenter = index * STRIDE + CIRCLE_SIZE / 2;
+    const cardCenter = index * STRIDE + CARD_WIDTH / 2;
     const distance = Math.min(Math.abs(cardCenter - center) / STRIDE, 1.6);
     const lift = ARC_LIFT * Math.max(0, 1 - distance * distance);
     const scale = 1 - (1 - SIDE_SCALE) * Math.min(distance, 1);
     const opacity = 1 - Math.max(0, distance - 1) * 0.35;
     return {
-      transform: [{ translateY: -lift }, { scale }],
+      transform: [{ translateY: lift }, { scale }],
       opacity,
     };
   });
 
   return (
-    <Animated.View style={[styles.badgeSlot, { width: STRIDE }, animatedStyle]}>
+    <Animated.View style={[styles.cardSlot, { width: STRIDE }, animatedStyle]}>
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityState={{ selected: active, disabled }}
@@ -93,13 +93,12 @@ function ArcBadge({
           onSelect();
         }}
         style={[
-          styles.badge,
+          styles.card,
           {
-            backgroundColor: isDark ? tokens.colors.surface : "#FFFFFF",
+            backgroundColor: isDark ? tokens.colors.surface : tokens.colors.surface,
             borderColor: active ? "#2563EB" : tokens.colors.border,
-            borderWidth: active ? 3 : 1.5,
           },
-          active && styles.badgeActive,
+          active && styles.cardActive,
         ]}
       >
         {active && etaMinutes !== undefined ? (
@@ -109,39 +108,38 @@ function ArcBadge({
             </Text>
           </View>
         ) : null}
-        <View style={styles.badgeArt}>
-          <ModelPreviewArtwork
-            model={item.artwork}
-            imageScale={1.1}
-            style={styles.artwork}
-          />
-        </View>
-        {fareAmd !== undefined ? (
+        <ModelPreviewArtwork
+          model={item.artwork}
+          imageScale={1.15}
+          style={styles.artwork}
+        />
+        <View style={styles.cardCopy}>
+          {fareAmd !== undefined ? (
+            <Text
+              style={[styles.fare, active && { color: "#2563EB" }]}
+              numberOfLines={1}
+            >
+              {amd(fareAmd - discountAmd)}
+            </Text>
+          ) : (
+            <Text style={styles.farePlaceholder}>—</Text>
+          )}
           <Text
-            style={[styles.fare, active && { color: "#2563EB" }]}
+            style={[styles.name, { color: tokens.colors.text }]}
             numberOfLines={1}
           >
-            {amd(fareAmd - discountAmd)}
+            {item.title.replace("Vonix ", "")}
           </Text>
-        ) : (
-          <Text style={styles.farePlaceholder}>—</Text>
-        )}
-        <Text
-          style={[styles.name, { color: tokens.colors.text }]}
-          numberOfLines={1}
-        >
-          {item.title.replace("Vonix ", "")}
-        </Text>
+        </View>
       </TouchableOpacity>
     </Animated.View>
   );
 }
 
 /**
- * Right-to-left curved rotary arc of ride tiers rendered as full circular
- * badges. Badges ride a parabolic path inside the dome crest; the centered
- * badge is active, ringed in royal blue with an ETA badge, and snaps with a
- * selection haptic.
+ * Right-to-left curved rotary arc of ride tiers. Cards glide along a
+ * parabolic path inside the dome crest; the centered card is active, ringed
+ * in royal blue with an ETA badge, and snaps with a selection haptic.
  */
 export function RideArcPicker({
   selected,
@@ -175,7 +173,7 @@ export function RideArcPicker({
   const scrollToIndex = useCallback(
     (index: number, animated = true) => {
       listRef.current?.scrollToOffset({
-        offset: Math.max(0, index * STRIDE - (listWidth - CIRCLE_SIZE) / 2 + CARD_GAP / 2),
+        offset: Math.max(0, index * STRIDE - (listWidth - CARD_WIDTH) / 2 + CARD_GAP / 2),
         animated,
       });
     },
@@ -194,7 +192,7 @@ export function RideArcPicker({
     (event: { nativeEvent: { contentOffset: { x: number } } }) => {
       const x = event.nativeEvent.contentOffset.x;
       const index = Math.round(
-        (x + (listWidth - CIRCLE_SIZE) / 2 - CARD_GAP / 2) / STRIDE,
+        (x + (listWidth - CARD_WIDTH) / 2 - CARD_GAP / 2) / STRIDE,
       );
       const clamped = Math.max(0, Math.min(TARIFFS.length - 1, index));
       const currentIndex = TARIFFS.findIndex(
@@ -210,7 +208,7 @@ export function RideArcPicker({
 
   const renderItem: ListRenderItem<(typeof TARIFFS)[number]> = useCallback(
     ({ item, index }) => (
-      <ArcBadge
+      <ArcCard
         item={item}
         index={index}
         scrollX={scrollX}
@@ -264,13 +262,13 @@ export function RideArcPicker({
         scrollEventThrottle={16}
         contentContainerStyle={[
           styles.listContent,
-          { paddingHorizontal: listWidth ? (listWidth - CIRCLE_SIZE) / 2 : 24 },
+          { paddingHorizontal: listWidth ? (listWidth - CARD_WIDTH) / 2 : 24 },
         ]}
         getItemLayout={(_, index) => ({
           length: STRIDE,
           offset:
             STRIDE * index +
-            (listWidth ? (listWidth - CIRCLE_SIZE) / 2 : 24),
+            (listWidth ? (listWidth - CARD_WIDTH) / 2 : 24),
           index,
         })}
       />
@@ -280,18 +278,15 @@ export function RideArcPicker({
 
 const styles = StyleSheet.create({
   container: { overflow: "visible" },
-  listContent: { alignItems: "flex-end", paddingBottom: 8 },
-  badgeSlot: { alignItems: "center" },
-  badge: {
-    width: CIRCLE_SIZE,
-    height: CIRCLE_SIZE,
-    borderRadius: CIRCLE_SIZE / 2,
+  listContent: { alignItems: "flex-end", paddingBottom: 4 },
+  cardSlot: { alignItems: "center" },
+  card: {
+    width: CARD_WIDTH,
+    borderRadius: 22,
     borderWidth: 1.5,
+    paddingVertical: 8,
     alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 6,
-    paddingTop: 10,
-    paddingBottom: 8,
+    gap: 4,
     ...({
       shadowColor: "#000",
       shadowOpacity: 0.12,
@@ -300,17 +295,17 @@ const styles = StyleSheet.create({
       elevation: 3,
     } as object),
   },
-  badgeActive: {
+  cardActive: {
     borderColor: "#2563EB",
-    borderWidth: 3,
+    borderWidth: 2,
     shadowColor: "#2563EB",
-    shadowOpacity: 0.28,
-    shadowRadius: 16,
-    elevation: 8,
+    shadowOpacity: 0.25,
+    shadowRadius: 14,
+    elevation: 6,
   },
   etaBadge: {
     position: "absolute",
-    top: -10,
+    top: -9,
     backgroundColor: "#2563EB",
     borderRadius: 9,
     paddingHorizontal: 7,
@@ -318,23 +313,9 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   etaBadgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
-  badgeArt: {
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 2,
-  },
-  artwork: { width: 56, height: 36 },
-  fare: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#111827",
-  },
-  farePlaceholder: { fontSize: 11, fontWeight: "800", color: "#9CA3AF" },
-  name: {
-    fontSize: 8.5,
-    fontWeight: "600",
-    marginTop: 1,
-    maxWidth: "100%",
-  },
+  artwork: { width: 52, height: 40 },
+  cardCopy: { alignItems: "center", gap: 1 },
+  fare: { fontSize: 13, fontWeight: "800", color: "#111827" },
+  farePlaceholder: { fontSize: 13, fontWeight: "800", color: "#9CA3AF" },
+  name: { fontSize: 10, fontWeight: "600" },
 });
