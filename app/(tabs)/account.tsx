@@ -115,7 +115,7 @@ export default function AccountScreen() {
 
   const { run: runCopyId } = useLockedPress(handleCopyId);
   const { run: runEditProfile } = useLockedPress(() => push("/account/profile" as never));
-  const { run: runSignIn } = useLockedPress(() => push("/whatsapp-otp" as never));
+  const { run: runSignIn } = useLockedPress(() => push("/welcome" as never));
 
   const handleConfirmLogout = useCallback(async () => {
     setLoggingOut(true);

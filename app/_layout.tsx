@@ -1,7 +1,7 @@
 import { DarkPalette, LightPalette } from "@/constants/tokens";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useFonts } from "expo-font";
 import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
@@ -23,13 +23,15 @@ import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
 import { installGlobalErrorHandler } from "@/services/errorHandler";
 import { initializeFirebaseSafely } from "@/services/firebase";
+import { whenAppReady } from "@/services/startup";
 
 /* Install the global JS error handler before anything renders so an uncaught
  * mount-time exception is reported non-fatally instead of being forwarded to
  * RCTExceptionsManager.reportFatal, which aborts the process with SIGABRT. */
 installGlobalErrorHandler();
 
-const STARTUP_FAILSAFE_MS = 3_000;
+const BOOT_FAILSAFE_MS = 3_000;
+const SPLASH_FAILSAFE_MS = 14_000;
 
 function hideNativeSplash(): void {
   markSplashHidden();
@@ -56,8 +58,10 @@ export default function RootLayout() {
   );
 }
 
+type StartupPhase = "boot" | "splash" | "done";
+
 function StartupFlow() {
-  const [startupComplete, setStartupComplete] = useState(false);
+  const [phase, setPhase] = useState<StartupPhase>("boot");
   const { appearanceLoaded } = useAppTheme();
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
@@ -65,10 +69,35 @@ function StartupFlow() {
     Inter_600SemiBold,
     Inter_700Bold,
   });
-  const completeStartup = useCallback(() => setStartupComplete(true), []);
+  const [readyPromise] = useState(() => whenAppReady());
+  const resourcesReady = appearanceLoaded && (fontsLoaded || Boolean(fontError));
+
+  useEffect(() => {
+    if (phase !== "boot" || !resourcesReady) return;
+    hideNativeSplash();
+    void registerTripPushToken();
+    // Firebase is configured natively (FirebaseApp.configure in AppDelegate
+    // reads GoogleService-Info.plist). The JS-side init below is defensive:
+    // it never throws, so a missing/delayed native config cannot abort launch.
+    void (async () => {
+      try {
+        await initializeFirebaseSafely();
+      } catch (cause) {
+        console.error("Firebase initialization is unavailable; continuing without it.", cause);
+      }
+    })();
+    setPhase("splash");
+  }, [phase, resourcesReady]);
+
+  useEffect(() => {
+    if (fontError) {
+      console.error("Could not load Vonix Inter fonts; continuing with the system font.", fontError);
+    }
+  }, [fontError]);
 
   useEffect(() => {
     const failsafe = setTimeout(() => {
+      if (phase !== "boot") return;
       if (!fontsLoaded && !fontError) {
         console.error("Inter font loading exceeded three seconds; continuing with the system font.");
       }
@@ -77,35 +106,25 @@ function StartupFlow() {
       }
       console.warn("Startup exceeded three seconds; opening Vonix without waiting for optional initialization.");
       hideNativeSplash();
-      setStartupComplete(true);
-    }, STARTUP_FAILSAFE_MS);
+      setPhase("splash");
+    }, BOOT_FAILSAFE_MS);
 
     return () => clearTimeout(failsafe);
-  }, [appearanceLoaded, fontError, fontsLoaded]);
+  }, [appearanceLoaded, fontError, fontsLoaded, phase]);
 
   useEffect(() => {
-    if (fontError) {
-      console.error("Could not load Vonix Inter fonts; continuing with the system font.", fontError);
-    }
-    if (appearanceLoaded && (fontsLoaded || fontError)) {
-      hideNativeSplash();
-      void registerTripPushToken();
-      // Firebase is configured natively (FirebaseApp.configure in AppDelegate
-      // reads GoogleService-Info.plist). The JS-side init below is defensive:
-      // it never throws, so a missing/delayed native config cannot abort launch.
-      void (async () => {
-        try {
-          await initializeFirebaseSafely();
-        } catch (cause) {
-          console.error("Firebase initialization is unavailable; continuing without it.", cause);
-        }
-      })();
-    }
-  }, [appearanceLoaded, fontError, fontsLoaded]);
+    const failsafe = setTimeout(() => {
+      console.warn("App readiness check exceeded the splash window; continuing anyway.");
+      setPhase("done");
+    }, SPLASH_FAILSAFE_MS);
+    return () => clearTimeout(failsafe);
+  }, []);
 
-  if (startupComplete) return <ThemedNavigation />;
-  if (!appearanceLoaded || (!fontsLoaded && !fontError)) return null;
-  return <AnimatedSplash onComplete={completeStartup} />;
+  if (phase === "done") return <ThemedNavigation />;
+  if (phase === "splash") {
+    return <AnimatedSplash ready={readyPromise} onComplete={() => setPhase("done")} />;
+  }
+  return null;
 }
 
 function ThemedNavigation() {

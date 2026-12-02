@@ -107,3 +107,17 @@ export async function hydrateActiveTrip(): Promise<void> {
     console.error("Could not restore the saved passenger trip.", cause);
   }
 }
+
+let persistedHydration: Promise<void> | null = null;
+
+/** Single shared hydration pass — Layout and the startup readiness gate both
+ * await this so persisted state is loaded exactly once. */
+export function hydratePersistedState(): Promise<void> {
+  if (!persistedHydration) {
+    persistedHydration = Promise.allSettled([
+      hydrateTripHistory(),
+      hydrateActiveTrip(),
+    ]).then(() => undefined);
+  }
+  return persistedHydration;
+}

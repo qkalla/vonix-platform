@@ -261,6 +261,8 @@ model User {
   accountId                String                    @unique
   email                    String?                   @unique
   phone                    String?                   @unique
+  appleSub                 String?                   @unique
+  googleSub                String?                   @unique
   passwordHash             String
   firstName                String
   middleName               String?

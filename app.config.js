@@ -116,10 +116,15 @@ module.exports = {
     ],
     ["expo-audio", { recordAudioAndroid: false, microphonePermission: false, enableBackgroundPlayback: false }],
     "expo-video",
+    "expo-web-browser",
   ],
   extra: {
     ...baseConfig.extra,
     appVariant: variant,
+    google: {
+      iosClientId:
+        process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() ?? "",
+    },
     eas: isBusiness
       ? BUSINESS_EAS_PROJECT_ID
         ? { projectId: BUSINESS_EAS_PROJECT_ID }

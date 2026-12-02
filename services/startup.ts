@@ -1,0 +1,46 @@
+import { api, getApiAccessToken } from "@/services/api";
+import { hydratePersistedState } from "@/store/store";
+
+const SESSION_PROBE_TIMEOUT_MS = 3_500;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+
+/**
+ * Resolves when the app is genuinely ready to leave the splash: persisted
+ * trip state hydrated, the stored session token readable, and — for signed-in
+ * users — the session verified against the backend. Every step is bounded so
+ * a dead network can never trap the user on the splash screen.
+ */
+export async function whenAppReady(): Promise<void> {
+  const persisted = hydratePersistedState();
+  const token = await withTimeout(
+    getApiAccessToken().catch(() => null),
+    SESSION_PROBE_TIMEOUT_MS,
+  );
+  const probe = token
+    ? withTimeout(
+        api
+          .get<unknown>("/auth/me", {
+            authenticated: true,
+            retryOnUnauthorized: false,
+          })
+          .catch(() => null),
+        SESSION_PROBE_TIMEOUT_MS,
+      )
+    : Promise.resolve(null);
+  await Promise.allSettled([persisted, probe]);
+}

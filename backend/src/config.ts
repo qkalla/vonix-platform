@@ -129,6 +129,8 @@ const envSchema = z.object({
   ),
   OTP_SANDBOX_ALLOWLIST: z.string().default(""),
   DEV_OTP_BYPASS: z.stringbool().default(false),
+  APPLE_AUDIENCES: z.string().default("com.vonix.app,com.vonix.business"),
+  GOOGLE_CLIENT_IDS: z.string().default(""),
   SUMSUB_APP_TOKEN: optionalNonEmptyString,
   SUMSUB_SECRET_KEY: optionalNonEmptyString,
   SUMSUB_LEVEL_NAME: optionalNonEmptyString,

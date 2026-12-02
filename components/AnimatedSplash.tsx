@@ -23,12 +23,56 @@ const SPLASH_VIDEO_SOURCE = {
 
 const SPLASH_HOLD_MS = 4_100;
 const SPLASH_FADE_MS = 320;
+const SPLASH_MAX_MS = 12_000;
+
+/**
+ * Gates splash completion on two conditions: the intro animation has run its
+ * minimum duration AND the app reports ready (persisted state hydrated,
+ * session verified). A hard cap guarantees the splash can never trap the app.
+ */
+function useSplashGate(
+  minDurationMs: number,
+  ready: Promise<void> | undefined,
+  enabled = true,
+): boolean {
+  const [elapsed, setElapsed] = useState(false);
+  const [readyDone, setReadyDone] = useState(!ready);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setElapsed(true), minDurationMs);
+    return () => clearTimeout(timer);
+  }, [minDurationMs]);
+
+  useEffect(() => {
+    if (!ready) return undefined;
+    let alive = true;
+    void ready.then(
+      () => alive && setReadyDone(true),
+      () => alive && setReadyDone(true),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    const cap = setTimeout(() => {
+      setElapsed(true);
+      setReadyDone(true);
+    }, SPLASH_MAX_MS);
+    return () => clearTimeout(cap);
+  }, []);
+
+  return enabled && elapsed && readyDone;
+}
 
 function CustomerVideoSplash({
   darkMode,
+  ready,
   onComplete,
 }: {
   darkMode: boolean;
+  ready?: Promise<void>;
   onComplete: () => void;
 }) {
   const ExpoVideo = expoVideo as NonNullable<typeof expoVideo>;
@@ -41,6 +85,7 @@ function CustomerVideoSplash({
     },
   );
   const [opacityProgress] = useState(() => new Animated.Value(0));
+  const canFinish = useSplashGate(SPLASH_HOLD_MS, ready);
 
   useEffect(() => {
     Animated.timing(opacityProgress, {
@@ -49,18 +94,21 @@ function CustomerVideoSplash({
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
-    const completionTimer = setTimeout(() => {
-      Animated.timing(opacityProgress, {
-        toValue: 0,
-        duration: SPLASH_FADE_MS,
-        easing: Easing.in(Easing.cubic),
-        useNativeDriver: true,
-      }).start(({ finished }) => {
-        if (finished) onComplete();
-      });
-    }, SPLASH_HOLD_MS);
-    return () => clearTimeout(completionTimer);
-  }, [onComplete, opacityProgress]);
+  }, [opacityProgress]);
+
+  useEffect(() => {
+    if (!canFinish) return undefined;
+    const fade = Animated.timing(opacityProgress, {
+      toValue: 0,
+      duration: SPLASH_FADE_MS,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    });
+    fade.start(({ finished }) => {
+      if (finished) onComplete();
+    });
+    return () => fade.stop();
+  }, [canFinish, onComplete, opacityProgress]);
 
   return (
     <Animated.View
@@ -86,14 +134,23 @@ function CustomerVideoSplash({
 
 export function AnimatedSplash({
   onComplete,
+  ready,
 }: {
   onComplete: () => void;
+  ready?: Promise<void>;
 }) {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const [opacityProgress] = useState(() => new Animated.Value(0));
   const [scaleProgress] = useState(() => new Animated.Value(0.84));
+
+  const isVideoSplash = !IS_BUSINESS_APP && expoVideo !== null;
+  const canFinish = useSplashGate(1_650, ready, !isVideoSplash);
+
+  useEffect(() => {
+    if (canFinish) onComplete();
+  }, [canFinish, onComplete]);
 
   useEffect(() => {
     const entrance = Animated.parallel([
@@ -129,18 +186,22 @@ export function AnimatedSplash({
     entrance.start(({ finished }) => {
       if (finished) animation.start();
     });
-    const completionTimer = setTimeout(onComplete, 1650);
 
     return () => {
-      clearTimeout(completionTimer);
       entrance.stop();
       animation.stop();
     };
-  }, [opacityProgress, onComplete, scaleProgress]);
+  }, [opacityProgress, scaleProgress]);
 
   if (!IS_BUSINESS_APP) {
     if (expoVideo) {
-      return <CustomerVideoSplash darkMode={darkMode} onComplete={onComplete} />;
+      return (
+        <CustomerVideoSplash
+          darkMode={darkMode}
+          ready={ready}
+          onComplete={onComplete}
+        />
+      );
     }
     return (
       <View

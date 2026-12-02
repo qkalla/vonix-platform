@@ -1,15 +1,17 @@
-import { AppText as Text } from "@/components/ui";
+import { AppText as Text, Toast } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
-import { Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { VonixLogo } from "@/components/VonixLogo";
+import { GoogleSignInRow } from "@/components/GoogleSignInButton";
 import { useTokens } from "@/components/ui/useTokens";
 import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { TapScale } from "@/components/ui/VonixMotion";
+import { isGoogleSignInConfigured, signInWithApple, SocialAuthError } from "@/services/socialAuth";
 
 type AuthMethodKey = "phone" | "google" | "apple" | "email";
 
@@ -21,21 +23,21 @@ interface AuthMethodConfig {
 }
 
 const AUTH_METHODS: Record<AuthMethodKey, AuthMethodConfig> = {
-  phone: {
-    labelKey: "auth.methodPhone",
-    icon: "call-outline",
-    available: true,
-  },
   google: {
     labelKey: "auth.methodGoogle",
     icon: "logo-google",
-    available: false,
+    available: true,
   },
   apple: {
     labelKey: "auth.methodApple",
     icon: "logo-apple",
-    available: false,
+    available: true,
     iosOnly: true,
+  },
+  phone: {
+    labelKey: "auth.methodPhone",
+    icon: "call-outline",
+    available: true,
   },
   email: {
     labelKey: "auth.methodEmail",
@@ -49,6 +51,47 @@ export default function WelcomeScreen() {
   const tokens = useTokens();
   const router = useRouter();
   const styles = createStyles(tokens);
+  const [appleBusy, setAppleBusy] = useState(false);
+  const [toast, setToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+
+  const showToast = useCallback((message: string, tone: "success" | "danger" = "danger") => {
+    setToast({ message, tone });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3800);
+  }, []);
+
+  const handleAppleSignIn = useCallback(async () => {
+    if (appleBusy) return;
+    selectionHaptic();
+    setAppleBusy(true);
+    try {
+      await signInWithApple();
+      router.replace("/(tabs)");
+    } catch (cause) {
+      if (!(cause instanceof SocialAuthError && cause.code === "cancelled")) {
+        showToast(t("auth.socialFailed"));
+      }
+    } finally {
+      setAppleBusy(false);
+    }
+  }, [appleBusy, router, showToast, t]);
+
+  const handleSocialError = useCallback(
+    (message: string) => showToast(message),
+    [showToast],
+  );
+
+  const handleSocialSuccess = useCallback(() => {
+    router.replace("/(tabs)");
+  }, [router]);
 
   const handleMethodPress = useCallback(
     (method: AuthMethodKey) => {
@@ -60,12 +103,14 @@ export default function WelcomeScreen() {
         case "email":
           router.push("/auth/email");
           break;
-        case "google":
         case "apple":
+          void handleAppleSignIn();
+          break;
+        case "google":
           break;
       }
     },
-    [router]
+    [router, handleAppleSignIn]
   );
 
   const availableMethods = Object.entries(AUTH_METHODS)
@@ -73,13 +118,7 @@ export default function WelcomeScreen() {
       if (config.iosOnly && Platform.OS !== "ios") return false;
       return config.available;
     })
-    .map(([key]) => key as AuthMethodKey);
-
-  const hiddenMethods = Object.entries(AUTH_METHODS)
-    .filter(([, config]) => {
-      if (config.iosOnly && Platform.OS !== "ios") return false;
-      return !config.available;
-    })
+    .filter(([key]) => key !== "google" || isGoogleSignInConfigured())
     .map(([key]) => key as AuthMethodKey);
 
   const [logoAnim] = useState(() => new Animated.Value(0));
@@ -145,40 +184,44 @@ export default function WelcomeScreen() {
           <View style={styles.methodsContainer}>
             {availableMethods.map((method) => {
               const config = AUTH_METHODS[method];
-              const label =
-                method === "phone" ? "Continue with WhatsApp" : "Continue with Email";
+              if (method === "google") {
+                return (
+                  <GoogleSignInRow
+                    key={method}
+                    onSuccess={handleSocialSuccess}
+                    onError={handleSocialError}
+                  />
+                );
+              }
+              const label = t(config.labelKey);
               return (
                 <TapScale
                   key={method}
-                  accessibilityLabel={t(config.labelKey)}
+                  accessibilityLabel={label}
                   onPress={() => handleMethodPress(method)}
+                  disabled={method === "apple" && appleBusy}
                   contentStyle={styles.methodButton}
                 >
                   <View style={[styles.methodIcon, { backgroundColor: tokens.colors.surfaceMuted }]}>
                     <Ionicons name={config.icon} size={20} color={tokens.colors.text} />
                   </View>
                   <Text style={styles.methodLabel}>{label}</Text>
-                  <Ionicons name="arrow-forward" size={18} color={tokens.colors.textMuted} />
+                  {method === "apple" && appleBusy ? (
+                    <ActivityIndicator size="small" color={tokens.colors.textMuted} />
+                  ) : (
+                    <Ionicons name="arrow-forward" size={18} color={tokens.colors.textMuted} />
+                  )}
                 </TapScale>
-              );
-            })}
-            {hiddenMethods.filter((method) => method !== "email").map((method) => {
-              const config = AUTH_METHODS[method];
-              return (
-                <View key={method} style={[styles.methodButton, styles.methodDisabled]}>
-                  <View style={[styles.methodIcon, { backgroundColor: tokens.colors.surfaceMuted }]}>
-                    <Ionicons name={config.icon} size={20} color={tokens.colors.textMuted} />
-                  </View>
-                  <Text style={[styles.methodLabel, { color: tokens.colors.textMuted }]}>
-                    {t(config.labelKey)}
-                  </Text>
-                  <Text style={styles.comingSoon}>Coming soon</Text>
-                </View>
               );
             })}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      {toast ? (
+        <View accessibilityLiveRegion="polite" style={styles.toastContainer}>
+          <Toast message={toast.message} tone={toast.tone} />
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -213,6 +256,12 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) =>
       justifyContent: "center",
     },
     methodDisabled: { opacity: 0.6 },
+    toastContainer: {
+      position: "absolute",
+      left: 16,
+      right: 16,
+      bottom: 24,
+    },
     comingSoon: {
       color: tokens.colors.textMuted,
       fontSize: 12,

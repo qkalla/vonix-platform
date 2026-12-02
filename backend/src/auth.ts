@@ -31,6 +31,7 @@ import {
 import { redis } from "./redis.js";
 import { z } from "zod";
 import { creditSignupVonixCoins } from "./vonixCoins.js";
+import { verifySocialIdentity } from "./socialAuth.js";
 
 const whatsappSendOtpSchema = z.object({
   phoneNumber: z.string().trim().min(7).max(32),
@@ -46,6 +47,12 @@ const passwordResetSchema = z.object({
   email: z.email(),
   code: z.string().regex(/^\d{6}$/),
   newPassword: z.string().min(12).max(128),
+}).strict();
+const socialLoginSchema = z.object({
+  provider: z.enum(["apple", "google"]),
+  idToken: z.string().min(20).max(8192),
+  firstName: z.string().trim().min(1).max(80).optional(),
+  lastName: z.string().trim().min(1).max(80).optional(),
 }).strict();
 
 const refreshCookieOptions = {
@@ -225,17 +232,6 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const phoneNumber = normalizeWhatsAppPhone(input.phoneNumber);
     const appSource = input.appSource ?? "vonix";
     await consumeOtpRequestLimit(request.ip, `whatsapp:${phoneNumber}`);
-    const user = await prisma.user.findUnique({
-      where: { phone: phoneNumber },
-      select: { id: true },
-    });
-    if (!user) {
-      throw new ApiError(
-        404,
-        "PHONE_NOT_REGISTERED",
-        "No Vonix account is registered with this phone number.",
-      );
-    }
 
     try {
       const delivery = await whatsAppOtpService.send(phoneNumber, appSource);
@@ -261,20 +257,39 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post("/whatsapp/verify-otp", async (request, reply) => {
     const input = whatsappVerifyOtpSchema.parse(request.body);
     const phoneNumber = normalizeWhatsAppPhone(input.phoneNumber);
-    const user = await prisma.user.findUnique({
+    const userSelect = {
+      id: true,
+      roles: true,
+      phoneVerifiedAt: true,
+    } as const;
+    let user = await prisma.user.findUnique({
       where: { phone: phoneNumber },
-      select: {
-        id: true,
-        roles: true,
-        phoneVerifiedAt: true,
-      },
+      select: userSelect,
     });
+    let isNewUser = false;
     if (!user) {
-      throw new ApiError(
-        400,
-        "INVALID_OTP",
-        "The verification code is invalid or expired.",
-      );
+      // A valid WhatsApp OTP proves ownership of the number, so an unknown
+      // phone registers a fresh CLIENT account on first verification.
+      try {
+        user = await prisma.user.create({
+          data: {
+            accountId: createAccountId(),
+            passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
+            firstName: "Customer",
+            lastName: "Vonix",
+            phone: phoneNumber,
+            roles: [Role.CLIENT],
+            clientProfile: { create: {} },
+          },
+          select: userSelect,
+        });
+        isNewUser = true;
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "P2002") {
+          throw new ApiError(400, "INVALID_OTP", "The verification code is invalid or expired.");
+        }
+        throw error;
+      }
     }
     await assertNotLocked(user.id);
 
@@ -329,6 +344,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       tokenType: "Bearer",
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
       appSource: challenge.appSource,
+      isNewUser,
     };
   });
 
@@ -406,6 +422,100 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       await transaction.refreshSession.deleteMany({ where: { userId: user.id } });
     });
     return { reset: true };
+  });
+
+  app.post("/social", async (request, reply) => {
+    const input = socialLoginSchema.parse(request.body);
+    const ipKey = `auth:social:ip:${request.ip}`;
+    const ipAttempts = await redis.incr(ipKey);
+    if (ipAttempts === 1) await redis.expire(ipKey, 15 * 60);
+    if (ipAttempts > 20) {
+      throw new ApiError(429, "LOGIN_RATE_LIMITED", "Try again later.");
+    }
+
+    const identity = await verifySocialIdentity(input.provider, input.idToken);
+    const subField = identity.provider === "apple" ? "appleSub" : "googleSub";
+    const userSelect = {
+      id: true,
+      roles: true,
+      suspendedAt: true,
+      email: true,
+      emailVerifiedAt: true,
+      appleSub: true,
+      googleSub: true,
+    } as const;
+
+    let user = identity.provider === "apple"
+      ? await prisma.user.findUnique({ where: { appleSub: identity.subject }, select: userSelect })
+      : await prisma.user.findUnique({ where: { googleSub: identity.subject }, select: userSelect });
+    let isNewUser = false;
+
+    if (!user && identity.email) {
+      // The provider verified this email, so it is safe to attach the social
+      // identity to the existing email account.
+      user = await prisma.user.findUnique({ where: { email: identity.email }, select: userSelect });
+    }
+
+    if (!user) {
+      const firstName = identity.firstName ?? input.firstName ?? "Customer";
+      const lastName = identity.lastName ?? input.lastName ?? "Vonix";
+      try {
+        user = await prisma.user.create({
+          data: {
+            accountId: createAccountId(),
+            passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
+            ...(identity.email ? { email: identity.email } : {}),
+            ...(identity.provider === "apple" ? { appleSub: identity.subject } : { googleSub: identity.subject }),
+            ...(identity.emailVerified ? { emailVerifiedAt: new Date() } : {}),
+            firstName,
+            lastName,
+            roles: [Role.CLIENT],
+            clientProfile: { create: {} },
+          },
+          select: userSelect,
+        });
+        isNewUser = true;
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "P2002") {
+          // A concurrent request created the account; fall through to link it.
+          user = identity.provider === "apple"
+            ? await prisma.user.findUnique({ where: { appleSub: identity.subject }, select: userSelect })
+            : await prisma.user.findUnique({ where: { googleSub: identity.subject }, select: userSelect });
+          if (!user && identity.email) {
+            user = await prisma.user.findUnique({ where: { email: identity.email }, select: userSelect });
+          }
+          if (!user) throw error;
+        } else {
+          throw error;
+        }
+      }
+    } else if (user.suspendedAt) {
+      throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+    } else {
+      const updates: { appleSub?: string; googleSub?: string; emailVerifiedAt?: Date } = {};
+      if (identity.provider === "apple" && !user.appleSub) updates.appleSub = identity.subject;
+      if (identity.provider === "google" && !user.googleSub) updates.googleSub = identity.subject;
+      if (identity.emailVerified && !user.emailVerifiedAt && user.email === identity.email) {
+        updates.emailVerifiedAt = new Date();
+      }
+      if (Object.keys(updates).length > 0) {
+        user = await prisma.user.update({ where: { id: user.id }, data: updates, select: userSelect });
+      }
+    }
+
+    if (!user) throw new ApiError(401, "INVALID_SOCIAL_TOKEN", "The sign-in credential could not be verified.");
+    await clearFailedAttempts(user.id);
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const accessToken = await reply.jwtSign(
+      { sub: user.id, sid: session.sessionId, roles: user.roles },
+      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    );
+    return {
+      accessToken,
+      tokenType: "Bearer",
+      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+      isNewUser,
+    };
   });
 
   app.post("/login", async (request, reply) => {
