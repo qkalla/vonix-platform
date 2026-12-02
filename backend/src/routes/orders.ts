@@ -383,6 +383,9 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     if (!request.user.roles.includes(Role.CLIENT)) {
       throw new ApiError(403, "CLIENT_ACCESS_REQUIRED", "A customer account is required.");
     }
+    if (request.user.isGuest) {
+      throw new ApiError(403, "GUEST_NOT_ALLOWED", "Create an account or sign in to place orders.");
+    }
     const isDemoSession = env.NODE_ENV === "development" &&
       request.user.demoMode === true;
     const input = (isDemoSession ? orderCreateDemoSchema : orderCreateSchema)

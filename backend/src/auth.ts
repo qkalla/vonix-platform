@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { Role } from "@prisma/client";
+import { OrderStatus, Role } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { createAccountId } from "./accountId.js";
 import { env } from "./config.js";
@@ -48,6 +48,17 @@ const passwordResetSchema = z.object({
   code: z.string().regex(/^\d{6}$/),
   newPassword: z.string().min(12).max(128),
 }).strict();
+const deactivateSchema = z
+  .object({
+    password: z.string().min(1).max(128).optional(),
+    otpChannel: z.enum(["email", "phone"]).optional(),
+    otpCode: z.string().regex(/^\d{6}$/).optional(),
+  })
+  .strict()
+  .refine(
+    (value) => Boolean(value.password) || Boolean(value.otpChannel && value.otpCode),
+    { message: "Re-authentication is required." },
+  );
 const socialLoginSchema = z.object({
   provider: z.enum(["apple", "google"]),
   idToken: z.string().min(20).max(8192),
@@ -677,6 +688,86 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(204).send();
   });
 
+  app.post("/deactivate", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const input = deactivateSchema.parse(request.body ?? {});
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: {
+        id: true,
+        passwordHash: true,
+        isGuest: true,
+        suspendedAt: true,
+        email: true,
+        phone: true,
+      },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+    if (user.suspendedAt) {
+      throw new ApiError(409, "ACCOUNT_ALREADY_DISABLED", "This account is already deactivated.");
+    }
+
+    let reauthenticated = false;
+    if (input.password && user.passwordHash) {
+      reauthenticated = await verifySecret(user.passwordHash, input.password);
+    }
+    if (!reauthenticated && input.otpChannel && input.otpCode) {
+      const key = `auth:otp:${user.id}:${input.otpChannel}`;
+      const hash = await redis.get(key);
+      if (hash && (await verifySecret(hash, input.otpCode))) {
+        await redis.del(key);
+        reauthenticated = true;
+      }
+    }
+    if (!reauthenticated) {
+      throw new ApiError(
+        403,
+        "REAUTH_REQUIRED",
+        "Confirm it is you before deactivating your account.",
+      );
+    }
+
+    const activeOrderCount = await prisma.order.count({
+      where: {
+        customerId: user.id,
+        status: {
+          in: [
+            OrderStatus.REQUESTED,
+            OrderStatus.PAYMENT_FAILED_PENDING_RETRY,
+            OrderStatus.ACCEPTED,
+            OrderStatus.DRIVER_EN_ROUTE,
+            OrderStatus.ARRIVED_AT_PICKUP,
+            OrderStatus.PREPARING,
+            OrderStatus.READY_FOR_PICKUP,
+            OrderStatus.READY_FOR_DELIVERY,
+            OrderStatus.PICKED_UP,
+            OrderStatus.IN_TRANSIT,
+          ],
+        },
+      },
+    });
+    if (activeOrderCount > 0) {
+      throw new ApiError(
+        409,
+        "ACTIVE_ORDERS",
+        "You have an active order or ride. Finish or cancel it before deactivating your account.",
+      );
+    }
+
+    const now = new Date();
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { suspendedAt: now, expoPushToken: null },
+      }),
+      prisma.refreshSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+    ]);
+    reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
+    return reply.code(204).send();
+  });
+
   app.get("/me", { preHandler: [app.authenticate] }, async (request) => {
     const user = await prisma.user.findUnique({
       where: { id: request.user.sub },
@@ -692,6 +783,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         fleetPartnerId: true,
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
+        isGuest: true,
         createdAt: true,
       },
     });

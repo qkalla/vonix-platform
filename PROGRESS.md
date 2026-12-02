@@ -1,21 +1,11 @@
-# Vonix UI Redesign Progress
+# PROGRESS — Part A (sessions, logout, deactivate, guest gating, server enforcement)
 
-Branch: `ui-redesign` (base: `main` at `c21498d`).
-
-## Completed
-- [x] **Phase 0**: Discovery docs (`PROTECTED_FILES.md`, `UI_INVENTORY.md`, `BACKEND_NEEDS.md`, `DECISIONS.md`), design tokens (`constants/tokens.ts`), formatting/navigation helpers, all shared `components/ui/` primitives, `ScreenHeader`, `ModalAtmosphere`, `TabBarIcon` (`289912a`).
-- [x] **Phase 1**: Account tab (`app/(tabs)/account.tsx`), Settings (`app/settings.tsx`), Support (`app/support.tsx`), and 15 dedicated `app/account/*` subpages; removed unused `GlassCard.tsx` and `PremiumIconBadge.tsx` (`de4f15f`).
-- [x] **Changes 1–3 & Color Check**: Removed AR/ES/RTL scope, created `DEV_RUN.md` and `NATIVE_CHANGES.md`, verified `#0066FF` / `#FFFFFF` / `#F3F6FA` tokens against `main`.
-- [x] **Phase 2 (Customer Auth)**: Welcome screen (`app/welcome.tsx`), Phone/OTP screen (`app/whatsapp-otp.tsx` - removed WhatsApp branding, renamed to "Enter your phone number"), Email auth screens (`app/auth/email.tsx` - sign in, register, forgot password, verification, inline validation, show/hide password), i18n keys for all 4 supported languages. Email auth hidden behind adapter (backend not ready - recorded in `BACKEND_NEEDS.md`).
-
-- [x] **TASK A — Connection Recovery**: Unified "No connection" banner (`components/ConnectionRecoveryBanner.tsx`) + UI-layer hook (`components/ui/useConnectionRecovery.ts`) replacing old `ConnectivityBanner` in `services/connectivity.tsx`. Single state for no network / server unreachable: shows "No connection" via i18n. Up to 5 read-only checks ~3s apart + up to 1s jitter, stops on first success. After 5 failures: stops polling, shows "Retry" button with single-action lock. Immediate re-check on network regain or foreground. `onReconnect` callback for screen data refresh. "Back online" toast (~2s) on recovery. Pauses when backgrounded, clears timers on unmount, no double loops. Full-width flat banner under status bar with `wifi-off` icon, screen-reader live announcement, light/dark mode via tokens. Unit tests in `components/__tests__/useConnectionRecovery.test.tsx`.
-
-## Remaining
-- [ ] **Phase 2 (Partner Auth)**: `app/landing.tsx`, `components/RestaurantBusinessOnboarding.tsx`, `app/verification.tsx`, `components/IdentityVerification.tsx`, `components/PartnerVerificationBlock.tsx`, `components/PartnerAccessGate.tsx`
-- [x] **Phase 3 (Home)**: `app/(tabs)/index.tsx` rebuilt flat and token-only: inline top row (logo + avatar), location pill, large "Where to?" search with Now pill, 2/3/1 service grid on one surface token, `CampaignBanner`, vertical Recent list, splash entrance animation, Active orders stack only when orders exist. Removed gradients, `MetallicFrame`, predictive picks/suggestions, estimated-fare multiplier card, and both floating buttons. Assistant relocated to `app/account/assist.tsx` (opened from Account > Help).
-- [~] **Phase 4 (listing + checkout)**: Food listing redesigned (address row, shared `SearchBar`, icon category rail, photo cards with ETA pill/heart/skeleton, hero card and Browse label deleted); `app/services/retail.tsx` redesigned per vertical with the same card language; `components/CheckoutScreen.tsx` rebuilt as map → store → items → payment → price → sticky bar; `components/OrderStatusIcon.tsx` drives pulsing status icons in `ActiveOrdersStack` and `OrderTrackingCard`. Cart, order tracking visuals and the Orders tab are still Phase 4.
-- [ ] **Phase 5**: Ride, Moped, Cargo, Map styles, Real ETA engine + unit tests (Addendum A, B, C)
-- [ ] **Phase 6**: Vonix Business (Driver/Moped/Cargo, Restaurant/Shop/Pharmacy, Admin)
-- [x] **Stage 1 (Motion, GPS, Ride rescue)**: `components/ui/VonixMotion.tsx` (TapScale + choreographed splash entrance + inline offline banner), real auto-GPS origin (`components/autoOrigin.tsx`, `hooks/useLiveOrigin.ts`) synced to Home/Food/Retail, 3-tab bar with Orders badge, explicit ride dispatch and the `/services/pharmacy` redirect, Home live order timeline + Shops tile, unclipped vehicle/tariff cards, A/B letter pins, taller map `edgePadding`, place card without invented data, `VonixErrorBoundary` around the root stack, and a rebuilt Welcome screen.
-- [ ] **Phase 7**: Global Cleanup, Security Scan, Full Verification & Final ReportPhase 1: Shared UI kit - Starting
-Phase 1: Added PlateBadge to shared UI kit
+- [x] A0 AUTH_MAP.md
+- [x] A1 real logout: session epoch + in-flight abort (services/api.ts), backend /auth/logout + DELETE /routes/push-token, Firebase signOut, Live Activity endAll (native), clearAllUserData registry, Redux reset, nav reset to guest Home
+- [x] A2 deactivate: POST /auth/deactivate (re-auth password/OTP, active-order block, suspendedAt + revoke all sessions + clear push token), client re-auth dialog, /account-deactivated screen, ACCOUNT_SUSPENDED → full logout flow
+- [x] A3 auth state: services/authState.ts (loading/signedOut/signedIn, isGuest-aware via /auth/me), Orders tab hidden for guests, activity.tsx redirect, guest Account tab
+- [x] A4 guest gating: services/authGuard.ts + AuthGateSheet bottom sheet, guards on placeFoodOrder, createBooking, savePlace
+- [x] A5 pendingIntent: services/pendingIntent.ts (30 min, single-use, nonce), PostAuthResume in root layout restores returnTo + welcome-back toast
+- [x] A6 server enforcement: default-deny preHandler + allowlist, isGuest in AccessClaims, GUEST_NOT_ALLOWED on order creation, savedAddresses max 20, DELETE push-token, backend/test/defaultDeny.test.ts
+- [x] A7 RED_TEAM.md
+- [ ] Part B — waiting for command

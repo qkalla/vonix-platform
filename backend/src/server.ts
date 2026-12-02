@@ -164,6 +164,40 @@ import { expireMaturedVonixCoinsForAllUsers } from "./vonixCoins.js";
 import "./types.js";
 import { pathToFileURL } from "node:url";
 
+const PUBLIC_API_PATTERNS: readonly RegExp[] = [
+  /^\/api\/auth\//,
+  /^\/api\/v1\/auth\//,
+  /^\/v1\/auth\//,
+  /^\/api\/v1\/vonix\/auth\//,
+  /^\/api\/partner\/auth\//,
+  /^\/api\/v1\/partner\/auth\//,
+  /^\/v1\/partner\/auth\//,
+  /^\/v1\/catalog\//,
+  /^\/v1\/category-icons\//,
+  /^\/v1\/search\/?$/,
+  /^\/v1\/navigation\//,
+  /^\/v1\/security\//,
+  /^\/(?:api|api\/v1|v1)\/places\//,
+  /^\/(?:api|api\/v1|v1)\/geo\//,
+  /^\/(?:api|api\/v1|v1)\/merchants\/nearby\/?$/,
+  /^\/(?:api|api\/v1|v1)\/food\/restaurants/,
+];
+
+function isProtectedApiPath(method: string, url: string): boolean {
+  if (method === "OPTIONS") return false;
+  const path = url.split("?")[0] ?? "";
+  return /^\/(?:api|v1)(?:\/|$)/.test(path);
+}
+
+function isPublicApiPath(method: string, url: string): boolean {
+  const path = url.split("?")[0] ?? "";
+  if (path.includes("/webhook")) return true;
+  if (method === "POST" && /^\/(?:api|api\/v1|v1)\/routes\/quote\/?$/.test(path)) {
+    return true;
+  }
+  return PUBLIC_API_PATTERNS.some((pattern) => pattern.test(path));
+}
+
 export function buildServer() {
   let dispatchScheduleTimer: NodeJS.Timeout | undefined;
   let rideSearchTimeoutTimer: NodeJS.Timeout | undefined;
@@ -235,12 +269,25 @@ export function buildServer() {
   });
 
   app.decorate("authenticate", async (request) => {
+    if (request.authenticatedByHook) return;
     try {
       await request.jwtVerify();
     } catch {
       throw unauthorized();
     }
     request.user = await validateAccessClaims(request.user);
+    request.authenticatedByHook = true;
+  });
+
+  app.decorate("requireRegisteredUser", async (request) => {
+    await app.authenticate(request);
+    if (request.user.isGuest) {
+      throw new ApiError(
+        403,
+        "GUEST_NOT_ALLOWED",
+        "Create an account or sign in to place orders.",
+      );
+    }
   });
 
   if (env.PAYLOAD_ENCRYPTION) {
@@ -289,6 +336,14 @@ export function buildServer() {
       throw new HoneypotDecoy();
     }
     await throttleCriticalRequest(request, app.authenticate);
+  });
+
+  app.addHook("preHandler", async (request) => {
+    if (request.authenticatedByHook) return;
+    if (!isProtectedApiPath(request.method, request.url)) return;
+    if (isPublicApiPath(request.method, request.url)) return;
+    await app.authenticate(request);
+    request.authenticatedByHook = true;
   });
 
   app.addHook("preValidation", async (request) => {

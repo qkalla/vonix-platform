@@ -37,6 +37,7 @@ export async function validateAccessClaims(
       roles: true,
       fleetPartnerId: true,
       suspendedAt: true,
+      isGuest: true,
       refreshSessions: {
         where: { id: parsed.data.sid },
         select: { revokedAt: true, expiresAt: true },
@@ -66,6 +67,7 @@ export async function validateAccessClaims(
     sid: parsed.data.sid,
     roles: user.roles,
     ...(user.fleetPartnerId ? { fleetPartnerId: user.fleetPartnerId } : {}),
+    isGuest: user.isGuest,
     ...(parsed.data.demoMode === undefined ? {} : { demoMode: parsed.data.demoMode }),
   };
 }

@@ -6,6 +6,7 @@ export type AccessClaims = {
   roles: Role[];
   fleetPartnerId?: string;
   demoMode?: boolean;
+  isGuest?: boolean;
 };
 
 declare module "@fastify/jwt" {
@@ -16,7 +17,11 @@ declare module "@fastify/jwt" {
 }
 
 declare module "fastify" {
+  interface FastifyRequest {
+    authenticatedByHook?: boolean;
+  }
   interface FastifyInstance {
     authenticate: (request: import("fastify").FastifyRequest) => Promise<void>;
+    requireRegisteredUser: (request: import("fastify").FastifyRequest) => Promise<void>;
   }
 }

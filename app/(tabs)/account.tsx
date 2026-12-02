@@ -1,10 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useDispatch } from "react-redux";
 import {
   AppText,
   Avatar,
@@ -22,22 +21,20 @@ import { useUiText } from "@/components/ui/i18n";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLockedPress } from "@/components/useLockedPress";
 import {
-  clearCustomerSessionAndLocalData,
   copyToClipboardSafe,
   getPublicVonixTag,
   loadPassengerProfile,
   type PassengerProfile,
 } from "@/components/account/accountStorage";
 import type { DesignTokens } from "@/constants/tokens";
-import { getApiAccessToken } from "@/services/api";
+import { useAuthState } from "@/services/authState";
+import { performLogout } from "@/services/logout";
 import { selectionHaptic } from "@/services/haptics";
 import { APP_LANGUAGES } from "@/services/language";
 import { getStoredPaymentMethod, type PaymentMethodChoice } from "@/services/paymentMethod";
 import { getSavedPlaces } from "@/services/savedPlaces";
 import { useAppTheme } from "@/services/theme";
 import { getVonixCoinWallet } from "@/services/vonixApi";
-import type { AppDispatch } from "@/store/store";
-import { resetBooking } from "@/store/vonixSlices";
 
 export default function AccountScreen() {
   const tokens = useTokens();
@@ -45,11 +42,12 @@ export default function AccountScreen() {
   const { appearance, darkMode } = useAppTheme();
   const { language, tt } = useUiText();
   const { push } = useLockedNavigation();
-  const dispatch = useDispatch<AppDispatch>();
+  const router = useRouter();
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [signedIn, setSignedIn] = useState(false);
+  const auth = useAuthState();
+  const signedIn = auth.status === "signedIn";
   const [profile, setProfile] = useState<PassengerProfile | null>(null);
   const [vonixId, setVonixId] = useState("VNX");
   const [savedPlacesCount, setSavedPlacesCount] = useState(0);
@@ -67,11 +65,10 @@ export default function AccountScreen() {
   }, []);
 
   const hydrate = useCallback(async () => {
+    if (auth.status === "loading") return;
     setLoadError(false);
     try {
-      const token = await getApiAccessToken().catch(() => null);
-      const isSignedIn = Boolean(token);
-      setSignedIn(isSignedIn);
+      const isSignedIn = auth.status === "signedIn";
 
       if (isSignedIn) {
         const [loadedProfile, places, method] = await Promise.all([
@@ -97,7 +94,7 @@ export default function AccountScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [auth.status]);
 
   useFocusEffect(
     useCallback(() => {
@@ -120,16 +117,14 @@ export default function AccountScreen() {
   const handleConfirmLogout = useCallback(async () => {
     setLoggingOut(true);
     try {
-      await clearCustomerSessionAndLocalData(false);
-      dispatch(resetBooking());
-      setSignedIn(false);
-      setProfile(null);
+      await performLogout();
       setLogoutDialogVisible(false);
+      router.replace("/(tabs)" as never);
       showToast(tt("ui.account.logout"));
     } finally {
       setLoggingOut(false);
     }
-  }, [dispatch, showToast, tt]);
+  }, [router, showToast, tt]);
 
   const languageLabel =
     APP_LANGUAGES.find((item) => item.code === language)?.nativeLabel ?? language;

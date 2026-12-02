@@ -42,6 +42,7 @@ type NativeLiveActivities = {
     finalStatus: string,
     stateJson: string | null,
   ): Promise<void>;
+  endAll(): Promise<void>;
 };
 
 const serviceKinds: readonly LiveActivityServiceKind[] = [
@@ -216,5 +217,15 @@ export async function endLiveActivity(
     );
   } catch (cause) {
     warnLiveActivityFailure("end", cause);
+  }
+}
+
+export async function endAllLiveActivities(): Promise<void> {
+  const module = nativeModule();
+  if (!module || typeof module.endAll !== "function") return;
+  try {
+    await module.endAll();
+  } catch (cause) {
+    warnLiveActivityFailure("endAll", cause);
   }
 }

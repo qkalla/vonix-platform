@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "@/config";
 import * as FileSystem from "expo-file-system/legacy";
 import { api } from "@/services/api";
+import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
 import type { AppLanguage } from "@/services/language";
 import type { DynamicGeoPoint } from "@/type";
 import {
@@ -1146,6 +1147,15 @@ export async function placeFoodOrder(input: {
 }): Promise<FoodOrder> {
   if (!input.items.length || !text(input.deliveryAddress)) {
     throw new Error("Choose menu items and a delivery address first.");
+  }
+  if (
+    !(await requireSignIn({
+      type: "checkout",
+      returnTo: "/checkout",
+      context: input.restaurantId,
+    }))
+  ) {
+    throw new AuthRequiredError();
   }
   return parseOrder(
     await api.post<unknown>("/food/orders", {

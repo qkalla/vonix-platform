@@ -47,6 +47,15 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
+  app.delete("/push-token", async (request) => {
+    await app.authenticate(request);
+    await prisma.user.update({
+      where: { id: request.user.sub },
+      data: { expoPushToken: null },
+    });
+    return { ok: true };
+  });
+
   app.post("/quote", async (request) => {
     if (request.headers.authorization?.startsWith("Bearer ")) {
       await app.authenticate(request);

@@ -52,6 +52,8 @@ import { TapScale } from "@/components/ui/VonixMotion";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
+import { useAuthState } from "@/services/authState";
+import { requireSignIn } from "@/services/authGuard";
 import type { CustomerOrderSummary } from "@/services/vonixApi";
 
 const serviceKey: Record<ServiceType, string> = {
@@ -109,7 +111,16 @@ export default function Activity() {
   const [selectedEntry, setSelectedEntry] = useState<UnifiedHistoryEntry | null>(null);
   const router = useRouter();
   const dispatch = useDispatch();
+  const auth = useAuthState();
   const isActive = Boolean(booking.requestId && booking.requestStatus);
+
+  React.useEffect(() => {
+    if (auth.status === "loading") return;
+    if (auth.status !== "signedIn") {
+      void requireSignIn({ type: "orders", returnTo: "/(tabs)/activity" });
+      router.replace("/(tabs)" as never);
+    }
+  }, [auth.status, router]);
 
   const activeOrder: CustomerOrderSummary | null = isActive
     ? {
@@ -131,7 +142,7 @@ export default function Activity() {
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      if (connectionState !== "online") {
+      if (auth.status !== "signedIn" || connectionState !== "online") {
         return () => {
           cancelled = true;
         };
@@ -181,7 +192,7 @@ export default function Activity() {
       return () => {
         cancelled = true;
       };
-    }, [connectionState, dispatch]),
+    }, [auth.status, connectionState, dispatch]),
   );
 
   const displayHistory = React.useMemo<UnifiedHistoryEntry[]>(() => {
@@ -290,6 +301,10 @@ export default function Activity() {
       router.push("/" as never);
     }
   };
+
+  if (auth.status !== "signedIn") {
+    return <SafeAreaView edges={["top"]} style={styles.screen} />;
+  }
 
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>

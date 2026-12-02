@@ -1,7 +1,7 @@
 import { DarkPalette, LightPalette } from "@/constants/tokens";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFonts } from "expo-font";
 import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
@@ -24,6 +24,18 @@ import { registerTripPushToken } from "@/services/pushRegistration";
 import { installGlobalErrorHandler } from "@/services/errorHandler";
 import { initializeFirebaseSafely } from "@/services/firebase";
 import { whenAppReady } from "@/services/startup";
+import { AuthGateSheet } from "@/components/AuthGateSheet";
+import { Toast } from "@/components/ui";
+import {
+  initAuthState,
+  markSignedOut,
+  refreshAuthState,
+  useAuthState,
+} from "@/services/authState";
+import { consumePendingIntent } from "@/services/pendingIntent";
+import { subscribeAccountEvents } from "@/services/accountEvents";
+import { performLogout } from "@/services/logout";
+import { useUiText } from "@/components/ui/i18n";
 
 /* Install the global JS error handler before anything renders so an uncaught
  * mount-time exception is reported non-fatally instead of being forwarded to
@@ -73,20 +85,22 @@ function StartupFlow() {
   const resourcesReady = appearanceLoaded && (fontsLoaded || Boolean(fontError));
 
   useEffect(() => {
-    if (phase !== "boot" || !resourcesReady) return;
-    hideNativeSplash();
-    void registerTripPushToken();
+    void Promise.resolve().then(() => {
+      if (phase !== "boot" || !resourcesReady) return;
+      hideNativeSplash();
+      void registerTripPushToken();
     // Firebase is configured natively (FirebaseApp.configure in AppDelegate
     // reads GoogleService-Info.plist). The JS-side init below is defensive:
     // it never throws, so a missing/delayed native config cannot abort launch.
-    void (async () => {
-      try {
-        await initializeFirebaseSafely();
-      } catch (cause) {
-        console.error("Firebase initialization is unavailable; continuing without it.", cause);
-      }
-    })();
-    setPhase("splash");
+      void (async () => {
+        try {
+          await initializeFirebaseSafely();
+        } catch (cause) {
+          console.error("Firebase initialization is unavailable; continuing without it.", cause);
+        }
+      })();
+      setPhase("splash");
+    });
   }, [phase, resourcesReady]);
 
   useEffect(() => {
@@ -130,6 +144,16 @@ function StartupFlow() {
 function ThemedNavigation() {
   const router = useRouter();
   const { darkMode } = useAppTheme();
+  const { tt } = useUiText();
+  const auth = useAuthState();
+  const [welcomeBack, setWelcomeBack] = useState(false);
+  const prevAuthStatus = useRef(auth.status);
+  const welcomeBackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    void initAuthState();
+  }, []);
+
   useEffect(
     () =>
       subscribeToPartnerSessionExpired(() => {
@@ -137,6 +161,38 @@ function ThemedNavigation() {
       }),
     [router],
   );
+
+  useEffect(
+    () =>
+      subscribeAccountEvents((code) => {
+        if (code === "ACCOUNT_SUSPENDED") {
+          void performLogout({ deactivate: true }).then(() => {
+            router.replace("/account-deactivated" as never);
+          });
+        } else if (code === "UNAUTHORIZED") {
+          markSignedOut();
+        } else if (code === "SIGNED_IN") {
+          void refreshAuthState();
+        }
+      }),
+    [router],
+  );
+
+  useEffect(() => {
+    const wasSignedOut =
+      prevAuthStatus.current === "signedOut" || prevAuthStatus.current === "loading";
+    prevAuthStatus.current = auth.status;
+    if (!wasSignedOut || auth.status !== "signedIn") return;
+    void (async () => {
+      const intent = await consumePendingIntent().catch(() => null);
+      if (intent?.returnTo) {
+        router.push(intent.returnTo as never);
+      }
+      setWelcomeBack(true);
+      if (welcomeBackTimer.current) clearTimeout(welcomeBackTimer.current);
+      welcomeBackTimer.current = setTimeout(() => setWelcomeBack(false), 4000);
+    })();
+  }, [auth.status, router]);
   const navigationTheme = useMemo(() => {
     const base = darkMode ? DarkTheme : DefaultTheme;
     const palette = darkMode ? DarkPalette : LightPalette;
@@ -245,6 +301,13 @@ function ThemedNavigation() {
         </Stack>
         </VonixErrorBoundary>
         <CompletedRideRatingHost />
+        <AuthGateSheet />
+        <Toast
+          visible={welcomeBack}
+          tone="success"
+          message={tt("ui.welcomeBack")}
+          style={{ position: "absolute", top: 60, alignSelf: "center" }}
+        />
       </View>
     </ThemeProvider>
   );

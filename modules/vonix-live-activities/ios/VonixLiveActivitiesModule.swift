@@ -116,6 +116,21 @@ public final class VonixLiveActivitiesModule: Module {
         )
       }
     }
+
+    AsyncFunction("endAll") { () async throws -> Void in
+      guard #available(iOS 16.2, *) else {
+        return
+      }
+      for activity in Activity<VonixOrderActivityAttributes>.activities {
+        var state = activity.content.state
+        state.orderStatus = .cancelled
+        state.etaMinutes = nil
+        await activity.end(
+          ActivityContent(state: state, staleDate: nil),
+          dismissalPolicy: .immediate
+        )
+      }
+    }
   }
 
   @available(iOS 16.2, *)

@@ -1,12 +1,10 @@
-# Native Changes Log
+# NATIVE_CHANGES — Part A
 
-Tracks any change that requires reinstalling the iOS/Android debug dev client (`npx expo run:ios --device`).
+## modules/vonix-live-activities (local Expo module)
+- `ios/VonixLiveActivitiesModule.swift`: added `AsyncFunction("endAll")` — iterates `Activity<VonixOrderActivityAttributes>.activities` and ends each with `.cancelled` state + `.immediate` dismissal (iOS 16.2+ guard).
+- `index.ts`: added `endAll(): Promise<void>` to `NativeLiveActivities` type and exported `endAllLiveActivities()` (no-ops when module absent).
 
-## Status on `ui-redesign`
-
-- **No native rebuild required.** All `ui-redesign` phases (Phases 0–7) keep existing native dependencies, config plugins, `app.json`, `app.config.js`, `ios/`, `ios-business/`, `android/`, and `modules/` untouched.
-- Existing installed dev clients work with Metro live reload (`DEV_RUN.md`).
-
-## Home splash entrance (Phase 3)
-
-- No native rebuild required. The splash → Home entrance uses React Native `Animated` (already in the runtime) and the existing `expo-splash-screen` → `SplashScreen.hideAsync()` call in `app/_layout.tsx`, now notifying `components/ui/useSplashEntrance.ts`. No package was added, no plugin, entitlement or native project file changed.
+### Manual steps
+1. `cd ios && pod install` (only needed if the module is consumed as a pod; the module is JS-side `requireOptionalNativeModule`, so a normal EAS/Xcode rebuild picks up the Swift change automatically).
+2. Rebuild the app (EAS build or `npx expo run:ios`) — no new capabilities, entitlements, or Info.plist keys were added.
+3. No App Group / widget changes in Part A (widget snapshot clearing is Part D).

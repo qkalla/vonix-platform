@@ -8,6 +8,7 @@ import {
   markServerAvailable,
   markServerUnavailable,
 } from "@/services/connectivity";
+import { emitAccountEvent } from "@/services/accountEvents";
 
 const ACCESS_TOKEN_KEY = "vonix.api.accessToken";
 const INSTALL_ID_KEY = "vonix.api.installId";
@@ -81,6 +82,32 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
+}
+
+export class SessionEpochError extends Error {
+  constructor() {
+    super("The session changed while the request was in flight.");
+    this.name = "SessionEpochError";
+  }
+}
+
+let sessionEpoch = 0;
+const inflightControllers = new Set<AbortController>();
+
+export function getSessionEpoch(): number {
+  return sessionEpoch;
+}
+
+export function bumpSessionEpoch(): void {
+  sessionEpoch += 1;
+  for (const controller of inflightControllers) {
+    controller.abort(new SessionEpochError());
+  }
+  inflightControllers.clear();
+}
+
+export function isSessionEpochError(error: unknown): boolean {
+  return error instanceof SessionEpochError;
 }
 
 function secureStoreFailure(cause: unknown): Error {
@@ -194,6 +221,7 @@ export async function setApiAccessToken(token: string): Promise<void> {
   } catch (cause) {
     throw secureStoreFailure(cause);
   }
+  emitAccountEvent("SIGNED_IN");
 }
 
 export async function clearApiAccessToken(): Promise<void> {
@@ -289,6 +317,20 @@ async function requestResponse(
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const body = options === undefined ? undefined : JSON.stringify(options);
 
+  const epoch = sessionEpoch;
+  const controller = new AbortController();
+  inflightControllers.add(controller);
+  const upstreamSignal = init.signal;
+  const onUpstreamAbort = () => controller.abort(upstreamSignal?.reason);
+  if (upstreamSignal) {
+    if (upstreamSignal.aborted) controller.abort(upstreamSignal.reason);
+    else upstreamSignal.addEventListener("abort", onUpstreamAbort, { once: true });
+  }
+  const finish = () => {
+    inflightControllers.delete(controller);
+    upstreamSignal?.removeEventListener("abort", onUpstreamAbort);
+  };
+
   const send = (prefix: "/v1" | "/api/v1") =>
     fetch(endpoint(path, prefix), {
       ...init,
@@ -296,6 +338,7 @@ async function requestResponse(
       headers,
       ...(body === undefined ? {} : { body }),
       credentials: "include",
+      signal: controller.signal,
     });
 
   const sendWithReadRetry = async (
@@ -327,10 +370,13 @@ async function requestResponse(
       response = await sendWithReadRetry("/api/v1");
     }
   } catch (cause) {
+    if (epoch !== sessionEpoch) throw new SessionEpochError();
     if (!init.signal?.aborted) markServerUnavailable();
+    finish();
     throw cause;
   }
   markServerAvailable();
+  if (epoch !== sessionEpoch) throw new SessionEpochError();
 
   const shouldRetryAuth =
     authenticated &&
@@ -355,24 +401,32 @@ async function requestResponse(
         }
         markServerAvailable();
       } catch (cause) {
+        if (epoch !== sessionEpoch) throw new SessionEpochError();
         if (!init.signal?.aborted) markServerUnavailable();
+        finish();
         throw cause;
       }
     } catch (cause) {
+      if (epoch !== sessionEpoch) throw new SessionEpochError();
       if (
         response.status === 401 ||
         (cause instanceof ApiError && cause.status === 401)
       ) {
         await clearApiAccessToken();
+        finish();
         throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
       }
+      finish();
       throw cause;
     }
   }
+  if (epoch !== sessionEpoch) throw new SessionEpochError();
   if (response.status === 401 && authenticated) {
     await clearApiAccessToken();
+    finish();
     throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
   }
+  finish();
   return response;
 }
 
@@ -396,7 +450,18 @@ export async function request<T>(
     init,
   );
   const payload = await readJson(response);
-  if (!response.ok) throw parseError(response, payload);
+  if (!response.ok) {
+    const error = parseError(response, payload);
+    if (
+      authenticated !== false &&
+      !path.startsWith("/auth") &&
+      (error.code === "ACCOUNT_SUSPENDED" ||
+        (error.status === 401 && error.code === "UNAUTHORIZED"))
+    ) {
+      emitAccountEvent(error.code ?? "UNAUTHORIZED");
+    }
+    throw error;
+  }
   return payload as T;
 }
 

@@ -1,90 +1,206 @@
 import { StatusBar } from "expo-status-bar";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useDispatch } from "react-redux";
+import { useRouter } from "expo-router";
 import {
   AppText,
   DangerButton,
   Dialog,
+  OTPInput,
+  PrimaryButton,
   SecondaryButton,
+  TextField,
   TopBar,
   useLockedNavigation,
 } from "@/components/ui";
 import { useUiText } from "@/components/ui/i18n";
 import { useTokens } from "@/components/ui/useTokens";
-import { clearCustomerSessionAndLocalData } from "@/components/account/accountStorage";
+import { api, ApiError } from "@/services/api";
+import { performLogout } from "@/services/logout";
+import { requestEmailOtp, requestPhoneOtp } from "@/services/emailAuth";
 import type { DesignTokens } from "@/constants/tokens";
 import { useAppTheme } from "@/services/theme";
-import type { AppDispatch } from "@/store/store";
-import { resetBooking } from "@/store/vonixSlices";
+
+type MePayload = {
+  user?: { email?: string | null; phone?: string | null; isGuest?: boolean };
+};
 
 export default function DeleteAccountScreen() {
   const tokens = useTokens();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
   const { darkMode } = useAppTheme();
   const { tt } = useUiText();
-  const { push, replace } = useLockedNavigation();
-  const dispatch = useDispatch<AppDispatch>();
+  const { replace } = useLockedNavigation();
+  const router = useRouter();
 
+  const [me, setMe] = useState<MePayload["user"] | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [otpChannel, setOtpChannel] = useState<"email" | "phone" | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleConfirmDelete = async () => {
+  useEffect(() => {
+    api
+      .get<MePayload>("/auth/me", { retryOnUnauthorized: false })
+      .then((payload) => setMe(payload.user ?? null))
+      .catch(() => setMe(null));
+  }, []);
+
+  const identifier =
+    otpChannel === "email" ? me?.email : otpChannel === "phone" ? me?.phone : null;
+
+  const sendCode = async () => {
+    if (!identifier) return;
     setBusy(true);
+    setError(null);
     try {
-      await clearCustomerSessionAndLocalData(true);
-      dispatch(resetBooking());
-      setConfirmOpen(false);
-      replace("/(tabs)/account" as never);
+      if (otpChannel === "email") await requestEmailOtp(identifier);
+      else await requestPhoneOtp(identifier);
+      setCodeSent(true);
+    } catch {
+      setError(tt("ui.deactivate.failed"));
     } finally {
       setBusy(false);
     }
   };
 
+  const handleConfirmDelete = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const body: Record<string, string> = {};
+      if (password.trim()) body.password = password;
+      if (otpChannel && otpCode.length === 6) {
+        body.otpChannel = otpChannel;
+        body.otpCode = otpCode;
+      }
+      await api.post("/auth/deactivate", body, { retryOnUnauthorized: false });
+      await performLogout({ deactivate: true });
+      setConfirmOpen(false);
+      router.replace("/account-deactivated" as never);
+    } catch (cause) {
+      if (cause instanceof ApiError) {
+        if (cause.code === "ACTIVE_ORDERS") {
+          setError(tt("ui.deactivate.activeOrders"));
+        } else if (cause.code === "REAUTH_REQUIRED") {
+          setError(tt("ui.deactivate.reauthRequired"));
+        } else {
+          setError(tt("ui.deactivate.failed"));
+        }
+      } else {
+        setError(tt("ui.deactivate.failed"));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const canSubmit = Boolean(password.trim()) || (otpChannel !== null && otpCode.length === 6);
+
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <TopBar title={tt("ui.delete.title")} fallbackRoute="/(tabs)/account" />
+      <TopBar title={tt("ui.deactivate.title")} fallbackRoute="/(tabs)/account" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.copy}>
           <AppText variant="sectionTitle" weight="semibold">
-            {tt("ui.delete.headline")}
+            {tt("ui.deactivate.headline")}
           </AppText>
           <AppText variant="body" tone="muted">
-            {tt("ui.delete.body")}
+            {tt("ui.deactivate.body")}
           </AppText>
         </View>
         <View style={styles.actions}>
           <DangerButton
-            label={tt("ui.delete.confirmButton")}
+            label={tt("ui.deactivate.confirmButton")}
             fullWidth
             onPress={() => setConfirmOpen(true)}
           />
           <SecondaryButton
             label={tt("ui.help.chatButton")}
             fullWidth
-            onPress={() => push("/support" as never)}
+            onPress={() => replace("/support" as never)}
           />
         </View>
       </ScrollView>
 
       <Dialog
         visible={confirmOpen}
-        title={tt("ui.delete.dialogTitle")}
-        description={tt("ui.delete.dialogBody")}
+        title={tt("ui.deactivate.dialogTitle")}
+        description={tt("ui.deactivate.dialogBody")}
         onClose={() => setConfirmOpen(false)}
         secondaryAction={{
           label: tt("ui.common.cancel"),
           onPress: () => setConfirmOpen(false),
         }}
         primaryAction={{
-          label: tt("ui.account.deleteAccount"),
+          label: tt("ui.deactivate.submit"),
           tone: "danger",
           loading: busy,
+          disabled: !canSubmit,
           onPress: handleConfirmDelete,
         }}
-      />
+      >
+        <View style={styles.reauth}>
+          <TextField
+            label={tt("ui.deactivate.passwordLabel")}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoComplete="current-password"
+          />
+          <AppText variant="caption" tone="muted">
+            {tt("ui.deactivate.orCode")}
+          </AppText>
+          <View style={styles.channelRow}>
+            {me?.email ? (
+              <SecondaryButton
+                label={tt("ui.deactivate.useEmail")}
+                onPress={() => {
+                  setOtpChannel("email");
+                  setOtpCode("");
+                  setCodeSent(false);
+                }}
+              />
+            ) : null}
+            {me?.phone ? (
+              <SecondaryButton
+                label={tt("ui.deactivate.usePhone")}
+                onPress={() => {
+                  setOtpChannel("phone");
+                  setOtpCode("");
+                  setCodeSent(false);
+                }}
+              />
+            ) : null}
+          </View>
+          {otpChannel && identifier ? (
+            <View style={styles.otpBlock}>
+              {!codeSent ? (
+                <PrimaryButton
+                  label={tt("ui.deactivate.sendCode")}
+                  fullWidth
+                  loading={busy}
+                  onPress={() => void sendCode()}
+                />
+              ) : (
+                <>
+                  <OTPInput value={otpCode} onChangeText={setOtpCode} length={6} />
+                </>
+              )}
+            </View>
+          ) : null}
+          {error ? (
+            <AppText variant="caption" tone="danger">
+              {error}
+            </AppText>
+          ) : null}
+        </View>
+      </Dialog>
     </SafeAreaView>
   );
 }
@@ -105,6 +221,17 @@ const createStyles = (tokens: DesignTokens) =>
       gap: tokens.spacing.sm,
     },
     actions: {
+      gap: tokens.spacing.sm,
+    },
+    reauth: {
+      gap: tokens.spacing.sm,
+      marginTop: tokens.spacing.sm,
+    },
+    channelRow: {
+      flexDirection: "row",
+      gap: tokens.spacing.sm,
+    },
+    otpBlock: {
       gap: tokens.spacing.sm,
     },
   });

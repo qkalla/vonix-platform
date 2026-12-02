@@ -6,6 +6,7 @@ import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { getCustomerOrders, isActiveCustomerOrder } from "@/services/vonixApi";
+import { useAuthState } from "@/services/authState";
 
 function OrdersTabIcon({ color, size }: { color: import("react-native").ColorValue; size: number }) {
   const tokens = useTokens();
@@ -41,6 +42,8 @@ export default function TabLayout() {
   const tokens = useTokens();
   const { t } = useLanguage();
   const router = useRouter();
+  const auth = useAuthState();
+  const signedIn = auth.status === "signedIn";
   if (IS_BUSINESS_APP) return <Redirect href="/driver" />;
   return (
     <Tabs
@@ -85,6 +88,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="activity"
         options={{
+          href: signedIn ? undefined : null,
           title: t("tabs.orders"),
           tabBarIcon: ({ color, size }) => <OrdersTabIcon color={color} size={size} />,
           tabBarAccessibilityLabel: t("tabs.orders"),

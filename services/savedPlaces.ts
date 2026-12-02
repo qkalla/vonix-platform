@@ -4,6 +4,8 @@ import type { VonixPlace } from "@/type";
 
 const SAVED_PLACES_KEY = "vonix.passenger.savedPlaces";
 
+import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
+
 export type SavedPlace = {
   id: string;
   label: string;
@@ -112,6 +114,9 @@ export async function savePlace(
   label: string,
   place: VonixPlace
 ): Promise<SavedPlace[]> {
+  if (!(await requireSignIn({ type: "savedPlace", returnTo: "/search" }))) {
+    throw new AuthRequiredError();
+  }
   const normalizedLabel = label.trim();
   if (!normalizedLabel || normalizedLabel.length > 32) {
     throw new Error("Enter a saved-place name up to 32 characters.");

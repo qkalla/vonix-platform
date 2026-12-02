@@ -26,6 +26,8 @@ type BookingResponse = {
   welcomeDiscountAmd?: number;
 };
 
+import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
+
 export type BookingRequest = {
   service: ServiceType;
   origin: VonixPlace;
@@ -408,6 +410,15 @@ export async function requestRouteQuote(
 export async function createBooking(
   booking: BookingRequest
 ): Promise<BookingResponse> {
+  const returnTo =
+    booking.service === "taxi"
+      ? "/ride-selection"
+      : booking.service === "moped"
+        ? "/moped"
+        : "/cargo";
+  if (!(await requireSignIn({ type: "ride", returnTo }))) {
+    throw new AuthRequiredError();
+  }
   validateScheduledPickup(booking.scheduledPickupAt);
   const deliveryDetails = booking.deliveryDetails?.service === "moped"
     ? {

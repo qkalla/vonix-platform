@@ -90,11 +90,11 @@ export async function savedAddressesRoutes(app: FastifyInstance): Promise<void> 
     const body = createSchema.parse(request.body);
     const clientProfileId = await clientProfileIdFor(request.user.sub);
     const count = await prisma.savedAddress.count({ where: { clientProfileId } });
-    if (count >= 8) {
+    if (count >= 20) {
       throw new ApiError(
         409,
         "SAVED_ADDRESS_LIMIT",
-        "You can save up to 8 addresses.",
+        "You can save up to 20 addresses.",
       );
     }
     try {

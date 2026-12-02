@@ -1,6 +1,6 @@
 import { AppText as Text, Toast } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -50,6 +50,7 @@ export default function WelcomeScreen() {
   const { tt: t } = useUiText();
   const tokens = useTokens();
   const router = useRouter();
+  const params = useLocalSearchParams<{ method?: string }>();
   const styles = createStyles(tokens);
   const [appleBusy, setAppleBusy] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
@@ -112,6 +113,16 @@ export default function WelcomeScreen() {
     },
     [router, handleAppleSignIn]
   );
+
+  const autoMethodFired = useRef(false);
+  useEffect(() => {
+    if (autoMethodFired.current) return;
+    const method = params.method;
+    if (method !== "phone" && method !== "apple" && method !== "google") return;
+    autoMethodFired.current = true;
+    const timer = setTimeout(() => handleMethodPress(method), 300);
+    return () => clearTimeout(timer);
+  }, [params.method, handleMethodPress]);
 
   const availableMethods = Object.entries(AUTH_METHODS)
     .filter(([, config]) => {

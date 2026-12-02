@@ -450,6 +450,9 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
     if (!request.user.roles.includes(Role.CLIENT)) {
       throw new ApiError(403, "CUSTOMER_ACCESS_REQUIRED", "Customer access is required to place an order.");
     }
+    if (request.user.isGuest) {
+      throw new ApiError(403, "GUEST_NOT_ALLOWED", "Create an account or sign in to place orders.");
+    }
     const input = placeSchema.parse(request.body);
     await requireIdempotencyKey(request, "food-order-create");
     const quoteKey = `food:quote:${input.quoteId}`;
