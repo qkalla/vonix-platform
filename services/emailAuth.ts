@@ -1,4 +1,5 @@
-import { api, setApiAccessToken } from "@/services/api";
+import { api, bumpSessionEpoch, setApiAccessToken } from "@/services/api";
+import { markSignedIn, refreshAuthState } from "@/services/authState";
 
 export type EmailAuthSession = {
   accessToken: string;
@@ -44,6 +45,12 @@ export async function loginWithPassword(
     expiresIn: typeof response.expiresIn === "number" ? response.expiresIn : 900,
   };
   await setApiAccessToken(session.accessToken);
+  // New session: drop stale guest-scoped in-flight work, flip auth state
+  // immediately, then confirm/hydrate via /auth/me (deduped with the
+  // SIGNED_IN event listener).
+  bumpSessionEpoch();
+  markSignedIn();
+  await refreshAuthState().catch(() => undefined);
   return session;
 }
 

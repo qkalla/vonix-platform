@@ -7,7 +7,6 @@ import {
   TapScale,
   useChoreographedSplashEntrance,
 } from "@/components/ui/VonixMotion";
-import { LiveOrderTimeline } from "@/components/LiveOrderTimeline";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -164,11 +163,6 @@ const HomeScreen = () => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {activeOrder ? (
-          <Animated.View style={entrance.section(0)}>
-            <LiveOrderTimeline order={activeOrder} />
-          </Animated.View>
-        ) : null}
         <Animated.View style={[styles.topRow, entrance.logo()]}>
           <HeaderLogo />
           <View style={styles.headerActions}>
@@ -345,14 +339,23 @@ const HomeScreen = () => {
         ) : null}
       </ScrollView>
 
-      {/* Floating live order tracking pill */}
+      {/* Floating live order tracking pill — the single order indicator on Home */}
       {activeOrder ? (
         <View style={styles.floatingPill}>
-          <View style={styles.floatingPillContent}>
+          <TouchableOpacity
+            accessibilityLabel={t("home.orderInProgress")}
+            activeOpacity={0.85}
+            onPress={() =>
+              router.push(
+                `/order-tracking?orderId=${encodeURIComponent(activeOrder.id)}` as never,
+              )
+            }
+            style={styles.floatingPillContent}
+          >
             <Ionicons name="bicycle" size={18} color={tokens.colors.blue} />
             <Text style={styles.floatingPillText}>{activeOrder.status === "preparing" ? `Preparing your order · 15 min` : t("home.orderInProgress")}</Text>
             <Ionicons name="chevron-forward" size={16} color={tokens.colors.textMuted} />
-          </View>
+          </TouchableOpacity>
         </View>
       ) : null}
 

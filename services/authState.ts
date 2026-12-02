@@ -44,7 +44,9 @@ export async function refreshAuthState(): Promise<AuthState> {
         const payload = await api.get<{ user?: { isGuest?: boolean } }>("/auth/me", {
           retryOnUnauthorized: false,
         });
-        const isGuest = payload.user?.isGuest !== false;
+        // Only an explicit isGuest:true marks a guest. Backends that predate
+        // the flag omit it entirely — those accounts are always registered.
+        const isGuest = payload.user?.isGuest === true;
         emit({
           status: isGuest ? "signedOut" : "signedIn",
           isGuest,
@@ -55,7 +57,9 @@ export async function refreshAuthState(): Promise<AuthState> {
           emit({ status: "signedOut", isGuest: true, deactivated: false });
         } else if (error instanceof ApiError && error.code === "ACCOUNT_SUSPENDED") {
           emit({ status: "signedOut", isGuest: true, deactivated: true });
-        } else {
+        } else if (state.status !== "signedIn") {
+          // Transient failure (offline, 5xx): never downgrade a session that
+          // just authenticated — real 401/403s are handled above.
           emit({ status: "signedOut", isGuest: true, deactivated: false });
         }
       }

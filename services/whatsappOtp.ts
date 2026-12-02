@@ -1,4 +1,5 @@
-import { api, setApiAccessToken } from "@/services/api";
+import { api, bumpSessionEpoch, setApiAccessToken } from "@/services/api";
+import { markSignedIn, refreshAuthState } from "@/services/authState";
 import { requireE164Phone } from "@/services/phoneNumber";
 
 export type WhatsAppOtpAppSource = "business" | "vonix";
@@ -86,5 +87,8 @@ export async function verifyWhatsAppOtp(
     appSource: response.appSource,
   };
   await setApiAccessToken(session.accessToken);
+  bumpSessionEpoch();
+  markSignedIn();
+  await refreshAuthState().catch(() => undefined);
   return session;
 }

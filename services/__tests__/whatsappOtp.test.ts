@@ -6,6 +6,12 @@ jest.mock("../api", () => ({
     post: jest.fn(),
   },
   setApiAccessToken: jest.fn(),
+  bumpSessionEpoch: jest.fn(),
+}));
+
+jest.mock("../authState", () => ({
+  markSignedIn: jest.fn(),
+  refreshAuthState: jest.fn(async () => undefined),
 }));
 
 afterEach(() => {

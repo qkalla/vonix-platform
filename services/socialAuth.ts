@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
-import { api, setApiAccessToken } from "@/services/api";
+import { api, bumpSessionEpoch, setApiAccessToken } from "@/services/api";
+import { markSignedIn, refreshAuthState } from "@/services/authState";
 
 /* Social sign-in relies on optional native modules (expo-apple-authentication,
  * expo-web-browser/expo-auth-session). Probe at runtime so dev clients built
@@ -80,6 +81,9 @@ export async function postSocialCredential(
     isNewUser: response.isNewUser === true,
   };
   await setApiAccessToken(session.accessToken);
+  bumpSessionEpoch();
+  markSignedIn();
+  await refreshAuthState().catch(() => undefined);
   return session;
 }
 
