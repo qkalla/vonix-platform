@@ -254,8 +254,26 @@ export function foodOrderLiveActivityState(
 
   const visual = resolveOrderProgressVisual(mappedService, mappedStatus, mappedVehicle);
 
+  const serviceKind: LiveActivityContent["serviceKind"] =
+    order.serviceType === "taxi"
+      ? "ride"
+      : order.serviceType === "moped"
+        ? "moped"
+        : order.serviceType === "cargo"
+          ? "cargo"
+          : order.storeCategory === "pharmacy"
+            ? "pharmacy"
+            : order.storeCategory === "grocery"
+              ? "grocery"
+              : order.storeCategory === "shop" || order.storeCategory === "beauty"
+                ? "retail"
+                : order.storeCategory
+                  ? "restaurant"
+                  : "food";
+
   return {
     orderStatus,
+    ...(serviceKind ? { serviceKind } : {}),
     progressRatio:
       order.routeProgress ??
       (orderStatus === "IN_TRIP" ? 0.65 : visual.progress),
@@ -267,6 +285,7 @@ export function foodOrderLiveActivityState(
       ? { licensePlate: order.courierProfile.vehicleRegistration }
       : {}),
     ...(etaMinutes !== undefined ? { etaMinutes } : {}),
+    ...(order.etaAt ? { etaAt: order.etaAt } : {}),
     finalPrice: formatLiveActivityPrice(order.totalAmd),
     ...(order.updatedAt ? { stageStartedAt: order.updatedAt } : {}),
   };

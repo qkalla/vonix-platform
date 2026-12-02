@@ -205,14 +205,15 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
       const activeOrderCount = await prisma.order.count({
         where: {
           customerId: request.user.sub,
+          type: { in: [OrderType.RIDE, OrderType.EXPRESS_MOPED, OrderType.CARGO] },
           status: { in: [...ACTIVE_ORDER_STATUSES] },
         },
       });
-      if (activeOrderCount >= 8) {
+      if (activeOrderCount >= 5) {
         throw new ApiError(
           409,
           "ACTIVE_ORDER_LIMIT",
-          "You can have up to 8 active orders. Complete or cancel one before booking another.",
+          "You can have up to 5 active rides. Complete or cancel one before booking another.",
         );
       }
 

@@ -1,12 +1,16 @@
 import { Redirect, Tabs, useFocusEffect, useRouter } from "expo-router";
-import React, { useCallback, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { AppState, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { getCustomerOrders, isActiveCustomerOrder } from "@/services/vonixApi";
 import { useAuthState } from "@/services/authState";
+import {
+  loadDraftBaskets,
+  purgeExpiredDraftBaskets,
+} from "@/services/draftBaskets";
 
 function OrdersTabIcon({ color, size }: { color: import("react-native").ColorValue; size: number }) {
   const tokens = useTokens();
@@ -38,12 +42,62 @@ function OrdersTabIcon({ color, size }: { color: import("react-native").ColorVal
   );
 }
 
+function BasketTabIcon({ color, size }: { color: import("react-native").ColorValue; size: number }) {
+  const tokens = useTokens();
+  const [count, setCount] = useState(0);
+
+  const refresh = useCallback(() => {
+    let active = true;
+    void loadDraftBaskets()
+      .then((baskets) => {
+        if (active) {
+          setCount(baskets.reduce((sum, basket) => sum + basket.itemCount, 0));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useFocusEffect(refresh);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") refresh();
+    });
+    return () => subscription.remove();
+  }, [refresh]);
+
+  return (
+    <View style={styles.iconWrap}>
+      <Ionicons name="basket-outline" size={size} color={color} />
+      {count > 0 ? (
+        <View style={[styles.badge, { backgroundColor: tokens.colors.blue }]}>
+          <View style={styles.badgeInner} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export default function TabLayout() {
   const tokens = useTokens();
   const { t } = useLanguage();
   const router = useRouter();
   const auth = useAuthState();
   const signedIn = auth.status === "signedIn";
+
+  useEffect(() => {
+    void purgeExpiredDraftBaskets().catch(() => undefined);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void purgeExpiredDraftBaskets().catch(() => undefined);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
   if (IS_BUSINESS_APP) return <Redirect href="/driver" />;
   return (
     <Tabs
@@ -83,6 +137,14 @@ export default function TabLayout() {
           tabPress: () => {
             router.navigate("/(tabs)");
           },
+        }}
+      />
+      <Tabs.Screen
+        name="basket"
+        options={{
+          title: t("tabs.basket"),
+          tabBarIcon: ({ color, size }) => <BasketTabIcon color={color} size={size} />,
+          tabBarAccessibilityLabel: t("tabs.basket"),
         }}
       />
       <Tabs.Screen

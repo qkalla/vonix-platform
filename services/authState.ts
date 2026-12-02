@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api, ApiError, getApiAccessToken } from "@/services/api";
 
 export type AuthStatus = "loading" | "signedOut" | "signedIn";
@@ -13,6 +14,29 @@ let state: AuthState = { status: "loading", isGuest: true, deactivated: false };
 const listeners = new Set<() => void>();
 let refreshPromise: Promise<void> | null = null;
 let initialized = false;
+
+const AUTH_CACHE_KEY = "vonix.auth.cache";
+
+type AuthCache = { isGuest?: boolean; deactivated?: boolean };
+
+async function readAuthCache(): Promise<AuthCache | null> {
+  try {
+    const raw = await AsyncStorage.getItem(AUTH_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthCache;
+    return typeof parsed === "object" && parsed !== null ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeAuthCache(cache: AuthCache): Promise<void> {
+  try {
+    await AsyncStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Cache is best-effort; auth state still resolves from the network.
+  }
+}
 
 function emit(next: AuthState): void {
   state = next;
@@ -47,6 +71,7 @@ export async function refreshAuthState(): Promise<AuthState> {
         // Only an explicit isGuest:true marks a guest. Backends that predate
         // the flag omit it entirely — those accounts are always registered.
         const isGuest = payload.user?.isGuest === true;
+        void writeAuthCache({ isGuest });
         emit({
           status: isGuest ? "signedOut" : "signedIn",
           isGuest,
@@ -82,5 +107,23 @@ export function markSignedOut(deactivated = false): void {
 export async function initAuthState(): Promise<void> {
   if (initialized) return;
   initialized = true;
-  await refreshAuthState();
+  // Fast local hydration first: resolve out of "loading" from the stored
+  // token + cached guest flag so the first post-splash frame is correct.
+  // /auth/me then revalidates silently in the background.
+  const [token, cache] = await Promise.all([
+    getApiAccessToken().catch(() => null),
+    readAuthCache(),
+  ]);
+  if (!token) {
+    emit({ status: "signedOut", isGuest: true, deactivated: false });
+    return;
+  }
+  if (cache?.isGuest === true) {
+    emit({ status: "signedOut", isGuest: true, deactivated: false });
+  } else {
+    // Optimistic signed-in: a stored token belongs to a registered account
+    // unless the cache explicitly recorded a guest session.
+    emit({ status: "signedIn", isGuest: false, deactivated: false });
+  }
+  void refreshAuthState();
 }

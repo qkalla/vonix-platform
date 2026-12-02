@@ -31,6 +31,7 @@ import { formatAmd } from "@/services/orderTotals";
 import { useAppTheme } from "@/services/theme";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Image,
@@ -48,6 +49,7 @@ export default function CartScreen() {
   const router = useRouter();
 
   const [baskets, setBaskets] = useState<DraftBasket[]>([]);
+  const [basketHoursLeft, setBasketHoursLeft] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [storeNote, setStoreNote] = useState("");
   const [recommendations, setRecommendations] = useState<FoodMenuItem[]>([]);
@@ -57,6 +59,12 @@ export default function CartScreen() {
       setLoading(true);
       const loaded = await loadDraftBaskets();
       setBaskets(loaded);
+      const expiresAt = loaded[0] ? Date.parse(loaded[0].expiresAt ?? "") : NaN;
+      setBasketHoursLeft(
+        Number.isFinite(expiresAt)
+          ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 3_600_000))
+          : null,
+      );
     } finally {
       setLoading(false);
     }
@@ -71,10 +79,7 @@ export default function CartScreen() {
   const activeBasket = baskets[0] ?? null;
 
   useEffect(() => {
-    if (!activeBasket) {
-      setRecommendations([]);
-      return;
-    }
+    if (!activeBasket) return;
     let active = true;
     void getRestaurantMenu(activeBasket.merchantId, language)
       .then((res) => {
@@ -119,12 +124,13 @@ export default function CartScreen() {
         retailCategory: activeBasket.retailCategory,
         items: nextItems,
         deliveryMinutes: activeBasket.deliveryMinutes,
+        createdAt: activeBasket.createdAt,
       });
       if (updated) {
         await saveDraftBasket(updated);
         setBaskets((prev) =>
           prev.map((b) =>
-            b.merchantId === updated.merchantId ? updated : b,
+            b.merchantId === updated.merchantId ? { ...updated, createdAt: activeBasket.createdAt, expiresAt: activeBasket.expiresAt } : b,
           ),
         );
       }
@@ -162,12 +168,13 @@ export default function CartScreen() {
         retailCategory: activeBasket.retailCategory,
         items: nextItems,
         deliveryMinutes: activeBasket.deliveryMinutes,
+        createdAt: activeBasket.createdAt,
       });
       if (updated) {
         await saveDraftBasket(updated);
         setBaskets((prev) =>
           prev.map((b) =>
-            b.merchantId === updated.merchantId ? updated : b,
+            b.merchantId === updated.merchantId ? { ...updated, createdAt: activeBasket.createdAt, expiresAt: activeBasket.expiresAt } : b,
           ),
         );
       }
@@ -250,6 +257,21 @@ export default function CartScreen() {
         contentContainerStyle={styles.scrollContent}
       >
         <CommerceOfflineBanner />
+
+        {basketHoursLeft !== null ? (
+          <View style={styles.validityRow}>
+            <Ionicons
+              name="time-outline"
+              size={14}
+              color={tokens.colors.textMuted}
+            />
+            <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
+              {basketHoursLeft >= 48
+                ? t("basket.savedFor")
+                : t("basket.hoursLeft").replace("{{hours}}", String(basketHoursLeft))}
+            </Text>
+          </View>
+        ) : null}
 
         {/* Free delivery progress bar ONLY when store threshold exists */}
         {typeof freeThreshold === "number" && freeThreshold > 0 ? (
@@ -363,7 +385,7 @@ export default function CartScreen() {
         </View>
 
         {/* You might also like */}
-        {recommendations.length > 0 ? (
+        {activeBasket && recommendations.length > 0 ? (
           <View style={{ marginTop: 24 }}>
             <Divider style={{ marginBottom: 16 }} />
             <SectionHeader title={t("cart.youMightAlsoLike")} />
@@ -444,6 +466,12 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 24,
+  },
+  validityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 10,
   },
   progressCard: {
     padding: 12,

@@ -108,6 +108,7 @@ function createLiveActivityTracker(
       ...(vehicleModel ? { vehicleModel } : {}),
       ...(event.licensePlate ? { licensePlate: event.licensePlate } : {}),
       ...(etaMinutes !== undefined ? { etaMinutes } : {}),
+      ...(event.etaAt ? { etaAt: event.etaAt } : {}),
       ...(typeof event.fareAmd === "number"
         ? { finalPrice: formatLiveActivityPrice(event.fareAmd) }
         : {}),
@@ -128,6 +129,7 @@ function createLiveActivityTracker(
     publishState(
       mergeDefined(base, {
         ...(etaMinutes !== undefined ? { etaMinutes } : {}),
+        ...(event.etaAt ? { etaAt: event.etaAt } : {}),
         ...(event.routeProgress !== undefined
           ? { progressRatio: event.routeProgress }
           : {}),

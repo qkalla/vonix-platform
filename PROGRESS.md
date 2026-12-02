@@ -10,3 +10,13 @@
 - [x] A7 RED_TEAM.md
 - [x] A-gap closure: Apple token revocation on deactivate (authorizationCode → encrypted refresh token → /auth/revoke), full route-table security test (401 no-token/foreign-token, 403 suspended, 403 guest mutations, 404 IDOR across ALL registered routes), ownership 403→404 hardening, guest block on savedAddresses, review/feedback client guards
 - [ ] Part B — waiting for command
+
+# Flagship upgrade — splash gating, Live Activities, multi-ride, Basket TTL
+
+- [x] P1 splash gated on auth hydration: services/authState.ts optimistic SecureStore hydrate (token + passenger profile) + bounded initAuthState in services/startup.ts whenAppReady (7s cap); /auth/me revalidates silently
+- [x] P2 Live Activities adaptive light/dark: ios/VonixLiveActivityWidget.swift palette + dynamic island already adaptive; added etaAt countdown (Text(timerInterval:countsDown:)) to lock screen + accepted state; store verticals (restaurant/grocery/pharmacy/retail) headlines + Courier actor; synced modules/ widget copy; etaAt plumbed JS -> native payload -> ContentState
+- [x] P3 multi-ride: services/activeRides.ts collection (MAX_ACTIVE_RIDES=5, upsert/remove/load), activeTripStorage exports ACTIVE_TRIP_STATUSES + validator; useBookingFlow mirrors snapshots into collection and prunes on terminal/cancel; backend requests.ts ride-family cap 8 -> 5; rides.tsx resume sheet with Ride 1..5 switcher + Book another + max-reached message
+- [x] P4 unified headers: verified ScreenHeader coverage across tab/commerce screens (cart, activity, services, food, markets, pharmacy, shops, retail, restaurants); store/checkout keep custom flagship headers from prior pass
+- [x] P5 Basket tab: app/(tabs)/basket.tsx + tab bar entry with live item-count badge; draftBaskets 48h fixed TTL (createdAt/expiresAt persisted, legacy fallback), purgeExpiredDraftBaskets on launch + AppState foreground, validity indicator in cart
+- [x] P6 business: role 3D carousel (prior commit), DriverBusinessDashboard + RestaurantKitchenTerminal verified; KDS prepMinutes contract + driver status transitions covered by new tests
+- [x] Tests: draftBaskets TTL (7), activeRides cap/resume (4), businessFlows KDS+driver (5) — all pass; tsc 0 errors; eslint 0 errors; jest 246/251 (5 pre-existing failures)

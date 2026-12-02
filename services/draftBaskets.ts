@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { FoodAddon, FoodMenuItem } from "@/services/foodOrders";
 
-export const DRAFT_BASKET_TTL_MS = 36 * 60 * 60 * 1000;
+export const DRAFT_BASKET_TTL_MS = 48 * 60 * 60 * 1000;
 const STORAGE_KEY = "vonix.food.draftBaskets.v1";
 
 export type DraftBasketItem = {
@@ -25,6 +25,8 @@ export type DraftBasket = {
   totalAmd: number;
   deliveryMinutes: number;
   updatedAt: string;
+  createdAt: string;
+  expiresAt: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -53,8 +55,28 @@ function isDraftBasket(value: unknown): value is DraftBasket {
     typeof value.totalAmd === "number" &&
     typeof value.deliveryMinutes === "number" &&
     typeof value.updatedAt === "string" &&
-    Number.isFinite(Date.parse(value.updatedAt))
+    Number.isFinite(Date.parse(value.updatedAt)) &&
+    (value.createdAt === undefined ||
+      (typeof value.createdAt === "string" &&
+        Number.isFinite(Date.parse(value.createdAt)))) &&
+    (value.expiresAt === undefined ||
+      (typeof value.expiresAt === "string" &&
+        Number.isFinite(Date.parse(value.expiresAt))))
   );
+}
+
+export function draftBasketExpiresAt(basket: DraftBasket): number {
+  if (typeof basket.expiresAt === "string") {
+    const parsed = Date.parse(basket.expiresAt);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const created = typeof basket.createdAt === "string" ? Date.parse(basket.createdAt) : NaN;
+  const base = Number.isFinite(created) ? created : Date.parse(basket.updatedAt);
+  return base + DRAFT_BASKET_TTL_MS;
+}
+
+export function isDraftBasketExpired(basket: DraftBasket, now = Date.now()): boolean {
+  return now >= draftBasketExpiresAt(basket);
 }
 
 export function draftBasketTotalAmd(items: readonly DraftBasketItem[]): number {
@@ -84,8 +106,7 @@ export async function loadDraftBaskets(): Promise<DraftBasket[]> {
   const now = Date.now();
   const valid = parsed.filter(
     (value): value is DraftBasket =>
-      isDraftBasket(value) &&
-      now - Date.parse(value.updatedAt) <= DRAFT_BASKET_TTL_MS,
+      isDraftBasket(value) && !isDraftBasketExpired(value as DraftBasket, now),
   );
   const expired = parsed.length - valid.length;
   if (expired > 0) {
@@ -100,11 +121,45 @@ export async function loadDraftBaskets(): Promise<DraftBasket[]> {
 
 export async function saveDraftBasket(draft: DraftBasket): Promise<void> {
   const baskets = await loadDraftBaskets();
+  const existing = baskets.find((basket) => basket.merchantId === draft.merchantId);
+  const createdAt =
+    existing?.createdAt ?? draft.createdAt ?? new Date().toISOString();
+  const expiresAt =
+    existing?.expiresAt ??
+    draft.expiresAt ??
+    new Date(Date.parse(createdAt) + DRAFT_BASKET_TTL_MS).toISOString();
   const next = [
-    draft,
+    { ...draft, createdAt, expiresAt },
     ...baskets.filter((basket) => basket.merchantId !== draft.merchantId),
   ];
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+}
+
+/** Purge baskets past their 48h expiry; call on launch and app foreground. */
+export async function purgeExpiredDraftBaskets(): Promise<number> {
+  const serialized = await AsyncStorage.getItem(STORAGE_KEY);
+  if (!serialized) return 0;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(serialized);
+  } catch {
+    await AsyncStorage.removeItem(STORAGE_KEY).catch(() => undefined);
+    return 0;
+  }
+  if (!Array.isArray(parsed)) return 0;
+  const now = Date.now();
+  const valid = parsed.filter(
+    (value) =>
+      isDraftBasket(value) &&
+      !isDraftBasketExpired(value as DraftBasket, now),
+  );
+  const purged = parsed.length - valid.length;
+  if (purged > 0) {
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(valid)).catch(
+      () => undefined,
+    );
+  }
+  return purged;
 }
 
 export async function deleteDraftBasket(merchantId: string): Promise<void> {
@@ -130,8 +185,10 @@ export function draftBasketFromCart(input: {
   retailCategory: string | null;
   items: DraftBasketItem[];
   deliveryMinutes: number;
+  createdAt?: string;
 }): DraftBasket | null {
   if (!input.items.length) return null;
+  const createdAt = input.createdAt ?? new Date().toISOString();
   return {
     id: input.merchantId,
     merchantId: input.merchantId,
@@ -144,5 +201,7 @@ export function draftBasketFromCart(input: {
     totalAmd: draftBasketTotalAmd(input.items),
     deliveryMinutes: input.deliveryMinutes,
     updatedAt: new Date().toISOString(),
+    createdAt,
+    expiresAt: new Date(Date.parse(createdAt) + DRAFT_BASKET_TTL_MS).toISOString(),
   };
 }

@@ -30,6 +30,7 @@ import {
   type DeliveryBookingDetails,
 } from "@/services/vonixApi";
 import { saveActiveTripSnapshot } from "@/services/activeTripStorage";
+import { removeActiveRide, upsertActiveRide } from "@/services/activeRides";
 import { finishTrackingActivity } from "@/services/liveActivity";
 import { ApiError } from "@/services/api";
 import { getStoredPaymentMethod } from "@/services/paymentMethod";
@@ -79,6 +80,9 @@ export function useBookingFlow() {
       void saveActiveTripSnapshot(null).catch((cause: unknown) => {
         console.error("Could not clear the completed passenger trip cache.", cause);
       });
+      void removeActiveRide(requestId).catch((cause: unknown) => {
+        console.error("Could not remove the finished ride from the active list.", cause);
+      });
       return;
     }
     if (
@@ -89,7 +93,7 @@ export function useBookingFlow() {
     ) {
       return;
     }
-    void saveActiveTripSnapshot({
+    const snapshot = {
       requestId,
       status,
       service,
@@ -102,8 +106,12 @@ export function useBookingFlow() {
       ...(status === "matching" || booking.routeDurationSeconds === null
         ? {}
         : { routeDurationSeconds: booking.routeDurationSeconds }),
-    }).catch((cause: unknown) => {
+    };
+    void saveActiveTripSnapshot(snapshot).catch((cause: unknown) => {
       console.error("Could not persist the passenger order state.", cause);
+    });
+    void upsertActiveRide(snapshot).catch((cause: unknown) => {
+      console.error("Could not update the active rides collection.", cause);
     });
   }, [
     booking.etaAt,
@@ -204,14 +212,16 @@ export function useBookingFlow() {
       const startedAt = new Date().toISOString();
       dispatch(bookingSucceeded({ ...result, startedAt }));
       try {
-        await saveActiveTripSnapshot({
+        const tripSnapshot = {
           requestId: result.requestId,
           status: result.status,
           service,
           origin,
           destination,
           startedAt,
-        });
+        };
+        await saveActiveTripSnapshot(tripSnapshot);
+        await upsertActiveRide(tripSnapshot);
       } catch (cause) {
         console.error("Could not persist the newly created passenger trip.", cause);
       }
@@ -263,6 +273,9 @@ export function useBookingFlow() {
       );
       void saveActiveTripSnapshot(null).catch((cause: unknown) => {
         console.error("Could not clear the cancelled passenger trip cache.", cause);
+      });
+      void removeActiveRide(requestId).catch((cause: unknown) => {
+        console.error("Could not remove the cancelled ride from the active list.", cause);
       });
       router.replace(
         service === "moped"

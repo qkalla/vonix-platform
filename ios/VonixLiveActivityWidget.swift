@@ -95,7 +95,12 @@ private struct VonixLiveActivityView: View {
           .lineLimit(1)
       }
       Spacer(minLength: 8)
-      if let eta = etaText {
+      if let etaAt = context.state.etaAt {
+        Text(timerInterval: Date()...etaAt, countsDown: true)
+          .font(.subheadline.weight(.bold).monospacedDigit())
+          .foregroundStyle(palette.accentText)
+          .multilineTextAlignment(.trailing)
+      } else if let eta = etaText {
         Text(eta)
           .font(.subheadline.weight(.bold).monospacedDigit())
           .foregroundStyle(palette.accentText)
@@ -158,7 +163,18 @@ private struct VonixLiveActivityView: View {
           }
         }
         Spacer(minLength: 8)
-        arrivalEstimate
+        if let etaAt = context.state.etaAt {
+          VStack(alignment: .trailing, spacing: 2) {
+            Text("Arriving in")
+              .font(.caption2.weight(.medium))
+              .foregroundStyle(palette.secondaryText)
+            Text(timerInterval: Date()...etaAt, countsDown: true)
+              .font(.caption.weight(.bold).monospacedDigit())
+              .foregroundStyle(palette.accentText)
+          }
+        } else {
+          arrivalEstimate
+        }
       }
       if let driver = context.state.driverName {
         Text("\(serviceActor(context.state)) · \(driver)")
@@ -523,8 +539,16 @@ private struct VonixRouteProgressView: View {
 
 private func serviceActor(_ state: VonixOrderActivityAttributes.ContentState) -> String {
   switch state.serviceKind {
-  case "food", "cargo", "moped": return "Courier"
+  case "food", "restaurant", "grocery", "pharmacy", "retail", "cargo", "moped":
+    return "Courier"
   default: return "Driver"
+  }
+}
+
+private func isStoreKind(_ kind: String?) -> Bool {
+  switch kind {
+  case "food", "restaurant", "grocery", "pharmacy", "retail": return true
+  default: return false
   }
 }
 
@@ -532,16 +556,30 @@ private func serviceHeadline(_ state: VonixOrderActivityAttributes.ContentState)
   switch state.orderStatus {
   case .searching:
     switch state.serviceKind {
-    case "food": return "Confirming your restaurant order..."
+    case "food", "restaurant": return "Confirming your restaurant order..."
+    case "grocery": return "Finding a courier to the store..."
+    case "pharmacy": return "Finding a pharmacy courier..."
+    case "retail": return "Finding a shop courier..."
     case "cargo": return "Finding a cargo courier..."
     case "moped": return "Finding a moped courier..."
     default: return "Finding nearest driver..."
     }
-  case .accepted: return "\(serviceActor(state)) assigned"
-  case .arrived: return "\(serviceActor(state)) has arrived outside"
+  case .accepted:
+    if isStoreKind(state.serviceKind) {
+      return "Courier heading to the store"
+    }
+    return "\(serviceActor(state)) assigned"
+  case .arrived:
+    if isStoreKind(state.serviceKind) {
+      return "Courier has arrived at the store"
+    }
+    return "\(serviceActor(state)) has arrived outside"
   case .inTrip:
     switch state.serviceKind {
-    case "food": return "Courier is on the way"
+    case "food", "restaurant": return "Courier is on the way"
+    case "grocery": return "Order on the way to you"
+    case "pharmacy": return "Pharmacy order on the way"
+    case "retail": return "Shop order on the way"
     case "cargo": return "Cargo courier en route"
     case "moped": return "Moped courier en route"
     default: return "On trip"
@@ -563,7 +601,8 @@ private func vehicleSymbol(_ serviceLabel: String) -> String {
     return "truck.box.fill"
   }
   if value.contains("moped") || value.contains("courier") || value.contains("food") ||
-    value.contains("grocery") || value.contains("pharmacy") || value.contains("retail") {
+    value.contains("restaurant") || value.contains("grocery") || value.contains("pharmacy") ||
+    value.contains("retail") || value.contains("shop") {
     return "bicycle"
   }
   if value.contains("comfort") || value.contains("business") {

@@ -20,6 +20,7 @@ struct VonixOrderActivityAttributes: ActivityAttributes {
     var vehicleModel: String?
     var licensePlate: String?
     var etaMinutes: Int?
+    var etaAt: Date?
     var progressRatio: Double
     var finalPrice: String?
     var distanceLeftMeters: Int?
@@ -38,6 +39,7 @@ struct VonixLiveActivityStatePayload: Codable {
   var vehicleModel: String?
   var licensePlate: String?
   var etaMinutes: Int?
+  var etaAt: String?
   var progressRatio: Double
   var finalPrice: String?
   var distanceLeftMeters: Int?

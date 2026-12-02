@@ -12,6 +12,7 @@ private extension VonixLiveActivityStatePayload {
       vehicleModel: vehicleModel,
       licensePlate: licensePlate,
       etaMinutes: etaMinutes,
+      etaAt: VonixLiveActivitiesModule.parseDate(etaAt),
       progressRatio: min(1, max(0, progressRatio)),
       finalPrice: finalPrice,
       distanceLeftMeters: distanceLeftMeters,
@@ -101,10 +102,12 @@ public final class VonixLiveActivitiesModule: Module {
             fallback.orderStatus = .completed
             fallback.progressRatio = 1
             fallback.etaMinutes = nil
+            fallback.etaAt = nil
             fallback.distanceLeftMeters = 0
           } else if cancelled {
             fallback.orderStatus = .cancelled
             fallback.etaMinutes = nil
+            fallback.etaAt = nil
           }
           return fallback
         }()

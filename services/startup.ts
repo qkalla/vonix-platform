@@ -1,5 +1,6 @@
 import { api, getApiAccessToken } from "@/services/api";
 import { hydratePersistedState } from "@/store/store";
+import { initAuthState } from "@/services/authState";
 
 const SESSION_PROBE_TIMEOUT_MS = 3_500;
 
@@ -42,5 +43,6 @@ export async function whenAppReady(): Promise<void> {
         SESSION_PROBE_TIMEOUT_MS,
       )
     : Promise.resolve(null);
-  await Promise.allSettled([persisted, probe]);
+  const authInit = withTimeout(initAuthState(), SESSION_PROBE_TIMEOUT_MS * 2);
+  await Promise.allSettled([persisted, probe, authInit]);
 }

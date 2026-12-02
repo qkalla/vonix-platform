@@ -1,10 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { RequestStatus, ServiceType, VonixPlace } from "@/type";
+import type { ServiceType, VonixPlace } from "@/type";
 
 const STORAGE_KEY = "vonix.passenger.activeTrip";
 const ORDER_ID_PATTERN =
   /^ord_[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ACTIVE_STATUSES: readonly RequestStatus[] = [
+export type ActiveTripStatus =
+  | "matching"
+  | "driver_assigned"
+  | "en_route"
+  | "in_progress";
+
+export const ACTIVE_TRIP_STATUSES: readonly ActiveTripStatus[] = [
   "matching",
   "driver_assigned",
   "en_route",
@@ -13,7 +19,7 @@ const ACTIVE_STATUSES: readonly RequestStatus[] = [
 
 export type ActiveTripSnapshot = {
   requestId: string;
-  status: (typeof ACTIVE_STATUSES)[number];
+  status: ActiveTripStatus;
   service: ServiceType;
   origin: VonixPlace;
   destination: VonixPlace;
@@ -39,13 +45,14 @@ function isPlace(value: unknown): value is VonixPlace {
   );
 }
 
-function isActiveTripSnapshot(value: unknown): value is ActiveTripSnapshot {
+export function isActiveTripSnapshot(value: unknown): value is ActiveTripSnapshot {
   if (typeof value !== "object" || value === null) return false;
   const snapshot = value as Partial<ActiveTripSnapshot>;
   return (
     typeof snapshot.requestId === "string" &&
     ORDER_ID_PATTERN.test(snapshot.requestId) &&
-    ACTIVE_STATUSES.includes(snapshot.status as (typeof ACTIVE_STATUSES)[number]) &&
+    typeof snapshot.status === "string" &&
+    ACTIVE_TRIP_STATUSES.includes(snapshot.status as ActiveTripStatus) &&
     (snapshot.service === "taxi" ||
       snapshot.service === "moped" ||
       snapshot.service === "cargo") &&

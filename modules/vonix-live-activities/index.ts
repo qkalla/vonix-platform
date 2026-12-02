@@ -9,7 +9,15 @@ export type LiveActivityOrderStatus =
   | "COMPLETED"
   | "CANCELLED";
 
-export type LiveActivityServiceKind = "ride" | "food" | "cargo" | "moped";
+export type LiveActivityServiceKind =
+  | "ride"
+  | "food"
+  | "restaurant"
+  | "grocery"
+  | "pharmacy"
+  | "retail"
+  | "cargo"
+  | "moped";
 
 export type LiveActivityContent = {
   orderStatus: LiveActivityOrderStatus;
@@ -18,6 +26,7 @@ export type LiveActivityContent = {
   vehicleModel?: string;
   licensePlate?: string;
   etaMinutes?: number;
+  etaAt?: string;
   progressRatio: number;
   finalPrice?: string;
   distanceLeftMeters?: number;
@@ -48,6 +57,10 @@ type NativeLiveActivities = {
 const serviceKinds: readonly LiveActivityServiceKind[] = [
   "ride",
   "food",
+  "restaurant",
+  "grocery",
+  "pharmacy",
+  "retail",
   "cargo",
   "moped",
 ];
@@ -96,7 +109,9 @@ function validate(content: LiveActivityContent): void {
       (!Number.isFinite(content.distanceLeftMeters) ||
         content.distanceLeftMeters < 0)) ||
     (content.stageStartedAt !== undefined &&
-      !Number.isFinite(Date.parse(content.stageStartedAt)))
+      !Number.isFinite(Date.parse(content.stageStartedAt))) ||
+    (content.etaAt !== undefined &&
+      !Number.isFinite(Date.parse(content.etaAt)))
   ) {
     throw new Error("Live Activity update data is invalid.");
   }
@@ -127,6 +142,9 @@ function stateJson(content: LiveActivityContent): string {
       ? { distanceLeftMeters: Math.round(content.distanceLeftMeters) }
       : {}),
     ...(content.stageStartedAt ? { stageStartedAt: content.stageStartedAt } : {}),
+    ...(content.etaAt && Number.isFinite(Date.parse(content.etaAt))
+      ? { etaAt: content.etaAt }
+      : {}),
   };
   return JSON.stringify(payload);
 }
