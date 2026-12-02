@@ -131,6 +131,11 @@ import { trackingRoutes } from "./routes/tracking.js";
 import { storefrontRoutes } from "./routes/storefront.js";
 import { campaignRoutes } from "./routes/campaigns.js";
 import { appConfigRoutes, promotionRoutes } from "./routes/appPublic.js";
+import {
+  driverSuiteRoutes,
+  merchantSuiteRoutes,
+  partnerBenchmarksRoutes,
+} from "./routes/partnerSuite.js";
 import { aiConciergeRoutes } from "./routes/aiConciergeController.js";
 import { adminPortalRoutes } from "./routes/adminPortal.js";
 import { partnerPortalRoutes } from "./routes/partnerPortal.js";
@@ -184,6 +189,7 @@ const PUBLIC_API_PATTERNS: readonly RegExp[] = [
   /^\/(?:api|api\/v1|v1)\/food\/restaurants/,
   /^\/(?:api|api\/v1|v1)\/app\/config\/?$/,
   /^\/(?:api|api\/v1|v1)\/promotions\/active\/?$/,
+  /^\/(?:api|api\/v1|v1)\/partner\/benchmarks\/?$/,
 ];
 
 export function isProtectedApiPath(method: string, url: string): boolean {
@@ -456,11 +462,13 @@ export function buildServer() {
     { suffix: "auth", plugin: authRoutes },
     { suffix: "verification", plugin: verificationRoutes },
     { suffix: "driver", plugin: driverAppRoutes },
+    { suffix: "driver", plugin: driverSuiteRoutes },
     { suffix: "courier/moped", plugin: mopedCourierRoutes },
     { suffix: "identity", plugin: identityRoutes },
     { suffix: "drivers", plugin: driverRoutes },
     { suffix: "dispatch", plugin: dispatchRoutes },
     { suffix: "merchants", plugin: merchantRoutes },
+    { suffix: "merchants", plugin: merchantSuiteRoutes },
     { suffix: "merchants", plugin: nearbyMerchantRoutes },
     { suffix: "food", plugin: storefrontRoutes },
     { suffix: "food", plugin: foodOrderRoutes },
@@ -486,6 +494,9 @@ export function buildServer() {
   }
   for (const prefix of ["/api/promotions", "/api/v1/promotions", "/v1/promotions"]) {
     app.register(promotionRoutes, { prefix });
+  }
+  for (const prefix of ["/api/partner", "/api/v1/partner", "/v1/partner"]) {
+    app.register(partnerBenchmarksRoutes, { prefix });
   }
   app.register(authRoutes, { prefix: "/api/v1/vonix/auth" });
   for (const prefix of ["/api/moped", "/api/v1/moped", "/v1/moped"]) {

@@ -48,6 +48,11 @@ import {
 } from "@/services/nativeDatePicker";
 import { isValidE164Phone, requireE164Phone } from "@/services/phoneNumber";
 import { useConnectivity } from "@/services/connectivity";
+import {
+  fetchPartnerBenchmarks,
+  type PartnerBenchmarks,
+} from "@/services/partnerBenchmarks";
+import { formatAmd } from "@/services/orderTotals";
 import type { DemoPartnerRole } from "@/services/businessDemo";
 
 type AuthStep =
@@ -236,6 +241,7 @@ export function PartnerOnboarding() {
   const { language, setLanguage, t } = useLanguage();
   const [role, setRole] = useState<PartnerRole | null>(null);
   const [activeRoleIndex, setActiveRoleIndex] = useState(0);
+  const [benchmarks, setBenchmarks] = useState<PartnerBenchmarks | null>(null);
   const [step, setStep] = useState<AuthStep>(() => {
     try {
       return INTRO_FILE.exists && INTRO_FILE.textSync() === "done"
@@ -279,6 +285,16 @@ export function PartnerOnboarding() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const introPager = React.useRef<ScrollView>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPartnerBenchmarks().then((value) => {
+      if (active) setBenchmarks(value);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (
@@ -1070,6 +1086,27 @@ export function PartnerOnboarding() {
                               {text(roleHighlightKey[card])}
                             </Text>
                           </View>
+                          {(() => {
+                            const benchmark = benchmarks?.[card];
+                            const amount =
+                              benchmark?.avgTripFareAmd ??
+                              benchmark?.avgOrderValueAmd;
+                            if (typeof amount !== "number" || amount <= 0) {
+                              return null;
+                            }
+                            const key =
+                              benchmark?.avgTripFareAmd != null
+                                ? "benchmarkTrip"
+                                : "benchmarkOrder";
+                            return (
+                              <Text style={styles.roleBenchmarkText}>
+                                {text(key).replace(
+                                  "{amount}",
+                                  formatAmd(amount),
+                                )}
+                              </Text>
+                            );
+                          })()}
                           <TouchableOpacity
                             accessibilityRole="button"
                             onPress={() => selectRole(card)}
@@ -2127,6 +2164,13 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.blue,
     fontSize: tokens.typography.captionSmall?.fontSize ?? 12,
     fontWeight: "600",
+    textAlign: "center",
+  },
+  roleBenchmarkText: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall?.fontSize ?? 12,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
     textAlign: "center",
   },
   roleShowcaseCta: {

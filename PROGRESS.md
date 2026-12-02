@@ -20,3 +20,12 @@
 - [x] P5 Basket tab: app/(tabs)/basket.tsx + tab bar entry with live item-count badge; draftBaskets 48h fixed TTL (createdAt/expiresAt persisted, legacy fallback), purgeExpiredDraftBaskets on launch + AppState foreground, validity indicator in cart
 - [x] P6 business: role 3D carousel (prior commit), DriverBusinessDashboard + RestaurantKitchenTerminal verified; KDS prepMinutes contract + driver status transitions covered by new tests
 - [x] Tests: draftBaskets TTL (7), activeRides cap/resume (4), businessFlows KDS+driver (5) — all pass; tsc 0 errors; eslint 0 errors; jest 246/251 (5 pre-existing failures)
+
+# Vonix Business partner suite — backend + role-selector benchmarks
+
+- [x] Prisma: MerchantProfile.storeSettings Json?, DriverProfile.dispatchPreferences Json?, Review.merchantReply/merchantRepliedAt, MerchantStaff, PartnerLedgerEntry, PayoutRequest, MerchantPromotion, PartnerSupportTicket models added (schema.prisma)
+- [x] backend/src/routes/partnerSuite.ts (~600 lines): driver demand-zones, payouts (request/list), dispatch-preferences PATCH; merchant promotions CRUD + sponsored toggle, reviews list + reply, store status/settings, staff CRUD, finance statement, analytics KPIs, support tickets; public GET /v1/partner/benchmarks
+- [x] server.ts: partnerSuiteRoutes registered (prefixes /v1/partner, /v1/driver, /v1/merchants) behind default-deny preHandler + role guards; /v1/partner/benchmarks added to PUBLIC_API_PATTERNS
+- [x] backend/test/partnerSuite.test.ts: zod schema tests (payout bounds/methods, promotion type requirements, store settings hours, staff/reply shapes) — 4/4 pass; routeTableSecurity exercises all new routes -> 401 unauthenticated
+- [x] Frontend: services/partnerBenchmarks.ts client (fetch /v1/partner/benchmarks, fail-silent null); PartnerOnboarding role carousel now shows live "Avg trip/order ≈ ֏" benchmark under highlight chip (en/ru/fr strings; hy falls back to English text); benchmarkTrip/benchmarkOrder keys added to businessLocalization all 4 locales
+- [ ] Migration deploy: run `npx prisma migrate dev`/`db:deploy` against target DB before Render deploy

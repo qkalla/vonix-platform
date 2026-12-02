@@ -448,12 +448,14 @@ model DriverProfile {
   acceptedTripDropsDay       DateTime?                            @db.Date
   dispatchBlockedUntil       DateTime?
   promoCommissionFreeUntil   DateTime?
+  dispatchPreferences        Json?
   launchPromo                DriverLaunchPromo?
   partnerAgreementAcceptedAt DateTime?
   partnerAgreementVersion    String?
   cancellationFees           DeferredCancellationFee[]            @relation("CancellationFeeDriver")
   documents                  DriverDocument[]
   fleetAssignment            DriverFleetAssignment?
+  payoutRequests             PayoutRequest[]
   createdAt                  DateTime                             @default(now())
   updatedAt                  DateTime                             @updatedAt
 
@@ -501,6 +503,7 @@ model MerchantProfile {
   featuredRank               Int?
   serviceAgreementAcceptedAt DateTime?
   serviceAgreementVersion    String?
+  storeSettings              Json?
   imageUrl                   String?
   menuSections               MenuSection[]
   documents                  MerchantDocument[]
@@ -508,6 +511,8 @@ model MerchantProfile {
   branches                   MerchantBranch[]
   settlements                OrderLedgerEntry[]
   weeklySettlements          MerchantWeeklySettlement[]
+  promotions                 MerchantPromotion[]
+  staff                      MerchantStaff[]
   createdAt                  DateTime                             @default(now())
   updatedAt                  DateTime                             @updatedAt
 
@@ -1035,10 +1040,61 @@ model Review {
   subject   User     @relation("ReviewSubject", fields: [subjectId], references: [id], onDelete: Cascade)
   rating    Int
   comment   String?
+  merchantReply     String?
+  merchantRepliedAt DateTime?
   createdAt DateTime @default(now())
 
   @@unique([orderId, authorId, subjectId])
   @@index([subjectId, createdAt])
+}
+
+model PayoutRequest {
+  id              String         @id @default(cuid())
+  driverProfileId String
+  driverProfile   DriverProfile  @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  amountAmd       Int
+  method          String
+  destination     String?
+  status          String         @default("PENDING")
+  idempotencyKey  String?        @unique
+  note            String?
+  createdAt       DateTime       @default(now())
+  processedAt     DateTime?
+
+  @@index([driverProfileId, status])
+}
+
+model MerchantPromotion {
+  id           String          @id @default(cuid())
+  merchantId   String
+  merchant     MerchantProfile @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  type         String
+  valuePercent Int?
+  valueAmd     Int?
+  code         String?
+  description  String?
+  startsAt     DateTime
+  endsAt       DateTime?
+  budgetCapAmd Int?
+  spentAmd     Int             @default(0)
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@index([merchantId, isActive])
+}
+
+model MerchantStaff {
+  id         String          @id @default(cuid())
+  merchantId String
+  merchant   MerchantProfile @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  name       String
+  role       String
+  pinHash    String?
+  isActive   Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+
+  @@index([merchantId, isActive])
 }
 
 model RefreshSession {

@@ -66,3 +66,12 @@
 - `test/defaultDeny.test.ts` PUBLIC_URLS now covers both new endpoints;
   `routeTableSecurity.test.ts` automatically includes them via
   `isPublicApiPath`.
+
+## Vonix Business partner suite (ui-redesign)
+
+- **New public endpoint** (allowlisted, no auth):
+  - `GET /v1/partner/benchmarks` — live Yerevan earning benchmarks per partner role (avg trip/order fare AMD, trips/orders per week, launch commission). Client renders these on the role-selector cards; endpoint degrades to `{ benchmarks: {} }` on DB error so the UI simply hides the line.
+- **New authenticated endpoints** (default-deny + role guards):
+  - Driver (`/v1/driver/*`): `GET demand-zones`, `GET/POST payouts`, `PATCH dispatch-preferences`.
+  - Merchant (`/v1/merchants/*` and `/v1/partner/*` where applicable): promotions CRUD + sponsored toggle, reviews list/reply, store status/settings, staff CRUD, finance statement, analytics KPIs, support tickets.
+- **Schema**: new models `MerchantStaff`, `PartnerLedgerEntry`, `PayoutRequest`, `MerchantPromotion`, `PartnerSupportTicket`; new JSON columns `MerchantProfile.storeSettings`, `DriverProfile.dispatchPreferences`; `Review.merchantReply`/`merchantRepliedAt`. **Run `prisma migrate deploy` (or `migrate dev` for local) before/with the Render deploy.**
