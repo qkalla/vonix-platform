@@ -60,7 +60,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 type SectionGroup = {
   title: string;
@@ -96,6 +96,9 @@ export default function StoreScreen() {
   const scrollRef = useRef<ScrollView>(null);
   const sectionOffsetsRef = useRef<Record<string, number>>({});
   const handledInitialItemRef = useRef(false);
+  const insets = useSafeAreaInsets();
+  const [tabsStuck, setTabsStuck] = useState(false);
+  const tabsOffsetYRef = useRef(0);
 
   const loadStore = useCallback(async () => {
     if (!id) {
@@ -304,7 +307,11 @@ export default function StoreScreen() {
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const y = event.nativeEvent.contentOffset.y + 80;
+      const offsetY = event.nativeEvent.contentOffset.y;
+      const stuck =
+        tabsOffsetYRef.current > 0 && offsetY >= tabsOffsetYRef.current - 2;
+      setTabsStuck((current) => (current === stuck ? current : stuck));
+      const y = offsetY + 80;
       let current = sections[0]?.title ?? "";
       for (const sec of sections) {
         const offset = sectionOffsetsRef.current[sec.title];
@@ -408,7 +415,7 @@ export default function StoreScreen() {
               name={store.name}
               photoUrl={store.photoUrl}
               photoAsset={store.photoAsset}
-              height={260}
+              aspectRatio={16 / 9}
               radius={0}
               isOpen={isOpen}
               opensAt={store.opensAt}
@@ -469,13 +476,13 @@ export default function StoreScreen() {
               </View>
             ) : null}
 
-            {/* 64px circular logo overlapping bottom-left by 32px */}
+            {/* 48px circular logo overlapping bottom-left by 24px */}
             <View style={styles.logoOverlap}>
               <StoreLogo
                 name={store.name}
                 photoUrl={store.photoUrl}
                 photoAsset={store.photoAsset}
-                size={64}
+                size={48}
               />
             </View>
           </View>
@@ -690,11 +697,15 @@ export default function StoreScreen() {
 
         {/* Child 1: Sticky Section Tabs */}
         <View
+          onLayout={(event) => {
+            tabsOffsetYRef.current = event.nativeEvent.layout.y;
+          }}
           style={[
             styles.stickyTabsWrap,
             {
               backgroundColor: tokens.colors.background,
               borderBottomColor: tokens.colors.divider,
+              paddingTop: tabsStuck ? insets.top : 0,
             },
           ]}
         >
@@ -895,7 +906,7 @@ const styles = StyleSheet.create({
   coverWrap: {
     position: "relative",
     width: "100%",
-    height: 260,
+    aspectRatio: 16 / 9,
   },
   coverGradient: {
     position: "absolute",
@@ -952,11 +963,11 @@ const styles = StyleSheet.create({
   logoOverlap: {
     position: "absolute",
     left: 20,
-    bottom: -32,
+    bottom: -24,
   },
   headerMeta: {
     paddingHorizontal: 20,
-    paddingTop: 42,
+    paddingTop: 34,
     paddingBottom: 12,
   },
   titleRow: {

@@ -150,7 +150,7 @@ export function ServiceBookingScreen({
   const [windowHeight] = useState(() => Dimensions.get("window").height);
   const [rideContentHeight, setRideContentHeight] = useState(0);
   const [confirmFooterHeight, setConfirmFooterHeight] = useState(0);
-  const [deliverySheetExpanded, setDeliverySheetExpanded] = useState(false);
+  const [deliverySheetExpanded, setDeliverySheetExpanded] = useState(true);
   const maxRideSheetHeight = Math.round(windowHeight * 0.68);
   const measuredRideSheetHeight =
     rideContentHeight + confirmFooterHeight + insets.bottom + 1;
@@ -695,6 +695,19 @@ export function ServiceBookingScreen({
     !booking.isSubmitting;
   const confirmDisabled = !canBook;
   const actionDisabled = confirmDisabled && !requiresCargoUpgrade;
+  const disabledReason = booking.isSubmitting
+    ? null
+    : !isValidBookingPlace(origin)
+      ? t("booking.reasonPickup")
+      : !isValidBookingPlace(destination)
+        ? t("booking.reasonDropoff")
+        : stops.some((stop) => !isValidBookingPlace(stop))
+          ? t("booking.reasonStops")
+          : !quote || quoteStatus !== "ready"
+            ? t("booking.reasonQuote")
+            : requestedService === "moped" && !prohibitedGoodsConfirmed
+              ? t("booking.reasonProhibited")
+              : null;
   const beginBooking = () => {
     if (requiresCargoUpgrade) {
       setCargoUpgradeVisible(true);
@@ -802,6 +815,71 @@ export function ServiceBookingScreen({
       </View>
       <View pointerEvents="box-none" style={styles.overlay}>
       <StatusBar style={uiDark ? "light" : "dark"} />
+      {!searchFocused ? (
+        <View
+          style={[
+            styles.topHeader,
+            { paddingTop: insets.top + 6 },
+          ]}
+        >
+          <TouchableOpacity
+            accessibilityLabel="Go back"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={navigateBack}
+            style={[
+              styles.backButton,
+              uiDark && {
+                backgroundColor: tokens.colors.surface,
+                borderWidth: 0,
+                borderColor: "transparent",
+              },
+            ]}
+          >
+            <Ionicons
+              name="arrow-back"
+              size={20}
+              color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+            />
+          </TouchableOpacity>
+          <Text
+            numberOfLines={1}
+            style={[styles.topHeaderTitle, uiDark && styles.topHeaderTitleDark]}
+          >
+            {t(
+              `service.${
+                requestedService === "taxi"
+                  ? "ride"
+                  : requestedService === "cargo"
+                    ? "cargo"
+                    : "moped"
+              }`,
+            )}
+          </Text>
+          {isDeliveryBooking ? (
+            <TouchableOpacity
+              accessibilityLabel={
+                deliverySheetExpanded
+                  ? t("booking.collapseDeliveryOptions")
+                  : t("booking.expandDeliveryOptions")
+              }
+              accessibilityRole="button"
+              accessibilityState={{ expanded: deliverySheetExpanded }}
+              hitSlop={8}
+              onPress={() => setDeliverySheetSnap(!deliverySheetExpanded)}
+              style={[styles.sheetSnapButton, uiDark && styles.sheetSnapButtonDark]}
+            >
+              <Ionicons
+                name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
+                size={18}
+                color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+              />
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.topHeaderSpacer} />
+          )}
+        </View>
+      ) : null}
       {pinpoint.active ? (
         <CenterPin top={Math.round(windowHeight / 2)} />
       ) : null}
@@ -941,7 +1019,6 @@ export function ServiceBookingScreen({
             }}
             showsVerticalScrollIndicator={false}
           >
-        {bookingHeading}
         <View style={[styles.routeCard, uiDark && styles.darkRouteCard]}>
           <TouchableOpacity
             accessibilityRole="button"
@@ -1208,6 +1285,14 @@ export function ServiceBookingScreen({
               if (isRide) setConfirmFooterHeight(event.nativeEvent.layout.height);
             }}
           >
+            {actionDisabled && disabledReason && !booking.isSubmitting ? (
+              <Text
+                accessibilityRole="text"
+                style={[styles.disabledReason, uiDark && styles.disabledReasonDark]}
+              >
+                {disabledReason}
+              </Text>
+            ) : null}
             <View style={styles.confirmRow}>
             <TapScale
               accessibilityLabel={t("booking.confirm")}
@@ -1666,6 +1751,41 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.text,
     fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
+  },
+  topHeader: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    paddingBottom: tokens.spacing.xs,
+  },
+  topHeaderTitle: {
+    flex: 1,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
+    fontWeight: "800",
+    letterSpacing: 0.2,
+  },
+  topHeaderTitleDark: {
+    color: tokens.colors.onPrimary,
+  },
+  topHeaderSpacer: {
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
+  },
+  disabledReason: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.label.fontSize,
+    textAlign: "center",
+    marginBottom: tokens.spacing.xs,
+  },
+  disabledReasonDark: {
+    color: tokens.colors.onPrimary,
+    opacity: 0.7,
   },
   bookingHeading: {
     minHeight: tokens.sizes.touchTarget,

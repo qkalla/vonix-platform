@@ -144,13 +144,13 @@ export function StoreCard({
           </View>
         ) : null}
 
-        {/* Overlapping 52px circular logo */}
+        {/* Overlapping 48px circular logo */}
         <View style={styles.logoAnchor}>
           <StoreLogo
             name={store.name}
             photoUrl={store.photoUrl}
             photoAsset={store.photoAsset}
-            size={52}
+            size={48}
           />
         </View>
       </View>
@@ -280,10 +280,10 @@ const styles = StyleSheet.create({
   logoAnchor: {
     position: "absolute",
     left: 12,
-    bottom: -20,
+    bottom: -24,
   },
   body: {
-    paddingTop: 26,
+    paddingTop: 30,
     paddingBottom: 4,
   },
   titleRow: {

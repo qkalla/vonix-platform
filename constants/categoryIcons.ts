@@ -28,33 +28,33 @@ export const CATEGORY_ICONS = {
   cafes: require("@/assets/categories/food/cafes.png"),
   bars: require("@/assets/categories/food/bars.png"),
 
-  // Grocery subcategories — distinct studio assets per category, no broken X placeholders
-  bakery: require("@/assets/categories/food/burgers.png"),
-  beverages: require("@/assets/categories/food/poke.png"),
+  // Grocery subcategories — one dedicated studio asset per category
+  bakery: require("@/assets/categories/food/sub_bakery.png"),
+  beverages: require("@/assets/categories/food/sub_beverages.png"),
   dairy: require("@/assets/categories/food/sub_dairy.png"),
-  meat: require("@/assets/categories/food/chicken.png"),
+  meat: require("@/assets/categories/food/sub_meat.png"),
   seafood: require("@/assets/categories/food/sub_seafood.png"),
   vegetables: require("@/assets/categories/food/sub_vegetables.png"),
   snacks: require("@/assets/categories/food/sub_snacks.png"),
-  sweets: require("@/assets/categories/food/sub_snacks.png"),
-  organic: require("@/assets/categories/food/sub_vegetables.png"),
+  sweets: require("@/assets/categories/food/sub_sweets.png"),
+  organic: require("@/assets/categories/food/sub_organic.png"),
   baby: require("@/assets/categories/food/sub_baby.png"),
   household: require("@/assets/categories/food/sub_household.png"),
 
-  // Pharmacy subcategories — distinct studio assets per category, no broken X placeholders
+  // Pharmacy subcategories — one dedicated studio asset per category
   pain: require("@/assets/categories/food/sub_pain.png"),
-  coldflu: require("@/assets/categories/food/sub_pain.png"),
-  vitamins: require("@/assets/categories/food/pharmacy.png"),
-  firstaid: require("@/assets/categories/food/pharmacy.png"),
-  allergy: require("@/assets/categories/food/pharmacy.png"),
+  coldflu: require("@/assets/categories/food/sub_coldflu.png"),
+  vitamins: require("@/assets/categories/food/sub_vitamins.png"),
+  firstaid: require("@/assets/categories/food/sub_firstaid.png"),
+  allergy: require("@/assets/categories/food/sub_organic.png"),
 
-  // Beauty & shop subcategories — distinct studio assets per category, no broken X placeholders
-  skincare: require("@/assets/categories/food/sub_haircare.png"),
-  cosmetics: require("@/assets/categories/food/sub_haircare.png"),
+  // Beauty & shop subcategories — one dedicated studio asset per category
+  skincare: require("@/assets/categories/food/sub_skincare.png"),
+  cosmetics: require("@/assets/categories/food/sub_cosmetics.png"),
   haircare: require("@/assets/categories/food/sub_haircare.png"),
   bouquets: require("@/assets/categories/food/sub_bouquets.png"),
   roses: require("@/assets/categories/food/sub_roses.png"),
-  plants: require("@/assets/categories/food/sub_roses.png"),
+  plants: require("@/assets/categories/food/sub_plants.png"),
   gifts: require("@/assets/categories/food/sub_gifts.png"),
   occasions: require("@/assets/categories/food/sub_occasions.png"),
   electronics: require("@/assets/categories/food/sub_electronics.png"),

@@ -1,6 +1,5 @@
 import {
   AppText as Text,
-  Badge,
   Chip,
   Divider,
   EmptyState,
@@ -531,25 +530,19 @@ export default function CheckoutScreen() {
           >
             {t("checkout.payment")}
           </Text>
-          <View style={styles.paymentRow}>
+          <View style={{ gap: 10 }}>
             <Radio
               selected
               onPress={() => {}}
               label={t("checkout.cashOnDelivery")}
             />
-          </View>
-          <View style={[styles.paymentRow, { opacity: 0.65, marginTop: 10 }]}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Ionicons
-                name="card-outline"
-                size={20}
-                color={tokens.colors.textMuted}
-              />
-              <Text variant="bodyCompact" style={{ color: tokens.colors.textMuted }}>
-                {t("checkout.cardIdram")}
-              </Text>
-            </View>
-            <Badge label={t("checkout.comingSoon")} tone="neutral" />
+            <Radio
+              selected={false}
+              disabled
+              onPress={() => {}}
+              label={t("checkout.cardIdram")}
+              subtitle={t("checkout.comingSoon")}
+            />
           </View>
         </View>
 

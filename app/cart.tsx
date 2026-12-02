@@ -356,7 +356,6 @@ export default function CartScreen() {
         {/* Store note */}
         <View style={{ marginTop: 16 }}>
           <TextField
-            label={t("cart.storeNotePlaceholder")}
             value={storeNote}
             onChangeText={setStoreNote}
             placeholder={t("cart.storeNotePlaceholder")}

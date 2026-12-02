@@ -33,6 +33,7 @@ import {
 import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
 import { ServiceLoadingState } from "@/components/ServiceLoadingState";
+import { formatRatingDisplay } from "@/components/commerce/StoreMedia";
 import { selectionHaptic } from "@/services/haptics";
 import { subscribeToOrderStatus } from "@/services/trackingSocket";
 import {
@@ -1610,7 +1611,7 @@ export default function FoodScreen() {
               </Text>
               <Text numberOfLines={1} style={styles.storeHeroMeta}>
                 {[
-                  restaurant?.rating ? `${restaurant.rating.toFixed(1)} ★` : null,
+                  formatRatingDisplay(restaurant?.rating, restaurant?.ratingCount),
                   restaurant?.deliveryMinutes
                     ? `${restaurant.deliveryMinutes} min`
                     : null,

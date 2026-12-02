@@ -7,7 +7,7 @@ import {
 } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Animated, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Animated, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { File, Paths } from "expo-file-system";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTokens } from "@/components/ui/useTokens";
@@ -84,6 +84,15 @@ const roleDescriptionKey: Record<PartnerRole, BusinessMessageKey> = {
   restaurant: "restaurantDesc",
   retail_shop: "retailDesc",
   grocery_store: "groceryDesc",
+};
+
+const roleHighlightKey: Record<PartnerRole, BusinessMessageKey> = {
+  ride_driver: "rideHighlight",
+  cargo_driver: "cargoHighlight",
+  moped_courier: "mopedHighlight",
+  restaurant: "restaurantHighlight",
+  retail_shop: "retailHighlight",
+  grocery_store: "groceryHighlight",
 };
 
 const roleIcon: Record<PartnerRole, keyof typeof Ionicons.glyphMap> = {
@@ -226,6 +235,7 @@ export function PartnerOnboarding() {
   const { width } = useWindowDimensions();
   const { language, setLanguage, t } = useLanguage();
   const [role, setRole] = useState<PartnerRole | null>(null);
+  const [activeRoleIndex, setActiveRoleIndex] = useState(0);
   const [step, setStep] = useState<AuthStep>(() => {
     try {
       return INTRO_FILE.exists && INTRO_FILE.textSync() === "done"
@@ -994,31 +1004,101 @@ export function PartnerOnboarding() {
                 <Text style={styles.heading}>{text("choose")}</Text>
                 <Text style={styles.description}>{text("chooseBody")}</Text>
               </View>
-              {roleCards.map((card) => (
-                <TouchableOpacity
-                  key={card}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    selectionHaptic();
-                    setRole(card);
-                    setPartnerAgreementAccepted(false);
-                    setStep("access");
-                    setError("");
-                  }}
-                  style={styles.roleCard}
-                >
-                  <View style={styles.roleIcon}>
-                    <Ionicons name={roleIcon[card]} size={22} color={tokens.colors.blue} />
-                  </View>
-                  <View style={styles.roleCopy}>
-                    <Text style={styles.roleTitle}>{roleName(card)}</Text>
-                    <Text style={styles.roleDescription}>
-                      {text(roleDescriptionKey[card])}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={tokens.colors.muted} />
-                </TouchableOpacity>
-              ))}
+              {(() => {
+                const roleCardWidth = Math.min(width - 56, 400);
+                const roleCardGap = 14;
+                const roleCardInset = Math.max((width - roleCardWidth) / 2, 12);
+                const selectRole = (card: PartnerRole) => {
+                  selectionHaptic();
+                  setRole(card);
+                  setPartnerAgreementAccepted(false);
+                  setStep("access");
+                  setError("");
+                };
+                return (
+                  <>
+                    <FlatList
+                      data={roleCards}
+                      keyExtractor={(card) => card}
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      snapToInterval={roleCardWidth + roleCardGap}
+                      snapToAlignment="start"
+                      decelerationRate="fast"
+                      disableIntervalMomentum
+                      contentContainerStyle={{
+                        paddingHorizontal: roleCardInset,
+                        gap: roleCardGap,
+                      }}
+                      onMomentumScrollEnd={(event) => {
+                        const next = Math.max(
+                          0,
+                          Math.min(
+                            roleCards.length - 1,
+                            Math.round(
+                              event.nativeEvent.contentOffset.x /
+                                (roleCardWidth + roleCardGap),
+                            ),
+                          ),
+                        );
+                        if (next !== activeRoleIndex) {
+                          setActiveRoleIndex(next);
+                          selectionHaptic();
+                        }
+                      }}
+                      renderItem={({ item: card }) => (
+                        <View
+                          style={[
+                            styles.roleShowcaseCard,
+                            { width: roleCardWidth },
+                          ]}
+                        >
+                          <PartnerArtwork role={card} />
+                          <Text style={styles.roleShowcaseTitle}>
+                            {roleName(card)}
+                          </Text>
+                          <Text style={styles.roleShowcaseDesc}>
+                            {text(roleDescriptionKey[card])}
+                          </Text>
+                          <View style={styles.roleHighlightChip}>
+                            <Ionicons
+                              name="flash"
+                              size={13}
+                              color={tokens.colors.blue}
+                            />
+                            <Text style={styles.roleHighlightText}>
+                              {text(roleHighlightKey[card])}
+                            </Text>
+                          </View>
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            onPress={() => selectRole(card)}
+                            style={[
+                              styles.primaryButton,
+                              styles.roleShowcaseCta,
+                            ]}
+                          >
+                            <Text style={styles.primaryLabel}>
+                              {text("continue")}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    />
+                    <View style={styles.roleDots}>
+                      {roleCards.map((card, index) => (
+                        <View
+                          key={card}
+                          style={[
+                            styles.roleDot,
+                            index === activeRoleIndex && styles.roleDotActive,
+                          ]}
+                        />
+                      ))}
+                    </View>
+                  </>
+                );
+              })()}
               {__DEV__ ? (
                 <TextButton
                   label="Open local driver test login"
@@ -2008,6 +2088,67 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.textMuted,
     fontSize: tokens.typography.caption.fontSize,
     lineHeight: tokens.typography.caption.lineHeight,
+  },
+  roleShowcaseCard: {
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.divider,
+    backgroundColor: tokens.colors.surface,
+    padding: tokens.spacing.md,
+    paddingBottom: tokens.spacing.lg,
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+  },
+  roleShowcaseTitle: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle?.fontSize ?? 20,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  roleShowcaseDesc: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.body.fontSize,
+    lineHeight: 20,
+    textAlign: "center",
+  },
+  roleHighlightChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    alignSelf: "stretch",
+    justifyContent: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: tokens.colors.primarySoft,
+  },
+  roleHighlightText: {
+    flexShrink: 1,
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.captionSmall?.fontSize ?? 12,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  roleShowcaseCta: {
+    alignSelf: "stretch",
+    marginTop: tokens.spacing.xs,
+  },
+  roleDots: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: tokens.spacing.md,
+    marginBottom: tokens.spacing.sm,
+  },
+  roleDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: tokens.colors.divider,
+  },
+  roleDotActive: {
+    width: 18,
+    backgroundColor: tokens.colors.primary,
   },
   accessPanel: {
     flex: 1,
