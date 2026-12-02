@@ -57,3 +57,28 @@
 - [x] 1-tap Map button: Keyboard.dismiss() + immediate onChooseOnMap; keyboardShouldPersistTaps="always" on SearchBar FlatList, app/search.tsx, ServiceBookingScreen scroll
 - [x] Geocoding: backend places.ts — "fr" added to language enums, Nominatim fallback viewbox bias (Yerevan bbox), Armenian+Russian->Latin transliteration for the built-in POI index (su fix so "էրեբունի"->"erebuni"), "Near <street>" composition when OSM lacks house_number; client 120ms debounce + reverseGeocode single retry; "Pinned location" removed everywhere -> search.mapPoint (en/ru/fr, hy fallback)
 - [x] Tests: backend places.test.ts 7/7 (hy/ru/erebuni multilingual, fr locale, Near-street reverse); authState guest test; jest 248/253 (5 pre-existing)
+
+# Step 2: Ride curved dome + rotary arc + details drawer (9d7c81e)
+
+- [x] RideArcPicker: parabolic rotary arc of ride tiers (Reanimated scrollX worklets, #2563EB active ring, ETA badge, selection haptic, 3D artwork)
+- [x] Curved dome sheet (44px arch, side margins), floating metrics pill (distance/ETA/live AMD fare)
+- [x] Details drawer: note-for-driver + quick tags, fare breakdown from server RouteQuote, preferences toggles; footer sliders button; ride stops capped at 3
+- [x] Tests: stops add/remove + quote invalidation, authGuard guest-gate suite
+
+# Step 3: Cargo & Moped shared pricing + i18n (52f8907)
+
+- [x] services/deliveryPricing.ts: cargo add-on calculator, moped package fares/ETAs, contract-shaped details builders
+- [x] moped.tsx fully i18n'd (was hardcoded English); cargo.tsx on shared module + royal accents
+- [x] Tests: pricing matrix, send-mode gating, cargo+moped guest gate
+- [!] Contract gaps documented: no S/M/L/XL sizes, no hourly pricing, no marketplace/intercity modes, no promo/PIN — backend has no fields for these
+
+# Step 4: Commerce hubs, storefront hero + sticky header (this commit)
+
+- [x] services/basketQuantities.ts: shared [- 1 +] stepper math (quantityForMenuItem/applyQuantityDelta) used by storefront + shops vertical
+- [x] services/storePresentation.ts: rating gate (ratingCount>=5 via formatRatingDisplay), deterministic storeBrandTint, brand-hero detection
+- [x] Storefront: collapsible translucent sticky header (Animated scrollY >120px: back, title, ETA·fee, favorite, share); brand-tinted merchant banner for grocery/boutique; inline steppers on Popular shelf; full i18n sweep
+- [x] Markets hub: 4-column borderless category grid + market.cat.* i18n (en/ru/fr, hy->en)
+- [x] Rating gate fixes: retail StoreCard + food restaurant card now hide rating below 5 reviews
+- [x] shops/[vertical] + retail.tsx i18n (search placeholders, empty/error states, View cart)
+- [x] Tests: basketQuantities stepper math, rating gate, brand tint determinism (5 tests)
+- [!] Not done (contract/UI scope): dedicated store-category drill-down route, Order-again row, Marketplaces-style hub tabs — flagged for follow-up

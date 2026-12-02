@@ -26,6 +26,12 @@ import {
   StoreCover,
   StoreLogo,
 } from "@/components/commerce/StoreMedia";
+import {
+  applyQuantityDelta,
+  quantityForMenuItem,
+} from "@/services/basketQuantities";
+import { isBrandHeroStore, storeBrandTint } from "@/services/storePresentation";
+import { getShopVertical } from "@/constants/shopCatalog";
 import { useTokens } from "@/components/ui/useTokens";
 import {
   draftBasketFromCart,
@@ -50,6 +56,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
   Image,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -94,6 +101,7 @@ export default function StoreScreen() {
   );
 
   const scrollRef = useRef<ScrollView>(null);
+  const [scrollY] = useState(() => new Animated.Value(0));
   const sectionOffsetsRef = useRef<Record<string, number>>({});
   const handledInitialItemRef = useRef(false);
   const insets = useSafeAreaInsets();
@@ -123,7 +131,7 @@ export default function StoreScreen() {
       setBasket(existingDraft);
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "Could not load store.",
+        cause instanceof Error ? cause.message : t("food.loadStoreFailed"),
       );
     } finally {
       setLoading(false);
@@ -200,12 +208,8 @@ export default function StoreScreen() {
   }, [sections, initialSection, activeSection]);
 
   const quantityForItem = useCallback(
-    (itemId: string) => {
-      if (!basket) return 0;
-      return basket.items
-        .filter((l) => l.menuItemId === itemId)
-        .reduce((sum, l) => sum + l.quantity, 0);
-    },
+    (itemId: string) =>
+      basket ? quantityForMenuItem(basket.items, itemId) : 0,
     [basket],
   );
 
@@ -261,11 +265,7 @@ export default function StoreScreen() {
   const updateQuickQty = useCallback(
     async (item: FoodMenuItem, delta: number) => {
       if (!store || !basket) return;
-      const nextItems = basket.items
-        .map((l) =>
-          l.menuItemId === item.id ? { ...l, quantity: l.quantity + delta } : l,
-        )
-        .filter((l) => l.quantity > 0);
+      const nextItems = applyQuantityDelta(basket.items, item.id, delta);
       const nextDraft = draftBasketFromCart({
         merchantId: store.id,
         merchantName: store.name,
@@ -335,6 +335,10 @@ export default function StoreScreen() {
     }
   }, []);
 
+  const jumpToOffset = useCallback((y: number) => {
+    scrollRef.current?.scrollTo({ y: Math.max(0, y - 56), animated: false });
+  }, []);
+
   if (loading) {
     return (
       <SafeAreaView
@@ -357,7 +361,7 @@ export default function StoreScreen() {
         <View style={styles.errorTopBar}>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="Back"
+            accessibilityLabel={t("common.back")}
             onPress={() => router.back()}
             style={[
               styles.floatingCircle,
@@ -370,7 +374,7 @@ export default function StoreScreen() {
         <View style={styles.centerWrap}>
           <ErrorState
             title={t("food.storeNotFound")}
-            description={error ?? "Could not load this store."}
+            description={error ?? t("food.loadStoreFailed")}
             retryLabel={t("connectivity.retry")}
             onRetry={() => void loadStore()}
           />
@@ -388,6 +392,13 @@ export default function StoreScreen() {
     store.retailCategory !== undefined &&
     store.retailCategory !== "grocery" &&
     store.retailCategory !== "pharmacy";
+  const brandHero = isBrandHeroStore(store);
+  const brandTint = brandHero ? storeBrandTint(store.id) : tokens.colors.primary;
+  const stickyHeaderOpacity = scrollY.interpolate({
+    inputRange: [120, 170],
+    outputRange: [0, 1],
+    extrapolate: "clamp",
+  });
 
   return (
     <SafeAreaView
@@ -398,7 +409,13 @@ export default function StoreScreen() {
 
       <ScrollView
         ref={scrollRef}
-        onScroll={handleScroll}
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+          {
+            useNativeDriver: false,
+            listener: handleScroll,
+          },
+        )}
         scrollEventThrottle={32}
         stickyHeaderIndices={[1]}
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
@@ -423,7 +440,7 @@ export default function StoreScreen() {
             <SafeAreaView edges={["top"]} style={styles.floatingBar}>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="Back"
+                accessibilityLabel={t("common.back")}
                 onPress={() => router.back()}
                 style={styles.floatingCircle}
               >
@@ -432,7 +449,7 @@ export default function StoreScreen() {
               <View style={styles.floatingRight}>
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel={isFavorite ? "Unsave" : "Save"}
+                  accessibilityLabel={isFavorite ? t("store.unsave") : t("store.save")}
                   onPress={() => {
                     selectionHaptic();
                     setIsFavorite((p) => !p);
@@ -447,7 +464,7 @@ export default function StoreScreen() {
                 </TouchableOpacity>
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel="Share"
+                  accessibilityLabel={t("store.share")}
                   onPress={() => {
                     selectionHaptic();
                     void Share.share({ message: `${store.name} on Vonix` });
@@ -489,6 +506,27 @@ export default function StoreScreen() {
 
           <View style={styles.headerMeta}>
             <CommerceOfflineBanner />
+
+            {brandHero ? (
+              <View
+                style={[
+                  styles.brandBanner,
+                  { backgroundColor: brandTint },
+                ]}
+              >
+                <View style={styles.brandBannerBadge}>
+                  <Text style={styles.brandBannerInitial}>
+                    {store.name.trim().charAt(0).toLocaleUpperCase()}
+                  </Text>
+                </View>
+                <Text style={styles.brandBannerLabel} numberOfLines={1}>
+                  {store.retailCategory && store.retailCategory !== "grocery"
+                    ? (getShopVertical(store.retailCategory)?.label ??
+                      store.retailCategory)
+                    : t("food.marketsTitle")}
+                </Text>
+              </View>
+            ) : null}
 
             <View style={styles.titleRow}>
               <Text
@@ -583,7 +621,7 @@ export default function StoreScreen() {
                     tabular
                     style={{ color: tokens.colors.text }}
                   >
-                    {`Min ${formatAmd(store.minimumOrderAmd)}`}
+                    {t("food.minOrder").replace("{amount}", formatAmd(store.minimumOrderAmd))}
                   </Text>
                 </View>
               ) : null}
@@ -609,19 +647,19 @@ export default function StoreScreen() {
               >
                 {isOpen
                   ? store.closesAt
-                    ? `Open until ${store.closesAt}`
-                    : "Open now"
+                    ? t("food.openUntil").replace("{time}", store.closesAt)
+                    : t("food.openNow")
                   : store.opensAt
-                    ? `Closed · opens ${store.opensAt}`
+                    ? t("food.closedOpens").replace("{time}", store.opensAt)
                     : t("food.storeClosed")}
               </Text>
             </View>
 
             <SearchBar
-              accessibilityLabel={`Search in ${store.name}`}
+              accessibilityLabel={t("food.searchInStore").replace("{name}", store.name)}
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder={`Search in ${store.name}`}
+              placeholder={t("food.searchInStore").replace("{name}", store.name)}
               onClear={() => setSearchQuery("")}
               style={{ marginTop: 14 }}
             />
@@ -633,7 +671,7 @@ export default function StoreScreen() {
                   variant="sectionTitle"
                   style={{ color: tokens.colors.text, marginBottom: 10 }}
                 >
-                  Popular
+                  {t("food.popular")}
                 </Text>
                 <ScrollView
                   horizontal
@@ -678,14 +716,54 @@ export default function StoreScreen() {
                         >
                           {item.name}
                         </Text>
-                        <Text
-                          variant="caption"
-                          weight="bold"
-                          tabular
-                          style={{ color: tokens.colors.primary, marginTop: 4 }}
-                        >
-                          {formatAmd(item.priceAmd)}
-                        </Text>
+                        <View style={styles.popularFooter}>
+                          <Text
+                            variant="caption"
+                            weight="bold"
+                            tabular
+                            style={{ color: tokens.colors.primary }}
+                          >
+                            {formatAmd(item.priceAmd)}
+                          </Text>
+                          {quantityForItem(item.id) > 0 ? (
+                            <View style={styles.popularStepper}>
+                              <TouchableOpacity
+                                accessibilityRole="button"
+                                accessibilityLabel={t("common.decrease").replace("{name}", item.name)}
+                                onPress={() => void updateQuickQty(item, -1)}
+                                style={[
+                                  styles.stepperBtn,
+                                  { borderColor: tokens.colors.border },
+                                ]}
+                              >
+                                <Ionicons name="remove" size={14} color={tokens.colors.text} />
+                              </TouchableOpacity>
+                              <Text style={[styles.stepperQty, { color: tokens.colors.text }]}>
+                                {quantityForItem(item.id)}
+                              </Text>
+                              <TouchableOpacity
+                                accessibilityRole="button"
+                                accessibilityLabel={t("common.increase").replace("{name}", item.name)}
+                                onPress={() => void updateQuickQty(item, 1)}
+                                style={[
+                                  styles.stepperBtn,
+                                  { borderColor: tokens.colors.border },
+                                ]}
+                              >
+                                <Ionicons name="add" size={14} color={tokens.colors.text} />
+                              </TouchableOpacity>
+                            </View>
+                          ) : (
+                            <TouchableOpacity
+                              accessibilityRole="button"
+                              accessibilityLabel={t("common.add").replace("{name}", item.name)}
+                              onPress={() => handleQuickAdd(item)}
+                              style={[styles.stepperBtn, styles.stepperAdd, { backgroundColor: brandTint }]}
+                            >
+                              <Ionicons name="add" size={14} color="#FFFFFF" />
+                            </TouchableOpacity>
+                          )}
+                        </View>
                       </TapScale>
                     );
                   })}
@@ -750,11 +828,11 @@ export default function StoreScreen() {
             <View style={{ marginTop: 24 }}>
               <EmptyState
                 icon="search-outline"
-                title="No matching items"
-                description="Try searching for a different keyword."
+                title={t("food.noMatchingItems")}
+                description={t("food.noMatchingHint")}
                 action={
                   <SecondaryButton
-                    label="Clear search"
+                    label={t("common.clearSearch")}
                     onPress={() => setSearchQuery("")}
                   />
                 }
@@ -779,10 +857,7 @@ export default function StoreScreen() {
                       initialSection &&
                       sec.title.toLowerCase() === initialSection.toLowerCase()
                     ) {
-                      scrollRef.current?.scrollTo({
-                        y: Math.max(0, y - 56),
-                        animated: false,
-                      });
+                      jumpToOffset(y);
                     }
                   }}
                   style={styles.sectionContainer}
@@ -848,11 +923,88 @@ export default function StoreScreen() {
         </View>
       </ScrollView>
 
+      <Animated.View
+        pointerEvents="box-none"
+        style={[
+          styles.collapsedHeader,
+          {
+            paddingTop: insets.top + 6,
+            backgroundColor: tokens.colors.background,
+            opacity: stickyHeaderOpacity,
+            borderBottomColor: tokens.colors.divider,
+          },
+        ]}
+      >
+        <View style={styles.collapsedHeaderRow}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t("common.back")}
+            onPress={() => router.back()}
+            style={[
+              styles.floatingCircle,
+              { backgroundColor: tokens.colors.surfaceMuted },
+            ]}
+          >
+            <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
+          </TouchableOpacity>
+          <View style={styles.collapsedHeaderMeta}>
+            <Text
+              numberOfLines={1}
+              style={[styles.collapsedHeaderTitle, { color: tokens.colors.text }]}
+            >
+              {store.name}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[styles.collapsedHeaderSub, { color: brandTint }]}
+            >
+              {`${etaMin} min · ${
+                store.deliveryFeeAmd === 0
+                  ? t("food.freeDelivery")
+                  : formatAmd(store.deliveryFeeAmd ?? 500)
+              }`}
+            </Text>
+          </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={isFavorite ? t("store.unsave") : t("store.save")}
+            onPress={() => {
+              selectionHaptic();
+              setIsFavorite((p) => !p);
+            }}
+            style={[
+              styles.floatingCircle,
+              { backgroundColor: tokens.colors.surfaceMuted },
+            ]}
+          >
+            <Ionicons
+              name={isFavorite ? "heart" : "heart-outline"}
+              size={20}
+              color={isFavorite ? "#EF4444" : tokens.colors.text}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t("store.share")}
+            onPress={() => {
+              selectionHaptic();
+              void Share.share({ message: `${store.name} on Vonix` });
+            }}
+            style={[
+              styles.floatingCircle,
+              { backgroundColor: tokens.colors.surfaceMuted },
+            ]}
+          >
+            <Ionicons name="share-outline" size={20} color={tokens.colors.text} />
+          </TouchableOpacity>
+        </View>
+      </Animated.View>
+
       {basket && basket.itemCount > 0 ? (
         <StickyCartBar
           itemCount={basket.itemCount}
           totalAmount={basket.totalAmd}
-          actionLabel="View cart"
+          actionLabel={t("food.viewCart")}
           onPress={() => router.push("/cart")}
         />
       ) : null}
@@ -1046,5 +1198,90 @@ const styles = StyleSheet.create({
   gridRow: {
     flexDirection: "row",
     gap: 12,
+  },
+  brandBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+  },
+  brandBannerBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.22)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  brandBannerInitial: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "800",
+  },
+  brandBannerLabel: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+    flex: 1,
+  },
+  popularFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 4,
+    gap: 6,
+  },
+  popularStepper: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  stepperBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepperAdd: {
+    borderWidth: 0,
+  },
+  stepperQty: {
+    minWidth: 14,
+    textAlign: "center",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  collapsedHeader: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  collapsedHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingBottom: 8,
+  },
+  collapsedHeaderMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
+  collapsedHeaderTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  collapsedHeaderSub: {
+    fontSize: 11,
+    fontWeight: "700",
+    marginTop: 1,
   },
 });

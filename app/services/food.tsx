@@ -2130,19 +2130,27 @@ function RestaurantListingCard({
       </View>
       <View style={styles.restaurantInfo}>
         <Text numberOfLines={1} style={styles.restaurantName}>{restaurant.name}</Text>
-        <View style={styles.restaurantMetaRow}>
-          {restaurant.rating > 0 ? (
-            <>
-              <Ionicons name="star" size={12} color={tokens.colors.textMuted} />
-              <Text style={styles.restaurantDetails}>{restaurant.rating.toFixed(1)}</Text>
-            </>
-          ) : null}
-          {details ? (
-            <Text numberOfLines={1} style={styles.restaurantDetails}>
-              {restaurant.rating > 0 ? `· ${details}` : details}
-            </Text>
-          ) : null}
-        </View>
+        {(() => {
+          const ratingLabel = formatRatingDisplay(
+            restaurant.rating,
+            restaurant.ratingCount,
+          );
+          return (
+            <View style={styles.restaurantMetaRow}>
+              {ratingLabel ? (
+                <>
+                  <Ionicons name="star" size={12} color={tokens.colors.textMuted} />
+                  <Text style={styles.restaurantDetails}>{ratingLabel}</Text>
+                </>
+              ) : null}
+              {details ? (
+                <Text numberOfLines={1} style={styles.restaurantDetails}>
+                  {ratingLabel ? `· ${details}` : details}
+                </Text>
+              ) : null}
+            </View>
+          );
+        })()}
         {restaurant.retailCategory || restaurant.town?.trim() ? (
           <Text numberOfLines={1} style={styles.restaurantDistrict}>
             {[restaurant.retailCategory, restaurant.town?.trim()].filter(Boolean).join(" · ")}

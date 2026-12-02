@@ -22,6 +22,7 @@ import { selectDestination } from "@/store/vonixSlices";
 import { SHOP_VERTICALS, getShopVertical, matchShopVertical, type ShopVerticalId } from "@/constants/shopCatalog";
 import { resolveStorefrontCategories, getActivityDefinition } from "@/constants/activityCategories";
 import { getIconForText } from "@/constants/categoryIcons";
+import { storeRatingLabel } from "@/services/storePresentation";
 import type { ImageSourcePropType } from "react-native";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 
@@ -30,11 +31,16 @@ type RetailCategory = ShopVerticalId | "grocery" | "all";
 const isShopVerticalId = (value: string | null | undefined): value is ShopVerticalId =>
   Boolean(value) && Boolean(getShopVertical(value));
 
-const shopPlaceholder = (category: RetailCategory) => {
-  if (category === "grocery") return "Search groceries";
-  if (category === "all") return "Search shops";
+const shopPlaceholder = (
+  category: RetailCategory,
+  t: (key: string) => string,
+) => {
+  if (category === "grocery") return t("retail.searchGroceries");
+  if (category === "all") return t("retail.searchShops");
   const label = getShopVertical(category)?.label;
-  return label ? `Search ${label}` : "Search shops";
+  return label
+    ? t("retail.searchVertical").replace("{label}", label)
+    : t("retail.searchShops");
 };
 
 export default function RetailServiceScreen() {
@@ -192,10 +198,10 @@ export default function RetailServiceScreen() {
         <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
       </TouchableOpacity>
       <SearchBar
-        accessibilityLabel={shopPlaceholder(activeCategory)}
+        accessibilityLabel={shopPlaceholder(activeCategory, t)}
         value={query}
         onChangeText={setQuery}
-        placeholder={shopPlaceholder(activeCategory)}
+        placeholder={shopPlaceholder(activeCategory, t)}
         onClear={() => setQuery("")}
         style={styles.listingSearchBar}
       />
@@ -358,7 +364,7 @@ function StoreCard({
 
   return (
     <TapScale
-      accessibilityLabel={`${store.name}${store.rating > 0 ? `, ${store.rating.toFixed(1)} stars` : ""}`}
+      accessibilityLabel={`${store.name}${storeRatingLabel(store) ? `, ${storeRatingLabel(store)} stars` : ""}`}
       haptic={false}
       onPress={() => onPress(store)}
       scaleTo={0.98}
@@ -404,19 +410,24 @@ function StoreCard({
         </TapScale>
       </View>
       <Text numberOfLines={1} style={styles.storeName}>{store.name}</Text>
-      <View style={styles.storeMetaRow}>
-        {store.rating > 0 ? (
-          <>
-            <Ionicons name="star" size={12} color={tokens.colors.textMuted} />
-            <Text style={styles.storeMeta}>{store.rating.toFixed(1)}</Text>
-          </>
-        ) : null}
-        {details ? (
-          <Text numberOfLines={1} style={styles.storeMeta}>
-            {store.rating > 0 ? `· ${details}` : details}
-          </Text>
-        ) : null}
-      </View>
+      {(() => {
+        const ratingLabel = storeRatingLabel(store);
+        return (
+          <View style={styles.storeMetaRow}>
+            {ratingLabel ? (
+              <>
+                <Ionicons name="star" size={12} color={tokens.colors.textMuted} />
+                <Text style={styles.storeMeta}>{ratingLabel}</Text>
+              </>
+            ) : null}
+            {details ? (
+              <Text numberOfLines={1} style={styles.storeMeta}>
+                {ratingLabel ? `· ${details}` : details}
+              </Text>
+            ) : null}
+          </View>
+        );
+      })()}
       {district ? <Text numberOfLines={1} style={styles.storeDistrict}>{district}</Text> : null}
     </TapScale>
   );

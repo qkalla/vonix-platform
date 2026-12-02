@@ -43,16 +43,16 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 
 const MARKET_CATEGORIES = [
-  { id: "dairy", label: "Dairy", section: "Dairy" },
-  { id: "vegetables", label: "Vegetables", section: "Vegetables" },
-  { id: "meat", label: "Meat", section: "Meat" },
-  { id: "seafood", label: "Seafood", section: "Seafood" },
-  { id: "bakery", label: "Bakery", section: "Bakery" },
-  { id: "beverages", label: "Beverages", section: "Beverages" },
-  { id: "snacks", label: "Snacks", section: "Snacks" },
-  { id: "sweets", label: "Sweets", section: "Sweets" },
-  { id: "household", label: "Household", section: "Household" },
-  { id: "baby", label: "Baby", section: "Baby" },
+  { id: "dairy", section: "Dairy" },
+  { id: "vegetables", section: "Vegetables" },
+  { id: "meat", section: "Meat" },
+  { id: "seafood", section: "Seafood" },
+  { id: "bakery", section: "Bakery" },
+  { id: "beverages", section: "Beverages" },
+  { id: "snacks", section: "Snacks" },
+  { id: "sweets", section: "Sweets" },
+  { id: "household", section: "Household" },
+  { id: "baby", section: "Baby" },
 ] as const;
 
 export default function MarketsScreen() {
@@ -99,7 +99,7 @@ export default function MarketsScreen() {
         );
       } catch (cause) {
         setError(
-          cause instanceof Error ? cause.message : "Could not load markets.",
+          cause instanceof Error ? cause.message : t("food.loadMarketsFailed"),
         );
       } finally {
         setLoading(false);
@@ -234,7 +234,7 @@ export default function MarketsScreen() {
                 <TapScale
                   key={cat.id}
                   accessibilityRole="button"
-                  accessibilityLabel={cat.label}
+                  accessibilityLabel={t(`market.cat.${cat.id}`)}
                   onPress={() => {
                     selectionHaptic();
                     const realSupermarket =
@@ -247,13 +247,7 @@ export default function MarketsScreen() {
                       openMarket(realSupermarket, cat.section);
                     }
                   }}
-                  style={[
-                    styles.categoryTile,
-                    {
-                      backgroundColor: tokens.colors.surfaceMuted,
-                      borderColor: tokens.colors.border,
-                    },
-                  ]}
+                  style={styles.categoryTile}
                 >
                   {icon ? (
                     <Image
@@ -265,10 +259,10 @@ export default function MarketsScreen() {
                   <Text
                     variant="label"
                     weight="semibold"
-                    numberOfLines={1}
-                    style={{ color: tokens.colors.text, marginTop: 8 }}
+                    numberOfLines={2}
+                    style={{ color: tokens.colors.text, marginTop: 6, textAlign: "center" }}
                   >
-                    {cat.label}
+                    {t(`market.cat.${cat.id}`)}
                   </Text>
                 </TapScale>
               );
@@ -295,7 +289,7 @@ export default function MarketsScreen() {
               }
             />
             <Chip
-              label="Open now"
+              label={t("food.openNow")}
               selected={filterMode === "open"}
               onPress={() =>
                 setFilterMode(filterMode === "open" ? "all" : "open")
@@ -307,7 +301,7 @@ export default function MarketsScreen() {
             <StoreListSkeleton count={2} />
           ) : error ? (
             <ErrorState
-              title="Could not load markets"
+              title={t("food.loadMarketsFailed")}
               description={error}
               retryLabel={t("connectivity.retry")}
               onRetry={() => void loadMarkets()}
@@ -315,11 +309,11 @@ export default function MarketsScreen() {
           ) : visibleMarkets.length === 0 ? (
             <EmptyState
               icon="basket-outline"
-              title="No markets found"
-              description="Try a different search term."
+              title={t("food.noMarkets")}
+              description={t("food.noMarketsHint")}
               action={
                 <SecondaryButton
-                  label="Clear search"
+                  label={t("common.clearSearch")}
                   onPress={() => setSearchQuery("")}
                 />
               }
@@ -362,21 +356,20 @@ const styles = StyleSheet.create({
   categoryGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 10,
+    gap: 8,
     marginTop: 16,
   },
   categoryTile: {
-    width: "48.4%",
+    width: "23.5%",
     borderRadius: 16,
-    borderWidth: 1,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 4,
     alignItems: "center",
     justifyContent: "center",
   },
   categoryArt: {
-    width: 56,
-    height: 56,
+    width: 44,
+    height: 44,
   },
   storesSection: {
     marginTop: 20,

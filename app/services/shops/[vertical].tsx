@@ -31,6 +31,7 @@ import {
   saveDraftBasket,
   type DraftBasket,
 } from "@/services/draftBaskets";
+import { applyQuantityDelta, quantityForMenuItem } from "@/services/basketQuantities";
 import {
   getCuratedRestaurants,
   getRestaurantMenu,
@@ -112,7 +113,7 @@ export default function ShopsVerticalScreen() {
         }
       } catch (cause) {
         setError(
-          cause instanceof Error ? cause.message : "Could not load shops.",
+          cause instanceof Error ? cause.message : t("shops.catalogLoadFailed"),
         );
       } finally {
         setLoading(false);
@@ -169,12 +170,8 @@ export default function ShopsVerticalScreen() {
       : null;
 
   const quantityForItem = useCallback(
-    (itemId: string) => {
-      if (!basketForPrimary) return 0;
-      return basketForPrimary.items
-        .filter((l) => l.menuItemId === itemId)
-        .reduce((sum, l) => sum + l.quantity, 0);
-    },
+    (itemId: string) =>
+      basketForPrimary ? quantityForMenuItem(basketForPrimary.items, itemId) : 0,
     [basketForPrimary],
   );
 
@@ -231,11 +228,7 @@ export default function ShopsVerticalScreen() {
   const updateQuickQty = useCallback(
     async (item: FoodMenuItem, delta: number) => {
       if (!primaryShop || !basketForPrimary) return;
-      const nextItems = basketForPrimary.items
-        .map((l) =>
-          l.menuItemId === item.id ? { ...l, quantity: l.quantity + delta } : l,
-        )
-        .filter((l) => l.quantity > 0);
+      const nextItems = applyQuantityDelta(basketForPrimary.items, item.id, delta);
       const nextDraft = draftBasketFromCart({
         merchantId: primaryShop.id,
         merchantName: primaryShop.name,
@@ -297,10 +290,10 @@ export default function ShopsVerticalScreen() {
         <CommerceOfflineBanner />
 
         <SearchBar
-          accessibilityLabel={`Search ${title}`}
+          accessibilityLabel={t("shops.searchIn").replace("{title}", title)}
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder={`Search ${title}`}
+          placeholder={t("shops.searchIn").replace("{title}", title)}
           onClear={() => setSearchQuery("")}
         />
 
@@ -331,7 +324,7 @@ export default function ShopsVerticalScreen() {
         ) : error ? (
           <View style={{ marginTop: 24 }}>
             <ErrorState
-              title="Could not load catalog"
+              title={t("shops.catalogLoadFailed")}
               description={error}
               retryLabel={t("connectivity.retry")}
               onRetry={() => void loadVertical()}
@@ -341,8 +334,8 @@ export default function ShopsVerticalScreen() {
           <View style={{ marginTop: 24 }}>
             <EmptyState
               icon="storefront-outline"
-              title={`No ${title} stores yet`}
-              description="Check back soon as new Yerevan partners join Vonix."
+              title={t("shops.noStores").replace("{title}", title)}
+              description={t("shops.comingSoonBody")}
             />
           </View>
         ) : (
@@ -411,7 +404,7 @@ export default function ShopsVerticalScreen() {
         <StickyCartBar
           itemCount={activeBasket.itemCount}
           totalAmount={activeBasket.totalAmd}
-          actionLabel="View cart"
+          actionLabel={t("food.viewCart")}
           onPress={() => router.push("/cart")}
         />
       ) : null}
