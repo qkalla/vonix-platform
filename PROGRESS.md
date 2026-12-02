@@ -82,3 +82,8 @@
 - [x] shops/[vertical] + retail.tsx i18n (search placeholders, empty/error states, View cart)
 - [x] Tests: basketQuantities stepper math, rating gate, brand tint determinism (5 tests)
 - [!] Not done (contract/UI scope): dedicated store-category drill-down route, Order-again row, Marketplaces-style hub tabs — flagged for follow-up
+
+# Release rebuild (8ad8c7a)
+
+- [x] com.vonix.app Release rebuilt + installed on iPhone 15 Pro (includes Steps 1-4: auth/geocoding, ride dome+arc+drawer, cargo/moped pricing, commerce hubs + storefront)
+- [x] com.vonix.business Release rebuilt + installed on same device
