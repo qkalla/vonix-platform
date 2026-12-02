@@ -1957,3 +1957,32 @@ export async function updateDriverDispatchPreferences(
     return data.dispatchPreferences as DriverDispatchPreferences;
   });
 }
+
+export type DriverDocument = {
+  id: string;
+  type: string;
+  status: string;
+  submittedAt: string;
+  reviewedAt: string | null;
+};
+
+export async function fetchDriverDocuments(): Promise<DriverDocument[]> {
+  const response = await authenticatedFetch("/v1/drivers/me/documents");
+  return parseResponse(response, (value) => {
+    const data = record(value, "documents");
+    if (!Array.isArray(data.documents)) {
+      throw new Error("Driver API returned an invalid document list.");
+    }
+    return data.documents.flatMap((doc) => {
+      const row = record(doc, "document");
+      if (typeof row.id !== "string" || typeof row.type !== "string") return [];
+      return [{
+        id: row.id,
+        type: row.type,
+        status: typeof row.status === "string" ? row.status : "PENDING",
+        submittedAt: typeof row.submittedAt === "string" ? row.submittedAt : "",
+        reviewedAt: typeof row.reviewedAt === "string" ? row.reviewedAt : null,
+      }];
+    });
+  });
+}

@@ -1078,6 +1078,7 @@ model MerchantPromotion {
   budgetCapAmd Int?
   spentAmd     Int             @default(0)
   isActive     Boolean         @default(true)
+  sponsored    Boolean         @default(false)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 

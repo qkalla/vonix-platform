@@ -365,24 +365,6 @@ export default function SearchBar({
             </Text>
           </TouchableOpacity>
         ) : null}
-        {focused ? (
-          <TouchableOpacity
-            accessibilityLabel={t("search.close")}
-            accessibilityRole="button"
-            disabled={resolving}
-            hitSlop={8}
-            onPress={() => {
-              if (blurTimeout.current) clearTimeout(blurTimeout.current);
-              blurTimeout.current = null;
-              setFocused(false);
-              onFocusChange?.(false);
-              Keyboard.dismiss();
-            }}
-            style={styles.closeButton}
-          >
-            <Ionicons name="close" size={20} color={tokens.colors.muted} />
-          </TouchableOpacity>
-        ) : null}
       </View>
 {focused ? (
         <View
@@ -500,28 +482,6 @@ export default function SearchBar({
           />
         </View>
       ) : null}
-      {focused ? (
-        <TouchableOpacity
-          accessibilityRole="button"
-          onPress={() => {
-            if (blurTimeout.current) clearTimeout(blurTimeout.current);
-            blurTimeout.current = null;
-            setFocused(false);
-            onFocusChange?.(false);
-            onChooseOnMap?.();
-            Keyboard.dismiss();
-          }}
-          style={[styles.mapChoice, { backgroundColor: tokens.colors.surface }]}
-        >
-          <View style={styles.mapChoiceIcon}>
-            <Ionicons name="location" size={18} color={tokens.colors.blue} />
-          </View>
-          <Text style={[styles.mapChoiceText, { color: tokens.colors.text }]}>
-            {t("search.setPinOnMap")}
-          </Text>
-          <Ionicons name="arrow-forward" size={16} color={tokens.colors.blue} />
-        </TouchableOpacity>
-      ) : null}
     </View>
   );
 }
@@ -549,12 +509,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontSize: tokens.typography.body.fontSize,
     fontWeight: "500",
   },
-  closeButton: {
-    width: tokens.sizes.touchTarget,
-    height: tokens.sizes.touchTarget,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   carteButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -580,32 +534,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   suggestionList: { flex: 1 },
   suggestionsContent: { flexGrow: 1, paddingBottom: tokens.spacing.md },
-  mapChoice: {
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-    marginTop: tokens.spacing.sm,
-    paddingHorizontal: tokens.spacing.md,
-    borderRadius: tokens.radii.card,
-    ...tokens.shadows.floating,
-    shadowOpacity: 0.08,
-    shadowRadius: 14,
-    elevation: 4,
-  },
-  mapChoiceIcon: {
-    width: tokens.sizes.touchTarget,
-    height: tokens.sizes.touchTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.input,
-    backgroundColor: tokens.colors.blueSoft,
-  },
-  mapChoiceText: {
-    flex: 1,
-    fontSize: tokens.typography.caption.fontSize,
-    fontWeight: "600",
-  },
   gpsRow: {
     flexDirection: "row",
     alignItems: "center",

@@ -31,3 +31,14 @@
 - [x] Frontend wiring: driverApi.ts +fetchDriverPayouts/requestDriverPayout (idempotency key)/fetchDriverDemandZones/updateDriverDispatchPreferences; restaurantPortal.ts +fetchMerchantAnalytics/Finance/Staff(+add/remove)/Promotions(create+toggle)/Reviews(+reply)/updateMerchantStoreSettings with strict parsers
 - [x] PartnerDashboardDetail: new live views — driver Payouts list; merchant Analytics (30-day KPIs, top items, peak hour, cancellation rate), Promotions builder (percent/fixed/free-delivery/promo-code + tap-to-pause), Reviews with public replies, Finance ledger (lifetime gross/commission/net + recent entries + weekly settlements), Staff manager (add manager/kitchen/picker + 4-digit PIN + remove). PartnerDashboardLinks: driver Payouts link; merchant Promotions/Reviews links
 - [ ] Migration deploy: run `npx prisma migrate deploy` against target DB before Render deploy
+
+# Partner suite frontend completion + production fixes
+
+- [x] Sponsored placement: MerchantPromotion.sponsored column + idempotent migration 20261106000000_promotion_sponsored; PATCH /v1/merchants/me/promotions/:id {sponsored}; Promotions view shows "Boost with sponsored placement" toggle per promo
+- [x] Partner support tickets: POST/GET /v1/partner/support/tickets reuse existing SupportTicket model (generateSupportReferenceId, OPEN status, customerId=userId); PartnerSupportSection in staff view — subject/message form + ticket history
+- [x] KYC documents: GET /v1/drivers/me/documents client (fetchDriverDocuments) + DriverDocumentsSection in driver documents view (type/status/submitted/reviewed)
+- [x] KDS store status: RestaurantDashboard header chips Open/Busy/Paused/Closed -> PATCH /v1/merchants/me/store {status}
+- [x] Auth leak fix: noteGuestSessionToken() persists isGuest flag + emits signedOut the moment /auth/guest issues a token (static import in vonixApi — was dynamic import breaking jest); initAuthState never promotes token-without-cache to signedIn
+- [x] Yerevan geocoding: built-in POI/district index + Nominatim fallback in places autocomplete; bounds-retry; SearchBar duplicate ✕ removed, "Set pin on map" card removed (Map button opens full-screen picker)
+- [x] Vehicle marker: vehicleMotion.ts forward-bearing helpers (atan2, shortest-angle delta, <8m jitter ignore); Smooth3DVehicleMarker/RideMap/OrderTrackingCard updated
+- [x] Gates: tsc 0 errors (app+backend), eslint 0 errors, jest 246/251 (5 pre-existing stale failures: tokensAndUi palette, foodOrders catalog counts)

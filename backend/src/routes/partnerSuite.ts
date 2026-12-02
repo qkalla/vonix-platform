@@ -5,6 +5,7 @@ import { OrderStatus, OrderType, Role } from "@prisma/client";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { requireIdempotencyKey } from "../idempotency.js";
+import { generateSupportReferenceId } from "./supportChat.js";
 import { DRIVER_ROLES, MERCHANT_ROLES, requireAnyRole } from "../accessControl.js";
 
 const PAYOUT_METHODS = ["arca", "visa", "idram", "telcell", "bank"] as const;
@@ -60,6 +61,7 @@ export const promotionSchema = z
 export const promotionPatchSchema = z
   .object({
     isActive: z.boolean().optional(),
+    sponsored: z.boolean().optional(),
     endsAt: z.string().datetime().nullable().optional(),
   })
   .strict();
@@ -399,6 +401,7 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
       where: { id: promotionId },
       data: {
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.sponsored !== undefined ? { sponsored: input.sponsored } : {}),
         ...(input.endsAt !== undefined
           ? { endsAt: input.endsAt === null ? null : new Date(input.endsAt) }
           : {}),
@@ -608,5 +611,57 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
         pendingOrders,
       },
     };
+  });
+}
+
+const supportTicketSchema = z
+  .object({
+    subject: z.string().trim().min(3).max(160),
+    message: z.string().trim().min(3).max(4000),
+  })
+  .strict();
+
+export async function partnerSupportRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook("preHandler", app.authenticate);
+
+  app.get("/support/tickets", async (request) => {
+    const tickets = await prisma.supportTicket.findMany({
+      where: { customerId: request.user.sub },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: {
+        id: true,
+        referenceId: true,
+        subject: true,
+        status: true,
+        resolution: true,
+        resolvedAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    return { tickets };
+  });
+
+  app.post("/support/tickets", async (request, reply) => {
+    await requireIdempotencyKey(request, "partner-support-ticket");
+    const input = supportTicketSchema.parse(request.body);
+    const ticket = await prisma.supportTicket.create({
+      data: {
+        referenceId: await generateSupportReferenceId(),
+        customerId: request.user.sub,
+        subject: `[PARTNER] ${input.subject}`.slice(0, 200),
+        message: input.message,
+        status: "OPEN",
+      },
+      select: {
+        id: true,
+        referenceId: true,
+        subject: true,
+        status: true,
+        createdAt: true,
+      },
+    });
+    return reply.code(201).send({ ticket });
   });
 }

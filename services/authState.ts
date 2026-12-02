@@ -104,6 +104,16 @@ export function markSignedOut(deactivated = false): void {
   emit({ status: "signedOut", isGuest: true, deactivated });
 }
 
+/**
+ * Persist the guest flag at the moment a guest token is issued. Without this,
+ * the next cold start sees a stored token with no cache and optimistically
+ * renders signedIn until /auth/me resolves — the auto-reconnect leak.
+ */
+export async function noteGuestSessionToken(): Promise<void> {
+  await writeAuthCache({ isGuest: true });
+  emit({ status: "signedOut", isGuest: true, deactivated: false });
+}
+
 export async function initAuthState(): Promise<void> {
   if (initialized) return;
   initialized = true;
@@ -118,11 +128,13 @@ export async function initAuthState(): Promise<void> {
     emit({ status: "signedOut", isGuest: true, deactivated: false });
     return;
   }
-  if (cache?.isGuest === true) {
+  if (cache?.isGuest === true || cache === null) {
+    // Guest token, or a token with no guest-flag cache (ambiguous — could be
+    // a legacy guest session). Stay signedOut until /auth/me proves a
+    // registered account; never promote an anonymous token to signedIn.
     emit({ status: "signedOut", isGuest: true, deactivated: false });
   } else {
-    // Optimistic signed-in: a stored token belongs to a registered account
-    // unless the cache explicitly recorded a guest session.
+    // Optimistic signed-in: cache explicitly recorded a registered session.
     emit({ status: "signedIn", isGuest: false, deactivated: false });
   }
   void refreshAuthState();

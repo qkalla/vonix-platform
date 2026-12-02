@@ -134,6 +134,7 @@ import { appConfigRoutes, promotionRoutes } from "./routes/appPublic.js";
 import {
   driverSuiteRoutes,
   merchantSuiteRoutes,
+  partnerSupportRoutes,
   partnerBenchmarksRoutes,
 } from "./routes/partnerSuite.js";
 import { aiConciergeRoutes } from "./routes/aiConciergeController.js";
@@ -497,6 +498,7 @@ export function buildServer() {
   }
   for (const prefix of ["/api/partner", "/api/v1/partner", "/v1/partner"]) {
     app.register(partnerBenchmarksRoutes, { prefix });
+    app.register(partnerSupportRoutes, { prefix });
   }
   app.register(authRoutes, { prefix: "/api/v1/vonix/auth" });
   for (const prefix of ["/api/moped", "/api/v1/moped", "/v1/moped"]) {

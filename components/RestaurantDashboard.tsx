@@ -12,6 +12,7 @@ import { useAppTheme } from "@/services/theme";
 import { useMerchantOrderEvents } from "@/hooks/useMerchantOrderEvents";
 import {
   fetchRestaurantDashboard,
+  updateMerchantStoreSettings,
   setRestaurantAvailability,
   updateRestaurantOrder,
   type RestaurantDashboard as DashboardData,
@@ -41,6 +42,8 @@ export function RestaurantDashboard() {
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [storeStatus, setStoreStatus] = useState<string>("open");
+  const [statusBusy, setStatusBusy] = useState(false);
   const [busy, setBusy] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [actionOrder, setActionOrder] = useState("");
@@ -124,6 +127,21 @@ export function RestaurantDashboard() {
     }
   };
 
+  const changeStoreStatus = async (status: "open" | "busy" | "paused" | "closed") => {
+    if (statusBusy) return;
+    setStatusBusy(true);
+    setStoreStatus(status);
+    try {
+      await updateMerchantStoreSettings({ status });
+    } catch (cause) {
+      console.error("Store status update failed.", cause);
+      setError(cause instanceof Error ? cause.message : "Could not update store status.");
+      setStoreStatus("open");
+    } finally {
+      setStatusBusy(false);
+    }
+  };
+
   const updateOrder = async (order: RestaurantOrder, action: "accept" | "ready") => {
     setActionOrder(order.id);
     setError("");
@@ -179,6 +197,29 @@ export function RestaurantDashboard() {
                 onValueChange={(value) => void changeAvailability(value)}
                 trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
               />
+            </View>
+            <View style={styles.statusRow}>
+              {(["open", "busy", "paused", "closed"] as const).map((status) => (
+                <TouchableOpacity
+                  key={status}
+                  accessibilityRole="button"
+                  disabled={statusBusy}
+                  onPress={() => void changeStoreStatus(status)}
+                  style={[
+                    styles.statusChip,
+                    storeStatus === status && styles.statusChipActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusChipText,
+                      storeStatus === status && styles.statusChipTextActive,
+                    ]}
+                  >
+                    {status === "open" ? "Open" : status === "busy" ? "Busy" : status === "paused" ? "Paused" : "Closed"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </View>
             <View style={styles.verificationCard}>
               <Text style={styles.cardTitle}>
@@ -478,6 +519,19 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     letterSpacing: 0.8,
     marginBottom: tokens.spacing.xxs,
   },
+  statusRow: { flexDirection: "row", gap: 8, marginBottom: 12 },
+  statusChip: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+  },
+  statusChipActive: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
+  statusChipText: { color: tokens.colors.text, fontSize: 13, fontWeight: "600" },
+  statusChipTextActive: { color: tokens.colors.onPrimary },
   availabilityTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
   availabilityBody: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   verificationCard: {

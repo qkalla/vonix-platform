@@ -39,6 +39,43 @@ export function bearingBetween(from: Coordinate, to: Coordinate): number {
   return normalizeHeading((Math.atan2(y, x) * 180) / Math.PI);
 }
 
+export function distanceMetersBetween(from: Coordinate, to: Coordinate): number {
+  const toRad = (degrees: number) => (degrees * Math.PI) / 180;
+  const dLat = toRad(to.lat - from.lat);
+  const dLng = toRad(to.lng - from.lng);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(from.lat)) *
+      Math.cos(toRad(to.lat)) *
+      Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(a));
+}
+
+/**
+ * Road-bearing at the route vertex nearest to `location`. GPS jitter off the
+ * road is ignored because the heading comes from the polyline segment, not
+ * from consecutive raw fixes.
+ */
+export function bearingAlongRoute(
+  location: Coordinate | null | undefined,
+  coordinates: Coordinate[],
+): number | undefined {
+  if (!location || coordinates.length < 2) return undefined;
+  let closestIndex = 0;
+  let closestDistance = Number.POSITIVE_INFINITY;
+  coordinates.forEach((point, index) => {
+    const distance = distanceMetersBetween(location, point);
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestIndex = index;
+    }
+  });
+  const startIndex = Math.min(closestIndex, coordinates.length - 2);
+  const from = coordinates[startIndex];
+  const to = coordinates[startIndex + 1];
+  return from && to ? bearingBetween(from, to) : undefined;
+}
+
 export function destinationPoint(
   origin: Coordinate,
   distanceMeters: number,

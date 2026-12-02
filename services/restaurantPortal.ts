@@ -410,6 +410,7 @@ export type MerchantPromotion = {
   budgetCapAmd: number | null;
   spentAmd: number;
   isActive: boolean;
+  sponsored: boolean;
   createdAt: string;
 };
 
@@ -601,6 +602,7 @@ export async function fetchMerchantPromotions(): Promise<MerchantPromotion[]> {
       budgetCapAmd: optionalNumber(row.budgetCapAmd),
       spentAmd: finiteNumber(row.spentAmd) ? row.spentAmd : 0,
       isActive: row.isActive !== false,
+      sponsored: row.sponsored === true,
       createdAt: typeof row.createdAt === "string" ? row.createdAt : "",
     }];
   });
@@ -637,6 +639,7 @@ export async function createMerchantPromotion(input: {
     budgetCapAmd: optionalNumber(row.budgetCapAmd),
     spentAmd: finiteNumber(row.spentAmd) ? row.spentAmd : 0,
     isActive: row.isActive !== false,
+    sponsored: row.sponsored === true,
     createdAt: typeof row.createdAt === "string" ? row.createdAt : "",
   };
 }
@@ -653,6 +656,77 @@ export async function setMerchantPromotionActive(
       body: JSON.stringify({ isActive }),
     },
   );
+}
+
+export async function setMerchantPromotionSponsored(
+  promotionId: string,
+  sponsored: boolean,
+): Promise<void> {
+  await request(
+    `/v1/merchants/me/promotions/${encodeURIComponent(promotionId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sponsored }),
+    },
+  );
+}
+
+export type PartnerSupportTicket = {
+  id: string;
+  referenceId?: string;
+  subject: string;
+  status: string;
+  resolution: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+};
+
+export async function fetchPartnerSupportTickets(): Promise<PartnerSupportTicket[]> {
+  const data = record(await request("/v1/partner/support/tickets"), "support tickets");
+  if (!Array.isArray(data.tickets)) {
+    throw new Error("Partner API returned an invalid ticket list.");
+  }
+  return data.tickets.flatMap((ticket) => {
+    const row = record(ticket, "support ticket");
+    if (typeof row.id !== "string" || typeof row.subject !== "string") return [];
+    return [{
+      id: row.id,
+      referenceId: typeof row.referenceId === "string" ? row.referenceId : undefined,
+      subject: row.subject,
+      status: typeof row.status === "string" ? row.status : "OPEN",
+      resolution: typeof row.resolution === "string" ? row.resolution : null,
+      resolvedAt: typeof row.resolvedAt === "string" ? row.resolvedAt : null,
+      createdAt: typeof row.createdAt === "string" ? row.createdAt : "",
+    }];
+  });
+}
+
+export async function createPartnerSupportTicket(input: {
+  subject: string;
+  message: string;
+}): Promise<PartnerSupportTicket> {
+  const data = record(
+    await request("/v1/partner/support/tickets", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-idempotency-key": `ticket-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      },
+      body: JSON.stringify(input),
+    }),
+    "support ticket",
+  );
+  const row = record(data.ticket, "support ticket");
+  return {
+    id: String(row.id ?? ""),
+    referenceId: typeof row.referenceId === "string" ? row.referenceId : undefined,
+    subject: String(row.subject ?? ""),
+    status: typeof row.status === "string" ? row.status : "OPEN",
+    resolution: null,
+    resolvedAt: null,
+    createdAt: typeof row.createdAt === "string" ? row.createdAt : "",
+  };
 }
 
 export async function fetchMerchantReviews(): Promise<MerchantReview[]> {

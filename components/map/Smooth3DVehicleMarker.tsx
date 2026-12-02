@@ -17,9 +17,14 @@ import type {
 import { useAppTheme } from "@/services/theme";
 import {
   bearingBetween,
+  distanceMetersBetween,
   headingRelativeToMap,
   shortestHeadingDelta,
 } from "@/services/vehicleMotion";
+
+// GPS fixes closer than this are treated as jitter: the vehicle keeps its
+// previous heading instead of snapping to noise-derived bearings.
+const MIN_HEADING_MOVE_METERS = 8;
 
 export type SmoothMarkerCategory =
   | "car"
@@ -115,9 +120,11 @@ export const Smooth3DVehicleMarker = React.memo(function Smooth3DVehicleMarker({
 
   useEffect(() => {
     const nextCoordinate = { lat: coordinate.lat, lng: coordinate.lng };
-    const moved =
-      previousCoordinate.current.lat !== nextCoordinate.lat ||
-      previousCoordinate.current.lng !== nextCoordinate.lng;
+    const movedMeters = distanceMetersBetween(
+      previousCoordinate.current,
+      nextCoordinate,
+    );
+    const moved = movedMeters >= MIN_HEADING_MOVE_METERS;
     const worldHeading = heading ??
       (moved
         ? bearingBetween(previousCoordinate.current, nextCoordinate)

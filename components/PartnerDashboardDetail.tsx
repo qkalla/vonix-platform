@@ -11,8 +11,10 @@ import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import {
   fetchDriverDashboard,
   fetchDriverHistory,
+  fetchDriverDocuments,
   fetchDriverPayouts,
   type DriverDashboardData,
+  type DriverDocument,
   type DriverPayout,
   type RecentDriverTrip,
 } from "@/services/driverApi";
@@ -32,6 +34,10 @@ import {
   removeMerchantStaff,
   replyToMerchantReview,
   setMerchantPromotionActive,
+  setMerchantPromotionSponsored,
+  fetchPartnerSupportTickets,
+  createPartnerSupportTicket,
+  type PartnerSupportTicket,
   type MerchantAnalytics,
   type MerchantFinance,
   type MerchantPromotion,
@@ -543,6 +549,7 @@ function WorkspaceContent({
           value={driver.driver.livenessStatus.replaceAll("_", " ")}
           icon="scan-outline"
         />
+        <DriverDocumentsSection />
       </>
     );
   }
@@ -904,6 +911,15 @@ function MerchantPromotionsSection() {
     }
   };
 
+  const toggleSponsored = async (promotion: MerchantPromotion) => {
+    try {
+      await setMerchantPromotionSponsored(promotion.id, !promotion.sponsored);
+      load();
+    } catch {
+      setFormError("Could not update sponsored placement.");
+    }
+  };
+
   if (failed) {
     return (
       <InfoCard
@@ -976,10 +992,24 @@ function MerchantPromotionsSection() {
           >
             <DataRow
               title={promotionSummary(promotion)}
-              detail={`${promotion.isActive ? "Active — tap to pause" : "Paused — tap to activate"} · spent ${formatAmd(promotion.spentAmd)}${promotion.budgetCapAmd ? ` / ${formatAmd(promotion.budgetCapAmd)}` : ""}`}
+              detail={`${promotion.isActive ? "Active — tap to pause" : "Paused — tap to activate"}${promotion.sponsored ? " · Sponsored" : ""} · spent ${formatAmd(promotion.spentAmd)}${promotion.budgetCapAmd ? ` / ${formatAmd(promotion.budgetCapAmd)}` : ""}`}
               value=""
               icon="pricetag-outline"
             />
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => void toggleSponsored(promotion)}
+              style={styles.sponsoredToggle}
+            >
+              <Ionicons
+                name={promotion.sponsored ? "sparkles" : "sparkles-outline"}
+                size={15}
+                color={promotion.sponsored ? tokens.colors.blue : tokens.colors.muted}
+              />
+              <Text style={[styles.chipText, { color: promotion.sponsored ? tokens.colors.blue : tokens.colors.muted }]}>
+                {promotion.sponsored ? "Sponsored: on — tap to disable" : "Boost with sponsored placement"}
+              </Text>
+            </TouchableOpacity>
           </TouchableOpacity>
         ))
       ) : (
@@ -1336,6 +1366,162 @@ function MerchantStaffSection() {
             <Text style={styles.removeButtonText}>Remove {member.name}</Text>
           </TouchableOpacity>
         ))}
+      <PartnerSupportSection />
+    </>
+  );
+}
+
+function DriverDocumentsSection() {
+  const { tokens, styles } = usePartnerStyles();
+  const [documents, setDocuments] = useState<DriverDocument[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchDriverDocuments()
+      .then((rows) => {
+        if (active) setDocuments(rows);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (failed) {
+    return (
+      <InfoCard
+        title="Documents unavailable"
+        detail="Your KYC documents could not be loaded."
+        icon="cloud-offline-outline"
+      />
+    );
+  }
+  return (
+    <>
+      <SectionTitle title="KYC documents" />
+      {documents === null ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color={tokens.colors.blue} />
+        </View>
+      ) : documents.length ? (
+        documents.map((doc) => (
+          <DataRow
+            key={doc.id}
+            title={doc.type.replaceAll("_", " ").toLowerCase()}
+            detail={`Submitted ${doc.submittedAt ? new Date(doc.submittedAt).toLocaleDateString() : "—"}`}
+            value={doc.status.replaceAll("_", " ").toLowerCase()}
+            icon="document-text-outline"
+          />
+        ))
+      ) : (
+        <InfoCard
+          title="No documents uploaded"
+          detail="ID, license and vehicle documents appear here after submission."
+          icon="document-outline"
+        />
+      )}
+    </>
+  );
+}
+
+function PartnerSupportSection() {
+  const { tokens, styles } = usePartnerStyles();
+  const [tickets, setTickets] = useState<PartnerSupportTicket[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [sent, setSent] = useState(false);
+
+  const load = useCallback(() => {
+    fetchPartnerSupportTickets()
+      .then(setTickets)
+      .catch(() => setFailed(true));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const submit = async () => {
+    if (subject.trim().length < 3 || message.trim().length < 3) {
+      setFormError("Enter a subject and a short description.");
+      return;
+    }
+    setBusy(true);
+    setFormError("");
+    try {
+      await createPartnerSupportTicket({
+        subject: subject.trim(),
+        message: message.trim(),
+      });
+      setSubject("");
+      setMessage("");
+      setSent(true);
+      load();
+    } catch (cause) {
+      setFormError(cause instanceof Error ? cause.message : "Could not send the ticket.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (failed) {
+    return (
+      <InfoCard
+        title="Support tickets unavailable"
+        detail="Your support tickets could not be loaded."
+        icon="cloud-offline-outline"
+      />
+    );
+  }
+  return (
+    <>
+      <SectionTitle title="Partner support" />
+      <TextInput
+        style={styles.input}
+        placeholder="Subject"
+        placeholderTextColor={tokens.colors.muted}
+        value={subject}
+        onChangeText={setSubject}
+        maxLength={160}
+      />
+      <TextInput
+        style={[styles.input, styles.supportMessageInput]}
+        placeholder="Describe the issue…"
+        placeholderTextColor={tokens.colors.muted}
+        value={message}
+        onChangeText={setMessage}
+        maxLength={4000}
+        multiline
+      />
+      {formError ? <Text style={styles.formError}>{formError}</Text> : null}
+      {sent ? <Text style={styles.muted}>Ticket sent — our team will reply in the app.</Text> : null}
+      <PrimaryAction
+        label={busy ? "Sending…" : "Send support ticket"}
+        onPress={() => void submit()}
+      />
+      {tickets?.length ? (
+        tickets.slice(0, 10).map((ticket) => (
+          <DataRow
+            key={ticket.id}
+            title={ticket.referenceId ? `${ticket.referenceId} · ${ticket.subject}` : ticket.subject}
+            detail={`${ticket.status.toLowerCase().replaceAll("_", " ")} · ${new Date(ticket.createdAt).toLocaleDateString()}`}
+            value={ticket.resolution ? "Resolved" : ""}
+            icon="help-buoy-outline"
+          />
+        ))
+      ) : tickets !== null ? (
+        <InfoCard
+          title="No tickets yet"
+          detail="Questions about payouts, documents or your store go here."
+          icon="help-buoy-outline"
+        />
+      ) : null}
     </>
   );
 }
@@ -1601,4 +1787,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.danger,
   },
   removeButtonText: { color: tokens.colors.danger, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  sponsoredToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    alignSelf: "flex-start",
+    paddingVertical: tokens.spacing.xs,
+  },
+  supportMessageInput: { minHeight: 88, textAlignVertical: "top", paddingTop: tokens.spacing.sm },
 });

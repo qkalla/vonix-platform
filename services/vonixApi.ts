@@ -1,4 +1,5 @@
 import { API_BASE_URL, WS_BASE_URL } from "@/config";
+import { noteGuestSessionToken } from "@/services/authState";
 import {
   ApiError,
   api,
@@ -595,6 +596,7 @@ async function ensureCustomerSession(): Promise<void> {
           throw new Error("Vonix guest session response was invalid.");
         }
         await setApiAccessToken(session.accessToken);
+        await noteGuestSessionToken();
       })
       .finally(() => {
         guestSessionInFlight = null;

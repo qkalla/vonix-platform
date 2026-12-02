@@ -24,7 +24,7 @@ import {
   getNavigationProgress,
   snapToOSRMRoad,
 } from "@/services/mapRouting";
-import { bearingBetween } from "@/services/vehicleMotion";
+import { bearingAlongRoute } from "@/services/vehicleMotion";
 import {
   selectBooking,
   selectCargoVehicleClass,
@@ -70,21 +70,7 @@ function routeBearingAt(
   location: Coordinate | null,
   coordinates: Coordinate[],
 ): number | undefined {
-  if (!location || coordinates.length < 2) return undefined;
-  let closestIndex = 0;
-  let closestDistance = Number.POSITIVE_INFINITY;
-  coordinates.forEach((point, index) => {
-    const distance =
-      (point.lat - location.lat) ** 2 + (point.lng - location.lng) ** 2;
-    if (distance < closestDistance) {
-      closestDistance = distance;
-      closestIndex = index;
-    }
-  });
-  const startIndex = Math.min(closestIndex, coordinates.length - 2);
-  const from = coordinates[startIndex];
-  const to = coordinates[startIndex + 1];
-  return from && to ? bearingBetween(from, to) : undefined;
+  return bearingAlongRoute(location, coordinates);
 }
 
 export function RideMap({

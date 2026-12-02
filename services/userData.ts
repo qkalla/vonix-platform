@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { clearApiAccessToken } from "@/services/api";
 
 const USER_ASYNC_KEYS = [
+  "vonix.auth.cache",
   "vonix.passenger.profile",
   "vonix.passenger.notificationPreferences",
   "vonix.passenger.trustedContact",

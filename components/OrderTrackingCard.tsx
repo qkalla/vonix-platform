@@ -40,6 +40,7 @@ import {
   type OrderProgressStatus,
   type OrderServiceType,
 } from "@/services/orderProgressState";
+import { bearingAlongRoute } from "@/services/vehicleMotion";
 
 const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.5151 };
 const PREP_ESTIMATE_MINUTES = 15;
@@ -419,6 +420,23 @@ export function OrderTrackingCard({
       ? courierRoute.route
       : null;
 
+  // Prefer the OSRM polyline bearing over raw GPS heading: road-aligned
+  // headings stay forward-locked and ignore off-road jitter.
+  const courierHeadingDeg = useMemo(
+    () =>
+      bearingAlongRoute(
+        order.courierLocation ?? null,
+        activeCourierRoute?.coordinates ?? [],
+      ) ??
+      order.courierHeadingDeg ??
+      0,
+    [
+      activeCourierRoute,
+      order.courierHeadingDeg,
+      order.courierLocation,
+    ],
+  );
+
   const confirmCancel = () => {
     if (cancelActionInFlight.current) return;
     cancelActionInFlight.current = true;
@@ -532,7 +550,7 @@ export function OrderTrackingCard({
     cameraRef.current?.easeTo({
       center: [courierLongitude, courierLatitude],
       zoom: mapZoom,
-      bearing: order.courierHeadingDeg ?? 0,
+      bearing: courierHeadingDeg,
       pitch: 52,
       padding: {
         top: insets.top + 84,
@@ -554,7 +572,7 @@ export function OrderTrackingCard({
     isCourierEnRoute,
     mapReady,
     mapZoom,
-    order.courierHeadingDeg,
+    courierHeadingDeg,
   ]);
 
   useEffect(
@@ -653,7 +671,7 @@ export function OrderTrackingCard({
       cameraRef.current?.easeTo({
         center: [order.courierLocation.lng, order.courierLocation.lat],
         zoom: 16,
-        bearing: order.courierHeadingDeg ?? 0,
+        bearing: courierHeadingDeg,
         pitch: 52,
         padding: {
           top: insets.top + 84,
@@ -749,7 +767,7 @@ export function OrderTrackingCard({
             description={t(
               foodOrderStatusTranslationKey(order.status, order.storeCategory),
             )}
-            heading={order.courierHeadingDeg}
+            heading={courierHeadingDeg}
             interpolationMs={2_500}
             deadReckoning={false}
           />
