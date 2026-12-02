@@ -16,6 +16,7 @@ import reducer, {
   setDestination,
   setOrigin,
   setRouteStop,
+  swapRouteEndpoints,
   setService,
 } from "../vonixSlices";
 
@@ -439,5 +440,34 @@ describe("Vonix booking state", () => {
 
     expect(state.driver?.id).toBe("driver-1");
     expect(state.driverLocation).toEqual({ lat: 40.18, lng: 44.5 });
+  });
+
+  it("swaps pickup and drop-off atomically, reversing intermediate stops and invalidating the quote", () => {
+    let state = reducer(undefined, { type: "init" });
+    state = reducer(state, setOrigin({
+      location: { lat: 40.18, lng: 44.5 },
+      description: "Pickup",
+    }));
+    state = reducer(state, setDestination({
+      location: { lat: 40.19, lng: 44.51 },
+      description: "Dropoff",
+    }));
+    state = reducer(state, addRouteStop());
+    state = reducer(state, setRouteStop({
+      index: 0,
+      place: {
+        location: { lat: 40.185, lng: 44.518 },
+        description: "Opera",
+      },
+    }));
+    state = { ...state, quote: { id: "q", distanceMeters: 1, durationSeconds: 1, fareAmd: 1, route: [] }, quoteStatus: "ready" as const };
+
+    state = reducer(state, swapRouteEndpoints());
+
+    expect(state.origin?.description).toBe("Dropoff");
+    expect(state.destination?.description).toBe("Pickup");
+    expect(state.stops.map((stop) => stop?.description)).toEqual(["Opera"]);
+    expect(state.quote).toBeNull();
+    expect(state.quoteStatus).toBe("idle");
   });
 });

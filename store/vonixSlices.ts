@@ -93,6 +93,15 @@ export const vonixSlices = createSlice({
       state.quoteStatus = "idle";
       state.quoteError = null;
     },
+    swapRouteEndpoints(state) {
+      const previousOrigin = state.origin;
+      state.origin = state.destination;
+      state.destination = previousOrigin;
+      state.stops.reverse();
+      state.quote = null;
+      state.quoteStatus = "idle";
+      state.quoteError = null;
+    },
     setRouteStop(
       state,
       action: PayloadAction<{ index: number; place: VonixPlace }>,
@@ -460,6 +469,7 @@ export const {
   setOrigin,
   setDestination,
   setRouteStop,
+  swapRouteEndpoints,
   addRouteStop,
   removeRouteStop,
   moveRouteStop,

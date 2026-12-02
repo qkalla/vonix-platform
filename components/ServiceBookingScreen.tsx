@@ -58,6 +58,7 @@ import {
   setRouteStop,
   setDestination,
   setOrigin,
+  swapRouteEndpoints,
   setService,
 } from "@/store/vonixSlices";
 import type { Coordinate, RideOptions, RouteQuote, ServiceType, VonixPlace } from "@/type";
@@ -636,6 +637,12 @@ export function ServiceBookingScreen({
     setSearchStopIndex(stopIndex);
     setSearchFocused(true);
   };
+  const swapEndpoints = () => {
+    if (!origin && !destination) return;
+    selectionHaptic();
+    dispatch(swapRouteEndpoints());
+  };
+
   const addStopAndSearch = () => {
     if (stops.length >= 6 || booking.isSubmitting) return;
     const index = stops.length;
@@ -1068,6 +1075,18 @@ export function ServiceBookingScreen({
               <Ionicons name="add" size={20} color={tokens.colors.blue} />
             </TouchableOpacity>
           </View>
+          {origin || destination ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("booking.swap")}
+              disabled={booking.isSubmitting || Boolean(bookingState.requestId)}
+              onPress={swapEndpoints}
+              style={[styles.swapButton, uiDark && styles.swapButtonDark]}
+              hitSlop={6}
+            >
+              <Ionicons name="swap-vertical" size={15} color={tokens.colors.blue} />
+            </TouchableOpacity>
+          ) : null}
           {stops.length ? (
             <View style={styles.routeActions}>
               <TouchableOpacity
@@ -1864,6 +1883,25 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   routePointRow: {
     flexDirection: "row",
     alignItems: "center",
+  },
+  swapButton: {
+    position: "absolute",
+    right: -13,
+    top: tokens.sizes.touchTarget - 15,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: tokens.colors.surface,
+    borderWidth: 1,
+    borderColor: tokens.colors.blue,
+    zIndex: 2,
+    ...tokens.shadows.floating,
+  },
+  swapButtonDark: {
+    backgroundColor: tokens.colors.background,
+    borderColor: tokens.colors.blue,
   },
   routePointFlex: { flex: 1, minWidth: 0 },
   addStopIconButton: {
