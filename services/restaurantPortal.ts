@@ -351,3 +351,363 @@ export async function cancelRestaurantOrder(orderId: string): Promise<void> {
     throw new Error("Restaurant API did not confirm the order cancellation.");
   }
 }
+
+export type MerchantAnalytics = {
+  windowDays: number;
+  totalOrders: number;
+  completedOrders: number;
+  cancelledOrders: number;
+  cancellationRate: number;
+  grossRevenueAmd: number;
+  averageOrderValueAmd: number;
+  topItems: { name: string; quantity: number; revenueAmd: number }[];
+  peakHourUtc: number;
+};
+
+export type MerchantFinanceEntry = {
+  id: string;
+  grossAmd: number;
+  commissionAmd: number;
+  payoutAmd: number;
+  createdAt: string;
+  order: { id: string; status: string; createdAt: string } | null;
+};
+
+export type MerchantWeeklySettlement = {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  grossAmd: number;
+  commissionAmd: number;
+  payoutAmd: number;
+  status: string;
+};
+
+export type MerchantFinance = {
+  lifetime: { grossAmd: number; commissionAmd: number; payoutAmd: number };
+  recentEntries: MerchantFinanceEntry[];
+  weeklySettlements: MerchantWeeklySettlement[];
+  pendingOrders: number;
+};
+
+export type MerchantStaffMember = {
+  id: string;
+  name: string;
+  role: string;
+  isActive: boolean;
+  createdAt: string;
+};
+
+export type MerchantPromotion = {
+  id: string;
+  type: string;
+  valuePercent: number | null;
+  valueAmd: number | null;
+  code: string | null;
+  description: string | null;
+  startsAt: string;
+  endsAt: string | null;
+  budgetCapAmd: number | null;
+  spentAmd: number;
+  isActive: boolean;
+  createdAt: string;
+};
+
+export type MerchantReview = {
+  id: string;
+  rating: number;
+  comment: string | null;
+  merchantReply: string | null;
+  merchantRepliedAt: string | null;
+  createdAt: string;
+  orderId: string;
+  authorName: string;
+};
+
+export type MerchantStoreSettings = {
+  status?: "open" | "busy" | "paused" | "closed";
+  busyPrepMinutes?: number;
+  defaultPrepMinutes?: number;
+  minOrderAmd?: number;
+  operatingHours?: Record<string, { open: string; close: string }>;
+  holidayClosed?: boolean;
+};
+
+function finiteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function optionalNumber(value: unknown): number | null {
+  return finiteNumber(value) ? value : null;
+}
+
+export async function fetchMerchantAnalytics(): Promise<MerchantAnalytics> {
+  const data = record(await request("/v1/merchants/me/analytics"), "analytics");
+  const analytics = record(data.analytics, "analytics payload");
+  if (
+    !finiteNumber(analytics.grossRevenueAmd) ||
+    !finiteNumber(analytics.averageOrderValueAmd) ||
+    !Array.isArray(analytics.topItems)
+  ) {
+    throw new Error("Restaurant API returned invalid analytics.");
+  }
+  return {
+    windowDays: typeof analytics.windowDays === "number" ? analytics.windowDays : 30,
+    totalOrders: typeof analytics.totalOrders === "number" ? analytics.totalOrders : 0,
+    completedOrders:
+      typeof analytics.completedOrders === "number" ? analytics.completedOrders : 0,
+    cancelledOrders:
+      typeof analytics.cancelledOrders === "number" ? analytics.cancelledOrders : 0,
+    cancellationRate: finiteNumber(analytics.cancellationRate) ? analytics.cancellationRate : 0,
+    grossRevenueAmd: analytics.grossRevenueAmd,
+    averageOrderValueAmd: analytics.averageOrderValueAmd,
+    topItems: analytics.topItems.flatMap((item) => {
+      const row = record(item, "top item");
+      if (typeof row.name !== "string" || !finiteNumber(row.revenueAmd)) return [];
+      return [{
+        name: row.name,
+        quantity: typeof row.quantity === "number" ? row.quantity : 0,
+        revenueAmd: row.revenueAmd,
+      }];
+    }),
+    peakHourUtc: typeof analytics.peakHourUtc === "number" ? analytics.peakHourUtc : 0,
+  };
+}
+
+export async function fetchMerchantFinance(): Promise<MerchantFinance> {
+  const data = record(await request("/v1/merchants/me/finance"), "finance");
+  const finance = record(data.finance, "finance payload");
+  const lifetime = record(finance.lifetime, "lifetime totals");
+  if (!Array.isArray(finance.recentEntries) || !Array.isArray(finance.weeklySettlements)) {
+    throw new Error("Restaurant API returned invalid finance data.");
+  }
+  return {
+    lifetime: {
+      grossAmd: finiteNumber(lifetime.grossAmd) ? lifetime.grossAmd : 0,
+      commissionAmd: finiteNumber(lifetime.commissionAmd) ? lifetime.commissionAmd : 0,
+      payoutAmd: finiteNumber(lifetime.payoutAmd) ? lifetime.payoutAmd : 0,
+    },
+    recentEntries: finance.recentEntries.flatMap((entry) => {
+      const row = record(entry, "ledger entry");
+      if (typeof row.id !== "string" || typeof row.createdAt !== "string") return [];
+      const order =
+        row.order && typeof row.order === "object" && !Array.isArray(row.order)
+          ? (row.order as Record<string, unknown>)
+          : null;
+      return [{
+        id: row.id,
+        grossAmd: finiteNumber(row.grossAmd) ? row.grossAmd : 0,
+        commissionAmd: finiteNumber(row.commissionAmd) ? row.commissionAmd : 0,
+        payoutAmd: finiteNumber(row.payoutAmd) ? row.payoutAmd : 0,
+        createdAt: row.createdAt,
+        order: order && typeof order.id === "string"
+          ? {
+              id: order.id,
+              status: typeof order.status === "string" ? order.status : "UNKNOWN",
+              createdAt: typeof order.createdAt === "string" ? order.createdAt : row.createdAt,
+            }
+          : null,
+      }];
+    }),
+    weeklySettlements: finance.weeklySettlements.flatMap((settlement) => {
+      const row = record(settlement, "weekly settlement");
+      if (typeof row.id !== "string") return [];
+      return [{
+        id: row.id,
+        periodStart: typeof row.periodStart === "string" ? row.periodStart : "",
+        periodEnd: typeof row.periodEnd === "string" ? row.periodEnd : "",
+        grossAmd: finiteNumber(row.grossAmd) ? row.grossAmd : 0,
+        commissionAmd: finiteNumber(row.commissionAmd) ? row.commissionAmd : 0,
+        payoutAmd: finiteNumber(row.payoutAmd) ? row.payoutAmd : 0,
+        status: typeof row.status === "string" ? row.status : "UNKNOWN",
+      }];
+    }),
+    pendingOrders: typeof finance.pendingOrders === "number" ? finance.pendingOrders : 0,
+  };
+}
+
+export async function fetchMerchantStaff(): Promise<MerchantStaffMember[]> {
+  const data = record(await request("/v1/merchants/me/staff"), "staff");
+  if (!Array.isArray(data.staff)) {
+    throw new Error("Restaurant API returned an invalid staff list.");
+  }
+  return data.staff.flatMap((member) => {
+    const row = record(member, "staff member");
+    if (
+      typeof row.id !== "string" ||
+      typeof row.name !== "string" ||
+      typeof row.role !== "string" ||
+      typeof row.isActive !== "boolean" ||
+      typeof row.createdAt !== "string"
+    ) {
+      return [];
+    }
+    return [{
+      id: row.id,
+      name: row.name,
+      role: row.role,
+      isActive: row.isActive,
+      createdAt: row.createdAt,
+    }];
+  });
+}
+
+export async function addMerchantStaff(input: {
+  name: string;
+  role: "owner" | "manager" | "kitchen" | "picker";
+  pin?: string;
+}): Promise<MerchantStaffMember> {
+  const data = record(
+    await request("/v1/merchants/me/staff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+    "staff member",
+  );
+  const member = record(data.staff, "staff member");
+  return {
+    id: String(member.id ?? ""),
+    name: String(member.name ?? ""),
+    role: String(member.role ?? ""),
+    isActive: member.isActive !== false,
+    createdAt: String(member.createdAt ?? ""),
+  };
+}
+
+export async function removeMerchantStaff(staffId: string): Promise<void> {
+  await request(`/v1/merchants/me/staff/${encodeURIComponent(staffId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchMerchantPromotions(): Promise<MerchantPromotion[]> {
+  const data = record(await request("/v1/merchants/me/promotions"), "promotions");
+  if (!Array.isArray(data.promotions)) {
+    throw new Error("Restaurant API returned an invalid promotion list.");
+  }
+  return data.promotions.flatMap((promotion) => {
+    const row = record(promotion, "promotion");
+    if (typeof row.id !== "string" || typeof row.type !== "string") return [];
+    return [{
+      id: row.id,
+      type: row.type,
+      valuePercent: optionalNumber(row.valuePercent),
+      valueAmd: optionalNumber(row.valueAmd),
+      code: typeof row.code === "string" ? row.code : null,
+      description: typeof row.description === "string" ? row.description : null,
+      startsAt: typeof row.startsAt === "string" ? row.startsAt : "",
+      endsAt: typeof row.endsAt === "string" ? row.endsAt : null,
+      budgetCapAmd: optionalNumber(row.budgetCapAmd),
+      spentAmd: finiteNumber(row.spentAmd) ? row.spentAmd : 0,
+      isActive: row.isActive !== false,
+      createdAt: typeof row.createdAt === "string" ? row.createdAt : "",
+    }];
+  });
+}
+
+export async function createMerchantPromotion(input: {
+  type: "percent" | "fixed" | "free_delivery" | "promo_code" | "bogo";
+  valuePercent?: number;
+  valueAmd?: number;
+  code?: string;
+  description?: string;
+  startsAt: string;
+  endsAt?: string;
+  budgetCapAmd?: number;
+}): Promise<MerchantPromotion> {
+  const data = record(
+    await request("/v1/merchants/me/promotions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+    "promotion",
+  );
+  const row = record(data.promotion, "promotion");
+  return {
+    id: String(row.id ?? ""),
+    type: String(row.type ?? ""),
+    valuePercent: optionalNumber(row.valuePercent),
+    valueAmd: optionalNumber(row.valueAmd),
+    code: typeof row.code === "string" ? row.code : null,
+    description: typeof row.description === "string" ? row.description : null,
+    startsAt: typeof row.startsAt === "string" ? row.startsAt : "",
+    endsAt: typeof row.endsAt === "string" ? row.endsAt : null,
+    budgetCapAmd: optionalNumber(row.budgetCapAmd),
+    spentAmd: finiteNumber(row.spentAmd) ? row.spentAmd : 0,
+    isActive: row.isActive !== false,
+    createdAt: typeof row.createdAt === "string" ? row.createdAt : "",
+  };
+}
+
+export async function setMerchantPromotionActive(
+  promotionId: string,
+  isActive: boolean,
+): Promise<void> {
+  await request(
+    `/v1/merchants/me/promotions/${encodeURIComponent(promotionId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive }),
+    },
+  );
+}
+
+export async function fetchMerchantReviews(): Promise<MerchantReview[]> {
+  const data = record(await request("/v1/merchants/me/reviews"), "reviews");
+  if (!Array.isArray(data.reviews)) {
+    throw new Error("Restaurant API returned an invalid review list.");
+  }
+  return data.reviews.flatMap((review) => {
+    const row = record(review, "review");
+    if (typeof row.id !== "string" || typeof row.rating !== "number") return [];
+    const author =
+      row.author && typeof row.author === "object" && !Array.isArray(row.author)
+        ? (row.author as Record<string, unknown>)
+        : null;
+    const authorName = [author?.firstName, author?.lastName]
+      .filter((part): part is string => typeof part === "string" && part.length > 0)
+      .join(" ");
+    return [{
+      id: row.id,
+      rating: row.rating,
+      comment: typeof row.comment === "string" ? row.comment : null,
+      merchantReply: typeof row.merchantReply === "string" ? row.merchantReply : null,
+      merchantRepliedAt:
+        typeof row.merchantRepliedAt === "string" ? row.merchantRepliedAt : null,
+      createdAt: typeof row.createdAt === "string" ? row.createdAt : "",
+      orderId: typeof row.orderId === "string" ? row.orderId : "",
+      authorName: authorName || "Customer",
+    }];
+  });
+}
+
+export async function replyToMerchantReview(
+  reviewId: string,
+  reply: string,
+): Promise<void> {
+  await request(
+    `/v1/merchants/me/reviews/${encodeURIComponent(reviewId)}/reply`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reply }),
+    },
+  );
+}
+
+export async function updateMerchantStoreSettings(
+  settings: MerchantStoreSettings,
+): Promise<MerchantStoreSettings> {
+  const data = record(
+    await request("/v1/merchants/me/store", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    }),
+    "store settings",
+  );
+  return (data.storeSettings ?? {}) as MerchantStoreSettings;
+}

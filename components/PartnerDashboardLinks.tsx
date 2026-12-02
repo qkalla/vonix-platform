@@ -17,7 +17,9 @@ export type PartnerDashboardView =
   | "analytics"
   | "catalog"
   | "payouts"
-  | "staff";
+  | "staff"
+  | "promotions"
+  | "reviews";
 
 type LinkItem = {
   label: string;
@@ -28,6 +30,7 @@ type LinkItem = {
 const driverLinks: readonly LinkItem[] = [
   { label: "Delivery history", icon: "time-outline", view: "history" },
   { label: "Earnings", icon: "wallet-outline", view: "earnings" },
+  { label: "Payouts", icon: "card-outline", view: "payouts" },
   { label: "Rating", icon: "star-outline", view: "rating" },
   { label: "Performance", icon: "speedometer-outline", view: "performance" },
   { label: "Documents", icon: "document-text-outline", view: "documents" },
@@ -43,6 +46,8 @@ const courierLinks: readonly LinkItem[] = [
 const merchantLinks: readonly LinkItem[] = [
   { label: "Analytics", icon: "stats-chart-outline", view: "analytics" },
   { label: "Catalog", icon: "albums-outline", view: "catalog" },
+  { label: "Promotions", icon: "pricetag-outline", view: "promotions" },
+  { label: "Reviews", icon: "star-half-outline", view: "reviews" },
   { label: "Payouts", icon: "card-outline", view: "payouts" },
   { label: "Staff", icon: "people-outline", view: "staff" },
 ];

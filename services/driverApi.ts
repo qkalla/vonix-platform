@@ -1817,3 +1817,143 @@ export async function updateDriverServiceTier(
     }
   });
 }
+
+export type DriverPayout = {
+  id: string;
+  amountAmd: number;
+  method: string;
+  destination: string | null;
+  status: "PENDING" | "PROCESSING" | "PAID" | "REJECTED" | string;
+  note: string | null;
+  createdAt: string;
+  processedAt: string | null;
+};
+
+export type DriverDemandZone = {
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  baseMultiplier: number;
+  distanceMeters: number | null;
+  isDriverInside: boolean;
+};
+
+export type DriverDispatchPreferences = {
+  serviceTiers?: string[];
+  homeMode?: {
+    enabled: boolean;
+    latitude: number;
+    longitude: number;
+    radiusKm: number;
+  };
+  zoneLock?: string[];
+};
+
+function parsePayout(value: unknown): DriverPayout {
+  const data = record(value, "payout");
+  if (
+    typeof data.id !== "string" ||
+    typeof data.amountAmd !== "number" ||
+    !Number.isInteger(data.amountAmd) ||
+    typeof data.method !== "string" ||
+    typeof data.status !== "string" ||
+    typeof data.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(data.createdAt))
+  ) {
+    throw new Error("Driver API returned an invalid payout.");
+  }
+  return {
+    id: data.id,
+    amountAmd: data.amountAmd,
+    method: data.method,
+    destination: typeof data.destination === "string" ? data.destination : null,
+    status: data.status,
+    note: typeof data.note === "string" ? data.note : null,
+    createdAt: data.createdAt,
+    processedAt:
+      typeof data.processedAt === "string" ? data.processedAt : null,
+  };
+}
+
+export async function fetchDriverPayouts(): Promise<DriverPayout[]> {
+  const response = await authenticatedFetch("/v1/driver/payouts");
+  return parseResponse(response, (value) => {
+    const data = record(value, "payouts");
+    if (!Array.isArray(data.payouts)) {
+      throw new Error("Driver API returned an invalid payout list.");
+    }
+    return data.payouts.map(parsePayout);
+  });
+}
+
+export async function requestDriverPayout(input: {
+  amountAmd: number;
+  method: "arca" | "visa" | "idram" | "telcell" | "bank";
+  destination: string;
+}): Promise<DriverPayout> {
+  const response = await authenticatedFetch("/v1/driver/payouts", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-idempotency-key": `payout-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 10)}`,
+    },
+    body: JSON.stringify(input),
+  });
+  return parseResponse(response, (value) => {
+    const data = record(value, "payout response");
+    return parsePayout(data.payout);
+  });
+}
+
+export async function fetchDriverDemandZones(): Promise<{
+  zones: DriverDemandZone[];
+  driverOnline: boolean;
+}> {
+  const response = await authenticatedFetch("/v1/driver/demand-zones");
+  return parseResponse(response, (value) => {
+    const data = record(value, "demand zones");
+    if (!Array.isArray(data.zones)) {
+      throw new Error("Driver API returned an invalid demand-zone list.");
+    }
+    const zones = data.zones.map((zoneValue) => {
+      const zone = record(zoneValue, "demand zone");
+      if (
+        typeof zone.name !== "string" ||
+        typeof zone.latitude !== "number" ||
+        typeof zone.longitude !== "number" ||
+        typeof zone.radiusMeters !== "number" ||
+        typeof zone.baseMultiplier !== "number"
+      ) {
+        throw new Error("Driver API returned an invalid demand zone.");
+      }
+      return {
+        name: zone.name,
+        latitude: zone.latitude,
+        longitude: zone.longitude,
+        radiusMeters: zone.radiusMeters,
+        baseMultiplier: zone.baseMultiplier,
+        distanceMeters:
+          typeof zone.distanceMeters === "number" ? zone.distanceMeters : null,
+        isDriverInside: zone.isDriverInside === true,
+      };
+    });
+    return { zones, driverOnline: data.driverOnline === true };
+  });
+}
+
+export async function updateDriverDispatchPreferences(
+  preferences: DriverDispatchPreferences,
+): Promise<DriverDispatchPreferences> {
+  const response = await authenticatedFetch("/v1/driver/dispatch-preferences", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(preferences),
+  });
+  return parseResponse(response, (value) => {
+    const data = record(value, "dispatch preferences");
+    return data.dispatchPreferences as DriverDispatchPreferences;
+  });
+}

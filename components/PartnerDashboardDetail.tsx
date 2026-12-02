@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { CampaignBanner } from "@/components/CampaignBanner";
@@ -11,7 +11,9 @@ import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import {
   fetchDriverDashboard,
   fetchDriverHistory,
+  fetchDriverPayouts,
   type DriverDashboardData,
+  type DriverPayout,
   type RecentDriverTrip,
 } from "@/services/driverApi";
 import {
@@ -19,7 +21,22 @@ import {
   type MopedCourierDashboard,
 } from "@/services/courier";
 import {
+  addMerchantStaff,
+  createMerchantPromotion,
+  fetchMerchantAnalytics,
+  fetchMerchantFinance,
+  fetchMerchantPromotions,
+  fetchMerchantReviews,
+  fetchMerchantStaff,
   fetchRestaurantDashboard,
+  removeMerchantStaff,
+  replyToMerchantReview,
+  setMerchantPromotionActive,
+  type MerchantAnalytics,
+  type MerchantFinance,
+  type MerchantPromotion,
+  type MerchantReview,
+  type MerchantStaffMember,
   type RestaurantDashboard,
 } from "@/services/restaurantPortal";
 import {
@@ -45,16 +62,18 @@ const titles: Record<PartnerDashboardView, string> = {
   equipment: "Equipment",
   analytics: "Store analytics",
   catalog: "Catalog",
-  payouts: "Payout settings",
+  payouts: "Payouts & settlements",
   staff: "Staff management",
+  promotions: "Promotions",
+  reviews: "Customer reviews",
 };
 
 const viewsByRole: Record<WorkspaceRole, readonly PartnerDashboardView[]> = {
-  driver: ["earnings", "history", "rating", "performance", "documents"],
+  driver: ["earnings", "history", "payouts", "rating", "performance", "documents"],
   cargo: ["earnings", "history", "batches", "equipment"],
   moped: ["earnings", "history", "batches", "equipment"],
-  shop: ["analytics", "catalog", "payouts", "staff"],
-  restaurant: ["analytics", "catalog", "payouts", "staff"],
+  shop: ["analytics", "catalog", "promotions", "reviews", "payouts", "staff"],
+  restaurant: ["analytics", "catalog", "promotions", "reviews", "payouts", "staff"],
 };
 
 const roleForWorkspace: Record<WorkspaceRole, readonly PartnerRole[]> = {
@@ -119,7 +138,7 @@ function DriverHistoryList({ icon }: { icon: keyof typeof Ionicons.glyphMap }) {
   }, []);
 
   useEffect(() => {
-    void load(null, false);
+    void Promise.resolve().then(() => load(null, false));
   }, [load]);
 
   if (loading) {
@@ -448,6 +467,9 @@ function WorkspaceContent({
         </>
       );
     }
+    if (view === "payouts") {
+      return <DriverPayoutsSection />;
+    }
     if (view === "rating") {
       return (
         <>
@@ -618,39 +640,19 @@ function WorkspaceContent({
   if ("restaurantName" in dashboard) {
     const merchant = dashboard as RestaurantDashboard;
     if (view === "analytics") {
-      const orderCounts = merchant.orders.reduce(
-        (counts, order) => ({
-          ...counts,
-          [order.status]: (counts[order.status] ?? 0) + 1,
-        }),
-        {} as Partial<Record<RestaurantDashboard["orders"][number]["status"], number>>,
-      );
-      return (
-        <>
-          <MetricCard
-            label="Sales today"
-            value={formatAmd(merchant.earningsTodayAmd)}
-            icon="wallet-outline"
-          />
-          <MetricCard
-            label="Completed orders today"
-            value={String(merchant.ordersToday)}
-            icon="receipt-outline"
-          />
-          <SectionTitle title="Current order pipeline" />
-          {(["incoming", "preparing", "ready", "picked_up"] as const).map(
-            (status) => (
-              <DataRow
-                key={status}
-                title={status.replaceAll("_", " ")}
-                detail="Live orders"
-                value={String(orderCounts[status] ?? 0)}
-                icon="layers-outline"
-              />
-            ),
-          )}
-        </>
-      );
+      return <MerchantAnalyticsSection fallback={merchant} />;
+    }
+    if (view === "promotions") {
+      return <MerchantPromotionsSection />;
+    }
+    if (view === "reviews") {
+      return <MerchantReviewsSection />;
+    }
+    if (view === "payouts") {
+      return <MerchantFinanceSection />;
+    }
+    if (view === "staff") {
+      return <MerchantStaffSection />;
     }
     if (view === "catalog") {
       return (
@@ -667,19 +669,675 @@ function WorkspaceContent({
         </>
       );
     }
+    return null;
+  }
+  return null;
+}
+
+function DriverPayoutsSection() {
+  const { tokens, styles } = usePartnerStyles();
+  const [payouts, setPayouts] = useState<DriverPayout[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchDriverPayouts()
+      .then((rows) => {
+        if (active) setPayouts(rows);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (failed) {
     return (
       <InfoCard
-        title={view === "payouts" ? "Payout controls unavailable" : "Staff controls unavailable"}
-        detail={
-          view === "payouts"
-            ? "The merchant API currently provides sales totals but not payout schedules, cash-out history, or bank-account editing."
-            : "Staff invitations and permissions are not currently exposed by the merchant API."
-        }
-        icon={view === "payouts" ? "card-outline" : "people-outline"}
+        title="Payouts unavailable"
+        detail="Your payout history could not be loaded. Check your connection and try again."
+        icon="cloud-offline-outline"
+        danger
       />
     );
   }
-  return null;
+  if (payouts === null) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator color={tokens.colors.blue} />
+      </View>
+    );
+  }
+  return (
+    <>
+      {payouts.length ? (
+        payouts.map((payout) => (
+          <DataRow
+            key={payout.id}
+            title={`${formatAmd(payout.amountAmd)} · ${payout.method.toUpperCase()}`}
+            detail={`${payout.status.toLowerCase().replaceAll("_", " ")} · ${new Date(payout.createdAt).toLocaleDateString()}`}
+            value={payout.destination ?? "—"}
+            icon="card-outline"
+          />
+        ))
+      ) : (
+        <InfoCard
+          title="No payouts yet"
+          detail="Withdrawal requests to your Armenian bank card, Idram or Telcell Wallet will appear here."
+          icon="wallet-outline"
+        />
+      )}
+    </>
+  );
+}
+
+function MerchantAnalyticsSection({
+  fallback,
+}: {
+  fallback: RestaurantDashboard;
+}) {
+  const { tokens, styles } = usePartnerStyles();
+  const [analytics, setAnalytics] = useState<MerchantAnalytics | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchMerchantAnalytics()
+      .then((data) => {
+        if (active) setAnalytics(data);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <>
+      <MetricCard
+        label="Sales today"
+        value={formatAmd(fallback.earningsTodayAmd)}
+        icon="wallet-outline"
+      />
+      <MetricCard
+        label="Completed orders today"
+        value={String(fallback.ordersToday)}
+        icon="receipt-outline"
+      />
+      {analytics ? (
+        <>
+          <SectionTitle title={`Last ${analytics.windowDays} days`} />
+          <MetricCard
+            label="Gross revenue"
+            value={formatAmd(analytics.grossRevenueAmd)}
+            icon="trending-up-outline"
+          />
+          <MetricCard
+            label="Average order value"
+            value={formatAmd(analytics.averageOrderValueAmd)}
+            icon="receipt-outline"
+          />
+          <MetricCard
+            label="Cancellation rate"
+            value={`${analytics.cancellationRate}%`}
+            icon="alert-circle-outline"
+          />
+          <DataRow
+            title="Peak hour (UTC)"
+            detail="Busiest ordering hour"
+            value={`${String(analytics.peakHourUtc).padStart(2, "0")}:00`}
+            icon="time-outline"
+          />
+          {analytics.topItems.length ? (
+            <>
+              <SectionTitle title="Top selling items" />
+              {analytics.topItems.map((item, index) => (
+                <DataRow
+                  key={`${item.name}-${index}`}
+                  title={`${index + 1}. ${item.name}`}
+                  detail={`${item.quantity} sold`}
+                  value={formatAmd(item.revenueAmd)}
+                  icon="cube-outline"
+                />
+              ))}
+            </>
+          ) : null}
+        </>
+      ) : failed ? (
+        <InfoCard
+          title="Extended analytics unavailable"
+          detail="30-day revenue and top-item analytics could not be loaded."
+          icon="cloud-offline-outline"
+        />
+      ) : (
+        <View style={styles.centered}>
+          <ActivityIndicator color={tokens.colors.blue} />
+        </View>
+      )}
+    </>
+  );
+}
+
+function promotionSummary(promotion: MerchantPromotion): string {
+  switch (promotion.type) {
+    case "percent":
+      return promotion.valuePercent ? `${promotion.valuePercent}% off` : "Percent discount";
+    case "fixed":
+      return promotion.valueAmd ? `${formatAmd(promotion.valueAmd)} off` : "Fixed discount";
+    case "free_delivery":
+      return "Free delivery";
+    case "promo_code":
+      return promotion.code ? `Code ${promotion.code}` : "Promo code";
+    case "bogo":
+      return "2-for-1 deal";
+    default:
+      return promotion.type;
+  }
+}
+
+function MerchantPromotionsSection() {
+  const { tokens, styles } = usePartnerStyles();
+  const [promotions, setPromotions] = useState<MerchantPromotion[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [promoType, setPromoType] = useState<
+    "percent" | "fixed" | "free_delivery" | "promo_code"
+  >("percent");
+  const [valueText, setValueText] = useState("");
+  const [codeText, setCodeText] = useState("");
+
+  const load = useCallback(() => {
+    fetchMerchantPromotions()
+      .then(setPromotions)
+      .catch(() => setFailed(true));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const create = async () => {
+    const numeric = Number(valueText);
+    if (promoType === "percent" && (!Number.isInteger(numeric) || numeric < 1 || numeric > 90)) {
+      setFormError("Enter a percent discount between 1 and 90.");
+      return;
+    }
+    if (promoType === "fixed" && (!Number.isInteger(numeric) || numeric < 100)) {
+      setFormError("Enter a discount of at least 100 ֏.");
+      return;
+    }
+    if (promoType === "promo_code" && !/^[A-Z0-9_-]{3,20}$/.test(codeText.trim().toUpperCase())) {
+      setFormError("Promo code must be 3–20 letters, digits, _ or -.");
+      return;
+    }
+    setBusy(true);
+    setFormError("");
+    try {
+      await createMerchantPromotion({
+        type: promoType,
+        ...(promoType === "percent" ? { valuePercent: numeric } : {}),
+        ...(promoType === "fixed" ? { valueAmd: numeric } : {}),
+        ...(promoType === "promo_code" ? { code: codeText.trim().toUpperCase() } : {}),
+        startsAt: new Date().toISOString(),
+      });
+      setValueText("");
+      setCodeText("");
+      load();
+    } catch (cause) {
+      setFormError(cause instanceof Error ? cause.message : "Could not create the promotion.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = async (promotion: MerchantPromotion) => {
+    try {
+      await setMerchantPromotionActive(promotion.id, !promotion.isActive);
+      load();
+    } catch {
+      setFormError("Could not update the promotion.");
+    }
+  };
+
+  if (failed) {
+    return (
+      <InfoCard
+        title="Promotions unavailable"
+        detail="Your promotions could not be loaded. Check your connection and try again."
+        icon="cloud-offline-outline"
+        danger
+      />
+    );
+  }
+  return (
+    <>
+      <SectionTitle title="Create promotion" />
+      <View style={styles.chipRow}>
+        {(["percent", "fixed", "free_delivery", "promo_code"] as const).map((type) => (
+          <TouchableOpacity
+            key={type}
+            accessibilityRole="button"
+            onPress={() => setPromoType(type)}
+            style={[styles.chip, promoType === type && styles.chipActive]}
+          >
+            <Text style={[styles.chipText, promoType === type && styles.chipTextActive]}>
+              {type === "percent"
+                ? "% off"
+                : type === "fixed"
+                  ? "֏ off"
+                  : type === "free_delivery"
+                    ? "Free delivery"
+                    : "Code"}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {promoType !== "free_delivery" ? (
+        <TextInput
+          style={styles.input}
+          keyboardType="number-pad"
+          placeholder={promoType === "percent" ? "Discount percent" : "Discount in ֏"}
+          placeholderTextColor={tokens.colors.muted}
+          value={valueText}
+          onChangeText={setValueText}
+        />
+      ) : null}
+      {promoType === "promo_code" ? (
+        <TextInput
+          style={styles.input}
+          autoCapitalize="characters"
+          placeholder="Promo code (e.g. WELCOME10)"
+          placeholderTextColor={tokens.colors.muted}
+          value={codeText}
+          onChangeText={setCodeText}
+        />
+      ) : null}
+      {formError ? <Text style={styles.formError}>{formError}</Text> : null}
+      <PrimaryAction
+        label={busy ? "Creating…" : "Create promotion"}
+        onPress={() => void create()}
+      />
+      <SectionTitle title="Active and past promotions" />
+      {promotions === null ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color={tokens.colors.blue} />
+        </View>
+      ) : promotions.length ? (
+        promotions.map((promotion) => (
+          <TouchableOpacity
+            key={promotion.id}
+            accessibilityRole="button"
+            onPress={() => void toggle(promotion)}
+          >
+            <DataRow
+              title={promotionSummary(promotion)}
+              detail={`${promotion.isActive ? "Active — tap to pause" : "Paused — tap to activate"} · spent ${formatAmd(promotion.spentAmd)}${promotion.budgetCapAmd ? ` / ${formatAmd(promotion.budgetCapAmd)}` : ""}`}
+              value=""
+              icon="pricetag-outline"
+            />
+          </TouchableOpacity>
+        ))
+      ) : (
+        <InfoCard
+          title="No promotions yet"
+          detail="Store-funded discounts appear here once created."
+          icon="pricetag-outline"
+        />
+      )}
+    </>
+  );
+}
+
+function MerchantReviewsSection() {
+  const { tokens, styles } = usePartnerStyles();
+  const [reviews, setReviews] = useState<MerchantReview[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replyBusy, setReplyBusy] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetchMerchantReviews()
+      .then((rows) => {
+        if (active) setReviews(rows);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const submitReply = async (review: MerchantReview) => {
+    const reply = (replyDrafts[review.id] ?? "").trim();
+    if (!reply) return;
+    setReplyBusy(review.id);
+    try {
+      await replyToMerchantReview(review.id, reply);
+      setReviews((current) =>
+        current?.map((item) =>
+          item.id === review.id
+            ? { ...item, merchantReply: reply, merchantRepliedAt: new Date().toISOString() }
+            : item,
+        ) ?? current,
+      );
+      setReplyDrafts((current) => ({ ...current, [review.id]: "" }));
+    } catch {
+      // keep draft; user can retry
+    } finally {
+      setReplyBusy("");
+    }
+  };
+
+  if (failed) {
+    return (
+      <InfoCard
+        title="Reviews unavailable"
+        detail="Customer reviews could not be loaded. Check your connection and try again."
+        icon="cloud-offline-outline"
+        danger
+      />
+    );
+  }
+  return (
+    <>
+      {reviews === null ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color={tokens.colors.blue} />
+        </View>
+      ) : reviews.length ? (
+        reviews.map((review) => (
+          <View key={review.id} style={styles.reviewCard}>
+            <View style={styles.reviewHeader}>
+              <Text style={styles.rowTitle}>{review.authorName}</Text>
+              <Text style={styles.reviewRating}>{"★".repeat(Math.max(0, Math.min(5, Math.round(review.rating))))}{"☆".repeat(Math.max(0, 5 - Math.round(review.rating)))}</Text>
+            </View>
+            {review.comment ? <Text style={styles.muted}>{review.comment}</Text> : null}
+            {review.merchantReply ? (
+              <Text style={styles.muted}>You replied: {review.merchantReply}</Text>
+            ) : (
+              <>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Write a public reply…"
+                  placeholderTextColor={tokens.colors.muted}
+                  value={replyDrafts[review.id] ?? ""}
+                  onChangeText={(text) =>
+                    setReplyDrafts((current) => ({ ...current, [review.id]: text }))
+                  }
+                  maxLength={1000}
+                />
+                <PrimaryAction
+                  label={replyBusy === review.id ? "Sending…" : "Send reply"}
+                  onPress={() => void submitReply(review)}
+                />
+              </>
+            )}
+          </View>
+        ))
+      ) : (
+        <InfoCard
+          title="No reviews yet"
+          detail="Customer ratings and comments will appear here."
+          icon="star-outline"
+        />
+      )}
+    </>
+  );
+}
+
+function MerchantFinanceSection() {
+  const { tokens, styles } = usePartnerStyles();
+  const [finance, setFinance] = useState<MerchantFinance | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchMerchantFinance()
+      .then((data) => {
+        if (active) setFinance(data);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (failed) {
+    return (
+      <InfoCard
+        title="Finance unavailable"
+        detail="Your settlement ledger could not be loaded. Check your connection and try again."
+        icon="cloud-offline-outline"
+        danger
+      />
+    );
+  }
+  if (finance === null) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator color={tokens.colors.blue} />
+      </View>
+    );
+  }
+  return (
+    <>
+      <SectionTitle title="Lifetime settlement" />
+      <MetricCard
+        label="Gross sales"
+        value={formatAmd(finance.lifetime.grossAmd)}
+        icon="trending-up-outline"
+      />
+      <MetricCard
+        label="Vonix commission"
+        value={formatAmd(finance.lifetime.commissionAmd)}
+        icon="pricetag-outline"
+      />
+      <MetricCard
+        label="Net payout"
+        value={formatAmd(finance.lifetime.payoutAmd)}
+        icon="wallet-outline"
+      />
+      <DataRow
+        title="Orders awaiting settlement"
+        detail="Active orders not yet in the ledger"
+        value={String(finance.pendingOrders)}
+        icon="time-outline"
+      />
+      <SectionTitle title="Recent ledger entries" />
+      {finance.recentEntries.length ? (
+        finance.recentEntries.slice(0, 20).map((entry) => (
+          <DataRow
+            key={entry.id}
+            title={entry.order ? `Order ${entry.order.id.slice(-6)}` : "Ledger entry"}
+            detail={`${new Date(entry.createdAt).toLocaleDateString()} · gross ${formatAmd(entry.grossAmd)} · commission ${formatAmd(entry.commissionAmd)}`}
+            value={formatAmd(entry.payoutAmd)}
+            icon="receipt-outline"
+          />
+        ))
+      ) : (
+        <InfoCard
+          title="No settlements yet"
+          detail="Completed-order payouts will appear here after dispatch."
+          icon="file-tray-outline"
+        />
+      )}
+      {finance.weeklySettlements.length ? (
+        <>
+          <SectionTitle title="Weekly settlements" />
+          {finance.weeklySettlements.map((settlement) => (
+            <DataRow
+              key={settlement.id}
+              title={`${new Date(settlement.periodStart).toLocaleDateString()} – ${new Date(settlement.periodEnd).toLocaleDateString()}`}
+              detail={`${settlement.status.toLowerCase()} · commission ${formatAmd(settlement.commissionAmd)}`}
+              value={formatAmd(settlement.payoutAmd)}
+              icon="calendar-outline"
+            />
+          ))}
+        </>
+      ) : null}
+    </>
+  );
+}
+
+const STAFF_ROLE_OPTIONS = ["manager", "kitchen", "picker"] as const;
+
+function MerchantStaffSection() {
+  const { tokens, styles } = usePartnerStyles();
+  const [staff, setStaff] = useState<MerchantStaffMember[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [name, setName] = useState("");
+  const [role, setRole] = useState<(typeof STAFF_ROLE_OPTIONS)[number]>("manager");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  const load = useCallback(() => {
+    fetchMerchantStaff()
+      .then(setStaff)
+      .catch(() => setFailed(true));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const add = async () => {
+    if (name.trim().length < 2) {
+      setFormError("Enter the staff member's name.");
+      return;
+    }
+    if (pin && !/^\d{4}$/.test(pin)) {
+      setFormError("PIN must be exactly 4 digits.");
+      return;
+    }
+    setBusy(true);
+    setFormError("");
+    try {
+      await addMerchantStaff({
+        name: name.trim(),
+        role,
+        ...(pin ? { pin } : {}),
+      });
+      setName("");
+      setPin("");
+      load();
+    } catch (cause) {
+      setFormError(cause instanceof Error ? cause.message : "Could not add staff.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (member: MerchantStaffMember) => {
+    try {
+      await removeMerchantStaff(member.id);
+      setStaff((current) =>
+        current?.map((item) =>
+          item.id === member.id ? { ...item, isActive: false } : item,
+        ) ?? current,
+      );
+    } catch {
+      setFormError("Could not remove this staff member.");
+    }
+  };
+
+  if (failed) {
+    return (
+      <InfoCard
+        title="Staff unavailable"
+        detail="Your staff list could not be loaded. Check your connection and try again."
+        icon="cloud-offline-outline"
+        danger
+      />
+    );
+  }
+  return (
+    <>
+      <SectionTitle title="Add staff member" />
+      <TextInput
+        style={styles.input}
+        placeholder="Full name"
+        placeholderTextColor={tokens.colors.muted}
+        value={name}
+        onChangeText={setName}
+        maxLength={80}
+      />
+      <View style={styles.chipRow}>
+        {STAFF_ROLE_OPTIONS.map((option) => (
+          <TouchableOpacity
+            key={option}
+            accessibilityRole="button"
+            onPress={() => setRole(option)}
+            style={[styles.chip, role === option && styles.chipActive]}
+          >
+            <Text style={[styles.chipText, role === option && styles.chipTextActive]}>
+              {option === "kitchen" ? "Kitchen" : option === "picker" ? "Picker" : "Manager"}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <TextInput
+        style={styles.input}
+        keyboardType="number-pad"
+        maxLength={4}
+        placeholder="4-digit PIN (optional)"
+        placeholderTextColor={tokens.colors.muted}
+        value={pin}
+        onChangeText={setPin}
+      />
+      {formError ? <Text style={styles.formError}>{formError}</Text> : null}
+      <PrimaryAction
+        label={busy ? "Adding…" : "Add staff member"}
+        onPress={() => void add()}
+      />
+      <SectionTitle title="Team" />
+      {staff === null ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color={tokens.colors.blue} />
+        </View>
+      ) : staff.length ? (
+        staff.map((member) => (
+          <DataRow
+            key={member.id}
+            title={member.name}
+            detail={`${member.role} · ${member.isActive ? "active" : "removed"}`}
+            value={member.isActive ? "" : "Inactive"}
+            icon="person-outline"
+          />
+        ))
+      ) : (
+        <InfoCard
+          title="No staff yet"
+          detail="Invite managers, kitchen or picker staff to share this workspace."
+          icon="people-outline"
+        />
+      )}
+      {staff?.some((member) => member.isActive) ? (
+        <SectionTitle title="Manage" />
+      ) : null}
+      {staff
+        ?.filter((member) => member.isActive)
+        .map((member) => (
+          <TouchableOpacity
+            key={`remove-${member.id}`}
+            accessibilityRole="button"
+            onPress={() => void remove(member)}
+            style={styles.removeButton}
+          >
+            <Text style={styles.removeButtonText}>Remove {member.name}</Text>
+          </TouchableOpacity>
+        ))}
+    </>
+  );
 }
 
 function SectionTitle({ title }: { title: string }) {
@@ -900,4 +1558,47 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   capacityHeader: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   capacityHeaderTitle: { flex: 1 },
   capacityValue: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.xs },
+  chip: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+  },
+  chipActive: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
+  chipText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  chipTextActive: { color: tokens.colors.onPrimary },
+  input: {
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.inner,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+  },
+  formError: { color: tokens.colors.danger, fontSize: tokens.typography.caption.fontSize },
+  reviewCard: {
+    gap: tokens.spacing.sm,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radii.card,
+    backgroundColor: tokens.colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
+  },
+  reviewHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  reviewRating: { color: tokens.colors.blue, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  removeButton: {
+    minHeight: tokens.sizes.touchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: tokens.radii.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.danger,
+  },
+  removeButtonText: { color: tokens.colors.danger, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
 });
