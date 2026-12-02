@@ -151,6 +151,7 @@ export function ServiceBookingScreen({
   const styles = createStyles(tokens);
   const insets = useSafeAreaInsets();
   const [windowHeight] = useState(() => Dimensions.get("window").height);
+  const [windowWidth] = useState(() => Dimensions.get("window").width);
   const [rideContentHeight, setRideContentHeight] = useState(0);
   const [confirmFooterHeight, setConfirmFooterHeight] = useState(0);
   const [deliverySheetExpanded, setDeliverySheetExpanded] = useState(true);
@@ -161,6 +162,9 @@ export function ServiceBookingScreen({
     !isRide && (requestedService === "moped" || requestedService === "cargo");
   const collapsedDeliverySheetHeight = Math.round(windowHeight * 0.5);
   const expandedDeliverySheetHeight = Math.round(windowHeight * 0.82);
+  // True half-circle arch: radius equals half the floating sheet width so the
+  // dome reads as a semicircle and the map shows cleanly at both bottom edges.
+  const rideDomeRadius = Math.round((windowWidth - 20) / 2);
   const sheetHeight = isRide
     ? Math.min(
         maxRideSheetHeight,
@@ -931,7 +935,15 @@ export function ServiceBookingScreen({
               backgroundColor: tokens.colors.surface,
             },
             uiDark && styles.darkSheet,
-            isRide && !searchFocused && !pinpoint.active && styles.rideDomeSheet,
+            isRide &&
+              !searchFocused &&
+              !pinpoint.active && [
+                styles.rideDomeSheet,
+                {
+                  borderTopLeftRadius: rideDomeRadius,
+                  borderTopRightRadius: rideDomeRadius,
+                },
+              ],
           ]}
         >
           {isDeliveryBooking && !searchFocused && !pinpoint.active ? (
@@ -1034,7 +1046,13 @@ export function ServiceBookingScreen({
           <ScrollView
             style={[
               styles.bookingScroll,
-              isRide && styles.rideDomeScroll,
+              isRide && [
+                styles.rideDomeScroll,
+                {
+                  borderTopLeftRadius: rideDomeRadius,
+                  borderTopRightRadius: rideDomeRadius,
+                },
+              ],
               uiDark && styles.darkBookingScroll,
             ]}
             contentContainerStyle={[
@@ -1058,7 +1076,7 @@ export function ServiceBookingScreen({
             accessibilityLabel={t("booking.pickup")}
             disabled={booking.isSubmitting}
             onPress={() => focusRouteTarget("origin")}
-            style={styles.routePoint}
+            style={[styles.routePoint, isRide && styles.routePointSlim]}
           >
             <View style={styles.routeRail}>
               <View style={styles.pickupDot} />
@@ -1078,7 +1096,7 @@ export function ServiceBookingScreen({
               accessibilityLabel={t("booking.dropoff")}
               disabled={booking.isSubmitting}
               onPress={() => focusRouteTarget("destination")}
-              style={[styles.routePoint, styles.routePointFlex]}
+              style={[styles.routePoint, styles.routePointFlex, isRide && styles.routePointSlim]}
             >
               <View style={styles.routeRail}>
                 <View style={styles.destinationDot} />
@@ -2199,6 +2217,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: tokens.radii.button,
     backgroundColor: "rgba(37, 99, 235, 0.08)",
   },
+  routePointSlim: {
+    minHeight: 38,
+    paddingVertical: 2,
+  },
   routePoint: {
     minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
@@ -2455,13 +2477,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   rideDomeSheet: {
     left: 10,
     right: 10,
-    borderTopLeftRadius: 44,
-    borderTopRightRadius: 44,
   },
-  rideDomeScroll: {
-    borderTopLeftRadius: 44,
-    borderTopRightRadius: 44,
-  },
+  rideDomeScroll: {},
   rideMetricsPill: {
     position: "absolute",
     alignSelf: "center",
