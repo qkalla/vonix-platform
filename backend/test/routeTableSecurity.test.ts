@@ -177,10 +177,10 @@ test("route table: guests are blocked from order/address mutations", async () =>
       });
       assert.equal(
         response.statusCode,
-        403,
+        401,
         `${method} ${url} should reject guests, got ${response.statusCode}`,
       );
-      assert.equal(response.json().error?.code, "GUEST_NOT_ALLOWED");
+      assert.equal(response.json().error?.code, "AUTH_REQUIRED");
     }
   } finally {
     restore();

@@ -303,8 +303,8 @@ export function buildServer() {
     await app.authenticate(request);
     if (request.user.isGuest) {
       throw new ApiError(
-        403,
-        "GUEST_NOT_ALLOWED",
+        401,
+        "AUTH_REQUIRED",
         "Create an account or sign in to place orders.",
       );
     }

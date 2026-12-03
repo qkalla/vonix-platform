@@ -77,8 +77,8 @@ export async function savedAddressesRoutes(app: FastifyInstance): Promise<void> 
     }
     if (request.user.isGuest) {
       throw new ApiError(
-        403,
-        "GUEST_NOT_ALLOWED",
+        401,
+        "AUTH_REQUIRED",
         "Create an account or sign in to manage saved addresses.",
       );
     }
