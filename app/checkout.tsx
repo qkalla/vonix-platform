@@ -31,7 +31,11 @@ import { recordHabitOrder } from "@/services/habits";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { formatAmd } from "@/services/orderTotals";
-import { applyPromo, type AppliedPromo } from "@/services/promotions";
+import {
+  applyPromo,
+  maintenanceServiceForStoreCategory,
+  type AppliedPromo,
+} from "@/services/promotions";
 import { useAppTheme } from "@/services/theme";
 import { selectDestination } from "@/store/vonixSlices";
 import { Ionicons } from "@expo/vector-icons";
@@ -209,6 +213,9 @@ export default function CheckoutScreen() {
         language,
         specialInstructions: detailParts.join(" · "),
         merchantName: basket.merchantName,
+        commerceService: maintenanceServiceForStoreCategory(
+          basket.storeCategory,
+        ),
       });
       await recordHabitOrder({
         vertical: isGroceryOrRetail ? "magasins" : "restaurants",
@@ -244,7 +251,7 @@ export default function CheckoutScreen() {
     unavailableAction,
     appliedPromo,
     notes,
-    quote?.quoteId,
+    quote,
     deliveryCoords,
     deliveryAddress,
     language,

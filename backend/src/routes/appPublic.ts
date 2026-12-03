@@ -57,6 +57,8 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
       testerAllowlist: string[];
       minAppVersion: string | null;
       latestAppVersion: string | null;
+      iosStoreUrl: string | null;
+      androidStoreUrl: string | null;
       forceUpdate: boolean;
       seasonalTheme: string;
       seasonalThemeStartsAt: Date | null;
@@ -75,6 +77,8 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
         banners,
         minAppVersion: remote?.minAppVersion ?? null,
         latestAppVersion: remote?.latestAppVersion ?? null,
+        iosStoreUrl: remote?.iosStoreUrl ?? null,
+        androidStoreUrl: remote?.androidStoreUrl ?? null,
         maintenanceMode: remote?.maintenanceMode ?? false,
         maintenanceServices: remote?.maintenanceServices ?? [],
         maintenanceMessage: remote?.maintenanceMessage ?? null,

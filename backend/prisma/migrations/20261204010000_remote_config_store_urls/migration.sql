@@ -1,0 +1,2 @@
+ALTER TABLE "AppRemoteConfig" ADD COLUMN IF NOT EXISTS "iosStoreUrl" TEXT;
+ALTER TABLE "AppRemoteConfig" ADD COLUMN IF NOT EXISTS "androidStoreUrl" TEXT;

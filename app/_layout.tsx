@@ -25,6 +25,7 @@ import { installGlobalErrorHandler } from "@/services/errorHandler";
 import { initializeFirebaseSafely } from "@/services/firebase";
 import { whenAppReady } from "@/services/startup";
 import { AuthGateSheet } from "@/components/AuthGateSheet";
+import { AppLifecycleGate } from "@/components/AppLifecycleGate";
 import { Toast } from "@/components/ui";
 import {
   initAuthState,
@@ -334,6 +335,7 @@ function ThemedNavigation() {
         </VonixErrorBoundary>
         <CompletedRideRatingHost />
         <AuthGateSheet />
+        <AppLifecycleGate />
         <Toast
           visible={welcomeBack && auth.status === "signedIn"}
           tone="success"

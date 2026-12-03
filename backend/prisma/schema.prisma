@@ -1209,6 +1209,8 @@ model AppRemoteConfig {
   testerAllowlist       String[]  @default([])
   minAppVersion         String?
   latestAppVersion      String?
+  iosStoreUrl           String?
+  androidStoreUrl       String?
   forceUpdate           Boolean   @default(false)
   seasonalTheme         String    @default("DEFAULT")
   seasonalThemeStartsAt DateTime?

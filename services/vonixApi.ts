@@ -8,7 +8,12 @@ import {
   getApiAccessToken,
   setApiAccessToken,
 } from "@/services/api";
+import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
 import { requireE164Phone } from "@/services/phoneNumber";
+import {
+  assertServiceAvailable,
+  maintenanceServiceForBooking,
+} from "@/services/promotions";
 import type {
   Coordinate,
   Driver,
@@ -26,8 +31,6 @@ type BookingResponse = {
   fareAmd?: number;
   welcomeDiscountAmd?: number;
 };
-
-import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
 
 export type BookingRequest = {
   service: ServiceType;
@@ -411,6 +414,7 @@ export async function requestRouteQuote(
 export async function createBooking(
   booking: BookingRequest
 ): Promise<BookingResponse> {
+  assertServiceAvailable(maintenanceServiceForBooking(booking.service));
   const returnTo =
     booking.service === "taxi"
       ? "/ride-selection"

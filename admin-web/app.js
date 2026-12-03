@@ -2440,6 +2440,8 @@ async function renderRemoteConfig(root) {
           <label class="check"><input type="checkbox" id="rc-force" ${rc.forceUpdate ? "checked" : ""} ${canWrite ? "" : "disabled"}/> Force update (block older versions)</label>
           <label>Min app version <input id="rc-minver" value="${esc(rc.minAppVersion ?? "")}" placeholder="e.g. 1.4.0" ${canWrite ? "" : "disabled"}/></label>
           <label>Latest app version <input id="rc-latestver" value="${esc(rc.latestAppVersion ?? "")}" placeholder="e.g. 1.5.0" ${canWrite ? "" : "disabled"}/></label>
+          <label>iOS store URL <input id="rc-iosurl" value="${esc(rc.iosStoreUrl ?? "")}" placeholder="https://apps.apple.com/…" ${canWrite ? "" : "disabled"}/></label>
+          <label>Android store URL <input id="rc-andurl" value="${esc(rc.androidStoreUrl ?? "")}" placeholder="https://play.google.com/…" ${canWrite ? "" : "disabled"}/></label>
           <label>Maintenance message <input id="rc-msg" value="${esc(rc.maintenanceMessage ?? "")}" placeholder="Shown to users during maintenance" ${canWrite ? "" : "disabled"}/></label>
         </div>
         <div style="margin-top:10px"><strong class="muted">Per-service maintenance</strong>
@@ -2472,6 +2474,8 @@ async function renderRemoteConfig(root) {
           forceUpdate: document.getElementById("rc-force").checked,
           minAppVersion: document.getElementById("rc-minver").value.trim() || null,
           latestAppVersion: document.getElementById("rc-latestver").value.trim() || null,
+          iosStoreUrl: document.getElementById("rc-iosurl").value.trim() || null,
+          androidStoreUrl: document.getElementById("rc-andurl").value.trim() || null,
           maintenanceMessage: document.getElementById("rc-msg").value.trim() || null,
           maintenanceServices: [...root.querySelectorAll(".rc-svc:checked")].map((c) => c.value),
           testerAllowlist: document.getElementById("rc-allowlist").value.split("\n").map((s) => s.trim()).filter(Boolean),

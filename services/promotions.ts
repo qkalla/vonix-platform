@@ -4,6 +4,7 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
 import { API_BASE_URL } from "@/config";
 
 export type PromoCode = {
@@ -192,6 +193,41 @@ export type MerchantOverride = {
   sponsoredPriority?: number;
 };
 
+/** App lifecycle controls pushed by the company dashboard via /app/config. */
+export type AppLifecycleConfig = {
+  maintenanceMode: boolean;
+  maintenanceServices: string[];
+  maintenanceMessage: string | null;
+  testerAllowlist: string[];
+  minAppVersion: string | null;
+  latestAppVersion: string | null;
+  iosStoreUrl: string | null;
+  androidStoreUrl: string | null;
+  forceUpdate: boolean;
+  seasonalTheme: string;
+};
+
+const DEFAULT_LIFECYCLE: AppLifecycleConfig = {
+  maintenanceMode: false,
+  maintenanceServices: [],
+  maintenanceMessage: null,
+  testerAllowlist: [],
+  minAppVersion: null,
+  latestAppVersion: null,
+  iosStoreUrl: null,
+  androidStoreUrl: null,
+  forceUpdate: false,
+  seasonalTheme: "DEFAULT",
+};
+
+export class MaintenanceModeError extends Error {
+  readonly code = "MAINTENANCE_MODE";
+  constructor(message?: string | null) {
+    super(message?.trim() || "This service is temporarily unavailable.");
+    this.name = "MaintenanceModeError";
+  }
+}
+
 export type FeaturedBanner = {
   id: string;
   title: string;
@@ -206,14 +242,35 @@ type RemoteConfig = {
   promos: PromoCode[] | null;
   merchantOverrides: MerchantOverride[];
   banners: FeaturedBanner[];
+  appLifecycle: AppLifecycleConfig;
 };
 
 let remoteConfig: RemoteConfig = {
   promos: null,
   merchantOverrides: [],
   banners: [],
+  appLifecycle: DEFAULT_LIFECYCLE,
 };
 let remoteConfigHydrated = false;
+
+type AppConfigListener = () => void;
+const appConfigListeners = new Set<AppConfigListener>();
+
+/** Subscribe to remote-config updates (promos, lifecycle, banners). */
+export function onAppConfigChange(listener: AppConfigListener): () => void {
+  appConfigListeners.add(listener);
+  return () => appConfigListeners.delete(listener);
+}
+
+function emitAppConfigChange(): void {
+  appConfigListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // Listener errors must never break config sync.
+    }
+  });
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -266,6 +323,66 @@ function isFeaturedBanner(value: unknown): value is FeaturedBanner {
   );
 }
 
+function isAppLifecycle(value: unknown): value is AppLifecycleConfig {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.maintenanceMode === "boolean" &&
+    Array.isArray(value.maintenanceServices) &&
+    value.maintenanceServices.every((s) => typeof s === "string") &&
+    (value.maintenanceMessage === null ||
+      value.maintenanceMessage === undefined ||
+      typeof value.maintenanceMessage === "string") &&
+    Array.isArray(value.testerAllowlist) &&
+    value.testerAllowlist.every((s) => typeof s === "string") &&
+    (value.minAppVersion === null ||
+      value.minAppVersion === undefined ||
+      typeof value.minAppVersion === "string") &&
+    (value.latestAppVersion === null ||
+      value.latestAppVersion === undefined ||
+      typeof value.latestAppVersion === "string") &&
+    (value.iosStoreUrl === null ||
+      value.iosStoreUrl === undefined ||
+      typeof value.iosStoreUrl === "string") &&
+    (value.androidStoreUrl === null ||
+      value.androidStoreUrl === undefined ||
+      typeof value.androidStoreUrl === "string") &&
+    (value.forceUpdate === undefined ||
+      typeof value.forceUpdate === "boolean") &&
+    (value.seasonalTheme === undefined ||
+      typeof value.seasonalTheme === "string")
+  );
+}
+
+function parseAppLifecycle(root: Record<string, unknown>): AppLifecycleConfig {
+  if (!isAppLifecycle(root)) return DEFAULT_LIFECYCLE;
+  return {
+    maintenanceMode: root.maintenanceMode,
+    maintenanceServices: root.maintenanceServices.filter((s): s is string =>
+      typeof s === "string",
+    ),
+    maintenanceMessage:
+      typeof root.maintenanceMessage === "string"
+        ? root.maintenanceMessage
+        : null,
+    testerAllowlist: root.testerAllowlist.filter(
+      (s): s is string => typeof s === "string",
+    ),
+    minAppVersion:
+      typeof root.minAppVersion === "string" ? root.minAppVersion : null,
+    latestAppVersion:
+      typeof root.latestAppVersion === "string" ? root.latestAppVersion : null,
+    iosStoreUrl:
+      typeof root.iosStoreUrl === "string" ? root.iosStoreUrl : null,
+    androidStoreUrl:
+      typeof root.androidStoreUrl === "string" ? root.androidStoreUrl : null,
+    forceUpdate: root.forceUpdate === true,
+    seasonalTheme:
+      typeof root.seasonalTheme === "string" && root.seasonalTheme.trim()
+        ? root.seasonalTheme
+        : "DEFAULT",
+  };
+}
+
 function extractList(payload: unknown, key: string): unknown[] {
   if (Array.isArray(payload)) return payload;
   if (isRecord(payload) && Array.isArray(payload[key])) {
@@ -279,6 +396,7 @@ function applyRemoteConfig(config: RemoteConfig): void {
   if (config.promos && config.promos.length > 0) {
     activePromos = config.promos;
   }
+  emitAppConfigChange();
 }
 
 async function persistRemoteConfig(): Promise<void> {
@@ -310,6 +428,9 @@ async function hydrateRemoteConfig(): Promise<void> {
       banners: Array.isArray(parsed.banners)
         ? parsed.banners.filter(isFeaturedBanner)
         : [],
+      appLifecycle: isAppLifecycle(parsed.appLifecycle)
+        ? parsed.appLifecycle
+        : DEFAULT_LIFECYCLE,
     });
   } catch {
     // Corrupt cache → keep fallbacks.
@@ -353,6 +474,7 @@ export async function syncPromotionsFromBackend(): Promise<void> {
   remoteConfig = { ...remoteConfig, promos };
   activePromos = promos;
   await persistRemoteConfig();
+  emitAppConfigChange();
 }
 
 /**
@@ -362,8 +484,8 @@ export async function syncPromotionsFromBackend(): Promise<void> {
 export async function syncAppConfigFromBackend(): Promise<void> {
   await hydrateRemoteConfig();
   const payload = await fetchJson(APP_CONFIG_ENDPOINT);
-  if (payload === null) return;
-  const root = isRecord(payload) && isRecord(payload.config) ? payload.config : payload;
+  if (payload === null || !isRecord(payload)) return;
+  const root = isRecord(payload.config) ? payload.config : payload;
   const promos = extractList(root, "promotions")
     .concat(extractList(root, "promos"))
     .filter(isPromoCode);
@@ -377,9 +499,11 @@ export async function syncAppConfigFromBackend(): Promise<void> {
     promos: promos.length ? promos : remoteConfig.promos,
     merchantOverrides,
     banners,
+    appLifecycle: parseAppLifecycle(root),
   };
   if (promos.length) activePromos = promos;
   await persistRemoteConfig();
+  emitAppConfigChange();
 }
 
 /** Refreshes promos + app config in one call. Never throws. */
@@ -396,6 +520,95 @@ export function getMerchantOverrides(): MerchantOverride[] {
 
 export function getFeaturedBanners(): FeaturedBanner[] {
   return remoteConfig.banners;
+}
+
+export function getAppLifecycle(): AppLifecycleConfig {
+  return remoteConfig.appLifecycle;
+}
+
+export function getSeasonalTheme(): string {
+  return remoteConfig.appLifecycle.seasonalTheme || "DEFAULT";
+}
+
+/**
+ * True when the dashboard has this service (or everything, via the global
+ * maintenance flag) under maintenance. Backend enforcement is authoritative;
+ * this is the client-side gate so booking UI never fires a doomed request.
+ */
+export function isServiceUnderMaintenance(service: string): boolean {
+  const lifecycle = remoteConfig.appLifecycle;
+  return (
+    lifecycle.maintenanceMode ||
+    lifecycle.maintenanceServices.includes(service)
+  );
+}
+
+export function assertServiceAvailable(service: string): void {
+  if (isServiceUnderMaintenance(service)) {
+    throw new MaintenanceModeError(
+      remoteConfig.appLifecycle.maintenanceMessage,
+    );
+  }
+}
+
+/** Maps Vonix booking service ids to dashboard maintenance service ids. */
+export function maintenanceServiceForBooking(
+  service: "taxi" | "moped" | "cargo",
+): "ride" | "moped" | "cargo" {
+  return service === "taxi" ? "ride" : service;
+}
+
+/** Maps a commerce store category to its maintenance service id. */
+export function maintenanceServiceForStoreCategory(
+  storeCategory?: string | null,
+): "food" | "market" | "shop" {
+  if (storeCategory === "grocery") return "market";
+  if (
+    storeCategory === "shop" ||
+    storeCategory === "pharmacy" ||
+    storeCategory === "beauty"
+  ) {
+    return "shop";
+  }
+  return "food";
+}
+
+function parseVersionParts(version: string): number[] {
+  return version
+    .split(".")
+    .map((part) => parseInt(part, 10))
+    .map((n) => (Number.isFinite(n) ? n : 0));
+}
+
+/** Negative when a < b, positive when a > b, 0 when equal. */
+export function compareAppVersions(a: string, b: string): number {
+  const pa = parseVersionParts(a);
+  const pb = parseVersionParts(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * True when the dashboard requires this build to update: forceUpdate is on
+ * and the installed version is below minAppVersion.
+ */
+export function isForceUpdateRequired(): boolean {
+  const lifecycle = remoteConfig.appLifecycle;
+  if (!lifecycle.forceUpdate || !lifecycle.minAppVersion) return false;
+  const current = Constants.expoConfig?.version;
+  if (typeof current !== "string" || !current.trim()) return false;
+  return compareAppVersions(current, lifecycle.minAppVersion) < 0;
+}
+
+/** Store listing URL for the current platform, when configured. */
+export function getAppStoreUrl(): string | null {
+  const lifecycle = remoteConfig.appLifecycle;
+  if (Constants.platform?.ios) return lifecycle.iosStoreUrl;
+  return lifecycle.androidStoreUrl ?? lifecycle.iosStoreUrl;
 }
 
 type SponsoredCapable = {
