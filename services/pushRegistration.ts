@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import { File, Paths } from "expo-file-system";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { api } from "./api";
+import { getAuthState, isExplicitlySignedOut } from "./authState";
 
 const LANGUAGE_FILE = new File(Paths.document, "vonix-language.txt");
 
@@ -19,6 +20,10 @@ let registered = false;
 
 export async function registerTripPushToken(): Promise<void> {
   if (Platform.OS !== "ios" || registered) return;
+  const auth = getAuthState();
+  if (auth.status !== "signedIn" || auth.isGuest || auth.deactivated || isExplicitlySignedOut()) {
+    return;
+  }
   try {
     if (!requireOptionalNativeModule("ExpoPushTokenManager")) return;
     const Notifications = await import("expo-notifications");
@@ -41,7 +46,11 @@ export async function registerTripPushToken(): Promise<void> {
     const value = typeof token === "string" ? token : token?.data;
     if (!value || !value.startsWith("ExponentPushToken")) return;
     const language = await getStoredLanguage().catch(() => "en");
-    await api.post("/routes/push-token", { token: value, language });
+    await api.post(
+      "/routes/push-token",
+      { token: value, language },
+      { retryOnUnauthorized: false },
+    );
     registered = true;
   } catch {
     // Push registration is best-effort; never block app startup.

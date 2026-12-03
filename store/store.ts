@@ -11,6 +11,7 @@ import vonixReducer, {
   bookingSucceeded,
   bookingEtaUpdated,
   resetBooking,
+  clearSignedOutSession,
   selectTripHistory,
 } from "./vonixSlices";
 import {
@@ -31,6 +32,7 @@ historyPersistence.startListening({
     requestStatusChanged,
     requestRematched,
     resetBooking,
+    clearSignedOutSession,
     bookingEtaUpdated,
   ),
   effect: async (action, listenerApi) => {

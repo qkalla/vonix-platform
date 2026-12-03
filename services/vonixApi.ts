@@ -1,5 +1,5 @@
 import { API_BASE_URL, WS_BASE_URL } from "@/config";
-import { noteGuestSessionToken } from "@/services/authState";
+import { getAuthEpoch, noteGuestSessionToken } from "@/services/authState";
 import {
   ApiError,
   api,
@@ -583,12 +583,16 @@ let guestSessionInFlight: Promise<void> | null = null;
 async function ensureCustomerSession(): Promise<void> {
   if (await getApiAccessToken()) return;
   if (!guestSessionInFlight) {
+    const startEpoch = getAuthEpoch();
     guestSessionInFlight = api
       .post<{ accessToken: string }>("/auth/guest", {}, {
         authenticated: false,
         retryOnUnauthorized: false,
       })
       .then(async (session) => {
+        if (getAuthEpoch() !== startEpoch) {
+          return;
+        }
         if (
           typeof session.accessToken !== "string" ||
           session.accessToken.length < 16

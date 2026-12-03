@@ -9,6 +9,7 @@ export type PendingIntent = {
   type: PendingIntentType;
   returnTo: string;
   context?: string;
+  userId?: string;
   nonce: string;
   createdAt: number;
 };
@@ -20,7 +21,8 @@ function isPendingIntent(value: unknown): value is PendingIntent {
     typeof record.type === "string" &&
     typeof record.returnTo === "string" &&
     typeof record.nonce === "string" &&
-    typeof record.createdAt === "number"
+    typeof record.createdAt === "number" &&
+    (record.userId === undefined || typeof record.userId === "string")
   );
 }
 
@@ -57,6 +59,17 @@ export async function peekPendingIntent(): Promise<PendingIntent | null> {
 export async function consumePendingIntent(): Promise<PendingIntent | null> {
   const intent = await peekPendingIntent();
   await AsyncStorage.removeItem(STORAGE_KEY);
+  return intent;
+}
+
+export async function consumePendingIntentForUser(
+  currentUserId: string | null | undefined,
+): Promise<PendingIntent | null> {
+  const intent = await consumePendingIntent();
+  if (!intent) return null;
+  if (intent.userId && (!currentUserId || intent.userId !== currentUserId)) {
+    return null;
+  }
   return intent;
 }
 

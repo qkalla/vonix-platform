@@ -170,6 +170,10 @@ export async function deleteDraftBasket(merchantId: string): Promise<void> {
   );
 }
 
+export async function clearAllDraftBaskets(): Promise<void> {
+  await AsyncStorage.removeItem(STORAGE_KEY);
+}
+
 export async function findDraftBasket(
   merchantId: string,
 ): Promise<DraftBasket | null> {

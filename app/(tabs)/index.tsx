@@ -33,7 +33,7 @@ import {
 } from "@/services/promotions";
 import { useUiText } from "@/components/ui/i18n";
 import { useConnectivity } from "@/services/connectivity";
-import { useAuthState } from "@/services/authState";
+import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 
 const HomeScreen = () => {
   const { t } = useLanguage();
@@ -49,7 +49,11 @@ const HomeScreen = () => {
   const tripHistory = useSelector(selectTripHistory);
   const bookingState = useSelector(selectBooking);
   const auth = useAuthState();
-  const isSignedIn = auth.status === "signedIn";
+  const isSignedIn =
+    auth.status === "signedIn" &&
+    !auth.isGuest &&
+    !auth.deactivated &&
+    !isExplicitlySignedOut();
   const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>([]);
   const [dismissedRecentPlaces, setDismissedRecentPlaces] = useState<Set<string>>(() => new Set());
 

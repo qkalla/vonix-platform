@@ -11,6 +11,7 @@ import {
 import { emitAccountEvent } from "@/services/accountEvents";
 
 const ACCESS_TOKEN_KEY = "vonix.api.accessToken";
+const REFRESH_TOKEN_KEY = "vonix.api.refreshToken";
 const INSTALL_ID_KEY = "vonix.api.installId";
 const INSTALL_ID_HEADER = "X-Vonix-Install-Id";
 
@@ -92,6 +93,10 @@ export class SessionEpochError extends Error {
 }
 
 let sessionEpoch = 0;
+let signedOutLock = false;
+let blockKeychainToken = false;
+let refreshInFlight: Promise<string> | null = null;
+let refreshAbortController: AbortController | null = null;
 const inflightControllers = new Set<AbortController>();
 
 export function getSessionEpoch(): number {
@@ -100,10 +105,42 @@ export function getSessionEpoch(): number {
 
 export function bumpSessionEpoch(): void {
   sessionEpoch += 1;
+  refreshInFlight = null;
+  if (refreshAbortController) {
+    refreshAbortController.abort(new SessionEpochError());
+    refreshAbortController = null;
+  }
   for (const controller of inflightControllers) {
     controller.abort(new SessionEpochError());
   }
   inflightControllers.clear();
+}
+
+export function setApiSignedOutLock(locked: boolean): void {
+  signedOutLock = locked;
+  if (locked) {
+    blockKeychainToken = true;
+    refreshInFlight = null;
+    if (refreshAbortController) {
+      refreshAbortController.abort(new SessionEpochError());
+      refreshAbortController = null;
+    }
+  } else {
+    blockKeychainToken = false;
+  }
+}
+
+export function isApiSignedOutLocked(): boolean {
+  return signedOutLock;
+}
+
+export function clearApiAuthorizationHeader(): void {
+  blockKeychainToken = true;
+  refreshInFlight = null;
+  if (refreshAbortController) {
+    refreshAbortController.abort(new SessionEpochError());
+    refreshAbortController = null;
+  }
 }
 
 export function isSessionEpochError(error: unknown): boolean {
@@ -207,6 +244,7 @@ function waitBeforeRetry(
 }
 
 export async function getApiAccessToken(): Promise<string | null> {
+  if (blockKeychainToken) return null;
   try {
     return await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
   } catch (cause) {
@@ -221,7 +259,7 @@ export async function setApiAccessToken(token: string): Promise<void> {
   } catch (cause) {
     throw secureStoreFailure(cause);
   }
-  emitAccountEvent("SIGNED_IN");
+  blockKeychainToken = false;
 }
 
 export async function clearApiAccessToken(): Promise<void> {
@@ -230,12 +268,21 @@ export async function clearApiAccessToken(): Promise<void> {
   } catch (cause) {
     throw secureStoreFailure(cause);
   }
+  try {
+    await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+  } catch {
+    // Secondary refresh-token cleanup is best-effort.
+  }
 }
 
-let refreshInFlight: Promise<string> | null = null;
-
 export async function refreshApiAccessToken(): Promise<string> {
+  if (signedOutLock) {
+    throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
+  }
   if (!refreshInFlight) {
+    const epoch = sessionEpoch;
+    const controller = new AbortController();
+    refreshAbortController = controller;
     refreshInFlight = (async () => {
       const response = await requestResponse(
         "POST",
@@ -243,8 +290,15 @@ export async function refreshApiAccessToken(): Promise<string> {
         undefined,
         false,
         false,
+        { signal: controller.signal },
       );
+      if (epoch !== sessionEpoch || signedOutLock) {
+        throw new SessionEpochError();
+      }
       const payload: unknown = await readJson(response);
+      if (epoch !== sessionEpoch || signedOutLock) {
+        throw new SessionEpochError();
+      }
       if (
         typeof payload !== "object" ||
         payload === null ||
@@ -257,6 +311,9 @@ export async function refreshApiAccessToken(): Promise<string> {
       await setApiAccessToken(payload.accessToken);
       return payload.accessToken;
     })().finally(() => {
+      if (refreshAbortController === controller) {
+        refreshAbortController = null;
+      }
       refreshInFlight = null;
     });
   }
@@ -314,7 +371,8 @@ async function requestResponse(
   const attestation = await createAttestationToken(installId);
   headers.set(attestation.header, attestation.value);
   if (options !== undefined) headers.set("Content-Type", "application/json");
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (authenticated && token) headers.set("Authorization", `Bearer ${token}`);
+  else headers.delete("Authorization");
   const body = options === undefined ? undefined : JSON.stringify(options);
 
   const epoch = sessionEpoch;
@@ -381,6 +439,8 @@ async function requestResponse(
   const shouldRetryAuth =
     authenticated &&
     retryOnUnauthorized &&
+    Boolean(token) &&
+    !signedOutLock &&
     (response.status === 401 || (method.toUpperCase() === "GET" && response.status === 403));
   if (shouldRetryAuth) {
     try {

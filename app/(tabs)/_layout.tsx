@@ -6,7 +6,7 @@ import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { getCustomerOrders, isActiveCustomerOrder } from "@/services/vonixApi";
-import { useAuthState } from "@/services/authState";
+import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 import {
   loadDraftBaskets,
   purgeExpiredDraftBaskets,
@@ -14,10 +14,15 @@ import {
 
 function OrdersTabIcon({ color, size }: { color: import("react-native").ColorValue; size: number }) {
   const tokens = useTokens();
+  const auth = useAuthState();
   const [count, setCount] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
+      if (auth.status !== "signedIn" || auth.isGuest || auth.deactivated || isExplicitlySignedOut()) {
+        setCount(0);
+        return () => undefined;
+      }
       let active = true;
       void getCustomerOrders(20)
         .then((orders) => {
@@ -27,7 +32,7 @@ function OrdersTabIcon({ color, size }: { color: import("react-native").ColorVal
       return () => {
         active = false;
       };
-    }, []),
+    }, [auth.deactivated, auth.isGuest, auth.status]),
   );
 
   return (
@@ -44,6 +49,7 @@ function OrdersTabIcon({ color, size }: { color: import("react-native").ColorVal
 
 function BasketTabIcon({ color, size }: { color: import("react-native").ColorValue; size: number }) {
   const tokens = useTokens();
+  const auth = useAuthState();
   const [count, setCount] = useState(0);
 
   const refresh = useCallback(() => {
@@ -72,7 +78,7 @@ function BasketTabIcon({ color, size }: { color: import("react-native").ColorVal
   return (
     <View style={styles.iconWrap}>
       <Ionicons name="basket-outline" size={size} color={color} />
-      {count > 0 ? (
+      {count > 0 && auth.status === "signedIn" ? (
         <View style={[styles.badge, { backgroundColor: tokens.colors.blue }]}>
           <View style={styles.badgeInner} />
         </View>

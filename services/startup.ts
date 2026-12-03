@@ -1,6 +1,6 @@
 import { api, getApiAccessToken } from "@/services/api";
 import { hydratePersistedState } from "@/store/store";
-import { initAuthState } from "@/services/authState";
+import { initAuthState, isPersistedSignedOut } from "@/services/authState";
 
 const SESSION_PROBE_TIMEOUT_MS = 3_500;
 
@@ -28,10 +28,13 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
  */
 export async function whenAppReady(): Promise<void> {
   const persisted = hydratePersistedState();
-  const token = await withTimeout(
-    getApiAccessToken().catch(() => null),
-    SESSION_PROBE_TIMEOUT_MS,
-  );
+  const signedOut = await isPersistedSignedOut().catch(() => false);
+  const token = signedOut
+    ? null
+    : await withTimeout(
+        getApiAccessToken().catch(() => null),
+        SESSION_PROBE_TIMEOUT_MS,
+      );
   const probe = token
     ? withTimeout(
         api

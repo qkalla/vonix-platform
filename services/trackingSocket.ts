@@ -250,6 +250,7 @@ class TrackingSocketManager {
   private authenticationTimer: ReturnType<typeof setTimeout> | null = null;
   private lastPongAt = 0;
   private authRecovery: Promise<void> | null = null;
+  private connectionEpoch = 0;
 
   subscribe(orderId: string, subscriber: Subscriber): () => void {
     const listeners = this.subscribers.get(orderId) ?? new Set<Subscriber>();
@@ -288,10 +289,11 @@ class TrackingSocketManager {
 
   private async connect(): Promise<void> {
     if (this.socket || !this.subscribers.size || this.manuallyClosed) return;
+    const epoch = this.connectionEpoch;
     this.setState("connecting");
     try {
       const token = await getApiAccessToken();
-      if (this.manuallyClosed || !this.subscribers.size) return;
+      if (epoch !== this.connectionEpoch || this.manuallyClosed || !this.subscribers.size) return;
       if (!token) {
         this.setState("unauthenticated");
         return;
@@ -300,7 +302,10 @@ class TrackingSocketManager {
       const socket = new WebSocket(socketUrl);
       this.socket = socket;
       socket.onopen = () => {
-        if (this.socket !== socket) return;
+        if (this.socket !== socket || epoch !== this.connectionEpoch || this.manuallyClosed) {
+          socket.close();
+          return;
+        }
         this.authenticationTimer = setTimeout(() => {
           if (this.socket === socket && !this.authenticated) socket.close();
         }, 10_000);
@@ -508,6 +513,7 @@ class TrackingSocketManager {
 
   private async refreshAndReconnect(): Promise<void> {
     if (this.authRecovery) return this.authRecovery;
+    const epoch = this.connectionEpoch;
     this.authRecovery = (async () => {
       this.stopHeartbeat();
       this.stopAuthenticationTimeout();
@@ -517,8 +523,16 @@ class TrackingSocketManager {
       socket?.close();
       try {
         await refreshApiAccessToken();
+        if (epoch !== this.connectionEpoch || this.manuallyClosed || !this.subscribers.size) {
+          this.setState("disconnected");
+          return;
+        }
         this.scheduleReconnect(0);
       } catch {
+        if (epoch !== this.connectionEpoch || this.manuallyClosed) {
+          this.setState("disconnected");
+          return;
+        }
         this.setState("unauthenticated");
       } finally {
         this.authRecovery = null;
@@ -575,9 +589,20 @@ class TrackingSocketManager {
     this.socket = null;
     this.setState("disconnected");
   }
+
+  disconnectAndClear(): void {
+    this.connectionEpoch += 1;
+    this.authRecovery = null;
+    this.stop();
+    this.subscribers.clear();
+  }
 }
 
-const trackingSocket = new TrackingSocketManager();
+export const trackingSocket = new TrackingSocketManager();
+
+export function disconnectTrackingSocket(): void {
+  trackingSocket.disconnectAndClear();
+}
 
 export function subscribeToDriverLocation(
   orderId: string,

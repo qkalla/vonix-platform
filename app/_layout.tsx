@@ -28,13 +28,14 @@ import { AuthGateSheet } from "@/components/AuthGateSheet";
 import { Toast } from "@/components/ui";
 import {
   initAuthState,
+  isExplicitlySignedOut,
   markSignedOut,
   refreshAuthState,
   useAuthState,
 } from "@/services/authState";
-import { consumePendingIntent } from "@/services/pendingIntent";
+import { resolveWelcomeBackDraftResume } from "@/services/welcomeBack";
 import { subscribeAccountEvents } from "@/services/accountEvents";
-import { performLogout } from "@/services/logout";
+import { signOut } from "@/services/logout";
 import { useUiText } from "@/components/ui/i18n";
 
 /* Install the global JS error handler before anything renders so an uncaught
@@ -166,13 +167,20 @@ function ThemedNavigation() {
     () =>
       subscribeAccountEvents((code) => {
         if (code === "ACCOUNT_SUSPENDED") {
-          void performLogout({ deactivate: true }).then(() => {
+          void signOut({ deactivate: true }).then(() => {
             router.replace("/account-deactivated" as never);
           });
         } else if (code === "UNAUTHORIZED") {
+          setWelcomeBack(false);
+          if (welcomeBackTimer.current) {
+            clearTimeout(welcomeBackTimer.current);
+            welcomeBackTimer.current = null;
+          }
           markSignedOut();
         } else if (code === "SIGNED_IN") {
-          void refreshAuthState();
+          if (!isExplicitlySignedOut()) {
+            void refreshAuthState();
+          }
         }
       }),
     [router],
@@ -182,17 +190,41 @@ function ThemedNavigation() {
     const wasSignedOut =
       prevAuthStatus.current === "signedOut" || prevAuthStatus.current === "loading";
     prevAuthStatus.current = auth.status;
-    if (!wasSignedOut || auth.status !== "signedIn") return;
+    if (auth.status !== "signedIn") {
+      if (welcomeBackTimer.current) {
+        clearTimeout(welcomeBackTimer.current);
+        welcomeBackTimer.current = null;
+      }
+      return;
+    }
+    if (!wasSignedOut) return;
+    let active = true;
     void (async () => {
-      const intent = await consumePendingIntent().catch(() => null);
-      if (intent?.returnTo) {
-        router.push(intent.returnTo as never);
+      const resolution = await resolveWelcomeBackDraftResume({ auth }).catch(() => ({
+        showBanner: false,
+        returnTo: null,
+      }));
+      if (!active || !resolution.showBanner) return;
+      if (resolution.returnTo) {
+        router.push(resolution.returnTo as never);
       }
       setWelcomeBack(true);
       if (welcomeBackTimer.current) clearTimeout(welcomeBackTimer.current);
       welcomeBackTimer.current = setTimeout(() => setWelcomeBack(false), 4000);
     })();
-  }, [auth.status, router]);
+    return () => {
+      active = false;
+    };
+  }, [auth, router]);
+
+  useEffect(() => {
+    return () => {
+      if (welcomeBackTimer.current) {
+        clearTimeout(welcomeBackTimer.current);
+        welcomeBackTimer.current = null;
+      }
+    };
+  }, []);
   const navigationTheme = useMemo(() => {
     const base = darkMode ? DarkTheme : DefaultTheme;
     const palette = darkMode ? DarkPalette : LightPalette;
@@ -303,7 +335,7 @@ function ThemedNavigation() {
         <CompletedRideRatingHost />
         <AuthGateSheet />
         <Toast
-          visible={welcomeBack}
+          visible={welcomeBack && auth.status === "signedIn"}
           tone="success"
           message={tt("ui.welcomeBack")}
           style={{ position: "absolute", top: 60, alignSelf: "center" }}

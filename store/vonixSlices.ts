@@ -458,6 +458,30 @@ export const vonixSlices = createSlice({
       state.cancellationPending = false;
       state.bookingError = null;
     },
+    clearSignedOutSession(state) {
+      state.origin = null;
+      state.stops = [];
+      state.destination = null;
+      state.quote = null;
+      state.quoteStatus = "idle";
+      state.quoteError = null;
+      state.quoteEpoch += 1;
+      state.requestId = null;
+      state.terminalRequestId = null;
+      state.activeStartedAt = null;
+      state.etaAt = null;
+      state.routeDurationSeconds = null;
+      state.completedRequestId = null;
+      state.completedTrip = null;
+      state.requestStatus = null;
+      state.driver = null;
+      state.driverLocation = null;
+      state.rematchGeneration = 0;
+      state.bookingStatus = "idle";
+      state.cancellationPending = false;
+      state.bookingError = null;
+      state.history = [];
+    },
     dismissCompletedRideRating(state) {
       state.completedRequestId = null;
       state.completedTrip = null;
@@ -496,6 +520,7 @@ export const {
   clearBookingError,
   orderReadyForRating,
   resetBooking,
+  clearSignedOutSession,
   dismissCompletedRideRating,
 } = vonixSlices.actions;
 
