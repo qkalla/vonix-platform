@@ -623,15 +623,15 @@ const styles = StyleSheet.create({
   },
   rowPhotoWrap: {
     position: "relative",
-    width: 96,
-    height: 96,
-    borderRadius: 12,
+    width: 100,
+    height: 100,
+    borderRadius: 14,
     overflow: "hidden",
   },
   rowPhoto: {
-    width: 96,
-    height: 96,
-    borderRadius: 12,
+    width: 100,
+    height: 100,
+    borderRadius: 14,
   },
   rowPhotoAction: {
     position: "absolute",

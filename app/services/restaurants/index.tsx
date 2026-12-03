@@ -7,24 +7,31 @@ import {
   SecondaryButton,
   SectionHeader,
 } from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
 import { CommerceOfflineBanner, StoreListSkeleton } from "@/components/commerce/Skeletons";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { OrderAgainShelf } from "@/components/OrderAgainShelf";
-import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
 import { sortStoresByArea } from "@/constants/yerevanCatalog";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+import {
+  CATEGORY_VISUAL_CONTAINER_STYLE,
+  CATEGORY_VISUAL_IMAGE_STYLE,
+  getCategoryVisual,
+} from "@/services/categoryVisuals";
 import {
   getCuratedRestaurants,
   type FoodRestaurant,
 } from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
+import { formatAmd } from "@/services/orderTotals";
 import {
   applySponsoredConfig,
   ensureRemoteConfig,
   syncAppConfigFromBackend,
 } from "@/services/promotions";
+import { fetchUnifiedSearch, type SearchItem } from "@/services/search";
 import { useAppTheme } from "@/services/theme";
 import { selectDestination } from "@/store/vonixSlices";
 import { Ionicons } from "@expo/vector-icons";
@@ -32,6 +39,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   Platform,
   RefreshControl,
@@ -48,7 +56,7 @@ type FoodFilterChip = "open" | "fastest" | "free_delivery" | "rating_4";
 
 type CuisineCategory = {
   id: string;
-  label: string;
+  labelKey: string;
   icon: ImageSourcePropType;
   keywords: string[];
 };
@@ -56,62 +64,62 @@ type CuisineCategory = {
 const CUISINE_CATEGORIES: readonly CuisineCategory[] = [
   {
     id: "pizza",
-    label: "Pizza",
-    icon: require("@/assets/categories/food/pizza.png"),
+    labelKey: "food.cat.pizza",
+    icon: getCategoryVisual("pizza")!.source!,
     keywords: ["pizza", "պիցցա"],
   },
   {
     id: "burgers",
-    label: "Burgers",
-    icon: require("@/assets/categories/food/burgers.png"),
+    labelKey: "food.cat.burgers",
+    icon: getCategoryVisual("burgers")!.source!,
     keywords: ["burger", "բուրգեր", "angus"],
   },
   {
     id: "shawarma",
-    label: "Shawarma",
-    icon: require("@/assets/categories/food/shawarma.png"),
+    labelKey: "food.cat.shawarma",
+    icon: getCategoryVisual("shawarma")!.source!,
     keywords: ["shawarma", "shaurma", "շաուրմա"],
   },
   {
     id: "kebab",
-    label: "Kebab",
-    icon: require("@/assets/categories/food/kebab.png"),
+    labelKey: "food.cat.kebab",
+    icon: getCategoryVisual("kebab")!.source!,
     keywords: ["kebab", "khorovats", "kabab", "lavash", "tavern"],
   },
   {
     id: "khachapuri",
-    label: "Khachapuri",
-    icon: require("@/assets/categories/food/khachapuri.png"),
+    labelKey: "food.cat.khachapuri",
+    icon: getCategoryVisual("khachapuri")!.source!,
     keywords: ["khachapuri", "aregak", "ponchik"],
   },
   {
     id: "chicken",
-    label: "Chicken",
-    icon: require("@/assets/categories/food/chicken.png"),
+    labelKey: "food.cat.chicken",
+    icon: getCategoryVisual("chicken")!.source!,
     keywords: ["chicken"],
   },
   {
     id: "pasta",
-    label: "Pasta",
-    icon: require("@/assets/categories/food/pasta.png"),
+    labelKey: "food.cat.pasta",
+    icon: getCategoryVisual("pasta")!.source!,
     keywords: ["pasta", "italian"],
   },
   {
     id: "steaks",
-    label: "Steaks",
-    icon: require("@/assets/categories/food/steaks.png"),
+    labelKey: "food.cat.steaks",
+    icon: getCategoryVisual("steaks")!.source!,
     keywords: ["steak", "sherep", "dolmama", "grill"],
   },
   {
     id: "wok",
-    label: "Asian & Wok",
-    icon: require("@/assets/categories/food/wok.png"),
+    labelKey: "food.cat.wok",
+    icon: getCategoryVisual("wok")!.source!,
     keywords: ["wok", "ramen", "sushi", "asian"],
   },
   {
     id: "cafes",
-    label: "Cafés & Sweets",
-    icon: require("@/assets/categories/food/cafes.png"),
+    labelKey: "food.cat.cafes",
+    icon: getCategoryVisual("coffee_tea")!.source!,
     keywords: ["cafe", "coffee", "sweet", "bakery", "chocolate", "patisserie"],
   },
 ];
@@ -150,6 +158,8 @@ export default function RestaurantsScreen() {
   const [activeChips, setActiveChips] = useState<Set<FoodFilterChip>>(new Set());
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
+  const [dishResults, setDishResults] = useState<SearchItem[]>([]);
+  const [searchingDishes, setSearchingDishes] = useState(false);
 
   const loadCatalog = useCallback(
     async (isRefresh = false) => {
@@ -177,19 +187,63 @@ export default function RestaurantsScreen() {
         setError(
           cause instanceof Error
             ? cause.message
-            : "Could not load restaurants.",
+            : t("food.loadRestaurantsFailed"),
         );
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [language],
+    [deliveryPlace, language, liveOriginLabel, t],
   );
 
   useEffect(() => {
-    void loadCatalog();
+    void Promise.resolve().then(() => loadCatalog());
   }, [loadCatalog]);
+
+  // Debounced instant dish search across restaurants
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      const clearTimer = setTimeout(() => {
+        setDishResults([]);
+        setSearchingDishes(false);
+      }, 0);
+      return () => clearTimeout(clearTimer);
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setSearchingDishes(true);
+      void fetchUnifiedSearch(
+        trimmed,
+        controller.signal,
+        deliveryPlace?.location,
+        language,
+      )
+        .then((res) => {
+          if (!cancelled) {
+            setDishResults(
+              res.items
+                .filter((item) => item.category === "restaurant" || !item.category)
+                .slice(0, 8),
+            );
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setDishResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingDishes(false);
+        });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [deliveryPlace?.location, language, searchQuery]);
 
   // Only show categories that have >= 1 matching store
   const availableCategories = useMemo(
@@ -251,8 +305,7 @@ export default function RestaurantsScreen() {
     }
     if (activeChips.has("fastest")) {
       list.sort(
-        (a, b) =>
-          (a.deliveryMinutes || 30) - (b.deliveryMinutes || 30),
+        (a, b) => (a.deliveryMinutes || 30) - (b.deliveryMinutes || 30),
       );
     }
     return list;
@@ -261,8 +314,28 @@ export default function RestaurantsScreen() {
   const popularStores = useMemo(
     () =>
       visibleRestaurants
-        .filter((r) => r.isOpen !== false && r.rating >= 4.6)
-        .slice(0, 3),
+        .filter((r) => r.isOpen !== false && r.rating >= 4.5 && (r.ratingCount ?? 0) >= 5)
+        .slice(0, 6),
+    [visibleRestaurants],
+  );
+
+  const fastStores = useMemo(
+    () =>
+      visibleRestaurants
+        .filter((r) => r.isOpen !== false && r.deliveryMinutes > 0 && r.deliveryMinutes <= 30)
+        .slice(0, 6),
+    [visibleRestaurants],
+  );
+
+  const promoStores = useMemo(
+    () =>
+      visibleRestaurants
+        .filter(
+          (r) =>
+            r.isOpen !== false &&
+            (Boolean(r.promoBadge) || r.deliveryFeeAmd === 0),
+        )
+        .slice(0, 6),
     [visibleRestaurants],
   );
 
@@ -276,7 +349,12 @@ export default function RestaurantsScreen() {
   const addressLabel =
     deliveryPlace?.description?.trim() ||
     liveOriginLabel ||
-    "Armenia";
+    "Yerevan";
+
+  const showCuratedRails =
+    !cuisineFilter &&
+    activeChips.size === 0 &&
+    searchQuery.trim().length < 2;
 
   return (
     <SafeAreaView
@@ -284,7 +362,77 @@ export default function RestaurantsScreen() {
       style={[styles.screen, { backgroundColor: tokens.colors.background }]}
     >
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader title={t("food.hubTitle")} buttonMode="back" />
+
+      {/* Floating safe-area header with interactive Yerevan delivery address selector */}
+      <View
+        style={[
+          styles.floatingHeader,
+          {
+            backgroundColor: tokens.colors.background,
+            borderBottomColor: tokens.colors.divider,
+          },
+        ]}
+      >
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={t("common.back")}
+          onPress={() => {
+            selectionHaptic();
+            router.back();
+          }}
+          style={[
+            styles.backCircle,
+            { backgroundColor: tokens.colors.surfaceMuted },
+          ]}
+        >
+          <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={`${t("food.deliverTo")} ${addressLabel}`}
+          onPress={() => {
+            selectionHaptic();
+            router.push("/location-picker");
+          }}
+          style={[
+            styles.headerAddressBtn,
+            { backgroundColor: tokens.colors.surfaceMuted },
+          ]}
+        >
+          <Ionicons
+            name={
+              liveOriginResolved || deliveryPlace?.description?.trim()
+                ? "location"
+                : "location-outline"
+            }
+            size={16}
+            color={tokens.colors.primary}
+          />
+          <View style={{ flex: 1 }}>
+            <Text
+              variant="captionSmall"
+              style={{ color: tokens.colors.textMuted }}
+              numberOfLines={1}
+            >
+              {t("food.deliverTo")}
+            </Text>
+            <Text
+              variant="label"
+              weight="semibold"
+              numberOfLines={1}
+              style={{ color: tokens.colors.text }}
+            >
+              {addressLabel}
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-down"
+            size={15}
+            color={tokens.colors.textMuted}
+          />
+        </TouchableOpacity>
+      </View>
 
       <ScrollView
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
@@ -304,43 +452,6 @@ export default function RestaurantsScreen() {
       >
         <CommerceOfflineBanner />
 
-        {/* Address pill */}
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={addressLabel}
-          onPress={() => {
-            selectionHaptic();
-            router.push("/location-picker");
-          }}
-          style={[
-            styles.addressPill,
-            { backgroundColor: tokens.colors.surfaceMuted },
-          ]}
-        >
-          <Ionicons
-            name={
-              liveOriginResolved || deliveryPlace?.description?.trim()
-                ? "location"
-                : "location-outline"
-            }
-            size={16}
-            color={tokens.colors.primary}
-          />
-          <Text
-            variant="label"
-            weight="medium"
-            numberOfLines={1}
-            style={{ color: tokens.colors.text, flex: 1 }}
-          >
-            {addressLabel}
-          </Text>
-          <Ionicons
-            name="chevron-down"
-            size={15}
-            color={tokens.colors.textMuted}
-          />
-        </TouchableOpacity>
-
         {/* Search bar */}
         <SearchBar
           accessibilityLabel={t("food.searchRestaurants")}
@@ -351,7 +462,7 @@ export default function RestaurantsScreen() {
           style={{ marginTop: 12 }}
         />
 
-        {/* Horizontal 64px 3D category rail */}
+        {/* Borderless 3D category rail */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -359,7 +470,7 @@ export default function RestaurantsScreen() {
         >
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel={t("retail.all")}
+            accessibilityLabel={t("food.cat.all")}
             onPress={() => {
               selectionHaptic();
               setCuisineFilter(null);
@@ -367,15 +478,10 @@ export default function RestaurantsScreen() {
             style={styles.categoryItem}
             activeOpacity={0.8}
           >
-            <View
-              style={[
-                styles.categoryTile,
-                { backgroundColor: tokens.colors.surfaceMuted },
-              ]}
-            >
+            <View style={styles.categoryVisualWrap}>
               <Ionicons
                 name="grid-outline"
-                size={24}
+                size={30}
                 color={!cuisineFilter ? tokens.colors.primary : tokens.colors.textMuted}
               />
             </View>
@@ -385,10 +491,10 @@ export default function RestaurantsScreen() {
               numberOfLines={1}
               style={{
                 color: !cuisineFilter ? tokens.colors.primary : tokens.colors.text,
-                marginTop: 6,
+                marginTop: 4,
               }}
             >
-              {t("retail.all")}
+              {t("food.cat.all")}
             </Text>
             <View
               style={[
@@ -404,11 +510,12 @@ export default function RestaurantsScreen() {
 
           {availableCategories.map((cat) => {
             const selected = cuisineFilter === cat.id;
+            const label = t(cat.labelKey);
             return (
               <TouchableOpacity
                 key={cat.id}
                 accessibilityRole="button"
-                accessibilityLabel={cat.label}
+                accessibilityLabel={label}
                 onPress={() => {
                   selectionHaptic();
                   setCuisineFilter(selected ? null : cat.id);
@@ -416,16 +523,11 @@ export default function RestaurantsScreen() {
                 style={styles.categoryItem}
                 activeOpacity={0.8}
               >
-                <View
-                  style={[
-                    styles.categoryTile,
-                    { backgroundColor: tokens.colors.surfaceMuted },
-                  ]}
-                >
+                <View style={[styles.categoryVisualWrap, CATEGORY_VISUAL_CONTAINER_STYLE]}>
                   <Image
                     source={cat.icon}
                     resizeMode="contain"
-                    style={styles.categoryIcon}
+                    style={CATEGORY_VISUAL_IMAGE_STYLE}
                   />
                 </View>
                 <Text
@@ -434,10 +536,10 @@ export default function RestaurantsScreen() {
                   numberOfLines={1}
                   style={{
                     color: selected ? tokens.colors.primary : tokens.colors.text,
-                    marginTop: 6,
+                    marginTop: 4,
                   }}
                 >
-                  {cat.label}
+                  {label}
                 </Text>
                 <View
                   style={[
@@ -461,29 +563,109 @@ export default function RestaurantsScreen() {
           contentContainerStyle={styles.filterChipsRow}
         >
           <Chip
-            label="Open now"
+            label={t("food.filterOpen")}
             selected={activeChips.has("open")}
             onPress={() => toggleChip("open")}
           />
           <Chip
-            label="Fastest"
+            label={t("food.filterFastest")}
             selected={activeChips.has("fastest")}
             onPress={() => toggleChip("fastest")}
           />
           <Chip
-            label="Free delivery"
+            label={t("food.filterFreeDelivery")}
             selected={activeChips.has("free_delivery")}
             onPress={() => toggleChip("free_delivery")}
           />
           <Chip
-            label="4.0+"
+            label={t("food.filterRating4")}
             selected={activeChips.has("rating_4")}
             onPress={() => toggleChip("rating_4")}
           />
         </ScrollView>
 
+        {/* Instant dish search results when typing */}
+        {searchQuery.trim().length >= 2 ? (
+          <View style={styles.sectionBlock}>
+            <View style={styles.searchHeaderRow}>
+              <SectionHeader title={t("food.instantDishes")} />
+              {searchingDishes ? (
+                <ActivityIndicator size="small" color={tokens.colors.primary} />
+              ) : null}
+            </View>
+            {dishResults.length > 0 ? (
+              <View style={styles.dishList}>
+                {dishResults.map((dish) => (
+                  <TapScale
+                    key={`${dish.merchantId}-${dish.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={dish.name}
+                    onPress={() => {
+                      selectionHaptic();
+                      router.push(`/store/${dish.merchantId}?item=${dish.id}` as never);
+                    }}
+                    style={[
+                      styles.dishRow,
+                      {
+                        backgroundColor: tokens.colors.surface,
+                        borderColor: tokens.colors.border,
+                      },
+                    ]}
+                  >
+                    {dish.imageUrl ? (
+                      <Image
+                        source={{ uri: dish.imageUrl }}
+                        resizeMode="cover"
+                        style={styles.dishThumb}
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.dishThumbFallback,
+                          { backgroundColor: tokens.colors.surfaceMuted },
+                        ]}
+                      >
+                        <Ionicons
+                          name="restaurant-outline"
+                          size={20}
+                          color={tokens.colors.textMuted}
+                        />
+                      </View>
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        variant="label"
+                        weight="semibold"
+                        numberOfLines={1}
+                        style={{ color: tokens.colors.text }}
+                      >
+                        {dish.name}
+                      </Text>
+                      <Text
+                        variant="captionSmall"
+                        numberOfLines={1}
+                        style={{ color: tokens.colors.textMuted, marginTop: 2 }}
+                      >
+                        {dish.merchantName}
+                      </Text>
+                    </View>
+                    <Text
+                      variant="label"
+                      weight="bold"
+                      tabular
+                      style={{ color: tokens.colors.primary }}
+                    >
+                      {formatAmd(dish.priceAmd)}
+                    </Text>
+                  </TapScale>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
         {/* Order again (only renders when order history exists) */}
-        {!searchQuery.trim() ? <OrderAgainShelf vertical="restaurants" /> : null}
+        {showCuratedRails ? <OrderAgainShelf vertical="restaurants" /> : null}
 
         {loading ? (
           <View style={{ marginTop: 16 }}>
@@ -492,21 +674,21 @@ export default function RestaurantsScreen() {
         ) : error ? (
           <View style={{ marginTop: 24 }}>
             <ErrorState
-              title="Could not load restaurants"
+              title={t("food.loadRestaurantsFailed")}
               description={error}
               retryLabel={t("connectivity.retry")}
               onRetry={() => void loadCatalog()}
             />
           </View>
-        ) : visibleRestaurants.length === 0 ? (
+        ) : visibleRestaurants.length === 0 && dishResults.length === 0 ? (
           <View style={{ marginTop: 24 }}>
             <EmptyState
               icon="restaurant-outline"
-              title="No restaurants match"
-              description="Try clearing a filter or searching for another dish."
+              title={t("food.noRestaurantsTitle")}
+              description={t("food.noRestaurantsHint")}
               action={
                 <SecondaryButton
-                  label="Reset filters"
+                  label={t("food.resetFilters")}
                   onPress={() => {
                     setCuisineFilter(null);
                     setActiveChips(new Set());
@@ -518,12 +700,84 @@ export default function RestaurantsScreen() {
           </View>
         ) : (
           <>
-            {popularStores.length > 0 && !cuisineFilter && !searchQuery.trim() ? (
+            {showCuratedRails && popularStores.length > 0 ? (
               <View style={styles.sectionBlock}>
                 <SectionHeader title={t("food.popularNearYou")} />
-                {popularStores.map((store) => (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.horizontalRail}
+                >
+                  {popularStores.map((store) => (
+                    <View key={`pop-${store.id}`} style={styles.railCardWrap}>
+                      <StoreCard
+                        store={store}
+                        isFavorite={favorites.has(store.id)}
+                        onToggleFavorite={toggleFavorite}
+                        onPress={openStore}
+                      />
+                    </View>
+                  ))}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {showCuratedRails && fastStores.length > 0 ? (
+              <View style={styles.sectionBlock}>
+                <SectionHeader title={t("food.fastUnder30")} />
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.horizontalRail}
+                >
+                  {fastStores.map((store) => (
+                    <View key={`fast-${store.id}`} style={styles.railCardWrap}>
+                      <StoreCard
+                        store={store}
+                        isFavorite={favorites.has(store.id)}
+                        onToggleFavorite={toggleFavorite}
+                        onPress={openStore}
+                      />
+                    </View>
+                  ))}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {showCuratedRails && promoStores.length > 0 ? (
+              <View style={styles.sectionBlock}>
+                <SectionHeader title={t("food.promotions")} />
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.horizontalRail}
+                >
+                  {promoStores.map((store) => (
+                    <View key={`promo-${store.id}`} style={styles.railCardWrap}>
+                      <StoreCard
+                        store={store}
+                        isFavorite={favorites.has(store.id)}
+                        onToggleFavorite={toggleFavorite}
+                        onPress={openStore}
+                      />
+                    </View>
+                  ))}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {visibleRestaurants.length > 0 ? (
+              <View style={styles.sectionBlock}>
+                <SectionHeader
+                  title={
+                    searchQuery.trim().length >= 2
+                      ? t("food.instantStores")
+                      : t("food.allStores")
+                  }
+                />
+                {visibleRestaurants.map((store) => (
                   <StoreCard
-                    key={`pop-${store.id}`}
+                    key={store.id}
                     store={store}
                     isFavorite={favorites.has(store.id)}
                     onToggleFavorite={toggleFavorite}
@@ -532,19 +786,6 @@ export default function RestaurantsScreen() {
                 ))}
               </View>
             ) : null}
-
-            <View style={styles.sectionBlock}>
-              <SectionHeader title={t("food.allStores")} />
-              {visibleRestaurants.map((store) => (
-                <StoreCard
-                  key={store.id}
-                  store={store}
-                  isFavorite={favorites.has(store.id)}
-                  onToggleFavorite={toggleFavorite}
-                  onPress={openStore}
-                />
-              ))}
-            </View>
           </>
         )}
       </ScrollView>
@@ -556,44 +797,53 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 32,
-  },
-  addressPill: {
+  floatingHeader: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  backCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerAddressBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 9999,
-    maxWidth: "100%",
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 36,
   },
   categoryRail: {
-    paddingTop: 16,
+    paddingTop: 14,
     paddingBottom: 8,
-    gap: 12,
+    gap: 14,
   },
   categoryItem: {
     alignItems: "center",
     width: 72,
   },
-  categoryTile: {
-    width: 64,
-    height: 64,
-    borderRadius: 16,
+  categoryVisualWrap: {
+    width: 58,
+    height: 58,
     alignItems: "center",
     justifyContent: "center",
   },
-  categoryIcon: {
-    width: 44,
-    height: 44,
-  },
   categoryUnderline: {
     width: 28,
-    height: 2,
-    borderRadius: 1,
+    height: 2.5,
+    borderRadius: 2,
     marginTop: 4,
   },
   filterChipsRow: {
@@ -602,5 +852,41 @@ const styles = StyleSheet.create({
   },
   sectionBlock: {
     marginTop: 16,
+  },
+  horizontalRail: {
+    gap: 12,
+    paddingRight: 8,
+  },
+  railCardWrap: {
+    width: 286,
+  },
+  searchHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  dishList: {
+    gap: 8,
+    marginBottom: 8,
+  },
+  dishRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  dishThumb: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+  },
+  dishThumbFallback: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

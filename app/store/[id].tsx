@@ -56,10 +56,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated,
   Image,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
   Platform,
   ScrollView,
   Share,
@@ -67,6 +64,14 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import Animated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 type SectionGroup = {
@@ -100,8 +105,10 @@ export default function StoreScreen() {
     null,
   );
 
-  const scrollRef = useRef<ScrollView>(null);
-  const [scrollY] = useState(() => new Animated.Value(0));
+  const scrollRef = useRef<Animated.ScrollView>(null);
+  const tabsScrollRef = useRef<ScrollView>(null);
+  const tabPositionsRef = useRef<Record<string, { x: number; width: number }>>({});
+  const scrollY = useSharedValue(0);
   const sectionOffsetsRef = useRef<Record<string, number>>({});
   const handledInitialItemRef = useRef(false);
   const insets = useSafeAreaInsets();
@@ -139,7 +146,7 @@ export default function StoreScreen() {
   }, [id, language, t]);
 
   useEffect(() => {
-    void loadStore();
+    void Promise.resolve().then(() => loadStore());
   }, [loadStore]);
 
   useFocusEffect(
@@ -157,7 +164,8 @@ export default function StoreScreen() {
     const target = menu.find((m) => m.id === initialItemId);
     if (target) {
       handledInitialItemRef.current = true;
-      setSheetItem(target);
+      const timer = setTimeout(() => setSheetItem(target), 0);
+      return () => clearTimeout(timer);
     }
   }, [initialItemId, menu]);
 
@@ -191,21 +199,30 @@ export default function StoreScreen() {
     }));
   }, [filteredMenu]);
 
-  useEffect(() => {
-    if (sections.length === 0) return;
+  const resolvedActiveSection = useMemo(() => {
+    if (activeSection && sections.some((s) => s.title === activeSection)) {
+      return activeSection;
+    }
     if (initialSection) {
       const matched = sections.find(
         (s) => s.title.toLowerCase() === initialSection.toLowerCase(),
       );
-      if (matched) {
-        setActiveSection(matched.title);
-        return;
-      }
+      if (matched) return matched.title;
     }
-    if (!activeSection || !sections.some((s) => s.title === activeSection)) {
-      setActiveSection(sections[0].title);
+    return sections[0]?.title ?? "";
+  }, [activeSection, initialSection, sections]);
+
+  useEffect(() => {
+    if (!initialSection || sections.length === 0) return;
+    const matched = sections.find(
+      (s) => s.title.toLowerCase() === initialSection.toLowerCase(),
+    );
+    if (!matched) return;
+    const y = sectionOffsetsRef.current[matched.title];
+    if (typeof y === "number") {
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - 56), animated: false });
     }
-  }, [sections, initialSection, activeSection]);
+  }, [initialSection, sections]);
 
   const quantityForItem = useCallback(
     (itemId: string) =>
@@ -305,9 +322,8 @@ export default function StoreScreen() {
     [commitSelection],
   );
 
-  const handleScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const offsetY = event.nativeEvent.contentOffset.y;
+  const syncScrollSpy = useCallback(
+    (offsetY: number) => {
       const stuck =
         tabsOffsetYRef.current > 0 && offsetY >= tabsOffsetYRef.current - 2;
       setTabsStuck((current) => (current === stuck ? current : stuck));
@@ -321,22 +337,64 @@ export default function StoreScreen() {
       }
       if (current && current !== activeSection) {
         setActiveSection(current);
+        const tabRect = tabPositionsRef.current[current];
+        if (tabRect) {
+          tabsScrollRef.current?.scrollTo({
+            x: Math.max(0, tabRect.x - 16),
+            animated: true,
+          });
+        }
       }
     },
     [sections, activeSection],
   );
 
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollY.value = event.contentOffset.y;
+      runOnJS(syncScrollSpy)(event.contentOffset.y);
+    },
+  });
+
+  const coverParallaxStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateY: interpolate(
+          scrollY.value,
+          [-120, 0, 220],
+          [-48, 0, 64],
+          Extrapolation.CLAMP,
+        ),
+      },
+      {
+        scale: interpolate(
+          scrollY.value,
+          [-120, 0],
+          [1.2, 1],
+          Extrapolation.CLAMP,
+        ),
+      },
+    ],
+  }));
+
+  const collapsedHeaderStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [120, 170], [0, 1], Extrapolation.CLAMP),
+  }));
+
   const scrollToSection = useCallback((title: string) => {
     selectionHaptic();
     setActiveSection(title);
+    const tabRect = tabPositionsRef.current[title];
+    if (tabRect) {
+      tabsScrollRef.current?.scrollTo({
+        x: Math.max(0, tabRect.x - 16),
+        animated: true,
+      });
+    }
     const y = sectionOffsetsRef.current[title];
     if (typeof y === "number") {
       scrollRef.current?.scrollTo({ y: Math.max(0, y - 56), animated: true });
     }
-  }, []);
-
-  const jumpToOffset = useCallback((y: number) => {
-    scrollRef.current?.scrollTo({ y: Math.max(0, y - 56), animated: false });
   }, []);
 
   if (loading) {
@@ -394,11 +452,13 @@ export default function StoreScreen() {
     store.retailCategory !== "pharmacy";
   const brandHero = isBrandHeroStore(store);
   const brandTint = brandHero ? storeBrandTint(store.id) : tokens.colors.primary;
-  const stickyHeaderOpacity = scrollY.interpolate({
-    inputRange: [120, 170],
-    outputRange: [0, 1],
-    extrapolate: "clamp",
-  });
+  const freeThreshold = store.freeDeliveryThresholdAmd ?? 0;
+  const showFreeDeliveryBar =
+    freeThreshold > 0 && (store.deliveryFeeAmd ?? 0) > 0;
+  const currentSubtotal = basket?.totalAmd ?? 0;
+  const remainingForFree = Math.max(0, freeThreshold - currentSubtotal);
+  const freeProgressRatio =
+    freeThreshold > 0 ? Math.min(1, currentSubtotal / freeThreshold) : 0;
 
   return (
     <SafeAreaView
@@ -407,16 +467,10 @@ export default function StoreScreen() {
     >
       <StatusBar style={darkMode ? "light" : "dark"} />
 
-      <ScrollView
+      <Animated.ScrollView
         ref={scrollRef}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          {
-            useNativeDriver: false,
-            listener: handleScroll,
-          },
-        )}
-        scrollEventThrottle={32}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         stickyHeaderIndices={[1]}
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         keyboardShouldPersistTaps="handled"
@@ -428,15 +482,17 @@ export default function StoreScreen() {
         {/* Child 0: Storefront Header */}
         <View>
           <View style={styles.coverWrap}>
-            <StoreCover
-              name={store.name}
-              photoUrl={store.photoUrl}
-              photoAsset={store.photoAsset}
-              aspectRatio={16 / 9}
-              radius={0}
-              isOpen={isOpen}
-              opensAt={store.opensAt}
-            />
+            <Animated.View style={coverParallaxStyle}>
+              <StoreCover
+                name={store.name}
+                photoUrl={store.photoUrl}
+                photoAsset={store.photoAsset}
+                aspectRatio={16 / 9}
+                radius={0}
+                isOpen={isOpen}
+                opensAt={store.opensAt}
+              />
+            </Animated.View>
             <SafeAreaView edges={["top"]} style={styles.floatingBar}>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -655,6 +711,72 @@ export default function StoreScreen() {
               </Text>
             </View>
 
+            {/* In-store free-delivery progress bar when applicable */}
+            {showFreeDeliveryBar ? (
+              <View
+                style={[
+                  styles.freeDeliveryCard,
+                  {
+                    backgroundColor: tokens.colors.surface,
+                    borderColor: tokens.colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.freeDeliveryHeader}>
+                  <Ionicons
+                    name={
+                      remainingForFree === 0
+                        ? "checkmark-circle"
+                        : "bicycle-outline"
+                    }
+                    size={16}
+                    color={
+                      remainingForFree === 0
+                        ? tokens.colors.success
+                        : tokens.colors.primary
+                    }
+                  />
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    style={{
+                      color:
+                        remainingForFree === 0
+                          ? tokens.colors.success
+                          : tokens.colors.text,
+                      flex: 1,
+                    }}
+                  >
+                    {remainingForFree === 0
+                      ? t("food.freeDeliveryUnlocked")
+                      : t("food.freeDeliveryProgress").replace(
+                          "{amount}",
+                          formatAmd(remainingForFree),
+                        )}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.freeDeliveryTrack,
+                    { backgroundColor: tokens.colors.surfaceMuted },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.freeDeliveryFill,
+                      {
+                        width: `${Math.round(freeProgressRatio * 100)}%`,
+                        backgroundColor:
+                          remainingForFree === 0
+                            ? tokens.colors.success
+                            : tokens.colors.primary,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+            ) : null}
+
             <SearchBar
               accessibilityLabel={t("food.searchInStore").replace("{name}", store.name)}
               value={searchQuery}
@@ -788,17 +910,24 @@ export default function StoreScreen() {
           ]}
         >
           <ScrollView
+            ref={tabsScrollRef}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.stickyTabsRow}
           >
             {sections.map((sec) => {
-              const active = sec.title === activeSection;
+              const active = sec.title === resolvedActiveSection;
               return (
                 <TouchableOpacity
                   key={sec.title}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
+                  onLayout={(event) => {
+                    tabPositionsRef.current[sec.title] = {
+                      x: event.nativeEvent.layout.x,
+                      width: event.nativeEvent.layout.width,
+                    };
+                  }}
                   onPress={() => scrollToSection(sec.title)}
                   style={[
                     styles.tabItem,
@@ -851,14 +980,7 @@ export default function StoreScreen() {
                 <View
                   key={sec.title}
                   onLayout={(e) => {
-                    const y = e.nativeEvent.layout.y;
-                    sectionOffsetsRef.current[sec.title] = y;
-                    if (
-                      initialSection &&
-                      sec.title.toLowerCase() === initialSection.toLowerCase()
-                    ) {
-                      jumpToOffset(y);
-                    }
+                    sectionOffsetsRef.current[sec.title] = e.nativeEvent.layout.y;
                   }}
                   style={styles.sectionContainer}
                 >
@@ -921,7 +1043,7 @@ export default function StoreScreen() {
             })
           )}
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
 
       <Animated.View
         pointerEvents="box-none"
@@ -930,9 +1052,9 @@ export default function StoreScreen() {
           {
             paddingTop: insets.top + 6,
             backgroundColor: tokens.colors.background,
-            opacity: stickyHeaderOpacity,
             borderBottomColor: tokens.colors.divider,
           },
+          collapsedHeaderStyle,
         ]}
       >
         <View style={styles.collapsedHeaderRow}>
@@ -1059,6 +1181,28 @@ const styles = StyleSheet.create({
     position: "relative",
     width: "100%",
     aspectRatio: 16 / 9,
+    overflow: "hidden",
+  },
+  freeDeliveryCard: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 8,
+  },
+  freeDeliveryHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  freeDeliveryTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: "hidden",
+  },
+  freeDeliveryFill: {
+    height: "100%",
+    borderRadius: 3,
   },
   coverGradient: {
     position: "absolute",

@@ -1,68 +1,56 @@
 import type { ImageSourcePropType } from "react-native";
+import { CATEGORY_VISUALS, getCategoryVisual } from "@/services/categoryVisuals";
 
 /**
- * Distinct Fluent Emoji 3D PNG assets (MIT Licensed — see assets/categories/food/LICENSE.txt)
- * mapped per category so no two categories share the same icon.
+ * Standardized transparent 3D PNG assets (assets/3d/categories/) mapped per category
+ * so no two categories share a misleading duplicate asset.
  */
 export const CATEGORY_ICONS = {
   // Hubs
-  restaurants: require("@/assets/categories/food/hub_restaurants.png"),
-  groceries: require("@/assets/categories/food/hub_groceries.png"),
-  grocery: require("@/assets/categories/food/grocery.png"),
-  boutiques: require("@/assets/categories/food/hub_boutiques.png"),
-  pharmacy: require("@/assets/categories/food/pharmacy.png"),
-  pharmacy_beauty: require("@/assets/categories/food/hub_pharmacy_beauty.png"),
-  courier: require("@/assets/categories/food/hub_courier.png"),
+  restaurants: require("@/assets/3d/categories/hub_restaurants.png"),
+  groceries: require("@/assets/3d/categories/hub_groceries.png"),
+  grocery: require("@/assets/3d/categories/grocery.png"),
+  boutiques: require("@/assets/3d/categories/hub_boutiques.png"),
+  pharmacy: require("@/assets/3d/categories/pharmacy.png"),
+  pharmacy_beauty: require("@/assets/3d/categories/beauty.png"),
+  courier: require("@/assets/3d/categories/hub_courier.png"),
 
   // Food cuisines
-  pizza: require("@/assets/categories/food/pizza.png"),
-  burgers: require("@/assets/categories/food/burgers.png"),
-  shawarma: require("@/assets/categories/food/shawarma.png"),
-  kebab: require("@/assets/categories/food/kebab.png"),
-  khachapuri: require("@/assets/categories/food/khachapuri.png"),
-  chicken: require("@/assets/categories/food/chicken.png"),
-  pasta: require("@/assets/categories/food/pasta.png"),
-  poke: require("@/assets/categories/food/poke.png"),
-  steaks: require("@/assets/categories/food/steaks.png"),
-  wok: require("@/assets/categories/food/wok.png"),
-  cafes: require("@/assets/categories/food/cafes.png"),
-  bars: require("@/assets/categories/food/bars.png"),
+  pizza: require("@/assets/3d/categories/pizza.png"),
+  burgers: require("@/assets/3d/categories/burgers.png"),
+  shawarma: require("@/assets/3d/categories/shawarma.png"),
+  kebab: require("@/assets/3d/categories/kebab.png"),
+  khachapuri: require("@/assets/3d/categories/khachapuri.png"),
+  chicken: require("@/assets/3d/categories/chicken.png"),
+  pasta: require("@/assets/3d/categories/pasta.png"),
+  poke: require("@/assets/3d/categories/poke.png"),
+  steaks: require("@/assets/3d/categories/steaks.png"),
+  wok: require("@/assets/3d/categories/wok.png"),
+  cafes: require("@/assets/3d/categories/coffee_tea.png"),
+  bars: require("@/assets/3d/categories/bars.png"),
+  soups: require("@/assets/3d/food_ramen.png"),
 
-  // Grocery subcategories — one dedicated studio asset per category
-  bakery: require("@/assets/categories/food/sub_bakery.png"),
-  beverages: require("@/assets/categories/food/sub_beverages.png"),
-  dairy: require("@/assets/categories/food/sub_dairy.png"),
-  meat: require("@/assets/categories/food/sub_meat.png"),
-  seafood: require("@/assets/categories/food/sub_seafood.png"),
-  vegetables: require("@/assets/categories/food/sub_vegetables.png"),
-  snacks: require("@/assets/categories/food/sub_snacks.png"),
-  sweets: require("@/assets/categories/food/sub_sweets.png"),
-  organic: require("@/assets/categories/food/sub_organic.png"),
-  baby: require("@/assets/categories/food/sub_baby.png"),
-  household: require("@/assets/categories/food/sub_household.png"),
-
-  // Pharmacy subcategories — one dedicated studio asset per category
-  pain: require("@/assets/categories/food/sub_pain.png"),
-  coldflu: require("@/assets/categories/food/sub_coldflu.png"),
-  vitamins: require("@/assets/categories/food/sub_vitamins.png"),
-  firstaid: require("@/assets/categories/food/sub_firstaid.png"),
-  allergy: require("@/assets/categories/food/sub_organic.png"),
-
-  // Beauty & shop subcategories — one dedicated studio asset per category
-  skincare: require("@/assets/categories/food/sub_skincare.png"),
-  cosmetics: require("@/assets/categories/food/sub_cosmetics.png"),
-  haircare: require("@/assets/categories/food/sub_haircare.png"),
-  bouquets: require("@/assets/categories/food/sub_bouquets.png"),
-  roses: require("@/assets/categories/food/sub_roses.png"),
-  plants: require("@/assets/categories/food/sub_plants.png"),
-  gifts: require("@/assets/categories/food/sub_gifts.png"),
-  occasions: require("@/assets/categories/food/sub_occasions.png"),
-  electronics: require("@/assets/categories/food/sub_electronics.png"),
+  // Market & shop departments
+  dairy: require("@/assets/3d/categories/dairy_eggs.png"),
+  seafood: require("@/assets/3d/categories/seafood.png"),
+  vegetables: require("@/assets/3d/categories/fruits_veg.png"),
+  snacks: require("@/assets/3d/categories/snacks.png"),
+  baby: require("@/assets/3d/categories/baby_kids.png"),
+  household: require("@/assets/3d/categories/household.png"),
+  pain: require("@/assets/3d/categories/pain.png"),
+  haircare: require("@/assets/3d/categories/haircare.png"),
+  bouquets: require("@/assets/3d/categories/bouquets.png"),
+  roses: require("@/assets/3d/categories/roses.png"),
+  gifts: require("@/assets/3d/categories/gifts.png"),
+  occasions: require("@/assets/3d/categories/occasions.png"),
+  electronics: require("@/assets/3d/categories/electronics.png"),
 } as const satisfies Record<string, ImageSourcePropType>;
 
 export type CategoryIconKey = keyof typeof CATEGORY_ICONS;
 
 export function getCategoryIcon(id: string): ImageSourcePropType | undefined {
+  const visual = getCategoryVisual(id);
+  if (visual?.source) return visual.source;
   const normalized = id.trim().toLowerCase().replace(/[\s-]+/gu, "_");
   if (normalized in CATEGORY_ICONS) {
     return CATEGORY_ICONS[normalized as CategoryIconKey];
@@ -80,11 +68,10 @@ export function getIconForText(...parts: (string | null | undefined)[]): ImageSo
     .join(" ")
     .toLowerCase();
   if (!flat) return undefined;
-  const entries = Object.entries(CATEGORY_ICONS) as [string, ImageSourcePropType][];
-  // Longest key first so "khachapuri" wins over "kebab" style overlaps.
+  const entries = Object.entries(CATEGORY_VISUALS);
   const ordered = [...entries].sort((left, right) => right[0].length - left[0].length);
-  for (const [key, asset] of ordered) {
-    if (flat.includes(key)) return asset;
+  for (const [key, visual] of ordered) {
+    if (visual.source && flat.includes(key)) return visual.source;
   }
   return undefined;
 }

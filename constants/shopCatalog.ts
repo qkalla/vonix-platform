@@ -48,7 +48,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "pharmacy",
     label: "Pharmacy",
-    icon: require("@/assets/categories/food/pharmacy.png"),
+    icon: require("@/assets/3d/categories/pharmacy.png"),
     subcategories: [
       sub("pain", "Pain & Fever"),
       sub("firstaid", "First Aid"),
@@ -61,7 +61,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "beauty",
     label: "Beauty & Cosmetics",
-    icon: require("@/assets/categories/food/sub_haircare.png"),
+    icon: require("@/assets/3d/categories/haircare.png"),
     subcategories: [
       sub("skincare", "Skincare"),
       sub("cosmetics", "Makeup"),
@@ -73,7 +73,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "electronics",
     label: "Electronics",
-    icon: require("@/assets/categories/food/sub_electronics.png"),
+    icon: require("@/assets/3d/categories/electronics.png"),
     subcategories: [
       sub("phones", "Smartphones"),
       sub("tablets", "Tablets / iPads"),
@@ -88,7 +88,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "flowers",
     label: "Flowers & Plants",
-    icon: require("@/assets/categories/food/sub_roses.png"),
+    icon: require("@/assets/3d/categories/roses.png"),
     subcategories: [
       sub("bouquets", "Bouquets"),
       sub("roses", "Roses"),
@@ -123,7 +123,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "bakery",
     label: "Bakery & Patisserie",
-    icon: require("@/assets/categories/food/burgers.png"),
+    iconName: "nutrition-outline",
     subcategories: [
       sub("bread", "Artisan Bread"),
       sub("cakes", "Cakes"),
