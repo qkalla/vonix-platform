@@ -20,7 +20,7 @@ const TURNSTILE_VERIFY_URL =
  * checkouts must prove humanity; native orders carry attestation.
  */
 const TURNSTILE_PATH =
-  /^\/(?:api\/)?v1\/(?:(?:auth\/(?:login|partner\/login|otp\/|whatsapp\/))|partner\/auth\/login|(?:orders|requests|food\/orders)\/?)$/;
+  /^\/(?:api\/)?v1\/(?:auth\/(?:login|partner\/login)$|auth\/(?:otp\/|whatsapp\/)[^?]*$|partner\/auth\/login$|(?:orders|requests|food\/orders)\/?)$/;
 
 export function turnstileConfigured(): boolean {
   return Boolean(env.CLOUDFLARE_TURNSTILE_SECRET_KEY);
@@ -63,18 +63,22 @@ async function auditTurnstileReject(
   reason: string,
 ): Promise<void> {
   noteAuthFailure(request);
+  if (env.NODE_ENV === "test") return; // unit tests have no database
   try {
-    await prisma.auditLog.create({
-      data: {
-        actorId: null,
-        actorEmail: "turnstile",
-        action: "security.turnstile_reject",
-        entityType: "Request",
-        entityId: request.url.split("?")[0] ?? request.url,
-        metadata: { reason, path: request.url.split("?")[0] },
-        ip: sentinelClientIp(request),
-      },
-    });
+    await Promise.race([
+      prisma.auditLog.create({
+        data: {
+          actorId: null,
+          actorEmail: "turnstile",
+          action: "security.turnstile_reject",
+          entityType: "Request",
+          entityId: request.url.split("?")[0] ?? request.url,
+          metadata: { reason, path: request.url.split("?")[0] },
+          ip: sentinelClientIp(request),
+        },
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("audit timeout")), 2_000)),
+    ]);
   } catch {
     // Audit must never break the rejection path.
   }
@@ -88,7 +92,7 @@ export async function verifyTurnstile(request: FastifyRequest): Promise<void> {
   if (isMobileClientRequest(request)) {
     if (await verifyDeviceAttestation(request)) return;
     await recordSecurityStrike(request.ip);
-    await auditTurnstileReject(request, "mobile_attestation_failed");
+    void auditTurnstileReject(request, "mobile_attestation_failed");
     throw new ApiError(
       403,
       "BOT_CHALLENGE_FAILED",
@@ -98,7 +102,7 @@ export async function verifyTurnstile(request: FastifyRequest): Promise<void> {
 
   const token = extractToken(request);
   if (!token) {
-    await auditTurnstileReject(request, "missing_token");
+    void auditTurnstileReject(request, "missing_token");
     throw new ApiError(400, "TURNSTILE_REQUIRED", "Bot verification token is required.");
   }
 
@@ -130,7 +134,7 @@ export async function verifyTurnstile(request: FastifyRequest): Promise<void> {
       { codes: result["error-codes"] ?? [] },
       "Turnstile verification rejected a request.",
     );
-    await auditTurnstileReject(request, `siteverify:${(result["error-codes"] ?? []).join(",")}`);
+    void auditTurnstileReject(request, `siteverify:${(result["error-codes"] ?? []).join(",")}`);
     throw new ApiError(403, "BOT_CHALLENGE_FAILED", "Bot verification failed.");
   }
 }
