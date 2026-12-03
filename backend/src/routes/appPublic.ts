@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
+import { env } from "../config.js";
 import { effectiveSeasonalTheme } from "./adminRemoteConfig.js";
 import { listActiveCampaignBanners } from "./campaigns.js";
 import { resolveActiveCelebration } from "../celebrations.js";
@@ -92,6 +93,11 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
         currency: "AMD",
         celebration: await resolveActiveCelebration(query.locale).catch(
           () => null,
+        ),
+        // Public site key only — the secret never leaves the backend.
+        turnstileSiteKey: env.CLOUDFLARE_TURNSTILE_SITE_KEY || null,
+        turnstileRequired: Boolean(
+          env.CLOUDFLARE_TURNSTILE_SECRET_KEY && env.CLOUDFLARE_TURNSTILE_REQUIRED,
         ),
       },
     };

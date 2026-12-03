@@ -6,12 +6,21 @@ import {
 } from "./deviceAttestation.js";
 import { ApiError } from "./errors.js";
 import { recordSecurityStrike } from "./requestSecurity.js";
+import { prisma } from "./db.js";
+import { noteAuthFailure, sentinelClientIp } from "./security/aiSentinel.js";
 
 const TURNSTILE_VERIFY_URL =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
+/**
+ * Sensitive POST endpoints that require a valid Turnstile token on web
+ * clients. Native mobile clients satisfy the same gate via device
+ * attestation (X-Vonix-Mobile-Client + X-Vonix-Attestation) instead, so app
+ * users are never locked out. Order creation is included: web/storefront
+ * checkouts must prove humanity; native orders carry attestation.
+ */
 const TURNSTILE_PATH =
-  /^\/(?:api\/)?v1\/(?:auth\/(?:login|partner\/login|otp\/|whatsapp\/)|partner\/auth\/login)/;
+  /^\/(?:api\/)?v1\/(?:(?:auth\/(?:login|partner\/login|otp\/|whatsapp\/))|partner\/auth\/login|(?:orders|requests|food\/orders)\/?)$/;
 
 export function turnstileConfigured(): boolean {
   return Boolean(env.CLOUDFLARE_TURNSTILE_SECRET_KEY);
@@ -49,6 +58,28 @@ function devLoopbackBypass(request: FastifyRequest): boolean {
   return env.NODE_ENV !== "production" && isLoopbackIp(request.ip);
 }
 
+async function auditTurnstileReject(
+  request: FastifyRequest,
+  reason: string,
+): Promise<void> {
+  noteAuthFailure(request);
+  try {
+    await prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorEmail: "turnstile",
+        action: "security.turnstile_reject",
+        entityType: "Request",
+        entityId: request.url.split("?")[0] ?? request.url,
+        metadata: { reason, path: request.url.split("?")[0] },
+        ip: sentinelClientIp(request),
+      },
+    });
+  } catch {
+    // Audit must never break the rejection path.
+  }
+}
+
 export async function verifyTurnstile(request: FastifyRequest): Promise<void> {
   if (!turnstileConfigured()) return;
   if (!env.CLOUDFLARE_TURNSTILE_REQUIRED) return;
@@ -57,6 +88,7 @@ export async function verifyTurnstile(request: FastifyRequest): Promise<void> {
   if (isMobileClientRequest(request)) {
     if (await verifyDeviceAttestation(request)) return;
     await recordSecurityStrike(request.ip);
+    await auditTurnstileReject(request, "mobile_attestation_failed");
     throw new ApiError(
       403,
       "BOT_CHALLENGE_FAILED",
@@ -66,13 +98,18 @@ export async function verifyTurnstile(request: FastifyRequest): Promise<void> {
 
   const token = extractToken(request);
   if (!token) {
-    throw new ApiError(403, "BOT_CHALLENGE_FAILED", "Bot verification failed.");
+    await auditTurnstileReject(request, "missing_token");
+    throw new ApiError(400, "TURNSTILE_REQUIRED", "Bot verification token is required.");
   }
 
+  const cfIp = request.headers["cf-connecting-ip"];
+  const remoteIp =
+    (typeof cfIp === "string" ? cfIp : Array.isArray(cfIp) ? cfIp[0] : undefined) ??
+    request.ip;
   const params = new URLSearchParams({
     secret: env.CLOUDFLARE_TURNSTILE_SECRET_KEY,
     response: token,
-    remoteip: request.ip,
+    remoteip: remoteIp,
   });
 
   let result: { success?: boolean; "error-codes"?: string[] };
@@ -93,6 +130,7 @@ export async function verifyTurnstile(request: FastifyRequest): Promise<void> {
       { codes: result["error-codes"] ?? [] },
       "Turnstile verification rejected a request.",
     );
+    await auditTurnstileReject(request, `siteverify:${(result["error-codes"] ?? []).join(",")}`);
     throw new ApiError(403, "BOT_CHALLENGE_FAILED", "Bot verification failed.");
   }
 }
