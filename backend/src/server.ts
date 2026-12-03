@@ -151,6 +151,13 @@ import { adminFleetStreamRoutes, partnerFleetStreamRoutes } from "./routes/fleet
 import { adminInsightsRoutes } from "./routes/adminInsights.js";
 import { adminRemoteConfigRoutes } from "./routes/adminRemoteConfig.js";
 import { adminEnterpriseOpsRoutes } from "./routes/adminEnterpriseOps.js";
+import { edgeSecretOnRequest } from "./security/edgeGuard.js";
+import {
+  aiSentinelRoutes,
+  sentinelMetricsHook,
+  startAiSentinel,
+  stopAiSentinel,
+} from "./security/aiSentinel.js";
 import { supportChatRoutes } from "./routes/supportChat.js";
 import { savedAddressesRoutes } from "./routes/savedAddresses.js";
 import {
@@ -537,7 +544,10 @@ export function buildServer() {
     app.register(adminInsightsRoutes, { prefix });
     app.register(adminRemoteConfigRoutes, { prefix });
     app.register(adminEnterpriseOpsRoutes, { prefix });
+    app.register(aiSentinelRoutes, { prefix });
   }
+  app.addHook("onRequest", edgeSecretOnRequest as never);
+  app.addHook("onResponse", sentinelMetricsHook as never);
   for (const prefix of ["/api/v1/verification", "/v1/verification"]) {
     app.register(ballerineWebhookRoutes, { prefix });
     app.register(ballerineDocumentRoutes, { prefix });
@@ -639,6 +649,7 @@ export function buildServer() {
   });
 
   app.addHook("onClose", async () => {
+    stopAiSentinel();
     if (dispatchScheduleTimer) clearInterval(dispatchScheduleTimer);
     if (rideSearchTimeoutTimer) clearInterval(rideSearchTimeoutTimer);
     if (settlementAggregationTimer) clearInterval(settlementAggregationTimer);
@@ -669,6 +680,7 @@ export function buildServer() {
     }
   });
   app.addHook("onReady", async () => {
+    startAiSentinel();
     const connections = await Promise.allSettled([
       redis.connect(),
       redisSubscriber.connect(),

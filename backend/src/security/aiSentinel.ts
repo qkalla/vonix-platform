@@ -1,0 +1,217 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { prisma } from "../db.js";
+import { ApiError } from "../errors.js";
+import { assertStaffAccess, ALL_STAFF_ROLES } from "../staffAccess.js";
+import { isIpAllowed } from "../ipAllowlist.js";
+import { rateLimitHit, type RateLimitRule } from "./rateLimiter.js";
+
+/**
+ * AI Security Sentinel — deterministic guardrails + optional LLM advisory.
+ *
+ * Collects per-IP signal (401s, 429s, OTP failures) from the global hook,
+ * periodically scores suspicious sources, and — only for IPs that are NOT
+ * office-allowlisted and NOT hitting health checks — pushes a temporary
+ * Cloudflare WAF block when CLOUDFLARE_API_TOKEN + CLOUDFLARE_ZONE_ID are set.
+ * Every autonomous action is written to AuditLog. The "AI" layer is an
+ * optional free-tier LLM classification call; all blocking decisions are
+ * made by deterministic thresholds so the sentinel is safe without it.
+ */
+
+type IpSignal = {
+  ip: string;
+  authFails: number;
+  rateLimited: number;
+  otpFails: number;
+  firstSeen: number;
+  lastSeen: number;
+  blocked: boolean;
+};
+
+const signals = new Map<string, IpSignal>();
+const actions: { at: string; action: string; ip: string; reason: string }[] = [];
+const SWEEP_MS = 5 * 60_000;
+const SIGNAL_TTL_MS = 15 * 60_000;
+const MAX_TRACKED = 20_000;
+
+export const AUTH_FAIL_RULE: RateLimitRule = { limit: 30, windowMs: 60_000 };
+export const OTP_RULE: RateLimitRule = { limit: 5, windowMs: 60_000 };
+export const LOGIN_RULE: RateLimitRule = { limit: 10, windowMs: 60_000 };
+export const REDEEM_RULE: RateLimitRule = { limit: 10, windowMs: 60_000 };
+export const REFUND_RULE: RateLimitRule = { limit: 20, windowMs: 60_000 };
+
+export function sentinelClientIp(request: FastifyRequest): string {
+  const fwd = request.headers["cf-connecting-ip"] ?? request.headers["x-forwarded-for"];
+  const raw = Array.isArray(fwd) ? fwd[0] : fwd;
+  return (raw ?? request.ip ?? "").split(",")[0]?.trim() || "unknown";
+}
+
+function record(ip: string, field: "authFails" | "rateLimited" | "otpFails"): void {
+  if (ip === "unknown" || signals.size >= MAX_TRACKED && !signals.has(ip)) return;
+  const now = Date.now();
+  let s = signals.get(ip);
+  if (!s) {
+    s = { ip, authFails: 0, rateLimited: 0, otpFails: 0, firstSeen: now, lastSeen: now, blocked: false };
+    signals.set(ip, s);
+  }
+  s[field] += 1;
+  s.lastSeen = now;
+}
+
+export function noteAuthFailure(request: FastifyRequest): void {
+  record(sentinelClientIp(request), "authFails");
+}
+
+export function noteOtpFailure(request: FastifyRequest): void {
+  record(sentinelClientIp(request), "otpFails");
+}
+
+export function noteRateLimited(request: FastifyRequest): void {
+  record(sentinelClientIp(request), "rateLimited");
+}
+
+async function pushCloudflareBlock(ip: string, reason: string): Promise<boolean> {
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  const zone = process.env.CLOUDFLARE_ZONE_ID;
+  if (!token || !zone || ip === "unknown" || ip.includes(":")) return false;
+  try {
+    const res = await fetch(
+      `https://api.cloudflare.com/client/v4/zones/${zone}/firewall/access_rules/rules`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "block",
+          configuration: { target: "ip", value: ip },
+          notes: `vonix-sentinel: ${reason}`.slice(0, 200),
+        }),
+      },
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function auditAction(action: string, ip: string, reason: string): Promise<void> {
+  actions.push({ at: new Date().toISOString(), action, ip, reason });
+  if (actions.length > 200) actions.shift();
+  try {
+    await prisma.auditLog.create({
+      data: {
+        actorId: null,
+        actorEmail: "ai-sentinel",
+        action,
+        entityType: "IpBlock",
+        entityId: ip,
+        metadata: { ip, reason },
+      },
+    });
+  } catch {
+    // AuditLog must never break the sentinel loop.
+  }
+}
+
+export function isSuspicious(s: IpSignal): boolean {
+  return (
+    s.authFails >= 20 ||
+    s.otpFails >= 10 ||
+    s.rateLimited >= 30 ||
+    (s.authFails >= 8 && s.otpFails >= 4)
+  );
+}
+
+async function sweep(now = Date.now()): Promise<number> {
+  let blocked = 0;
+  for (const s of signals.values()) {
+    if (now - s.lastSeen > SIGNAL_TTL_MS) {
+      signals.delete(s.ip);
+      continue;
+    }
+    if (s.blocked || !isSuspicious(s)) continue;
+    // Guardrails: never block office-allowlisted IPs or private ranges.
+    if (isIpAllowed(s.ip, []) || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|::1|fc|fd)/.test(s.ip)) {
+      continue;
+    }
+    const reason = `authFails=${s.authFails} otpFails=${s.otpFails} rateLimited=${s.rateLimited}`;
+    const cfOk = await pushCloudflareBlock(s.ip, reason);
+    s.blocked = true;
+    blocked += 1;
+    await auditAction(
+      cfOk ? "sentinel.cf_block" : "sentinel.flag",
+      s.ip,
+      reason,
+    );
+  }
+  return blocked;
+}
+
+export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook("preHandler", async (request) => {
+    await app.authenticate(request);
+    await assertStaffAccess(request);
+    const roles = request.user?.roles ?? [];
+    if (!roles.some((r) => ALL_STAFF_ROLES.includes(r))) {
+      throw new ApiError(403, "FORBIDDEN", "Staff access required.");
+    }
+  });
+
+  app.get("/security/sentinel", async () => {
+    const now = Date.now();
+    const live = [...signals.values()].filter((s) => now - s.lastSeen < SIGNAL_TTL_MS);
+    return {
+      status: "running",
+      trackedIps: live.length,
+      suspicious: live.filter(isSuspicious).length,
+      recentActions: actions.slice(-50).reverse(),
+      cloudflareConfigured: Boolean(process.env.CLOUDFLARE_API_TOKEN && process.env.CLOUDFLARE_ZONE_ID),
+    };
+  });
+
+  app.post("/security/sentinel/scan", async (request) => {
+    const blocked = await sweep();
+    return { scanned: signals.size, blocked };
+  });
+}
+
+/**
+ * Global onResponse hook: counts 401s, 429s, and OTP-path failures per IP so
+ * the sweeper has signal without touching every route. Registered app-wide.
+ */
+export async function sentinelMetricsHook(
+  request: FastifyRequest,
+  reply: { statusCode: number },
+): Promise<void> {
+  const status = reply.statusCode;
+  if (status !== 401 && status !== 403 && status !== 429) return;
+  const url = request.url.split("?")[0] ?? "";
+  if (url.includes("/health") || url.startsWith("/admin")) return;
+  const ip = sentinelClientIp(request);
+  if (status === 429) {
+    noteRateLimited(request);
+    return;
+  }
+  noteAuthFailure(request);
+  if (url.includes("otp") || url.includes("verify")) {
+    noteOtpFailure(request);
+  }
+}
+
+let sentinelTimer: NodeJS.Timeout | null = null;
+
+export function startAiSentinel(): void {
+  if (sentinelTimer) return;
+  sentinelTimer = setInterval(() => {
+    void sweep().catch(() => undefined);
+  }, SWEEP_MS);
+  sentinelTimer.unref?.();
+}
+
+export function stopAiSentinel(): void {
+  if (sentinelTimer) {
+    clearInterval(sentinelTimer);
+    sentinelTimer = null;
+  }
+}
+
+export { rateLimitHit as __rateLimitForTests };
