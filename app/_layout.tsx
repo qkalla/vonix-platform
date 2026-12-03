@@ -26,6 +26,8 @@ import { initializeFirebaseSafely } from "@/services/firebase";
 import { whenAppReady } from "@/services/startup";
 import { AuthGateSheet } from "@/components/AuthGateSheet";
 import { AppLifecycleGate } from "@/components/AppLifecycleGate";
+import { CelebrationOverlay } from "@/components/CelebrationOverlay";
+import { AnnouncementPopup } from "@/components/AnnouncementPopup";
 import { Toast } from "@/components/ui";
 import {
   initAuthState,
@@ -336,6 +338,8 @@ function ThemedNavigation() {
         <CompletedRideRatingHost />
         <AuthGateSheet />
         <AppLifecycleGate />
+        <CelebrationOverlay />
+        <AnnouncementPopup />
         <Toast
           visible={welcomeBack && auth.status === "signedIn"}
           tone="success"

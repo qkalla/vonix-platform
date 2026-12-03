@@ -18,6 +18,7 @@
     <form id="login-form">
       <input id="login-id" type="text" placeholder="Email or phone" autocomplete="username" required />
       <input id="login-pass" type="password" placeholder="Password" autocomplete="current-password" required />
+      <input id="login-2fa" type="text" placeholder="Authenticator code (if 2FA enabled)" autocomplete="one-time-code" inputmode="numeric" maxlength="6" class="hidden" />
       <button type="submit" class="btn primary">Sign in</button>
       <div class="cf-turnstile" data-sitekey="0x4AAAAAAGBHrTovNgJRgB94" data-theme="dark" data-refresh-expired="auto"></div>
       <div id="login-error" class="error"></div>
@@ -37,7 +38,10 @@
   <main class="main">
     <header class="topbar">
       <h2 id="view-title">Overview</h2>
-      <button id="refresh-btn" class="btn ghost">Refresh</button>
+      <div class="topbar-right">
+        <button id="theme-toggle" class="theme-toggle" type="button" title="Toggle light/dark">◐</button>
+        <button id="refresh-btn" class="btn ghost">Refresh</button>
+      </div>
     </header>
     <section id="view-root" class="view-root"></section>
   </main>

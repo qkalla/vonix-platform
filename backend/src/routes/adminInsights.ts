@@ -4,6 +4,7 @@ import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { redis } from "../redis.js";
 import { activeFleetStreamClients } from "./fleetStream.js";
+import { assertStaffAccess } from "../staffAccess.js";
 
 const STAFF_ROLES = [
   Role.ADMIN,
@@ -59,6 +60,7 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
       request.headers.authorization = `Bearer ${queryToken}`;
     }
     await app.authenticate(request);
+    await assertStaffAccess(request);
   });
 
   /* ---------- P&L, commission split, geo-tax ---------- */

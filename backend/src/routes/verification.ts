@@ -13,6 +13,7 @@ import { env } from "../config.js";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { isBallerineConfigured } from "../ballerine.js";
+import { assertStaffAccess } from "../staffAccess.js";
 
 const startSchema = z
   .object({
@@ -50,7 +51,9 @@ function sumsubSignature(
 }
 
 export async function verificationRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook("preHandler", async (request) => app.authenticate(request));
+  app.addHook("preHandler", async (request) => {
+    await app.authenticate(request);
+  });
 
   app.get("/status", async (request) => {
     const user = await prisma.user.findUnique({
@@ -502,7 +505,10 @@ async function findPartnerTarget(accountId: string) {
 export async function adminVerificationRoutes(
   app: FastifyInstance
 ): Promise<void> {
-  app.addHook("preHandler", async (request) => app.authenticate(request));
+  app.addHook("preHandler", async (request) => {
+    await app.authenticate(request);
+    await assertStaffAccess(request);
+  });
 
   app.post("/verification/manual-approve", async (request) => {
     const reviewer = await requireAdmin(request);

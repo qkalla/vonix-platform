@@ -238,11 +238,34 @@ export type FeaturedBanner = {
   ctaRoute?: string;
 };
 
+export type ActiveCelebration = {
+  key: string;
+  baseKey: string;
+  name: string;
+  greeting: string | null;
+  particleStyle: string | null;
+  accentColor: string | null;
+  endsAt: string;
+};
+
+export type AppAnnouncement = {
+  id: string;
+  type: "POPUP" | "BANNER" | "PUSH" | string;
+  title: string;
+  body: string;
+  imageUrl?: string | null;
+  ctaLabel?: string | null;
+  ctaRoute?: string | null;
+  frequencyCap?: number;
+};
+
 type RemoteConfig = {
   promos: PromoCode[] | null;
   merchantOverrides: MerchantOverride[];
   banners: FeaturedBanner[];
   appLifecycle: AppLifecycleConfig;
+  celebration: ActiveCelebration | null;
+  announcements: AppAnnouncement[];
 };
 
 let remoteConfig: RemoteConfig = {
@@ -250,6 +273,8 @@ let remoteConfig: RemoteConfig = {
   merchantOverrides: [],
   banners: [],
   appLifecycle: DEFAULT_LIFECYCLE,
+  celebration: null,
+  announcements: [],
 };
 let remoteConfigHydrated = false;
 
@@ -399,6 +424,25 @@ function applyRemoteConfig(config: RemoteConfig): void {
   emitAppConfigChange();
 }
 
+function isCelebration(value: unknown): value is ActiveCelebration {
+  return (
+    isRecord(value) &&
+    text(value.key) &&
+    text(value.name) &&
+    typeof value.endsAt === "string"
+  );
+}
+
+function isAnnouncement(value: unknown): value is AppAnnouncement {
+  return (
+    isRecord(value) &&
+    text(value.id) &&
+    typeof value.type === "string" &&
+    typeof value.title === "string" &&
+    typeof value.body === "string"
+  );
+}
+
 async function persistRemoteConfig(): Promise<void> {
   try {
     await AsyncStorage.setItem(
@@ -431,6 +475,12 @@ async function hydrateRemoteConfig(): Promise<void> {
       appLifecycle: isAppLifecycle(parsed.appLifecycle)
         ? parsed.appLifecycle
         : DEFAULT_LIFECYCLE,
+      celebration: isCelebration(parsed.celebration)
+        ? parsed.celebration
+        : null,
+      announcements: Array.isArray(parsed.announcements)
+        ? parsed.announcements.filter(isAnnouncement)
+        : [],
     });
   } catch {
     // Corrupt cache → keep fallbacks.
@@ -500,6 +550,8 @@ export async function syncAppConfigFromBackend(): Promise<void> {
     merchantOverrides,
     banners,
     appLifecycle: parseAppLifecycle(root),
+    celebration: isCelebration(root.celebration) ? root.celebration : null,
+    announcements: extractList(root, "announcements").filter(isAnnouncement),
   };
   if (promos.length) activePromos = promos;
   await persistRemoteConfig();
@@ -524,6 +576,15 @@ export function getFeaturedBanners(): FeaturedBanner[] {
 
 export function getAppLifecycle(): AppLifecycleConfig {
   return remoteConfig.appLifecycle;
+}
+
+export function getActiveCelebration(): ActiveCelebration | null {
+  return remoteConfig.celebration;
+}
+
+export function getAnnouncements(type?: "POPUP" | "BANNER" | "PUSH"): AppAnnouncement[] {
+  const list = remoteConfig.announcements;
+  return type ? list.filter((a) => a.type === type) : list;
 }
 
 export function getSeasonalTheme(): string {

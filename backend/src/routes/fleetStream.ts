@@ -10,6 +10,7 @@ import {
   SUPPORT_EVENTS_CHANNEL,
   redisSubscriber,
 } from "../redis.js";
+import { assertStaffAccess } from "../staffAccess.js";
 
 const STAFF_ROLES = [
   Role.ADMIN,
@@ -446,6 +447,7 @@ export async function adminFleetStreamRoutes(app: FastifyInstance): Promise<void
       request.headers.authorization = `Bearer ${queryToken}`;
     }
     await app.authenticate(request);
+    await assertStaffAccess(request);
   });
 
   app.get("/fleet/stream", async (request, reply) => {

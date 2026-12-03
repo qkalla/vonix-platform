@@ -33,6 +33,9 @@ import { z } from "zod";
 import { creditSignupVonixCoins } from "./vonixCoins.js";
 import { verifySocialIdentity } from "./socialAuth.js";
 import { revokeAppleSignIn, storeAppleRefreshToken } from "./appleTokens.js";
+import { ALL_STAFF_ROLES } from "./staffAccess.js";
+import { effectiveStaffAllowlist, isIpAllowed } from "./ipAllowlist.js";
+import { verifyTotp } from "./totp.js";
 
 const whatsappSendOtpSchema = z.object({
   phoneNumber: z.string().trim().min(7).max(32),
@@ -124,6 +127,74 @@ async function issueRefresh(
     expires: expiresAt,
   });
   return { refreshToken, sessionId: session.id };
+}
+
+/**
+ * Enterprise staff gate applied to every interactive login path (password,
+ * OTP, social). Suspended staff are rejected, office/worker IP allowlists are
+ * enforced (SUPER_ADMIN bypasses for break-glass recovery), and workers with
+ * TOTP enabled must complete the second factor before any session is issued.
+ * Returns a 2FA challenge payload, or null when the login may proceed.
+ */
+async function staffLoginChallenge(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  user: { id: string; roles: Role[] },
+): Promise<{ requiresTwoFactor: true; twoFactorToken: string } | null> {
+  if (!user.roles.some((r) => (ALL_STAFF_ROLES as string[]).includes(r))) {
+    return null;
+  }
+  const staffProfile = await prisma.staffProfile.findUnique({
+    where: { userId: user.id },
+    include: { office: { select: { allowedCidrs: true } } },
+  });
+  if (staffProfile?.employmentStatus === "SUSPENDED") {
+    throw new ApiError(403, "STAFF_SUSPENDED", "This staff account is suspended.");
+  }
+  const allowlist = effectiveStaffAllowlist({
+    staffCidrs: staffProfile?.allowedCidrs ?? [],
+    officeCidrs: staffProfile?.office?.allowedCidrs ?? [],
+  });
+  const isSuperAdmin = user.roles.includes(Role.SUPER_ADMIN);
+  if (allowlist && !isSuperAdmin && !isIpAllowed(request.ip, allowlist)) {
+    throw new ApiError(
+      403,
+      "IP_NOT_ALLOWED",
+      "Staff sign-in is restricted to authorized office networks.",
+    );
+  }
+  if (staffProfile?.totpEnabled && staffProfile.totpSecret) {
+    await prisma.dispatchAdminAudit.create({
+      data: {
+        adminUserId: user.id,
+        action: "STAFF_2FA_CHALLENGE",
+        targetType: "USER",
+        targetId: user.id,
+        details: { ip: request.ip, userAgent: request.headers["user-agent"] ?? null },
+      },
+    }).catch(() => undefined);
+    const twoFactorToken = await reply.jwtSign(
+      { sub: user.id, sid: "staff-2fa", roles: [], purpose: "staff-2fa" },
+      { expiresIn: "5m" },
+    );
+    return { requiresTwoFactor: true, twoFactorToken };
+  }
+  if (staffProfile) {
+    await prisma.staffProfile.update({
+      where: { userId: user.id },
+      data: { lastLoginAt: new Date(), lastLoginIp: request.ip },
+    }).catch(() => undefined);
+  }
+  await prisma.dispatchAdminAudit.create({
+    data: {
+      adminUserId: user.id,
+      action: "STAFF_LOGIN",
+      targetType: "USER",
+      targetId: user.id,
+      details: { ip: request.ip, userAgent: request.headers["user-agent"] ?? null },
+    },
+  }).catch(() => undefined);
+  return null;
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
@@ -331,20 +402,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       });
     }
     await clearFailedAttempts(user.id);
-    const staffRoles = [
-      "SUPER_ADMIN", "OPERATIONS_AGENT", "OPERATIONS_MANAGER", "SUPERVISOR",
-      "IN_OFFICE_VERIFIER", "FINANCE_MANAGER", "SUPPORT_AGENT",
-    ];
-    if (user.roles.some((role) => staffRoles.includes(role))) {
-      await prisma.dispatchAdminAudit.create({
-        data: {
-          adminUserId: user.id,
-          action: "STAFF_LOGIN",
-          targetType: "USER",
-          targetId: user.id,
-          details: { ip: request.ip, userAgent: request.headers["user-agent"] ?? null },
-        },
-      }).catch(() => undefined);
+    const otpChallenge = await staffLoginChallenge(request, reply, user);
+    if (otpChallenge) {
+      return {
+        ...otpChallenge,
+        tokenType: "Bearer",
+        expiresIn: 300,
+        appSource: challenge.appSource,
+      };
     }
     const session = await issueRefresh(user.id, reply, { revokeExisting: true });
     const accessToken = await reply.jwtSign(
@@ -568,21 +633,71 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(403, "ACCOUNT_NOT_VERIFIED", "Verify your registered email and phone before signing in.");
     }
     await clearFailedAttempts(user.id);
-    const staffRoles = [
-      "SUPER_ADMIN", "OPERATIONS_AGENT", "OPERATIONS_MANAGER", "SUPERVISOR",
-      "IN_OFFICE_VERIFIER", "FINANCE_MANAGER", "SUPPORT_AGENT",
-    ];
-    if (user.roles.some((role) => staffRoles.includes(role))) {
-      await prisma.dispatchAdminAudit.create({
-        data: {
-          adminUserId: user.id,
-          action: "STAFF_LOGIN",
-          targetType: "USER",
-          targetId: user.id,
-          details: { ip: request.ip, userAgent: request.headers["user-agent"] ?? null },
-        },
-      }).catch(() => undefined);
+    const pwChallenge = await staffLoginChallenge(request, reply, user);
+    if (pwChallenge) {
+      return { ...pwChallenge, tokenType: "Bearer", expiresIn: 300 };
     }
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const accessToken = await reply.jwtSign(
+      { sub: user.id, sid: session.sessionId, roles: user.roles },
+      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    );
+    return { accessToken, tokenType: "Bearer", expiresIn: env.ACCESS_TOKEN_TTL_SECONDS };
+  });
+
+  /**
+   * Second factor for staff logins. The short-lived twoFactorToken is issued
+   * by /login (or OTP/social staff paths) only after password/OTP success and
+   * carries purpose "staff-2fa" — it can never be used as an access token.
+   */
+  app.post("/login/2fa", async (request, reply) => {
+    const input = z
+      .object({
+        twoFactorToken: z.string().min(20).max(4096),
+        code: z.string().regex(/^\d{6}$/),
+      })
+      .strict()
+      .parse(request.body ?? {});
+    let payload: { sub?: string; purpose?: string };
+    try {
+      payload = await app.jwt.verify<{ sub?: string; purpose?: string }>(
+        input.twoFactorToken,
+      );
+    } catch {
+      throw new ApiError(401, "INVALID_TWO_FACTOR_TOKEN", "The sign-in challenge expired. Sign in again.");
+    }
+    if (payload.purpose !== "staff-2fa" || !payload.sub) {
+      throw new ApiError(401, "INVALID_TWO_FACTOR_TOKEN", "The sign-in challenge is invalid.");
+    }
+    const staffProfile = await prisma.staffProfile.findUnique({
+      where: { userId: payload.sub },
+    });
+    if (!staffProfile?.totpEnabled || !staffProfile.totpSecret) {
+      throw new ApiError(400, "TWO_FACTOR_NOT_REQUIRED", "This account does not require a second factor.");
+    }
+    if (!verifyTotp(staffProfile.totpSecret, input.code)) {
+      throw new ApiError(401, "INVALID_TWO_FACTOR_CODE", "The authentication code is invalid.");
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, roles: true },
+    });
+    if (!user || !user.roles.some((r) => (ALL_STAFF_ROLES as string[]).includes(r))) {
+      throw new ApiError(403, "FORBIDDEN", "Staff access is required.");
+    }
+    await prisma.staffProfile.update({
+      where: { userId: user.id },
+      data: { lastLoginAt: new Date(), lastLoginIp: request.ip },
+    }).catch(() => undefined);
+    await prisma.dispatchAdminAudit.create({
+      data: {
+        adminUserId: user.id,
+        action: "STAFF_LOGIN_2FA",
+        targetType: "USER",
+        targetId: user.id,
+        details: { ip: request.ip, userAgent: request.headers["user-agent"] ?? null },
+      },
+    }).catch(() => undefined);
     const session = await issueRefresh(user.id, reply, { revokeExisting: true });
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },

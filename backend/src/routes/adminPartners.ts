@@ -11,6 +11,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { recordAdminAudit } from "../audit.js";
 import { ApiError } from "../errors.js";
+import { assertStaffAccess } from "../staffAccess.js";
 
 const READ_ROLES = [
   Role.ADMIN,
@@ -134,7 +135,10 @@ function driverSector(serviceTier: ServiceTier | null, vehicleType: VehicleType 
 }
 
 export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook("preHandler", async (request) => app.authenticate(request));
+  app.addHook("preHandler", async (request) => {
+    await app.authenticate(request);
+    await assertStaffAccess(request);
+  });
 
   app.get("/partners", async (request) => {
     requireStaff(request, READ_ROLES);
@@ -496,7 +500,10 @@ const staffPatchSchema = z
   .strict();
 
 export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook("preHandler", async (request) => app.authenticate(request));
+  app.addHook("preHandler", async (request) => {
+    await app.authenticate(request);
+    await assertStaffAccess(request);
+  });
 
   app.get("/staff", async (request) => {
     requireStaff(request, SUPER_ADMIN_ONLY);

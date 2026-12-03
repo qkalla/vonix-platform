@@ -4,6 +4,7 @@ import { z } from "zod";
 import { recordAdminAudit } from "../audit.js";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
+import { assertStaffAccess } from "../staffAccess.js";
 
 const READ_ROLES = [
   Role.ADMIN,
@@ -64,6 +65,7 @@ export function effectiveSeasonalTheme(config: {
 export async function adminRemoteConfigRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("preHandler", async (request) => {
     await app.authenticate(request);
+    await assertStaffAccess(request);
   });
 
   app.get("/remote-config", async (request) => {

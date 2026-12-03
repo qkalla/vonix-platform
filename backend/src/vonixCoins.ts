@@ -204,9 +204,15 @@ export async function redeemVonixCoins(
   const lots = await transaction.vonixCoinEntry.findMany({
     where: {
       userId: input.userId,
-      type: { in: [VonixCoinEntryType.EARN, VonixCoinEntryType.SIGNUP_REWARD] },
+      type: {
+        in: [
+          VonixCoinEntryType.EARN,
+          VonixCoinEntryType.SIGNUP_REWARD,
+          VonixCoinEntryType.BONUS_GRANT,
+        ],
+      },
       remainingCoins: { gt: 0 },
-      expiresAt: { gt: input.now },
+      OR: [{ expiresAt: { gt: input.now } }, { expiresAt: null }],
     },
     select: { id: true, remainingCoins: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -272,6 +278,113 @@ export async function redeemVonixCoins(
       createdAt: input.now,
     },
   });
+}
+
+/**
+ * Manual staff adjustment of the Vonix Coin (Bonus Points) balance.
+ * BONUS_GRANT credits coins with no expiry; BONUS_DEDUCT consumes earn lots
+ * FIFO and rejects when the balance is insufficient. Every call writes a
+ * ledger entry so the adjustment is fully auditable.
+ */
+export async function adjustVonixCoins(
+  transaction: Prisma.TransactionClient,
+  input: {
+    userId: string;
+    amountCoins: number;
+    type: "BONUS_GRANT" | "BONUS_DEDUCT";
+    now: Date;
+  },
+): Promise<number> {
+  if (!Number.isSafeInteger(input.amountCoins) || input.amountCoins <= 0) {
+    throw new ApiError(400, "INVALID_BONUS_AMOUNT", "Bonus amount must be a positive integer.");
+  }
+  await transaction.$queryRaw`
+    SELECT "id" FROM "User" WHERE "id" = ${input.userId} FOR UPDATE
+  `;
+  await expireMaturedVonixCoins(transaction, input.userId, input.now);
+  const wallet = await transaction.vonixCoinWallet.findUnique({
+    where: { userId: input.userId },
+    select: { balanceCoins: true },
+  });
+  const balance = wallet?.balanceCoins ?? 0;
+
+  if (input.type === "BONUS_GRANT") {
+    const next = balance + input.amountCoins;
+    await transaction.vonixCoinWallet.upsert({
+      where: { userId: input.userId },
+      create: {
+        userId: input.userId,
+        balanceCoins: next,
+        lastActivityAt: input.now,
+      },
+      update: {
+        balanceCoins: { increment: input.amountCoins },
+        lastActivityAt: input.now,
+      },
+    });
+    await transaction.vonixCoinEntry.create({
+      data: {
+        userId: input.userId,
+        type: VonixCoinEntryType.BONUS_GRANT,
+        amount: input.amountCoins,
+        remainingCoins: input.amountCoins,
+        createdAt: input.now,
+      },
+    });
+    return next;
+  }
+
+  if (balance < input.amountCoins) {
+    throw new ApiError(
+      409,
+      "INSUFFICIENT_BONUS_BALANCE",
+      `Bonus balance is ${balance}; cannot deduct ${input.amountCoins}.`,
+    );
+  }
+  const lots = await transaction.vonixCoinEntry.findMany({
+    where: {
+      userId: input.userId,
+      type: {
+        in: [
+          VonixCoinEntryType.EARN,
+          VonixCoinEntryType.SIGNUP_REWARD,
+          VonixCoinEntryType.BONUS_GRANT,
+        ],
+      },
+      remainingCoins: { gt: 0 },
+    },
+    select: { id: true, remainingCoins: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  let remaining = input.amountCoins;
+  for (const lot of lots) {
+    if (remaining === 0) break;
+    const consumed = Math.min(remaining, lot.remainingCoins);
+    await transaction.vonixCoinEntry.update({
+      where: { id: lot.id },
+      data: { remainingCoins: { decrement: consumed } },
+    });
+    remaining -= consumed;
+  }
+  if (remaining > 0) {
+    throw new ApiError(409, "BONUS_BALANCE_CHANGED", "Bonus balance changed; retry.");
+  }
+  await transaction.vonixCoinWallet.update({
+    where: { userId: input.userId },
+    data: {
+      balanceCoins: { decrement: input.amountCoins },
+      lastActivityAt: input.now,
+    },
+  });
+  await transaction.vonixCoinEntry.create({
+    data: {
+      userId: input.userId,
+      type: VonixCoinEntryType.BONUS_DEDUCT,
+      amount: -input.amountCoins,
+      createdAt: input.now,
+    },
+  });
+  return balance - input.amountCoins;
 }
 
 export async function availableVonixCoinRedemptionAmd(

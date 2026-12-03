@@ -60,6 +60,8 @@ enum VonixCoinEntryType {
   REDEEM
   EXPIRE
   SIGNUP_REWARD
+  BONUS_GRANT
+  BONUS_DEDUCT
 }
 
 enum VonixReserveEntryType {
@@ -152,6 +154,11 @@ enum Role {
   OPERATIONS_MANAGER
   SUPERVISOR
   FLEET_PARTNER_ADMIN
+  OFFICE_MANAGER
+  OPS_DISPATCHER
+  FINANCE_ACCOUNTANT
+  KYC_OFFICER
+  MARKETING_MANAGER
 }
 
 enum VehicleType {
@@ -298,6 +305,7 @@ model User {
   supportTickets           SupportTicket[]
   assignedSupportTickets   SupportTicket[]           @relation("SupportTicketAgent")
   dispatchAdminActions     DispatchAdminAudit[] @relation("DispatchAdminActor")
+  staffProfile             StaffProfile?
   partnerAgreements        PartnerAgreementAcceptance[]
   reviewsWritten           Review[]                  @relation("ReviewAuthor")
   reviewsReceived          Review[]                  @relation("ReviewSubject")
@@ -1234,4 +1242,111 @@ model AuditLog {
   @@index([actorId, createdAt])
   @@index([entityType, entityId])
   @@index([createdAt])
+}
+
+model CelebrationCampaign {
+  id              String   @id @default(cuid())
+  key             String   @unique
+  name            String
+  nameHy          String?
+  nameRu          String?
+  nameFr          String?
+  greetingEn      String?
+  greetingHy      String?
+  greetingRu      String?
+  greetingFr      String?
+  startsAt        DateTime
+  endsAt          DateTime
+  recursAnnually  Boolean  @default(false)
+  particleStyle   String?  // snow | petals | sparkles | confetti | water
+  accentColor     String?
+  isActive        Boolean  @default(true)
+  priority        Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([isActive, startsAt, endsAt])
+}
+
+model Office {
+  id            String          @id @default(cuid())
+  name          String
+  nameHy        String?
+  nameRu        String?
+  nameFr        String?
+  city          String?
+  district      String?
+  address       String?
+  workingHours  String?
+  allowedCidrs  String[]        @default([])
+  isActive      Boolean         @default(true)
+  staff         StaffProfile[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+}
+
+model StaffProfile {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  officeId          String?
+  office            Office?   @relation(fields: [officeId], references: [id], onDelete: SetNull)
+  employeeCode      String?   @unique
+  jobTitle          String?
+  employmentStatus  String    @default("ACTIVE") // ACTIVE | SUSPENDED
+  totpSecret        String?
+  totpEnabled       Boolean   @default(false)
+  lastLoginAt       DateTime?
+  lastLoginIp       String?
+  allowedCidrs      String[]  @default([])
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([officeId])
+  @@index([employmentStatus])
+}
+
+model Announcement {
+  id             String   @id @default(cuid())
+  type           String   // POPUP | BANNER | PUSH
+  titleEn        String
+  titleHy        String?
+  titleRu        String?
+  titleFr        String?
+  bodyEn         String
+  bodyHy         String?
+  bodyRu         String?
+  bodyFr         String?
+  imageUrl       String?
+  ctaLabel       String?
+  ctaRoute       String?
+  segment        String   @default("ALL") // ALL | NEW_USERS | INACTIVE_14D | RIDERS | FOOD_CUSTOMERS
+  startsAt       DateTime
+  endsAt         DateTime?
+  frequencyCap   Int      @default(3)
+  priority       Int      @default(0)
+  isActive       Boolean  @default(true)
+  impressions    Int      @default(0)
+  clicks         Int      @default(0)
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([type, isActive, startsAt])
+}
+
+model LegalDocument {
+  id                  String   @id @default(cuid())
+  kind                String   // TERMS | PRIVACY
+  version             Int
+  locale              String   @default("en")
+  title               String
+  body                String
+  requiresReconsent   Boolean  @default(false)
+  publishedAt         DateTime @default(now())
+  createdById         String?
+  createdAt           DateTime @default(now())
+
+  @@unique([kind, version, locale])
+  @@index([kind, locale, publishedAt])
 }

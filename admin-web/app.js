@@ -5,14 +5,19 @@ const API = "/v1";
 const TOKEN_KEY = "vonix_admin_token";
 
 const STAFF_ROLES = {
-  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog"],
+  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal"],
   OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog"],
-  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog"],
+  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements"],
   SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog"],
   IN_OFFICE_VERIFIER: ["verification", "partners"],
-  FINANCE_MANAGER: ["finance", "promos", "auditlog"],
+  FINANCE_MANAGER: ["finance", "promos", "auditlog", "legal"],
   SUPPORT_AGENT: ["support", "auditlog"],
-  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog"],
+  OFFICE_MANAGER: ["operations", "maps", "support", "offices", "workers", "auditlog"],
+  OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog"],
+  FINANCE_ACCOUNTANT: ["finance", "promos", "auditlog", "legal"],
+  KYC_OFFICER: ["verification", "legal", "auditlog"],
+  MARKETING_MANAGER: ["promos", "announcements", "celebrations", "auditlog"],
+  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal"],
 };
 
 const NAV = [
@@ -29,6 +34,11 @@ const NAV = [
   { id: "staff", label: "Staff", icon: "♟" },
   { id: "remoteconfig", label: "Remote config", icon: "⚡" },
   { id: "auditlog", label: "Audit log", icon: "≣" },
+  { id: "celebrations", label: "Celebrations", icon: "❄" },
+  { id: "offices", label: "Offices", icon: "⌂" },
+  { id: "workers", label: "Workers", icon: "♟" },
+  { id: "announcements", label: "Announcements", icon: "📣" },
+  { id: "legal", label: "Legal & KYC", icon: "§" },
 ];
 
 let token = localStorage.getItem(TOKEN_KEY) || null;
@@ -2529,6 +2539,295 @@ async function renderAuditLog(root) {
   await load();
 }
 
+/* ================= Celebrations ================= */
+async function renderCelebrations(root) {
+  root.innerHTML = `<div class="empty">Loading celebrations…</div>`;
+  const canWrite = staffRoles.includes("SUPER_ADMIN") || staffRoles.includes("ADMIN") || staffRoles.includes("MARKETING_MANAGER");
+  try {
+    const { celebrations } = await api("/admin/celebrations");
+    const now = Date.now();
+    const active = celebrations.filter((c) => c.isActive && new Date(c.startsAt) <= now && new Date(c.endsAt) >= now);
+    root.innerHTML = `
+      ${active.length ? `<div class="card bento bento-highlight"><h3>● Live now</h3><p>${active.map((c) => `<strong>${esc(c.name)}</strong> <span class="tag">${esc(c.particleStyle || "confetti")}</span>`).join(" · ")}</p></div>` : ""}
+      <div class="card"><h3 style="margin-bottom:10px">Holiday calendar</h3>
+        <table><thead><tr><th>Campaign</th><th>Window</th><th>Style</th><th>Priority</th><th>Status</th><th></th></tr></thead><tbody>
+        ${celebrations.map((c) => {
+          const live = c.isActive && new Date(c.startsAt) <= now && new Date(c.endsAt) >= now;
+          return `<tr>
+            <td><strong>${esc(c.name)}</strong><br/><span class="muted" style="font-size:11px">${esc(c.key)}</span></td>
+            <td class="muted">${esc(String(c.startsAt).slice(0, 10))} → ${esc(String(c.endsAt).slice(0, 10))}${c.recursAnnually ? " ↻" : ""}</td>
+            <td><span class="tag">${esc(c.particleStyle || "—")}</span></td>
+            <td>${c.priority}</td>
+            <td><span class="pill ${live ? "ok" : c.isActive ? "" : "bad"}">${live ? "LIVE" : c.isActive ? "scheduled" : "off"}</span></td>
+            <td class="row-actions">
+              ${canWrite ? `<button class="btn small ghost cel-toggle" data-key="${esc(c.key)}" data-active="${c.isActive ? 0 : 1}">${c.isActive ? "Disable" : "Enable"}</button>
+              <button class="btn small ghost cel-edit" data-key="${esc(c.key)}">Edit</button>
+              <button class="btn small reject cel-del" data-key="${esc(c.key)}">✕</button>` : ""}
+            </td></tr>`;
+        }).join("")}
+        </tbody></table></div>
+      ${canWrite ? `<div class="card"><h3 style="margin-bottom:10px">Custom campaign</h3>
+        <div class="form-grid">
+          <label>Key <input id="cel-key" placeholder="E.G. SUMMER_2026"/></label>
+          <label>Name <input id="cel-name" placeholder="Summer Festival"/></label>
+          <label>Starts <input id="cel-start" type="datetime-local"/></label>
+          <label>Ends <input id="cel-end" type="datetime-local"/></label>
+          <label>Style <select id="cel-style"><option value="">—</option>${["snow","petals","sparkles","confetti","water"].map((s) => `<option>${s}</option>`).join("")}</select></label>
+          <label>Priority <input id="cel-priority" type="number" value="0" min="0" max="100"/></label>
+        </div>
+        <button class="btn primary" id="cel-create" style="margin-top:12px;max-width:220px">Create campaign</button>
+        <span id="cel-note" class="muted" style="margin-left:10px"></span></div>` : ""}`;
+    root.querySelectorAll(".cel-toggle").forEach((b) => b.addEventListener("click", async () => {
+      await api(`/admin/celebrations/${b.dataset.key}`, { method: "PATCH", body: JSON.stringify({ isActive: b.dataset.active === "1" }) });
+      renderCelebrations(root);
+    }));
+    root.querySelectorAll(".cel-del").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm(`Delete ${b.dataset.key}?`)) return;
+      await api(`/admin/celebrations/${b.dataset.key}`, { method: "DELETE" });
+      renderCelebrations(root);
+    }));
+    const create = document.getElementById("cel-create");
+    if (create) create.addEventListener("click", async () => {
+      const note = document.getElementById("cel-note");
+      try {
+        await api("/admin/celebrations", { method: "POST", body: JSON.stringify({
+          key: document.getElementById("cel-key").value.trim().toUpperCase(),
+          name: document.getElementById("cel-name").value.trim(),
+          startsAt: new Date(document.getElementById("cel-start").value).toISOString(),
+          endsAt: new Date(document.getElementById("cel-end").value).toISOString(),
+          particleStyle: document.getElementById("cel-style").value || null,
+          priority: Number(document.getElementById("cel-priority").value) || 0,
+        }) });
+        note.textContent = "Created.";
+        renderCelebrations(root);
+      } catch (e) { note.textContent = e.message; note.className = "error"; }
+    });
+    root.querySelectorAll(".cel-edit").forEach((b) => b.addEventListener("click", () => {
+      const c = celebrations.find((x) => x.key === b.dataset.key);
+      if (!c) return;
+      const start = prompt("Starts (YYYY-MM-DDTHH:mm)", String(c.startsAt).slice(0, 16));
+      const end = prompt("Ends (YYYY-MM-DDTHH:mm)", String(c.endsAt).slice(0, 16));
+      if (!start || !end) return;
+      api(`/admin/celebrations/${c.key}`, { method: "PATCH", body: JSON.stringify({ startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() }) }).then(() => renderCelebrations(root));
+    }));
+  } catch (err) {
+    root.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+
+/* ================= Offices ================= */
+async function renderOffices(root) {
+  root.innerHTML = `<div class="empty">Loading offices…</div>`;
+  const canWrite = staffRoles.some((r) => ["SUPER_ADMIN","ADMIN","OFFICE_MANAGER","OPERATIONS_MANAGER"].includes(r));
+  try {
+    const { offices } = await api("/admin/offices");
+    root.innerHTML = `
+      <div class="bento-grid">${offices.map((o) => `
+        <div class="card bento"><h3>${esc(o.name)}</h3>
+          <p class="muted" style="font-size:13px;margin:6px 0">${esc([o.city, o.district].filter(Boolean).join(" · ") || "—")} · ${o._count.staff} staff</p>
+          <p class="muted" style="font-size:12px">${esc(o.workingHours || "Hours not set")}</p>
+          <p class="muted" style="font-size:11px;margin-top:6px">${(o.allowedCidrs||[]).length ? o.allowedCidrs.map((c)=>`<span class="tag">${esc(c)}</span>`).join(" ") : "No IP restriction"}</p>
+          ${canWrite ? `<div class="row-actions" style="margin-top:10px">
+            <button class="btn small ghost off-edit" data-id="${o.id}">Edit</button>
+            <button class="btn small ghost off-toggle" data-id="${o.id}" data-active="${o.isActive?0:1}">${o.isActive?"Disable":"Enable"}</button>
+          </div>` : ""}
+        </div>`).join("")}
+      </div>
+      ${canWrite ? `<div class="card"><h3 style="margin-bottom:10px">New office</h3>
+        <div class="form-grid">
+          <label>Name <input id="off-name" placeholder="Yerevan HQ — Kentron"/></label>
+          <label>City <input id="off-city" placeholder="Yerevan"/></label>
+          <label>District <input id="off-district" placeholder="Kentron"/></label>
+          <label>Address <input id="off-address"/></label>
+          <label>Working hours <input id="off-hours" placeholder="09:00–19:00"/></label>
+          <label>Allowed CIDRs <input id="off-cidrs" placeholder="10.0.0.0/24, 192.168.1.10"/></label>
+        </div>
+        <button class="btn primary" id="off-create" style="margin-top:12px;max-width:220px">Create office</button>
+        <span id="off-note" class="muted" style="margin-left:10px"></span></div>` : ""}`;
+    const create = document.getElementById("off-create");
+    if (create) create.addEventListener("click", async () => {
+      const note = document.getElementById("off-note");
+      try {
+        await api("/admin/offices", { method: "POST", body: JSON.stringify({
+          name: document.getElementById("off-name").value.trim(),
+          city: document.getElementById("off-city").value.trim() || null,
+          district: document.getElementById("off-district").value.trim() || null,
+          address: document.getElementById("off-address").value.trim() || null,
+          workingHours: document.getElementById("off-hours").value.trim() || null,
+          allowedCidrs: document.getElementById("off-cidrs").value.split(",").map((s)=>s.trim()).filter(Boolean),
+        }) });
+        note.textContent = "Created."; renderOffices(root);
+      } catch (e) { note.textContent = e.message; note.className = "error"; }
+    });
+    root.querySelectorAll(".off-toggle").forEach((b) => b.addEventListener("click", async () => {
+      await api(`/admin/offices/${b.dataset.id}`, { method: "PATCH", body: JSON.stringify({ isActive: b.dataset.active === "1" }) });
+      renderOffices(root);
+    }));
+    root.querySelectorAll(".off-edit").forEach((b) => b.addEventListener("click", () => {
+      const o = offices.find((x) => x.id === b.dataset.id); if (!o) return;
+      const cidrs = prompt("Allowed CIDRs (comma-separated, empty = unrestricted)", (o.allowedCidrs||[]).join(", "));
+      if (cidrs === null) return;
+      api(`/admin/offices/${o.id}`, { method: "PATCH", body: JSON.stringify({ allowedCidrs: cidrs.split(",").map((s)=>s.trim()).filter(Boolean) }) }).then(() => renderOffices(root));
+    }));
+  } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+/* ================= Workers ================= */
+async function renderWorkers(root) {
+  root.innerHTML = `<div class="empty">Loading workers…</div>`;
+  const canWrite = staffRoles.some((r) => ["SUPER_ADMIN","ADMIN","OFFICE_MANAGER","OPERATIONS_MANAGER"].includes(r));
+  try {
+    const [{ workers }, { offices }] = await Promise.all([
+      api("/admin/workers"), api("/admin/offices"),
+    ]);
+    root.innerHTML = `
+      <div class="card"><table><thead><tr><th>Worker</th><th>Roles</th><th>Office</th><th>2FA</th><th>Status</th><th>Last login</th><th></th></tr></thead><tbody>
+      ${workers.map((w) => `
+        <tr><td><strong>${esc([w.user.firstName, w.user.lastName].filter(Boolean).join(" ") || w.user.email || w.userId)}</strong><br/><span class="muted" style="font-size:11px">${esc(w.user.email || "")} ${w.employeeCode ? "· "+esc(w.employeeCode) : ""}</span></td>
+        <td>${(w.user.roles||[]).map((r)=>`<span class="tag">${esc(r)}</span>`).join(" ")}</td>
+        <td>${esc(w.office?.name || "—")}</td>
+        <td><span class="pill ${w.totpEnabled ? "ok" : "warn"}">${w.totpEnabled ? "ON" : "off"}</span></td>
+        <td><span class="pill ${w.employmentStatus === "ACTIVE" ? "ok" : "bad"}">${esc(w.employmentStatus)}</span></td>
+        <td class="muted">${w.lastLoginAt ? esc(String(w.lastLoginAt).slice(0,16).replace("T"," ")) : "—"}<br/><span style="font-size:10px">${esc(w.lastLoginIp || "")}</span></td>
+        <td class="row-actions">
+          ${canWrite ? `<button class="btn small ghost wk-office" data-id="${w.userId}">Office</button>
+          <button class="btn small ghost wk-2fa" data-id="${w.userId}" data-enabled="${w.totpEnabled?1:0}">${w.totpEnabled ? "2FA" : "Enable 2FA"}</button>
+          <button class="btn small ghost wk-status" data-id="${w.userId}" data-status="${w.employmentStatus}">${w.employmentStatus === "ACTIVE" ? "Suspend" : "Activate"}</button>` : ""}
+        </td></tr>`).join("")}
+      </tbody></table></div>`;
+    root.querySelectorAll(".wk-office").forEach((b) => b.addEventListener("click", () => {
+      const w = workers.find((x) => x.userId === b.dataset.id); if (!w) return;
+      const opts = offices.map((o) => `${o.id} — ${o.name}`).join("\n");
+      const pick = prompt(`Assign office (enter ID or empty to unassign):\n${opts}`, w.officeId || "");
+      if (pick === null) return;
+      api(`/admin/workers/${w.userId}`, { method: "PATCH", body: JSON.stringify({ officeId: pick.trim() || null }) }).then(() => renderWorkers(root));
+    }));
+    root.querySelectorAll(".wk-status").forEach((b) => b.addEventListener("click", () => {
+      const w = workers.find((x) => x.userId === b.dataset.id); if (!w) return;
+      const next = w.employmentStatus === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
+      api(`/admin/workers/${w.userId}`, { method: "PATCH", body: JSON.stringify({ employmentStatus: next }) }).then(() => renderWorkers(root));
+    }));
+    root.querySelectorAll(".wk-2fa").forEach((b) => b.addEventListener("click", async () => {
+      const w = workers.find((x) => x.userId === b.dataset.id); if (!w) return;
+      if (w.totpEnabled) {
+        const code = prompt("Enter current 6-digit code to disable 2FA:");
+        if (!code) return;
+        try { await api(`/admin/workers/${w.userId}/2fa/disable`, { method: "POST", body: JSON.stringify({ code: code.trim() }) }); } catch (e) { alert(e.message); }
+        renderWorkers(root); return;
+      }
+      try {
+        const setup = await api(`/admin/workers/${w.userId}/2fa/setup`, { method: "POST", body: "{}" });
+        alert(`2FA setup for ${w.user.email || w.userId}\n\nSecret: ${setup.secret}\n\nAdd this to the worker's authenticator app, then confirm with a 6-digit code.`);
+        const code = prompt("Enter the 6-digit code to confirm:");
+        if (!code) return;
+        await api(`/admin/workers/${w.userId}/2fa/confirm`, { method: "POST", body: JSON.stringify({ code: code.trim() }) });
+        renderWorkers(root);
+      } catch (e) { alert(e.message); }
+    }));
+  } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+/* ================= Announcements ================= */
+async function renderAnnouncements(root) {
+  root.innerHTML = `<div class="empty">Loading announcements…</div>`;
+  const canWrite = staffRoles.some((r) => ["SUPER_ADMIN","ADMIN","MARKETING_MANAGER","OPERATIONS_MANAGER"].includes(r));
+  try {
+    const { announcements } = await api("/admin/announcements");
+    root.innerHTML = `
+      <div class="card"><table><thead><tr><th>Campaign</th><th>Type</th><th>Segment</th><th>Schedule</th><th>Metrics</th><th>Status</th><th></th></tr></thead><tbody>
+      ${announcements.map((a) => `
+        <tr><td><strong>${esc(a.titleEn)}</strong><br/><span class="muted" style="font-size:11px">${esc((a.bodyEn||"").slice(0,80))}</span></td>
+        <td><span class="tag">${esc(a.type)}</span></td>
+        <td>${esc(a.segment)}</td>
+        <td class="muted">${esc(String(a.startsAt).slice(0,10))}${a.endsAt ? " → "+esc(String(a.endsAt).slice(0,10)) : " → open"}</td>
+        <td class="muted">👁 ${a.impressions} · ⤴ ${a.clicks}</td>
+        <td><span class="pill ${a.isActive ? "ok" : "bad"}">${a.isActive ? "live" : "off"}</span></td>
+        <td class="row-actions">${canWrite ? `<button class="btn small ghost an-toggle" data-id="${a.id}" data-active="${a.isActive?0:1}">${a.isActive ? "Disable" : "Enable"}</button>` : ""}</td></tr>`).join("")}
+      </tbody></table></div>
+      ${canWrite ? `<div class="card"><h3 style="margin-bottom:10px">New announcement</h3>
+        <div class="form-grid">
+          <label>Type <select id="an-type"><option>POPUP</option><option>BANNER</option><option>PUSH</option></select></label>
+          <label>Segment <select id="an-segment">${["ALL","NEW_USERS","INACTIVE_14D","RIDERS","FOOD_CUSTOMERS"].map((s)=>`<option>${s}</option>`).join("")}</select></label>
+          <label>Title (EN) <input id="an-title"/></label>
+          <label>Title (RU) <input id="an-title-ru"/></label>
+          <label>Title (HY) <input id="an-title-hy"/></label>
+          <label>Title (FR) <input id="an-title-fr"/></label>
+          <label>Body (EN) <input id="an-body"/></label>
+          <label>Body (RU) <input id="an-body-ru"/></label>
+          <label>Body (HY) <input id="an-body-hy"/></label>
+          <label>Body (FR) <input id="an-body-fr"/></label>
+          <label>Starts <input id="an-start" type="datetime-local"/></label>
+          <label>Ends <input id="an-end" type="datetime-local"/></label>
+          <label>Frequency cap <input id="an-cap" type="number" value="3" min="1" max="100"/></label>
+          <label>CTA route <input id="an-route" placeholder="/(tabs)"/></label>
+        </div>
+        <button class="btn primary" id="an-create" style="margin-top:12px;max-width:220px">Publish</button>
+        <span id="an-note" class="muted" style="margin-left:10px"></span></div>` : ""}`;
+    const create = document.getElementById("an-create");
+    if (create) create.addEventListener("click", async () => {
+      const note = document.getElementById("an-note");
+      const val = (id) => document.getElementById(id).value.trim() || null;
+      try {
+        await api("/admin/announcements", { method: "POST", body: JSON.stringify({
+          type: document.getElementById("an-type").value,
+          segment: document.getElementById("an-segment").value,
+          titleEn: val("an-title"), titleRu: val("an-title-ru"), titleHy: val("an-title-hy"), titleFr: val("an-title-fr"),
+          bodyEn: val("an-body"), bodyRu: val("an-body-ru"), bodyHy: val("an-body-hy"), bodyFr: val("an-body-fr"),
+          startsAt: new Date(document.getElementById("an-start").value || Date.now()).toISOString(),
+          endsAt: document.getElementById("an-end").value ? new Date(document.getElementById("an-end").value).toISOString() : null,
+          frequencyCap: Number(document.getElementById("an-cap").value) || 3,
+          ctaRoute: val("an-route"),
+        }) });
+        note.textContent = "Published."; renderAnnouncements(root);
+      } catch (e) { note.textContent = e.message; note.className = "error"; }
+    });
+    root.querySelectorAll(".an-toggle").forEach((b) => b.addEventListener("click", async () => {
+      await api(`/admin/announcements/${b.dataset.id}`, { method: "PATCH", body: JSON.stringify({ isActive: b.dataset.active === "1" }) });
+      renderAnnouncements(root);
+    }));
+  } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+/* ================= Legal & KYC ================= */
+async function renderLegal(root) {
+  root.innerHTML = `<div class="empty">Loading legal documents…</div>`;
+  const canWrite = staffRoles.includes("SUPER_ADMIN") || staffRoles.includes("ADMIN");
+  try {
+    const { documents } = await api("/admin/legal");
+    const byKind = {};
+    documents.forEach((d) => { (byKind[d.kind] = byKind[d.kind] || []).push(d); });
+    root.innerHTML = Object.entries(byKind).map(([kind, docs]) => `
+      <div class="card"><h3 style="margin-bottom:10px">${esc(kind)} — versioned documents</h3>
+        <table><thead><tr><th>v</th><th>Locale</th><th>Title</th><th>Published</th><th>Re-consent</th></tr></thead><tbody>
+        ${docs.slice(0, 30).map((d) => `<tr><td><strong>v${d.version}</strong></td><td>${esc(d.locale)}</td><td>${esc(d.title)}</td><td class="muted">${esc(String(d.publishedAt).slice(0,10))}</td><td>${d.requiresReconsent ? '<span class="pill warn">required</span>' : "—"}</td></tr>`).join("")}
+        </tbody></table></div>`).join("") +
+      (canWrite ? `<div class="card"><h3 style="margin-bottom:10px">Publish new version</h3>
+        <div class="form-grid">
+          <label>Kind <select id="lg-kind"><option>TERMS</option><option>PRIVACY</option></select></label>
+          <label>Locale <select id="lg-locale"><option>en</option><option>hy</option><option>ru</option><option>fr</option></select></label>
+          <label>Title <input id="lg-title"/></label>
+          <label class="check" style="align-self:end"><input type="checkbox" id="lg-reconsent"/> Force re-consent on next launch</label>
+        </div>
+        <textarea id="lg-body" rows="8" style="width:100%;margin-top:10px" placeholder="Document body (Markdown/plain text)"></textarea>
+        <button class="btn primary" id="lg-publish" style="margin-top:12px;max-width:220px">Publish version</button>
+        <span id="lg-note" class="muted" style="margin-left:10px"></span></div>` : "");
+    const pub = document.getElementById("lg-publish");
+    if (pub) pub.addEventListener("click", async () => {
+      const note = document.getElementById("lg-note");
+      try {
+        await api("/admin/legal", { method: "POST", body: JSON.stringify({
+          kind: document.getElementById("lg-kind").value,
+          locale: document.getElementById("lg-locale").value,
+          title: document.getElementById("lg-title").value.trim(),
+          body: document.getElementById("lg-body").value,
+          requiresReconsent: document.getElementById("lg-reconsent").checked,
+        }) });
+        note.textContent = "Published."; renderLegal(root);
+      } catch (e) { note.textContent = e.message; note.className = "error"; }
+    });
+  } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
 const VIEWS = {
   verification: renderVerification,
   partners: renderPartners,
@@ -2543,6 +2842,11 @@ const VIEWS = {
   staff: renderStaff,
   remoteconfig: renderRemoteConfig,
   auditlog: renderAuditLog,
+  celebrations: renderCelebrations,
+  offices: renderOffices,
+  workers: renderWorkers,
+  announcements: renderAnnouncements,
+  legal: renderLegal,
 };
 
 function renderNav() {
@@ -2686,7 +2990,24 @@ function watchTurnstileWidget() {
   }, 250);
 }
 
+const THEME_KEY = "vonix_admin_theme";
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme === "dark" ? "dark" : "";
+  const btn = document.getElementById("theme-toggle");
+  if (btn) btn.textContent = theme === "dark" ? "☀" : "◐";
+}
+
+function toggleTheme() {
+  const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  const next = current === "dark" ? "light" : "dark";
+  localStorage.setItem(THEME_KEY, next);
+  applyTheme(next);
+}
+
 async function boot() {
+  applyTheme(localStorage.getItem(THEME_KEY) || "light");
+  document.getElementById("theme-toggle")?.addEventListener("click", toggleTheme);
   watchTurnstileWidget();
   document.getElementById("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2698,7 +3019,24 @@ async function boot() {
       errEl.textContent = "Please complete the security verification challenge.";
       return;
     }
+    const twoFactorInput = document.getElementById("login-2fa");
+    const pendingToken = sessionStorage.getItem("vonix_2fa_token");
     try {
+      if (pendingToken) {
+        const code = twoFactorInput.value.trim();
+        if (!/^\d{6}$/.test(code)) {
+          errEl.textContent = "Enter the 6-digit authenticator code.";
+          return;
+        }
+        const data = await api("/auth/login/2fa", {
+          method: "POST",
+          body: JSON.stringify({ twoFactorToken: pendingToken, code }),
+        });
+        sessionStorage.removeItem("vonix_2fa_token");
+        twoFactorInput.classList.add("hidden");
+        enterApp(data.accessToken);
+        return;
+      }
       const data = await api("/auth/login", {
         method: "POST",
         body: JSON.stringify({
@@ -2707,6 +3045,13 @@ async function boot() {
           cfTurnstileResponse: turnstileToken,
         }),
       });
+      if (data.requiresTwoFactor && data.twoFactorToken) {
+        sessionStorage.setItem("vonix_2fa_token", data.twoFactorToken);
+        twoFactorInput.classList.remove("hidden");
+        twoFactorInput.focus();
+        errEl.textContent = "Enter the 6-digit code from your authenticator app.";
+        return;
+      }
       enterApp(data.accessToken);
     } catch (err) {
       errEl.textContent = err.message;

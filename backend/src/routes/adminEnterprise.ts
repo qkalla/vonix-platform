@@ -14,6 +14,7 @@ import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { getZoneConditions } from "../geoConditions.js";
 import { publishSupportEvent } from "../redis.js";
+import { assertStaffAccess } from "../staffAccess.js";
 
 const ALL_STAFF = [
   Role.ADMIN,
@@ -148,7 +149,10 @@ const assignSchema = z
   .strict();
 
 export async function adminEnterpriseRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook("preHandler", async (request) => app.authenticate(request));
+  app.addHook("preHandler", async (request) => {
+    await app.authenticate(request);
+    await assertStaffAccess(request);
+  });
 
   /* ===== Support & dispute CRM ===== */
 
@@ -699,6 +703,7 @@ export async function adminEventsRoutes(app: FastifyInstance): Promise<void> {
       request.headers.authorization = `Bearer ${queryToken}`;
     }
     await app.authenticate(request);
+    await assertStaffAccess(request);
   });
 
   app.get("/events", async (request, reply) => {
