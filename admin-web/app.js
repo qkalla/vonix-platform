@@ -5,14 +5,14 @@ const API = "/v1";
 const TOKEN_KEY = "vonix_admin_token";
 
 const STAFF_ROLES = {
-  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff"],
-  OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet"],
-  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet"],
-  SUPERVISOR: ["partners", "operations", "maps", "pricing"],
+  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog"],
+  OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog"],
+  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog"],
+  SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog"],
   IN_OFFICE_VERIFIER: ["verification", "partners"],
-  FINANCE_MANAGER: ["finance", "promos"],
-  SUPPORT_AGENT: ["support"],
-  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet"],
+  FINANCE_MANAGER: ["finance", "promos", "auditlog"],
+  SUPPORT_AGENT: ["support", "auditlog"],
+  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog"],
 };
 
 const NAV = [
@@ -27,6 +27,8 @@ const NAV = [
   { id: "fleet", label: "Sub-fleets", icon: "⛟" },
   { id: "finance", label: "Finance ledger", icon: "₴" },
   { id: "staff", label: "Staff", icon: "♟" },
+  { id: "remoteconfig", label: "Remote config", icon: "⚡" },
+  { id: "auditlog", label: "Audit log", icon: "≣" },
 ];
 
 let token = localStorage.getItem(TOKEN_KEY) || null;
@@ -2422,6 +2424,107 @@ async function renderStaff(root) {
   });
 }
 
+async function renderRemoteConfig(root) {
+  root.innerHTML = `<div class="empty">Loading remote config…</div>`;
+  const canWrite = staffRoles.includes("SUPER_ADMIN") || staffRoles.includes("ADMIN");
+  try {
+    const { remoteConfig: rc } = await api("/admin/remote-config");
+    const services = ["ride", "cargo", "moped", "food", "market", "shop"];
+    const themes = ["DEFAULT", "NEW_YEAR", "HOLIDAY", "SUMMER"];
+    const svcList = Array.isArray(rc.maintenanceServices) ? rc.maintenanceServices : [];
+    const allowList = Array.isArray(rc.testerAllowlist) ? rc.testerAllowlist : [];
+    root.innerHTML = `
+      <div class="card"><h3 style="margin-bottom:10px">App lifecycle</h3>
+        <div class="form-grid">
+          <label class="check"><input type="checkbox" id="rc-maintenance" ${rc.maintenanceMode ? "checked" : ""} ${canWrite ? "" : "disabled"}/> Global maintenance mode</label>
+          <label class="check"><input type="checkbox" id="rc-force" ${rc.forceUpdate ? "checked" : ""} ${canWrite ? "" : "disabled"}/> Force update (block older versions)</label>
+          <label>Min app version <input id="rc-minver" value="${esc(rc.minAppVersion ?? "")}" placeholder="e.g. 1.4.0" ${canWrite ? "" : "disabled"}/></label>
+          <label>Latest app version <input id="rc-latestver" value="${esc(rc.latestAppVersion ?? "")}" placeholder="e.g. 1.5.0" ${canWrite ? "" : "disabled"}/></label>
+          <label>Maintenance message <input id="rc-msg" value="${esc(rc.maintenanceMessage ?? "")}" placeholder="Shown to users during maintenance" ${canWrite ? "" : "disabled"}/></label>
+        </div>
+        <div style="margin-top:10px"><strong class="muted">Per-service maintenance</strong>
+          <div class="chip-row" style="margin-top:6px">${services.map((s) => `
+            <label class="chip"><input type="checkbox" class="rc-svc" value="${s}" ${svcList.includes(s) ? "checked" : ""} ${canWrite ? "" : "disabled"}/> ${esc(s)}</label>`).join("")}
+          </div>
+        </div>
+        <div style="margin-top:10px"><strong class="muted">Tester allowlist</strong> <span class="muted">(emails or account IDs allowed during maintenance)</span>
+          <textarea id="rc-allowlist" rows="3" style="width:100%;margin-top:6px" ${canWrite ? "" : "disabled"}>${esc(allowList.join("\n"))}</textarea>
+        </div>
+        ${canWrite ? `<button class="btn primary" id="rc-save" style="margin-top:12px">Save remote config</button><span id="rc-note" class="muted" style="margin-left:10px"></span>` : `<p class="muted" style="margin-top:10px">Read-only — ADMIN/SUPER_ADMIN required to edit.</p>`}
+      </div>
+      <div class="card"><h3 style="margin-bottom:10px">Seasonal theme engine</h3>
+        <p class="muted" style="font-size:12px">Active theme: <strong>${esc(rc.effectiveSeasonalTheme || "DEFAULT")}</strong> (scheduled: ${esc(rc.seasonalTheme || "DEFAULT")}${rc.seasonalThemeStartsAt ? ` from ${esc(String(rc.seasonalThemeStartsAt).slice(0, 16).replace("T", " "))}` : ""}${rc.seasonalThemeEndsAt ? ` until ${esc(String(rc.seasonalThemeEndsAt).slice(0, 16).replace("T", " "))}` : ""})</p>
+        <div class="form-grid">
+          <label>Theme
+            <select id="rc-theme" ${canWrite ? "" : "disabled"}>${themes.map((t) => `<option value="${t}" ${rc.seasonalTheme === t ? "selected" : ""}>${t}</option>`).join("")}</select>
+          </label>
+          <label>Starts at <input id="rc-theme-start" type="datetime-local" value="${esc(rc.seasonalThemeStartsAt ? String(rc.seasonalThemeStartsAt).slice(0, 16) : "")}" ${canWrite ? "" : "disabled"}/></label>
+          <label>Ends at <input id="rc-theme-end" type="datetime-local" value="${esc(rc.seasonalThemeEndsAt ? String(rc.seasonalThemeEndsAt).slice(0, 16) : "")}" ${canWrite ? "" : "disabled"}/></label>
+        </div>
+      </div>`;
+    const save = document.getElementById("rc-save");
+    if (save) {
+      save.addEventListener("click", async () => {
+        const note = document.getElementById("rc-note");
+        const toIso = (v) => v ? new Date(v).toISOString() : null;
+        const payload = {
+          maintenanceMode: document.getElementById("rc-maintenance").checked,
+          forceUpdate: document.getElementById("rc-force").checked,
+          minAppVersion: document.getElementById("rc-minver").value.trim() || null,
+          latestAppVersion: document.getElementById("rc-latestver").value.trim() || null,
+          maintenanceMessage: document.getElementById("rc-msg").value.trim() || null,
+          maintenanceServices: [...root.querySelectorAll(".rc-svc:checked")].map((c) => c.value),
+          testerAllowlist: document.getElementById("rc-allowlist").value.split("\n").map((s) => s.trim()).filter(Boolean),
+          seasonalTheme: document.getElementById("rc-theme").value,
+          seasonalThemeStartsAt: toIso(document.getElementById("rc-theme-start").value),
+          seasonalThemeEndsAt: toIso(document.getElementById("rc-theme-end").value),
+        };
+        try {
+          await api("/admin/remote-config", { method: "PUT", body: JSON.stringify(payload) });
+          note.textContent = "Saved.";
+          note.className = "muted";
+        } catch (e) {
+          note.textContent = e.message;
+          note.className = "error";
+        }
+      });
+    }
+  } catch (err) {
+    root.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+
+async function renderAuditLog(root) {
+  root.innerHTML = `
+    <div class="card"><div class="form-grid" style="grid-template-columns:1fr 1fr auto">
+      <input id="al-action" placeholder="Filter by action (e.g. partner.freeze)"/>
+      <input id="al-actor" placeholder="Filter by actor ID"/>
+      <button class="btn ghost" id="al-load">Load</button>
+    </div></div>
+    <div class="card"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>IP</th></tr></thead><tbody id="al-body"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody></table></div>`;
+  const load = async () => {
+    const params = new URLSearchParams({ limit: "100" });
+    const action = document.getElementById("al-action").value.trim();
+    const actor = document.getElementById("al-actor").value.trim();
+    if (action) params.set("action", action);
+    if (actor) params.set("actorId", actor);
+    try {
+      const { entries } = await api(`/admin/audit-log?${params}`);
+      document.getElementById("al-body").innerHTML = entries.length ? entries.map((e) => `
+        <tr><td class="muted">${esc(String(e.createdAt).slice(0, 19).replace("T", " "))}</td>
+        <td>${esc(e.actorEmail || e.actorId || "—")}</td>
+        <td><code>${esc(e.action)}</code></td>
+        <td class="muted">${esc([e.entityType, e.entityId].filter(Boolean).join(" / ") || "—")}</td>
+        <td class="muted">${esc(e.ip || "—")}</td></tr>`).join("")
+        : `<tr><td colspan="5" class="empty">No audit entries yet.</td></tr>`;
+    } catch (err) {
+      document.getElementById("al-body").innerHTML = `<tr><td colspan="5" class="empty">${esc(err.message)}</td></tr>`;
+    }
+  };
+  document.getElementById("al-load").addEventListener("click", load);
+  await load();
+}
+
 const VIEWS = {
   verification: renderVerification,
   partners: renderPartners,
@@ -2434,6 +2537,8 @@ const VIEWS = {
   system: renderSystem,
   finance: renderFinance,
   staff: renderStaff,
+  remoteconfig: renderRemoteConfig,
+  auditlog: renderAuditLog,
 };
 
 function renderNav() {

@@ -1,5 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { prisma } from "../db.js";
+import { effectiveSeasonalTheme } from "./adminRemoteConfig.js";
 import { listActiveCampaignBanners } from "./campaigns.js";
 
 const publicQuerySchema = z.object({
@@ -48,15 +50,37 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
     } catch {
       banners = [];
     }
+    let remote: {
+      maintenanceMode: boolean;
+      maintenanceServices: string[];
+      maintenanceMessage: string | null;
+      testerAllowlist: string[];
+      minAppVersion: string | null;
+      latestAppVersion: string | null;
+      forceUpdate: boolean;
+      seasonalTheme: string;
+      seasonalThemeStartsAt: Date | null;
+      seasonalThemeEndsAt: Date | null;
+    } | null = null;
+    try {
+      remote = await prisma.appRemoteConfig.findUnique({ where: { id: "global" } });
+    } catch {
+      remote = null;
+    }
     return {
       config: {
         promotions: [],
         promos: [],
         merchantOverrides: [],
         banners,
-        minAppVersion: null,
-        latestAppVersion: null,
-        maintenanceMode: false,
+        minAppVersion: remote?.minAppVersion ?? null,
+        latestAppVersion: remote?.latestAppVersion ?? null,
+        maintenanceMode: remote?.maintenanceMode ?? false,
+        maintenanceServices: remote?.maintenanceServices ?? [],
+        maintenanceMessage: remote?.maintenanceMessage ?? null,
+        testerAllowlist: remote?.testerAllowlist ?? [],
+        forceUpdate: remote?.forceUpdate ?? false,
+        seasonalTheme: remote ? effectiveSeasonalTheme(remote) : "DEFAULT",
         defaultLocale: "en",
         supportedLocales: ["en", "hy", "ru", "fr"],
         currency: "AMD",

@@ -1200,3 +1200,36 @@ model DriverFleetAssignment {
 
   @@index([fleetPartnerId])
 }
+
+model AppRemoteConfig {
+  id                    String    @id @default("global")
+  maintenanceMode       Boolean   @default(false)
+  maintenanceServices   String[]  @default([])
+  maintenanceMessage    String?
+  testerAllowlist       String[]  @default([])
+  minAppVersion         String?
+  latestAppVersion      String?
+  forceUpdate           Boolean   @default(false)
+  seasonalTheme         String    @default("DEFAULT")
+  seasonalThemeStartsAt DateTime?
+  seasonalThemeEndsAt   DateTime?
+  updatedById           String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorEmail String?
+  action     String
+  entityType String?
+  entityId   String?
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}

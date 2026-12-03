@@ -9,6 +9,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { hashSecret } from "../security.js";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { recordAdminAudit } from "../audit.js";
 import { ApiError } from "../errors.js";
 
 const READ_ROLES = [
@@ -423,6 +424,12 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       where: { id: userId },
       data: { suspendedAt: new Date(), suspensionReason: reason },
     });
+    await recordAdminAudit(request, {
+      action: "partner.freeze",
+      entityType: kind,
+      entityId: id,
+      metadata: { reason },
+    });
     return { suspended: true };
   });
 
@@ -433,6 +440,11 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
     await prisma.user.update({
       where: { id: userId },
       data: { suspendedAt: null, suspensionReason: null },
+    });
+    await recordAdminAudit(request, {
+      action: "partner.unfreeze",
+      entityType: kind,
+      entityId: id,
     });
     return { suspended: false };
   });

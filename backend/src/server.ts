@@ -149,6 +149,7 @@ import { catalogRoutes } from "./routes/catalog.js";
 import { searchRoutes } from "./routes/search.js";
 import { adminFleetStreamRoutes, partnerFleetStreamRoutes } from "./routes/fleetStream.js";
 import { adminInsightsRoutes } from "./routes/adminInsights.js";
+import { adminRemoteConfigRoutes } from "./routes/adminRemoteConfig.js";
 import { supportChatRoutes } from "./routes/supportChat.js";
 import { savedAddressesRoutes } from "./routes/savedAddresses.js";
 import {
@@ -533,6 +534,7 @@ export function buildServer() {
     app.register(adminEventsRoutes, { prefix });
     app.register(adminFleetStreamRoutes, { prefix });
     app.register(adminInsightsRoutes, { prefix });
+    app.register(adminRemoteConfigRoutes, { prefix });
   }
   for (const prefix of ["/api/v1/verification", "/v1/verification"]) {
     app.register(ballerineWebhookRoutes, { prefix });
