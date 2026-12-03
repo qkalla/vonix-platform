@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { assertStaffAccess, ALL_STAFF_ROLES } from "../staffAccess.js";
@@ -225,6 +226,24 @@ export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
   app.get("/security/antifraud", async () => ({
     flags: await recentAntiFraudFlags(100),
   }));
+
+  app.post("/security/antifraud/:id/dismiss", async (request) => {
+    const { id } = z.object({ id: z.string().min(4).max(64) }).parse(request.params);
+    const flag = await prisma.antiFraudFlag.findUnique({ where: { id } });
+    if (!flag) throw new ApiError(404, "NOT_FOUND", "Flag not found.");
+    await prisma.auditLog.create({
+      data: {
+        actorId: request.user?.sub ?? null,
+        actorEmail: null,
+        action: "antifraud.dismiss",
+        entityType: "AntiFraudFlag",
+        entityId: id,
+        metadata: { kind: flag.kind, subjectId: flag.subjectId },
+        ip: sentinelClientIp(request),
+      },
+    });
+    return { dismissed: true };
+  });
 }
 
 /**

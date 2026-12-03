@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { ApiError } from "../errors.js";
 import { effectiveSeasonalTheme } from "./adminRemoteConfig.js";
 import { listActiveCampaignBanners } from "./campaigns.js";
 import { resolveActiveCelebration } from "../celebrations.js";
@@ -144,6 +145,47 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
         };
       });
     return { announcements: localized };
+  });
+
+  /**
+   * Merchant "Instagram-to-Door" direct link: /v1/app/storefront/:slug.
+   * Public, read-only storefront card for shareable vonix.am/s/:slug links.
+   * Orders placed through this surface use the lower direct-link commission
+   * tier configured in AppRemoteConfig.directLinkCommissionPercent.
+   */
+  app.get("/storefront/:slug", async (request) => {
+    const { slug } = z
+      .object({ slug: z.string().trim().min(2).max(80).regex(/^[a-z0-9-]+$/) })
+      .parse(request.params);
+    const merchant = await prisma.merchantProfile.findFirst({
+      where: { slug, isVerified: true, acceptsOrders: true },
+      select: {
+        id: true,
+        businessName: true,
+        slug: true,
+        category: true,
+        address: true,
+        latitude: true,
+        longitude: true,
+        imageUrl: true,
+        storeSettings: true,
+      },
+    });
+    if (!merchant) {
+      throw new ApiError(404, "STOREFRONT_NOT_FOUND", "This store link is not active.");
+    }
+    const config = await prisma.appRemoteConfig.findUnique({
+      where: { id: "global" },
+      select: { directLinkCommissionPercent: true },
+    });
+    return {
+      storefront: {
+        ...merchant,
+        latitude: Number(merchant.latitude),
+        longitude: Number(merchant.longitude),
+        directLinkCommissionPercent: config?.directLinkCommissionPercent ?? 4,
+      },
+    };
   });
 };
 

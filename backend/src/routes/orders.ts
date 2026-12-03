@@ -39,6 +39,7 @@ import {
   publicReceiptLines,
 } from "../pricing.js";
 import { foodStoreCategory } from "../foodOrderTracking.js";
+import { applyOrderCompletionRewards } from "../retentionLadder.js";
 import { orderIdSchema } from "../entityIds.js";
 import { publicOrderNumber, sectorSequenceForOrder, withSectorSequences } from "../entityIds.js";
 import {
@@ -1530,6 +1531,20 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
           "ORDER_CHANGED",
           "Order was updated by another request.",
         );
+      }
+      if (status === OrderStatus.COMPLETED || status === OrderStatus.DELIVERED) {
+        try {
+          await applyOrderCompletionRewards(tx, {
+            id: order.id,
+            customerId: order.customerId,
+            fareAmd: order.fareAmd,
+            pickupArrivedAt: order.pickupArrivedAt,
+            pickupDepartedAt: order.pickupDepartedAt,
+            completedAt: order.completedAt ?? updatedAt,
+          });
+        } catch {
+          // Reward failures must never block order completion.
+        }
       }
       if (isDriver && status === OrderStatus.CANCELLED && order.driverProfileId) {
         const driver = await tx.driverProfile.findUniqueOrThrow({

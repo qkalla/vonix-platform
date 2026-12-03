@@ -352,6 +352,59 @@ async function renderOperations(root) {
   initFleetMap(data);
   bindFleetFilters();
   connectOpsEvents();
+  void renderSurgePanel(root);
+  void renderAntifraudPanel(root);
+}
+
+const HEAT_COLORS = ["#22c55e", "#84cc16", "#eab308", "#f97316", "#ef4444"];
+
+async function renderSurgePanel(root) {
+  const host = document.createElement("div");
+  host.innerHTML = `<div class="card"><h3 style="margin-bottom:10px">Zone surge heatmap</h3><div class="empty">Loading…</div></div>`;
+  root.appendChild(host);
+  try {
+    const { zones = [], evaluatedAt } = await api("/admin/security/surge");
+    const sorted = [...zones].sort((a, b) => b.multiplier - a.multiplier).slice(0, 40);
+    host.innerHTML = `<div class="card"><h3 style="margin-bottom:10px">Zone surge heatmap</h3>
+      <p class="muted" style="font-size:12px;margin-bottom:8px">${zones.length} active zones · evaluated ${evaluatedAt ? esc(fmtDate(evaluatedAt)) : "—"}</p>
+      <div class="bento-grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))">
+      ${sorted.map((z) => `
+        <div class="card bento" style="border-left:4px solid ${HEAT_COLORS[z.heat] || "#64748b"}">
+          <div style="font-weight:700;font-size:13px">×${z.multiplier}</div>
+          <div class="muted" style="font-size:11px">${z.onlineDrivers} drivers · ${z.openDemand} open</div>
+          <div class="muted" style="font-size:10px">ratio ${z.demandRatio} · heat ${z.heat}/4</div>
+        </div>`).join("") || `<div class="empty">No zone data yet — evaluator warms up every 30s</div>`}
+      </div></div>`;
+  } catch (err) {
+    host.innerHTML = `<div class="card"><h3>Zone surge heatmap</h3><div class="empty">${esc(err.message)}</div></div>`;
+  }
+}
+
+async function renderAntifraudPanel(root) {
+  const host = document.createElement("div");
+  host.innerHTML = `<div class="card"><h3 style="margin-bottom:10px">Anti-fraud flags</h3><div class="empty">Loading…</div></div>`;
+  root.appendChild(host);
+  const canWrite = staffRoles.some((r) => ["SUPER_ADMIN", "ADMIN", "SUPPORT_AGENT", "OPERATIONS_MANAGER"].includes(r));
+  try {
+    const { flags = [] } = await api("/admin/security/antifraud");
+    host.innerHTML = `<div class="card"><h3 style="margin-bottom:10px">Anti-fraud flags</h3>
+      <table><thead><tr><th>Kind</th><th>Subject</th><th>User</th><th>IP</th><th>When</th><th></th></tr></thead><tbody>
+      ${flags.slice(0, 50).map((f) => `
+        <tr><td><span class="tag">${esc(f.kind)}</span></td>
+        <td class="muted">${esc(f.subjectType)}:${esc((f.subjectId || "").slice(0, 12))}</td>
+        <td class="muted">${esc((f.userId || "—").slice(0, 10))}</td>
+        <td class="muted">${esc(f.ip || "—")}</td>
+        <td class="muted">${fmtDate(f.createdAt)}</td>
+        <td>${canWrite ? `<button class="btn small ghost af-dismiss" data-id="${esc(f.id)}">Dismiss</button>` : ""}</td></tr>`).join("")
+        || `<tr><td colspan="6" class="empty">No flags — all clear</td></tr>`}
+      </tbody></table></div>`;
+    host.querySelectorAll(".af-dismiss").forEach((b) => b.addEventListener("click", async () => {
+      await api(`/admin/security/antifraud/${b.dataset.id}/dismiss`, { method: "POST", body: "{}" });
+      renderAntifraudPanel(root);
+    }));
+  } catch (err) {
+    host.innerHTML = `<div class="card"><h3>Anti-fraud flags</h3><div class="empty">${esc(err.message)}</div></div>`;
+  }
 }
 
 let opsEventSource = null;
