@@ -109,6 +109,7 @@ function scanQueryParams(query: unknown, depth = 0): void {
   }
 }
 import { authRoutes } from "./routes/auth.js";
+import { ACCESS_COOKIE_NAME, ACCESS_CSRF_HEADER } from "./auth.js";
 import { partnerAuthRoutes } from "./routes/partnerAuth.js";
 import {
   driverAppRoutes,
@@ -158,6 +159,8 @@ import {
   startAiSentinel,
   stopAiSentinel,
 } from "./security/aiSentinel.js";
+import { startSurgeEvaluator } from "./dispatch/surgeEngine.js";
+import { detectRiderDriverCollusion } from "./security/antiFraud.js";
 import { supportChatRoutes } from "./routes/supportChat.js";
 import { savedAddressesRoutes } from "./routes/savedAddresses.js";
 import {
@@ -230,6 +233,8 @@ export function buildServer() {
   let coinExpiryTimer: NodeJS.Timeout | undefined;
   let coinExpiryRunning = false;
   let supportExpiryTimer: NodeJS.Timeout | undefined;
+  let stopSurgeEvaluator: (() => void) | undefined;
+  let collusionTimer: NodeJS.Timeout | undefined;
   let supportExpiryRunning = false;
   const app = Fastify({
     logger: {
@@ -299,13 +304,37 @@ export function buildServer() {
 
   app.decorate("authenticate", async (request) => {
     if (request.authenticatedByHook) return;
-    try {
-      await request.jwtVerify();
-    } catch {
-      throw unauthorized();
+    const authHeader = request.headers.authorization;
+    let cookieAuthed = false;
+    if (authHeader?.startsWith("Bearer ")) {
+      try {
+        await request.jwtVerify();
+      } catch {
+        throw unauthorized();
+      }
+    } else {
+      // Admin portal path: HttpOnly cookie session. Cookie-authenticated
+      // mutations must carry the custom CSRF header (SameSite=Strict already
+      // blocks cross-site sends; the header defeats same-site subdomain XSS
+      // and forged form posts).
+      const cookieToken = request.cookies?.[ACCESS_COOKIE_NAME];
+      if (!cookieToken) throw unauthorized();
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+        const csrf = request.headers[ACCESS_CSRF_HEADER.toLowerCase()];
+        if (csrf !== "1") {
+          throw new ApiError(403, "CSRF_REQUIRED", "Missing CSRF header.");
+        }
+      }
+      try {
+        request.user = (await app.jwt.verify(cookieToken)) as typeof request.user;
+      } catch {
+        throw unauthorized();
+      }
+      cookieAuthed = true;
     }
     request.user = await validateAccessClaims(request.user);
     request.authenticatedByHook = true;
+    void cookieAuthed;
   });
 
   app.decorate("requireRegisteredUser", async (request) => {
@@ -650,6 +679,8 @@ export function buildServer() {
 
   app.addHook("onClose", async () => {
     stopAiSentinel();
+    stopSurgeEvaluator?.();
+    if (collusionTimer) clearInterval(collusionTimer);
     if (dispatchScheduleTimer) clearInterval(dispatchScheduleTimer);
     if (rideSearchTimeoutTimer) clearInterval(rideSearchTimeoutTimer);
     if (settlementAggregationTimer) clearInterval(settlementAggregationTimer);
@@ -681,6 +712,13 @@ export function buildServer() {
   });
   app.addHook("onReady", async () => {
     startAiSentinel();
+    stopSurgeEvaluator = startSurgeEvaluator();
+    // Collusion sweep every 10 minutes alongside the surge evaluator.
+    collusionTimer = setInterval(() => {
+      void detectRiderDriverCollusion().catch(() => undefined);
+    }, 10 * 60_000);
+    collusionTimer.unref?.();
+    void detectRiderDriverCollusion().catch(() => undefined);
     const connections = await Promise.allSettled([
       redis.connect(),
       redisSubscriber.connect(),

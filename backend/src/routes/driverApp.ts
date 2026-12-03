@@ -41,6 +41,8 @@ import {
   distanceBetweenMeters,
   validateDriverTelemetry,
 } from "../locationIntegrity.js";
+import { recordAntiFraudFlag } from "../security/antiFraud.js";
+import { recordTrafficSample } from "../dispatch/trafficEngine.js";
 import type { AccessClaims } from "../types.js";
 import { driverIdSchema, orderIdSchema } from "../entityIds.js";
 import {
@@ -966,6 +968,7 @@ async function updateDriverPosition(
     speedMps?: number | undefined;
   },
   isOnline?: boolean,
+  ip?: string,
 ): Promise<{ driver: DriverAccount; tracking: boolean }> {
   if (!driver.isVerified) {
     throw new ApiError(
@@ -1020,6 +1023,14 @@ async function updateDriverPosition(
       now,
     });
     if (failure === "mocked") {
+      void recordAntiFraudFlag({
+        kind: "MOCK_GPS",
+        subjectType: "DriverProfile",
+        subjectId: driver.id,
+        userId: driver.user.id,
+        ip: ip ?? null,
+        metadata: { lat: location.lat, lng: location.lng },
+      });
       throw new ApiError(400, "MOCK_LOCATION_REJECTED", "Mocked GPS locations are not accepted.");
     }
     if (failure === "accuracy") {
@@ -1029,6 +1040,14 @@ async function updateDriverPosition(
       throw new ApiError(400, "GPS_FIX_STALE", "A recent GPS fix is required.");
     }
     if (failure === "velocity") {
+      void recordAntiFraudFlag({
+        kind: "VELOCITY_JUMP",
+        subjectType: "DriverProfile",
+        subjectId: driver.id,
+        userId: driver.user.id,
+        ip: ip ?? null,
+        metadata: { lat: location.lat, lng: location.lng, recordedAt: location.recordedAt },
+      });
       throw new ApiError(400, "GPS_VELOCITY_INVALID", "GPS movement exceeds the vehicle's safe speed limit.");
     }
     if (
@@ -1118,6 +1137,15 @@ async function updateDriverPosition(
         data: { dropoffArrivedAt: new Date(location.recordedAt) },
       });
     }
+  }
+  if (location.speedMps !== undefined && location.speedMps >= 0) {
+    void recordTrafficSample({
+      lat: location.lat,
+      lng: location.lng,
+      speedKmh: location.speedMps * 3.6,
+      headingDeg: location.headingDeg ?? null,
+      timestamp: new Date(location.recordedAt),
+    });
   }
   await Promise.all(
     trackingOrders.map((order) =>
@@ -1665,6 +1693,7 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
         request.user.roles,
         location,
         true,
+        request.ip,
       );
       return { online: true };
     }
@@ -2399,6 +2428,8 @@ async function updateDriverLocation(request: FastifyRequest) {
     driver,
     request.user.roles,
     location,
+    undefined,
+    request.ip,
   );
   return { updated: true, tracking: result.tracking };
 }

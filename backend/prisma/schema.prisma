@@ -1159,15 +1159,33 @@ model PromoCode {
 }
 
 model PromoRedemption {
-  id          String   @id @default(cuid())
-  promoCodeId String
-  promoCode   PromoCode @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
-  userId      String
-  orderId     String?
-  amountAmd   Int
-  createdAt   DateTime @default(now())
+  id                String   @id @default(cuid())
+  promoCodeId       String
+  promoCode         PromoCode @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  userId            String
+  orderId           String?
+  amountAmd         Int
+  deviceFingerprint String?
+  cardHash          String?
+  createdAt         DateTime @default(now())
 
   @@index([promoCodeId])
+  @@index([userId])
+  @@index([deviceFingerprint])
+  @@index([cardHash])
+}
+
+model AntiFraudFlag {
+  id          String   @id @default(cuid())
+  kind        String
+  subjectType String
+  subjectId   String
+  userId      String?
+  ip          String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([kind, createdAt])
   @@index([userId])
 }
 
@@ -1223,6 +1241,8 @@ model AppRemoteConfig {
   seasonalTheme         String    @default("DEFAULT")
   seasonalThemeStartsAt DateTime?
   seasonalThemeEndsAt   DateTime?
+  surgeMinMultiplier    Float     @default(1.0)
+  surgeMaxMultiplier    Float     @default(2.5)
   updatedById           String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt

@@ -27,7 +27,26 @@ const ALLOWED_FILES = new Set([
   "styles.css",
 ]);
 
+const SECURITY_HEADERS: Record<string, string> = {
+  "Content-Security-Policy":
+    "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; " +
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; " +
+    "connect-src 'self'; font-src 'self'; frame-src https://challenges.cloudflare.com; " +
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+};
+
 export async function adminPortalRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook("onSend", async (_request, reply, payload) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      reply.header(name, value);
+    }
+    return payload;
+  });
+
   app.get("/", async (_request, reply) => {
     const html = await readFile(join(portalRoot, "index.html"), "utf8");
     return reply.type("text/html; charset=utf-8").send(html);

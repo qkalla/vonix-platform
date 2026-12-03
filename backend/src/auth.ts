@@ -78,6 +78,27 @@ const refreshCookieOptions = {
   path: "/",
 };
 
+/**
+ * HttpOnly access-token cookie for the admin portal. The mobile apps keep
+ * using Bearer tokens; the cookie exists so admin-web never touches
+ * JS-readable storage. SameSite=Strict + a required custom header on
+ * cookie-authenticated mutations provide CSRF protection.
+ */
+export const ACCESS_COOKIE_NAME = "vonix_at";
+export const ACCESS_CSRF_HEADER = "x-vonix-csrf";
+
+const accessCookieOptions = {
+  httpOnly: true,
+  secure: env.COOKIE_SECURE,
+  sameSite: "strict" as const,
+  path: "/",
+  maxAge: env.ACCESS_TOKEN_TTL_SECONDS,
+};
+
+function setAccessCookie(reply: FastifyReply, token: string): void {
+  reply.setCookie(ACCESS_COOKIE_NAME, token, accessCookieOptions);
+}
+
 async function issueRefresh(
   userId: string,
   reply: FastifyReply,
@@ -642,6 +663,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
     );
+    setAccessCookie(reply, accessToken);
     return { accessToken, tokenType: "Bearer", expiresIn: env.ACCESS_TOKEN_TTL_SECONDS };
   });
 
@@ -703,6 +725,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
     );
+    setAccessCookie(reply, accessToken);
     return { accessToken, tokenType: "Bearer", expiresIn: env.ACCESS_TOKEN_TTL_SECONDS };
   });
 
@@ -785,6 +808,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       { sub: session.userId, sid: nextSession.sessionId, roles: session.user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
     );
+    setAccessCookie(reply, accessToken);
     return { accessToken, tokenType: "Bearer", expiresIn: env.ACCESS_TOKEN_TTL_SECONDS };
   });
 
@@ -805,6 +829,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
 
     }
     reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
+    reply.clearCookie(ACCESS_COOKIE_NAME, accessCookieOptions);
     return reply.code(204).send();
   });
 
@@ -893,6 +918,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       );
     }
     reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
+    reply.clearCookie(ACCESS_COOKIE_NAME, accessCookieOptions);
     return reply.code(204).send();
   });
 

@@ -3,6 +3,8 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
+import { getInstallIdFromRequest } from "../installIdentity.js";
+import { assertPromoTripleLock, promoIdentityHashes } from "../security/antiFraud.js";
 
 const localeSchema = z.enum(["en", "hy", "ru", "fr"]);
 const audienceSchema = z.enum(["CLIENT", "BUSINESS"]);
@@ -108,6 +110,77 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     return reply.code(201).send({ banner });
+  });
+
+  /**
+   * Promo redemption with triple-lock identity enforcement. One redemption
+   * per (user | device fingerprint | card hash | phone/install hash); any
+   * cross-principal reuse is rejected and flagged for anti-fraud review.
+   */
+  app.post("/promos/redeem", { preHandler: app.authenticate }, async (request) => {
+    const input = z.object({
+      code: z.string().trim().min(2).max(64),
+      orderId: z.string().trim().max(64).optional(),
+      deviceFingerprint: z.string().trim().max(128).optional(),
+      cardHash: z.string().trim().max(128).optional(),
+    }).strict().parse(request.body ?? {});
+
+    const promo = await prisma.promoCode.findUnique({ where: { code: input.code } });
+    const now = new Date();
+    if (!promo || !promo.isActive || promo.startsAt > now || promo.endsAt <= now) {
+      throw new ApiError(404, "PROMO_INVALID", "This promo code is not valid.");
+    }
+    if (promo.maxUses !== null && promo.usedCount >= promo.maxUses) {
+      throw new ApiError(409, "PROMO_EXHAUSTED", "This promo code has reached its usage limit.");
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { id: true, phone: true },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+
+    const installId = getInstallIdFromRequest(request);
+    const hashes = promoIdentityHashes({
+      phone: user.phone,
+      installId,
+      deviceFingerprint: input.deviceFingerprint ?? null,
+      cardHash: input.cardHash ?? null,
+    });
+
+    const redemption = await prisma.$transaction(async (tx) => {
+      await assertPromoTripleLock(tx, {
+        userId: user.id,
+        promoCodeId: promo.id,
+        deviceFingerprint: hashes.deviceFingerprint ?? null,
+        cardHash: hashes.cardHash ?? null,
+        phoneHash: hashes.phoneHash ?? null,
+        installHash: hashes.installHash ?? null,
+      });
+      // Atomic usage cap: only increment when still under maxUses.
+      if (promo.maxUses !== null) {
+        const bumped = await tx.promoCode.updateMany({
+          where: { id: promo.id, usedCount: { lt: promo.maxUses } },
+          data: { usedCount: { increment: 1 } },
+        });
+        if (bumped.count === 0) {
+          throw new ApiError(409, "PROMO_EXHAUSTED", "This promo code has reached its usage limit.");
+        }
+      } else {
+        await tx.promoCode.update({ where: { id: promo.id }, data: { usedCount: { increment: 1 } } });
+      }
+      return tx.promoRedemption.create({
+        data: {
+          promoCodeId: promo.id,
+          userId: user.id,
+          orderId: input.orderId ?? null,
+          amountAmd: promo.discountType === "FIXED_AMD" ? promo.discountValue : 0,
+          deviceFingerprint: hashes.deviceFingerprint ?? null,
+          cardHash: hashes.cardHash ?? null,
+        },
+      });
+    });
+    return { redemption };
   });
 
   app.patch("/:bannerId/active", { preHandler: app.authenticate }, async (request) => {

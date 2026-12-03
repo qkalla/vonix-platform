@@ -1,10 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { assertStaffAccess, ALL_STAFF_ROLES } from "../staffAccess.js";
 import { isIpAllowed } from "../ipAllowlist.js";
 import { rateLimitHit, type RateLimitRule } from "./rateLimiter.js";
+import { redis } from "../redis.js";
+import { getSurgeSnapshot } from "../dispatch/surgeEngine.js";
+import { recentAntiFraudFlags } from "./antiFraud.js";
 
 /**
  * AI Security Sentinel — deterministic guardrails + optional LLM advisory.
@@ -46,8 +48,12 @@ export function sentinelClientIp(request: FastifyRequest): string {
   return (raw ?? request.ip ?? "").split(",")[0]?.trim() || "unknown";
 }
 
+function redisKey(ip: string): string {
+  return `sentinel:ip:${ip}`;
+}
+
 function record(ip: string, field: "authFails" | "rateLimited" | "otpFails"): void {
-  if (ip === "unknown" || signals.size >= MAX_TRACKED && !signals.has(ip)) return;
+  if (ip === "unknown" || (signals.size >= MAX_TRACKED && !signals.has(ip))) return;
   const now = Date.now();
   let s = signals.get(ip);
   if (!s) {
@@ -56,6 +62,45 @@ function record(ip: string, field: "authFails" | "rateLimited" | "otpFails"): vo
   }
   s[field] += 1;
   s.lastSeen = now;
+  // Mirror to Redis so counters stay consistent across Render instances.
+  // Fire-and-forget: Redis outages degrade to per-instance memory only.
+  void (async () => {
+    try {
+      const key = redisKey(ip);
+      await redis.hincrby(key, field, 1);
+      await redis.hset(key, "lastSeen", String(now));
+      await redis.expire(key, Math.ceil(SIGNAL_TTL_MS / 1000) + 60);
+    } catch {
+      // memory fallback already recorded
+    }
+  })();
+}
+
+/** Merge Redis-backed counters into the local view (multi-instance aware). */
+async function loadRedisSignals(): Promise<void> {
+  try {
+    const keys = await redis.keys("sentinel:ip:*");
+    if (!keys.length) return;
+    const now = Date.now();
+    for (const key of keys.slice(0, MAX_TRACKED)) {
+      const hash = await redis.hgetall(key);
+      const ip = key.slice("sentinel:ip:".length);
+      const lastSeen = Number(hash.lastSeen ?? 0);
+      if (!ip || now - lastSeen > SIGNAL_TTL_MS) continue;
+      let s = signals.get(ip);
+      if (!s) {
+        s = { ip, authFails: 0, rateLimited: 0, otpFails: 0, firstSeen: lastSeen, lastSeen, blocked: false };
+        signals.set(ip, s);
+      }
+      // Take the max of local and shared counters — never double count.
+      s.authFails = Math.max(s.authFails, Number(hash.authFails ?? 0));
+      s.rateLimited = Math.max(s.rateLimited, Number(hash.rateLimited ?? 0));
+      s.otpFails = Math.max(s.otpFails, Number(hash.otpFails ?? 0));
+      s.lastSeen = Math.max(s.lastSeen, lastSeen);
+    }
+  } catch {
+    // Redis unavailable — local memory remains authoritative.
+  }
 }
 
 export function noteAuthFailure(request: FastifyRequest): void {
@@ -122,6 +167,7 @@ export function isSuspicious(s: IpSignal): boolean {
 }
 
 async function sweep(now = Date.now()): Promise<number> {
+  await loadRedisSignals();
   let blocked = 0;
   for (const s of signals.values()) {
     if (now - s.lastSeen > SIGNAL_TTL_MS) {
@@ -157,6 +203,7 @@ export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/security/sentinel", async () => {
+    await loadRedisSignals();
     const now = Date.now();
     const live = [...signals.values()].filter((s) => now - s.lastSeen < SIGNAL_TTL_MS);
     return {
@@ -172,6 +219,12 @@ export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
     const blocked = await sweep();
     return { scanned: signals.size, blocked };
   });
+
+  app.get("/security/surge", async () => getSurgeSnapshot());
+
+  app.get("/security/antifraud", async () => ({
+    flags: await recentAntiFraudFlags(100),
+  }));
 }
 
 /**
@@ -186,7 +239,6 @@ export async function sentinelMetricsHook(
   if (status !== 401 && status !== 403 && status !== 429) return;
   const url = request.url.split("?")[0] ?? "";
   if (url.includes("/health") || url.startsWith("/admin")) return;
-  const ip = sentinelClientIp(request);
   if (status === 429) {
     noteRateLimited(request);
     return;

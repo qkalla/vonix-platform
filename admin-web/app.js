@@ -2,7 +2,6 @@
 /* global L */
 
 const API = "/v1";
-const TOKEN_KEY = "vonix_admin_token";
 
 const STAFF_ROLES = {
   SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal"],
@@ -41,19 +40,12 @@ const NAV = [
   { id: "legal", label: "Legal & KYC", icon: "§" },
 ];
 
-let token = localStorage.getItem(TOKEN_KEY) || null;
+let token = null;
+let sessionActive = false;
+let staffSub = "";
 let staffRoles = [];
 let staffName = "";
 let currentView = null;
-
-function decodeJwt(jwt) {
-  try {
-    const payload = jwt.split(".")[1];
-    return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
-  } catch {
-    return null;
-  }
-}
 
 function allowedViews() {
   const views = new Set();
@@ -67,7 +59,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function sessionExpired() {
   token = null;
-  localStorage.removeItem(TOKEN_KEY);
+  sessionActive = false;
+  staffSub = "";
   const banner = document.getElementById("session-banner");
   if (banner) banner.classList.remove("hidden");
   document.getElementById("login-view").classList.remove("hidden");
@@ -96,7 +89,7 @@ async function api(path, options = {}, attempt = 0) {
       ...options,
       headers: {
         "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "X-Vonix-CSRF": "1",
         ...(options.headers || {}),
       },
     });
@@ -110,10 +103,16 @@ async function api(path, options = {}, attempt = 0) {
     throw err;
   }
   showOfflineBanner(false);
+  if (res.status === 401 && path !== "/auth/login" && !options._retried) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      return api(path, { ...options, _retried: true }, attempt);
+    }
+  }
   if (res.status === 401 || res.status === 403) {
     const body = await res.json().catch(() => ({}));
     // Login endpoint 401/403 is a credential error, not an expired session.
-    if (path !== "/auth/login" && token) sessionExpired();
+    if (path !== "/auth/login" && sessionActive) sessionExpired();
     const error = new Error(apiErrorMessage(body, res.status));
     error.status = res.status;
     error.code = apiErrorCode(body);
@@ -272,13 +271,13 @@ function paintVerification(root, reviewerId) {
 async function refreshQueue(root) {
   const data = await api("/admin/verification/queue");
   queueItems = data.queue || [];
-  paintVerification(root, (decodeJwt(token) || {}).sub || "");
+  paintVerification(root, staffSub);
 }
 
 async function renderVerification(root) {
   root.innerHTML = `<div class="empty">Loading queue…</div>`;
   await refreshQueue(root);
-  const reviewerId = (decodeJwt(token) || {}).sub || "";
+  const reviewerId = staffSub;
 
   const toolbar = document.createElement("div");
   toolbar.className = "queue-toolbar";
@@ -358,9 +357,9 @@ async function renderOperations(root) {
 let opsEventSource = null;
 function connectOpsEvents() {
   if (opsEventSource) { opsEventSource.close(); opsEventSource = null; }
-  if (!token) return;
+  if (!sessionActive) return;
   try {
-    opsEventSource = new EventSource(`/v1/admin/events?token=${encodeURIComponent(token)}`);
+    opsEventSource = new EventSource(`/v1/admin/events`);
     opsEventSource.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
@@ -995,9 +994,9 @@ function patchOperationsTables(data) {
 function connectFleetStream(el) {
   const store = fleetStore(el);
   if (store.es) { store.es.close(); store.es = null; }
-  if (!token) return;
+  if (!sessionActive) return;
   try {
-    store.es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+    store.es = new EventSource(`/v1/admin/fleet/stream`);
     store.es.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
@@ -1086,9 +1085,9 @@ async function initFleetSectionMap() {
   });
   el._map = map;
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-  if (!token) return;
+  if (!sessionActive) return;
   try {
-    store.es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+    store.es = new EventSource(`/v1/admin/fleet/stream`);
     store.es.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
@@ -1228,9 +1227,9 @@ async function initVerticalFleetMap(el, filter, withChips) {
       });
     });
   }
-  if (!token) return;
+  if (!sessionActive) return;
   try {
-    store.es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+    store.es = new EventSource(`/v1/admin/fleet/stream`);
     store.es.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
@@ -1663,7 +1662,7 @@ function renderDrawer(overlay, kind, id, p) {
 /* ---------- Support & disputes ---------- */
 
 function supportFileUrl(fileId) {
-  return `/v1/support/files/${encodeURIComponent(fileId)}?token=${encodeURIComponent(token || "")}`;
+  return `/v1/support/files/${encodeURIComponent(fileId)}`;
 }
 
 function supportAttachmentHtml(a) {
@@ -1690,7 +1689,7 @@ async function uploadSupportFile(file) {
   fd.append("file", file);
   const res = await fetch(`${API}/support/chat/attachments`, {
     method: "POST",
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { "X-Vonix-CSRF": "1" },
     body: fd,
   });
   const data = await res.json().catch(() => ({}));
@@ -1903,7 +1902,7 @@ async function renderSupport(root) {
   // Live ticket/message sync over the admin fleet SSE channel.
   if (token && !root._supportES) {
     try {
-      const es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+      const es = new EventSource(`/v1/admin/fleet/stream`);
       root._supportES = es;
       es.onmessage = (ev) => {
         let msg;
@@ -2024,7 +2023,7 @@ async function initPricingMap(el) {
 
   if (token) {
     try {
-      store.es = new EventSource(`/v1/admin/fleet/stream?token=${encodeURIComponent(token)}`);
+      store.es = new EventSource(`/v1/admin/fleet/stream`);
       store.es.onmessage = (ev) => {
         let msg;
         try { msg = JSON.parse(ev.data); } catch { return; }
@@ -2907,8 +2906,7 @@ async function refreshSession() {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.accessToken) {
-      token = data.accessToken;
-      localStorage.setItem(TOKEN_KEY, token);
+      sessionActive = true;
       return true;
     }
   } catch { /* server down — next heartbeat retries */ }
@@ -2917,22 +2915,21 @@ async function refreshSession() {
 
 function startHeartbeat() {
   setInterval(async () => {
-    if (!token || document.getElementById("app-view").classList.contains("hidden")) return;
+    if (!sessionActive || document.getElementById("app-view").classList.contains("hidden")) return;
     try { await fetch("/health"); } catch { /* offline banner handled by api() */ }
-    const payload = decodeJwt(token);
-    const expiresInMs = payload?.exp ? payload.exp * 1000 - Date.now() : 0;
-    if (expiresInMs < 120_000) await refreshSession();
+    await refreshSession();
   }, 60_000);
 }
 
-function enterApp(jwt) {
-  token = jwt;
-  localStorage.setItem(TOKEN_KEY, jwt);
+async function enterApp() {
+  sessionActive = true;
   const banner = document.getElementById("session-banner");
   if (banner) banner.classList.add("hidden");
-  const payload = decodeJwt(jwt) || {};
-  staffRoles = payload.roles || [];
-  staffName = payload.email || payload.sub || "staff";
+  let me = null;
+  try { me = (await api("/auth/me")).user || null; } catch { /* fall through */ }
+  staffSub = me?.id || "";
+  staffRoles = me?.roles || [];
+  staffName = me?.email || staffSub || "staff";
   document.getElementById("staff-name").textContent = staffName;
   document.getElementById("login-view").classList.add("hidden");
   document.getElementById("app-view").classList.remove("hidden");
@@ -2942,9 +2939,10 @@ function enterApp(jwt) {
     `<div class="card empty">No portal permissions assigned to this account.</div>`;
 }
 
-function logout() {
-  token = null;
-  localStorage.removeItem(TOKEN_KEY);
+async function logout() {
+  sessionActive = false;
+  staffSub = "";
+  try { await fetch("/v1/auth/logout", { method: "POST", credentials: "same-origin" }); } catch { /* ignore */ }
   location.reload();
 }
 
@@ -3034,7 +3032,7 @@ async function boot() {
         });
         sessionStorage.removeItem("vonix_2fa_token");
         twoFactorInput.classList.add("hidden");
-        enterApp(data.accessToken);
+        await enterApp();
         return;
       }
       const data = await api("/auth/login", {
@@ -3052,7 +3050,7 @@ async function boot() {
         errEl.textContent = "Enter the 6-digit code from your authenticator app.";
         return;
       }
-      enterApp(data.accessToken);
+      await enterApp();
     } catch (err) {
       errEl.textContent = err.message;
     }
@@ -3064,11 +3062,10 @@ async function boot() {
     if (currentView) showView(currentView);
   });
 
-  if (token) {
-    const payload = decodeJwt(token);
-    if (payload && payload.exp * 1000 > Date.now()) enterApp(token);
-    else logout();
-  }
+  try {
+    await api("/auth/me");
+    await enterApp();
+  } catch { /* no valid cookie session — show login */ }
 }
 
 document.addEventListener("DOMContentLoaded", boot);

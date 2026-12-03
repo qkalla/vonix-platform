@@ -35,6 +35,8 @@ const remoteConfigSchema = z.object({
   seasonalTheme: z.enum(THEMES).optional(),
   seasonalThemeStartsAt: z.iso.datetime().nullable().optional(),
   seasonalThemeEndsAt: z.iso.datetime().nullable().optional(),
+  surgeMinMultiplier: z.number().min(1).max(3).optional(),
+  surgeMaxMultiplier: z.number().min(1).max(3).optional(),
 }).strict();
 
 function requireRole(request: FastifyRequest, roles: readonly Role[]): void {
@@ -105,6 +107,8 @@ export async function adminRemoteConfigRoutes(app: FastifyInstance): Promise<voi
         ...(input.seasonalTheme !== undefined ? { seasonalTheme: input.seasonalTheme } : {}),
         ...(input.seasonalThemeStartsAt !== undefined ? { seasonalThemeStartsAt: input.seasonalThemeStartsAt ? new Date(input.seasonalThemeStartsAt) : null } : {}),
         ...(input.seasonalThemeEndsAt !== undefined ? { seasonalThemeEndsAt: input.seasonalThemeEndsAt ? new Date(input.seasonalThemeEndsAt) : null } : {}),
+        ...(input.surgeMinMultiplier !== undefined ? { surgeMinMultiplier: input.surgeMinMultiplier } : {}),
+        ...(input.surgeMaxMultiplier !== undefined ? { surgeMaxMultiplier: input.surgeMaxMultiplier } : {}),
         updatedById: request.user.sub,
       },
     });
