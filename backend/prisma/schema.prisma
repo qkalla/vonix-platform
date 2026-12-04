@@ -1410,6 +1410,8 @@ model DocumentForensicReport {
   flags        String[] @default([])
   riskScore    Int      @default(0)
   status       String   @default("PENDING_REVIEW")
+  engineDecision String?
+  receiptId    String?
   createdAt    DateTime @default(now())
 
   @@index([userId])

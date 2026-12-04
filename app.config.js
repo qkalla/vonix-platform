@@ -92,11 +92,11 @@ module.exports = {
           googleServicesFile: "./firebase/GoogleService-Info.plist",
         }
       : {}),
-    bundleIdentifier: isBusiness ? "com.vonix.business" : "com.vonix.app",
+    bundleIdentifier: isBusiness ? "live.vonixride.business" : "live.vonixride.app",
   },
   android: {
     ...baseConfig.android,
-    package: isBusiness ? "com.vonix.business" : "com.vonix.app",
+    package: isBusiness ? "live.vonixride.business" : "live.vonixride.app",
   },
   plugins: [
     ...plugins,

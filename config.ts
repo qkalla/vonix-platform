@@ -62,9 +62,9 @@ const expoHostUri = Constants.expoConfig?.hostUri;
 const configuredApiBase =
   process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, "") ||
   (__DEV__ ? "http://localhost:4000" : "");
-const PRODUCTION_API_BASE = "https://vonix-platform.onrender.com";
+const PRODUCTION_API_BASE = "https://api.vonixride.live";
 const configuredWsBase = process.env.EXPO_PUBLIC_WS_BASE_URL?.trim();
-const PRODUCTION_WS_BASE = "wss://vonix-platform.onrender.com";
+const PRODUCTION_WS_BASE = "wss://api.vonixride.live";
 export const API_BASE_URL = resolveDeviceLocalhost(
   __DEV__
     ? configuredApiBase

@@ -89,7 +89,7 @@ android {
 
     namespace "com.vonix"
     defaultConfig {
-        applicationId "com.vonix"
+        applicationId "live.vonixride.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
