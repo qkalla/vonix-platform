@@ -2,7 +2,10 @@ import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 
 const EDGE_HEADER = "x-vonix-edge-secret";
-const ADMIN_EDGE_HEADER = "x-vonix-admin-secret";
+const ADMIN_EDGE_HEADERS = [
+  "x-vonix-admin-secret",
+  "x-vonix-admin-edge-secret",
+];
 
 /** Admin API is mounted under both versioned prefixes (see server.ts). */
 const ADMIN_PATH_PREFIXES = ["/v1/admin", "/api/v1/admin"];
@@ -79,7 +82,9 @@ export async function edgeSecretOnRequest(
   if (ADMIN_PATH_PREFIXES.some((prefix) => url.startsWith(prefix))) {
     const adminSecret = adminEdgeSecret();
     if (!adminSecret) return undefined;
-    const value = headerValue(headers, ADMIN_EDGE_HEADER);
+    const value = ADMIN_EDGE_HEADERS.map((name) =>
+      headerValue(headers, name),
+    ).find((candidate) => candidate !== undefined);
     if (!value || !safeEqual(value, adminSecret)) {
       return reply.code(404).send(NOT_FOUND);
     }
