@@ -96,6 +96,94 @@ async function segmentSpeedKmh(cell: string): Promise<{ avg: number; samples: nu
   }
 }
 
+const CONGESTION_CACHE_TTL_S = 4 * 60;
+
+/**
+ * Live congestion ratio from TomTom or HERE Routing APIs.
+ * Returns liveDuration/freeFlowDuration (>1 = congested). Cached in Redis for
+ * 4 minutes; returns null on missing keys, network failure, or bad payload —
+ * callers fall back to fleet telemetry / district matrix, never random data.
+ */
+export async function congestionRatio(input: {
+  fromLat: number;
+  fromLng: number;
+  toLat: number;
+  toLng: number;
+}): Promise<number | null> {
+  const cell = cellKey((input.fromLat + input.toLat) / 2, (input.fromLng + input.toLng) / 2);
+  const cacheKey = `traffic:congestion:${cell}`;
+  try {
+    const cached = await redis.get(cacheKey);
+    if (cached !== null) {
+      const v = Number(cached);
+      return Number.isFinite(v) && v > 0 ? v : null;
+    }
+  } catch {
+    // Redis unavailable — proceed without cache
+  }
+
+  const tomtomKey = process.env.TOMTOM_API_KEY;
+  const hereKey = process.env.HERE_API_KEY;
+  let ratio: number | null = null;
+
+  if (tomtomKey) {
+    try {
+      const url =
+        `https://api.tomtom.com/routing/1/calculateRoute/` +
+        `${input.fromLat},${input.fromLng}:${input.toLat},${input.toLng}` +
+        `/json?key=${tomtomKey}&traffic=true&routeType=fastest&computeTravelTimeFor=all`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(4_000) });
+      if (res.ok) {
+        const body = (await res.json()) as {
+          routes?: { summary?: { travelTimeInSeconds?: number; noTrafficTravelTimeInSeconds?: number } }[];
+        };
+        const s = body.routes?.[0]?.summary;
+        if (s?.travelTimeInSeconds && s.noTrafficTravelTimeInSeconds) {
+          ratio = s.travelTimeInSeconds / Math.max(1, s.noTrafficTravelTimeInSeconds);
+        }
+      }
+    } catch {
+      ratio = null;
+    }
+  }
+
+  if (ratio === null && hereKey) {
+    try {
+      const url =
+        `https://router.hereapi.com/v8/routes?` +
+        `transportMode=car&origin=${input.fromLat},${input.fromLng}` +
+        `&destination=${input.toLat},${input.toLng}` +
+        `&return=summary,travelSummary&apikey=${hereKey}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(4_000) });
+      if (res.ok) {
+        const body = (await res.json()) as {
+          routes?: { sections?: { summary?: { duration?: number; baseDuration?: number } }[] }[];
+        };
+        const sections = body.routes?.[0]?.sections ?? [];
+        let live = 0;
+        let free = 0;
+        for (const s of sections) {
+          live += s.summary?.duration ?? 0;
+          free += s.summary?.baseDuration ?? 0;
+        }
+        if (live > 0 && free > 0) ratio = live / free;
+      }
+    } catch {
+      ratio = null;
+    }
+  }
+
+  if (ratio !== null && Number.isFinite(ratio)) {
+    try {
+      await redis.set(cacheKey, String(Math.round(ratio * 1000) / 1000), "EX", CONGESTION_CACHE_TTL_S);
+    } catch {
+      // cache write failure is non-fatal
+    }
+    return Math.max(0.5, Math.min(4, ratio));
+  }
+  return null;
+}
+
 export function districtFor(lat: number, lng: number): string {
   // Coarse Yerevan district lookup — bounding boxes, "default" fallback.
   if (lat >= 40.172 && lat <= 40.192 && lng >= 44.498 && lng <= 44.532) return "Kentron";
@@ -132,7 +220,10 @@ export async function estimateEtaMinutes(input: {
   const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.3;
 
   const cell = cellKey((input.fromLat + input.toLat) / 2, (input.fromLng + input.toLng) / 2);
-  const seg = await segmentSpeedKmh(cell);
+  const [seg, congestion] = await Promise.all([
+    segmentSpeedKmh(cell),
+    congestionRatio(input),
+  ]);
   let speedKmh: number;
   let basedOn: "fleet" | "fallback" = "fallback";
   let samples = 0;
@@ -140,6 +231,10 @@ export async function estimateEtaMinutes(input: {
     speedKmh = Math.max(6, seg.avg);
     basedOn = "fleet";
     samples = seg.samples;
+  } else if (congestion !== null) {
+    // Live routing congestion: slower ratio → slower effective speed.
+    speedKmh = Math.max(6, BASE_URBAN_SPEED_KMH * 1.6 / congestion);
+    samples = 0;
   } else {
     const district = districtFor(input.fromLat, input.fromLng);
     const rush = isRushHour(input.now) ? DISTRICT_RUSH_MULTIPLIERS[district] ?? 0.85 : 1;

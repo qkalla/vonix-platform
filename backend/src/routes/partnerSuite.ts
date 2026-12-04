@@ -7,6 +7,7 @@ import { ApiError } from "../errors.js";
 import { requireIdempotencyKey } from "../idempotency.js";
 import { generateSupportReferenceId } from "./supportChat.js";
 import { DRIVER_ROLES, MERCHANT_ROLES, requireAnyRole } from "../accessControl.js";
+import { createPresignedUpload, r2Config } from "../media/r2.js";
 
 const PAYOUT_METHODS = ["arca", "visa", "idram", "telcell", "bank"] as const;
 const STORE_STATUSES = ["open", "busy", "paused", "closed"] as const;
@@ -611,6 +612,32 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
         pendingOrders,
       },
     };
+  });
+
+  const mediaUploadSchema = z
+    .object({
+      kind: z.enum(["logo", "banner", "menu", "document"]),
+      fileName: z.string().trim().min(1).max(200),
+      contentType: z.string().trim().min(3).max(120),
+    })
+    .strict();
+
+  app.post("/me/media/upload-url", async (request, reply) => {
+    const merchant = await requireMerchantProfile(request.user);
+    const input = mediaUploadSchema.parse(request.body);
+    const presigned = await createPresignedUpload({
+      kind: input.kind,
+      merchantId: merchant.id,
+      fileName: input.fileName,
+      contentType: input.contentType.toLowerCase(),
+    });
+    if (!presigned) {
+      if (!r2Config()) {
+        throw new ApiError(503, "MEDIA_STORAGE_NOT_CONFIGURED", "Media storage is not configured.");
+      }
+      throw new ApiError(400, "UNSUPPORTED_MEDIA_TYPE", "Unsupported media kind or content type.");
+    }
+    return reply.code(201).send({ upload: presigned });
   });
 }
 

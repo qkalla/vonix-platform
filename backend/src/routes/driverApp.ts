@@ -173,6 +173,7 @@ const driverSelect = {
   isOnline: true,
   cashDebtAmd: true,
   promoCommissionFreeUntil: true,
+  promoCommissionRatePercent: true,
   dispatchBlockedUntil: true,
   latitude: true,
   longitude: true,
@@ -384,11 +385,17 @@ function toOffer(
         order.type === OrderType.PHARMA_PRESCRIPTION;
       const standardCommissionRate =
         service === "taxi" ? 0.13 : service === "moped" ? 0.14 : 0.1;
-      const commissionRate =
-        driver?.promoCommissionFreeUntil &&
-        driver.promoCommissionFreeUntil.getTime() > Date.now()
-          ? 0
-          : standardCommissionRate;
+      const promoRate = driver?.promoCommissionRatePercent;
+      const promoActive =
+        typeof promoRate === "number" &&
+        promoRate > 0 &&
+        promoRate <= 8 &&
+        (driver?.promoCommissionFreeUntil === null ||
+          driver?.promoCommissionFreeUntil === undefined ||
+          driver.promoCommissionFreeUntil.getTime() > Date.now());
+      const commissionRate = promoActive
+        ? (promoRate ?? 0) / 100
+        : standardCommissionRate;
       const commissionableFareAmd = isStoreDelivery
         ? order.deliveryFeeAmd
         : order.fareAmd;

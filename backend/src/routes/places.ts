@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { env } from "../config.js";
 import { ApiError } from "../errors.js";
+import { redis } from "../redis.js";
 
 const reverseQuerySchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90),
@@ -33,7 +34,8 @@ type NominatimResult = {
   address?: NominatimAddress;
 };
 
-const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const REDIS_TTL_S = 24 * 60 * 60;
 const MAX_CACHE_SIZE = 1_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
 const cache = new Map<string, { description: string; expiresAt: number }>();
@@ -354,7 +356,29 @@ async function fetchGeocoder(url: URL): Promise<unknown> {
   return queuedRequest;
 }
 
-function searchCacheGet(key: string): PlaceSearchSuggestion[] | null {
+function searchCacheKey(key: string): string {
+  return `places:search:${key}`;
+}
+
+async function searchCacheGet(key: string): Promise<PlaceSearchSuggestion[] | null> {
+  const local = searchCacheGetLocal(key);
+  if (local) return local;
+  try {
+    const raw = await redis.get(searchCacheKey(key));
+    if (raw) {
+      const parsed = JSON.parse(raw) as PlaceSearchSuggestion[];
+      if (Array.isArray(parsed) && parsed.length) {
+        searchCacheSetLocal(key, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    // Redis unavailable — memory cache still serves
+  }
+  return null;
+}
+
+function searchCacheGetLocal(key: string): PlaceSearchSuggestion[] | null {
   const entry = searchCache.get(key);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
@@ -366,7 +390,7 @@ function searchCacheGet(key: string): PlaceSearchSuggestion[] | null {
   return entry.suggestions;
 }
 
-function searchCacheSet(
+function searchCacheSetLocal(
   key: string,
   suggestions: PlaceSearchSuggestion[],
 ): void {
@@ -378,6 +402,23 @@ function searchCacheSet(
   if (searchCache.size > MAX_CACHE_SIZE) {
     const oldest = searchCache.keys().next().value;
     if (oldest !== undefined) searchCache.delete(oldest);
+  }
+}
+
+async function searchCacheSet(
+  key: string,
+  suggestions: PlaceSearchSuggestion[],
+): Promise<void> {
+  searchCacheSetLocal(key, suggestions);
+  try {
+    await redis.set(
+      searchCacheKey(key),
+      JSON.stringify(suggestions),
+      "EX",
+      REDIS_TTL_S,
+    );
+  } catch {
+    // Redis write failure is non-fatal; memory cache still serves
   }
 }
 
@@ -406,7 +447,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
   app.post("/autocomplete", async (request) => {
     const { input, languageCode } = autocompleteBodySchema.parse(request.body);
     const cacheKey = `${languageCode}:${input.toLocaleLowerCase()}`;
-    const cachedSuggestions = searchCacheGet(cacheKey);
+    const cachedSuggestions = await searchCacheGet(cacheKey);
     if (cachedSuggestions) return { suggestions: cachedSuggestions };
 
     // Built-in Yerevan index first: landmark/district hits are instant and
@@ -460,7 +501,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
               merged.push(suggestion);
               if (merged.length >= 6) break;
             }
-            searchCacheSet(cacheKey, merged);
+            await searchCacheSet(cacheKey, merged);
             return { suggestions: merged };
           }
         }
@@ -471,7 +512,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
         );
       }
       if (poiSuggestions.length) {
-        searchCacheSet(cacheKey, poiSuggestions);
+        await searchCacheSet(cacheKey, poiSuggestions);
         return { suggestions: poiSuggestions };
       }
       throw new ApiError(
@@ -600,7 +641,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       }
     }
 
-    searchCacheSet(cacheKey, merged);
+    await searchCacheSet(cacheKey, merged);
     return { suggestions: merged };
   });
 

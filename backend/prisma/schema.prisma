@@ -459,6 +459,7 @@ model DriverProfile {
   acceptedTripDropsDay       DateTime?                            @db.Date
   dispatchBlockedUntil       DateTime?
   promoCommissionFreeUntil   DateTime?
+  promoCommissionRatePercent Int?                                @default(0)
   dispatchPreferences        Json?
   launchPromo                DriverLaunchPromo?
   partnerAgreementAcceptedAt DateTime?
@@ -1374,4 +1375,25 @@ model LegalDocument {
 
   @@unique([kind, version, locale])
   @@index([kind, locale, publishedAt])
+}
+
+model ServiceZone {
+  id             String   @id @default(cuid())
+  code           String   @unique
+  name           String
+  nameHy         String?
+  nameRu         String?
+  nameFr         String?
+  marz           String
+  centerLat      Float
+  centerLng      Float
+  radiusKm       Float    @default(25)
+  minFareAmd     Int      @default(100)
+  perKmAmd       Int      @default(100)
+  surgeCap       Float    @default(1.25)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([isActive, marz])
 }
