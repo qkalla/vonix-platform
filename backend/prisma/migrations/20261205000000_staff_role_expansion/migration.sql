@@ -1,0 +1,7 @@
+-- Add enterprise staff roles: live ops lead, KYC verifier, finance ops,
+-- growth/pricing, and system SRE.
+ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'LIVE_OPS_LEAD';
+ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'KYC_VERIFIER';
+ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'FINANCE_OPS';
+ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'GROWTH_PRICING';
+ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'SYSTEM_SRE';

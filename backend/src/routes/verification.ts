@@ -399,12 +399,16 @@ const VERIFICATION_STAFF_ROLES = [
   Role.ADMIN,
   Role.SUPER_ADMIN,
   Role.IN_OFFICE_VERIFIER,
+  Role.KYC_OFFICER,
+  Role.KYC_VERIFIER,
 ] as const;
 
 const FINANCE_STAFF_ROLES = [
   Role.ADMIN,
   Role.SUPER_ADMIN,
   Role.FINANCE_MANAGER,
+  Role.FINANCE_ACCOUNTANT,
+  Role.FINANCE_OPS,
 ] as const;
 
 async function requireRole(

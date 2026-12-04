@@ -19,18 +19,23 @@ const HR_WRITE = [
   Role.ADMIN,
   Role.OFFICE_MANAGER,
   Role.OPERATIONS_MANAGER,
+  Role.LIVE_OPS_LEAD,
 ] as const;
 const MARKETING_WRITE = [
   Role.SUPER_ADMIN,
   Role.ADMIN,
   Role.MARKETING_MANAGER,
+  Role.GROWTH_PRICING,
   Role.OPERATIONS_MANAGER,
+  Role.LIVE_OPS_LEAD,
 ] as const;
 const BONUS_WRITE = [
   Role.SUPER_ADMIN,
   Role.ADMIN,
   Role.MARKETING_MANAGER,
+  Role.GROWTH_PRICING,
   Role.FINANCE_MANAGER,
+  Role.FINANCE_OPS,
   Role.FINANCE_ACCOUNTANT,
   Role.SUPPORT_AGENT,
 ] as const;
@@ -321,6 +326,13 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
       if (nonStaff.length > 0) {
         throw new ApiError(400, "INVALID_ROLES", "Only staff roles can be assigned here.");
       }
+      // Anti-escalation: only a SUPER_ADMIN may grant the SUPER_ADMIN role.
+      if (
+        input.roles.includes(Role.SUPER_ADMIN) &&
+        !request.user?.roles?.includes(Role.SUPER_ADMIN)
+      ) {
+        throw new ApiError(403, "FORBIDDEN", "Only a SUPER_ADMIN can grant SUPER_ADMIN.");
+      }
       await prisma.user.update({ where: { id: user.id }, data: { roles: input.roles } });
     }
     const staff = await prisma.staffProfile.upsert({
@@ -380,8 +392,9 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   });
 
   app.post("/workers/:userId/2fa/setup", async (request) => {
-    requireRoles(request, HR_WRITE);
     const { userId } = z.object({ userId: z.string().min(4).max(64) }).parse(request.params);
+    const isSelf = userId === request.user?.sub;
+    requireRoles(request, isSelf ? STAFF_ONLY : HR_WRITE);
     const staff = await prisma.staffProfile.findUnique({
       where: { userId },
       include: { user: { select: { email: true } } },
@@ -402,8 +415,9 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   });
 
   app.post("/workers/:userId/2fa/confirm", async (request) => {
-    requireRoles(request, HR_WRITE);
     const { userId } = z.object({ userId: z.string().min(4).max(64) }).parse(request.params);
+    const isSelf = userId === request.user?.sub;
+    requireRoles(request, isSelf ? STAFF_ONLY : HR_WRITE);
     const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(request.body ?? {});
     const staff = await prisma.staffProfile.findUnique({ where: { userId } });
     if (!staff?.totpSecret) {
@@ -422,7 +436,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   });
 
   app.post("/workers/:userId/2fa/disable", async (request) => {
-    requireRoles(request, WRITE_ADMIN);
+    requireRoles(request, [Role.SUPER_ADMIN]);
     const { userId } = z.object({ userId: z.string().min(4).max(64) }).parse(request.params);
     const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(request.body ?? {});
     const staff = await prisma.staffProfile.findUnique({ where: { userId } });

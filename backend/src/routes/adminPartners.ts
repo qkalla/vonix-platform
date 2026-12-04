@@ -11,16 +11,18 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { recordAdminAudit } from "../audit.js";
 import { ApiError } from "../errors.js";
-import { assertStaffAccess } from "../staffAccess.js";
+import { ALL_STAFF_ROLES, assertStaffAccess, isStaffRole } from "../staffAccess.js";
 
 const READ_ROLES = [
   Role.ADMIN,
   Role.SUPER_ADMIN,
   Role.OPERATIONS_AGENT,
   Role.OPERATIONS_MANAGER,
+  Role.LIVE_OPS_LEAD,
   Role.SUPERVISOR,
   Role.IN_OFFICE_VERIFIER,
   Role.FINANCE_MANAGER,
+  Role.FINANCE_OPS,
   Role.SUPPORT_AGENT,
   Role.FLEET_PARTNER_ADMIN,
 ] as const;
@@ -30,21 +32,14 @@ const WRITE_ROLES = [
   Role.SUPER_ADMIN,
   Role.OPERATIONS_AGENT,
   Role.OPERATIONS_MANAGER,
+  Role.LIVE_OPS_LEAD,
   Role.SUPERVISOR,
+  Role.FINANCE_OPS,
 ] as const;
 
 const SUPER_ADMIN_ONLY = [Role.SUPER_ADMIN] as const;
 
-const STAFF_ROLE_VALUES = [
-  Role.SUPER_ADMIN,
-  Role.OPERATIONS_AGENT,
-  Role.OPERATIONS_MANAGER,
-  Role.SUPERVISOR,
-  Role.IN_OFFICE_VERIFIER,
-  Role.FINANCE_MANAGER,
-  Role.SUPPORT_AGENT,
-  Role.FLEET_PARTNER_ADMIN,
-] as const;
+const STAFF_ROLE_VALUES: Role[] = [...ALL_STAFF_ROLES, Role.FLEET_PARTNER_ADMIN];
 
 function requireStaff(request: FastifyRequest, roles: readonly Role[]): void {
   if (!request.user?.roles.some((role) => roles.includes(role))) {
@@ -551,6 +546,9 @@ export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
         email: true, roles: true, createdAt: true,
       },
     });
+    await prisma.staffProfile.create({
+      data: { userId: user.id },
+    });
     await prisma.dispatchAdminAudit.create({
       data: {
         adminUserId: request.user.sub,
@@ -584,6 +582,15 @@ export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
       data.suspensionReason = input.suspended ? (input.suspensionReason ?? "Disabled by administrator") : null;
     }
     const updated = await prisma.user.update({ where: { id: userId }, data, select: { id: true, roles: true, suspendedAt: true } });
+    // Anti-bypass: never let a staff-role holder exist without a StaffProfile,
+    // otherwise suspension/allowlist/2FA enforcement can be skipped.
+    if (input.role !== undefined && isStaffRole(input.role)) {
+      await prisma.staffProfile.upsert({
+        where: { userId },
+        update: {},
+        create: { userId },
+      });
+    }
     await prisma.dispatchAdminAudit.create({
       data: {
         adminUserId: request.user.sub,

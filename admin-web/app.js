@@ -16,6 +16,11 @@ const STAFF_ROLES = {
   FINANCE_ACCOUNTANT: ["finance", "promos", "auditlog", "legal"],
   KYC_OFFICER: ["verification", "legal", "auditlog"],
   MARKETING_MANAGER: ["promos", "announcements", "celebrations", "auditlog"],
+  LIVE_OPS_LEAD: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements"],
+  KYC_VERIFIER: ["verification", "partners", "legal", "auditlog"],
+  FINANCE_OPS: ["finance", "promos", "auditlog", "legal"],
+  GROWTH_PRICING: ["promos", "announcements", "celebrations", "pricing", "auditlog"],
+  SYSTEM_SRE: ["system", "remoteconfig", "auditlog"],
   ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal"],
 };
 
