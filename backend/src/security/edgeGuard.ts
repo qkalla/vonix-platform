@@ -2,7 +2,12 @@ import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 
 const EDGE_HEADER = "x-vonix-edge-secret";
-const ADMIN_EDGE_HEADER = "x-vonix-admin-edge-secret";
+const ADMIN_EDGE_HEADER = "x-vonix-admin-secret";
+
+/** Admin API is mounted under both versioned prefixes (see server.ts). */
+const ADMIN_PATH_PREFIXES = ["/v1/admin", "/api/v1/admin"];
+/** Public API surface — /api/* compat aliases must not bypass the edge lock. */
+const PUBLIC_API_PREFIXES = ["/v1/", "/api/v1/", "/api/"];
 
 function safeEqual(a: string, b: string): boolean {
   const ba = Buffer.from(a);
@@ -20,15 +25,17 @@ function headerValue(
 
 /**
  * Cloudflare edge lock: when VONIX_EDGE_SECRET is configured, every request
- * hitting public /v1/* routes must carry the matching X-Vonix-Edge-Secret
- * header injected by the Cloudflare Worker/Transform Rule. Direct-to-origin
- * traffic without the header is rejected with a plain 404 (not 403) so
- * probes cannot distinguish protected routes from missing ones.
+ * hitting the public API (/v1/*, /api/v1/*, /api/* compat aliases) must carry
+ * the matching X-Vonix-Edge-Secret header injected by the Cloudflare
+ * Worker/Transform Rule. Direct-to-origin traffic without the header is
+ * rejected with a plain 404 (never 403) so probes cannot distinguish
+ * protected routes from missing ones.
  *
- * /v1/admin/* routes are guarded separately by VONIX_ADMIN_EDGE_SECRET
- * (injected only on the ops hostname): missing or invalid credentials also
- * return 404. When the admin secret is not configured, admin routes fall
- * back to staff auth + IP allowlist only.
+ * /v1/admin/* and /api/v1/admin/* are guarded separately by
+ * VONIX_ADMIN_EDGE_SECRET (injected only on the ops hostname) via
+ * X-Vonix-Admin-Secret; missing or invalid credentials also return 404.
+ * When the admin secret is not configured, admin routes fall back to staff
+ * auth + IP allowlist only.
  *
  * Add at ROOT scope via app.addHook("onRequest", edgeSecretOnRequest) —
  * register() would encapsulate the hook to an empty route set.
@@ -66,10 +73,10 @@ export async function edgeSecretOnRequest(
   reply: { code: (n: number) => { send: (b: unknown) => unknown } },
 ): Promise<unknown> {
   const url = request.url.split("?")[0] ?? "";
-  if (!url.startsWith("/v1/")) return undefined;
+  if (!url) return undefined;
   const headers = request.headers as Record<string, string | string[] | undefined>;
 
-  if (url.startsWith("/v1/admin")) {
+  if (ADMIN_PATH_PREFIXES.some((prefix) => url.startsWith(prefix))) {
     const adminSecret = adminEdgeSecret();
     if (!adminSecret) return undefined;
     const value = headerValue(headers, ADMIN_EDGE_HEADER);
@@ -79,6 +86,9 @@ export async function edgeSecretOnRequest(
     return undefined;
   }
 
+  if (!PUBLIC_API_PREFIXES.some((prefix) => url.startsWith(prefix))) {
+    return undefined;
+  }
   const secret = edgeSecret();
   if (!secret) return undefined;
   if (headers.upgrade === "websocket") return undefined;
