@@ -41,6 +41,42 @@ const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 const SCRIPT_VECTORS = /<\/?script|javascript:|vbscript:|data:text\/html|on(?:error|load|click|focus|mouseover|submit)\s*=/gi;
 const SQL_INJECTION = /\b(?:union\s+select|drop\s+table|insert\s+into|delete\s+from|truncate\s+table|exec(?:ute)?\s*\(|xp_cmdshell)\b|;\s*--|\/\*.*\*\//i;
 
+const ROOT_DECOY_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Vonix — Ride &amp; Delivery</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #0b1020; color: #e8ecf8; padding: 2rem;
+  }
+  main { max-width: 34rem; text-align: center; }
+  .mark {
+    width: 3.5rem; height: 3.5rem; margin: 0 auto 1.25rem; border-radius: 1rem;
+    background: linear-gradient(135deg, #4f7cff, #22d3ee); display: grid; place-items: center;
+    font-weight: 800; font-size: 1.5rem; color: #fff;
+  }
+  h1 { font-size: 1.9rem; letter-spacing: -0.02em; margin-bottom: 0.75rem; }
+  p { color: #9aa6c4; line-height: 1.6; font-size: 1rem; }
+  .foot { margin-top: 2rem; font-size: 0.8rem; color: #5b6785; }
+</style>
+</head>
+<body>
+<main>
+  <div class="mark">V</div>
+  <h1>Vonix</h1>
+  <p>Ride, deliver and shop — fast, local and on demand. Download the app to get started.</p>
+  <p class="foot">&copy; Vonix. All rights reserved.</p>
+</main>
+</body>
+</html>`;
+
 function assertSafeText(value: string): void {
   if (CONTROL_CHARS.test(value)) {
     throw new ApiError(400, "INVALID_INPUT", "Request contains disallowed control characters.");
@@ -485,6 +521,18 @@ export function buildServer() {
     } catch {
       return reply.code(503).send({ status: "unavailable" });
     }
+  });
+
+  // Root decoy: never redirect to /admin. Browser/probe hits get a static,
+  // self-contained landing page; flagged honeypot clients get a random payload.
+  app.get("/", async (request, reply) => {
+    if (await isHoneypotTripped(request.ip)) {
+      return reply.code(200).send(randomDecoyPayload());
+    }
+    return reply
+      .header("Cache-Control", "no-store")
+      .type("text/html; charset=utf-8")
+      .send(ROOT_DECOY_HTML);
   });
 
   app.get("/health/ready", async (request, reply) => {
