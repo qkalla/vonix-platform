@@ -873,6 +873,75 @@ export async function adminVerificationRoutes(
     return { bookingId: result.id, status: "COMPLETED" };
   });
 
+  const statusUpdateSchema = z
+    .object({
+      accountId: z.string().trim().min(3).max(40),
+      status: z.enum([
+        "UNVERIFIED",
+        "PENDING_REVIEW",
+        "PENDING_OFFICE_VISIT",
+        "VERIFIED",
+        "REJECTED",
+      ]),
+      reason: z.string().trim().max(300).optional(),
+    })
+    .strict();
+
+  app.post("/verification/status", async (request) => {
+    const reviewer = await requireAdmin(request);
+    const input = statusUpdateSchema.parse(request.body);
+    const target = await prisma.user.findUnique({
+      where: { accountId: input.accountId },
+      select: {
+        id: true,
+        driverProfile: { select: { id: true } },
+        merchantProfile: { select: { id: true } },
+      },
+    });
+    if (!target) {
+      throw new ApiError(404, "USER_NOT_FOUND", "Account not found.");
+    }
+    const status = input.status as VerificationStatus;
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: target.id },
+        data: {
+          verificationStatus: status,
+          verificationReason: input.reason ?? null,
+        },
+      });
+      if (target.driverProfile) {
+        await tx.driverProfile.update({
+          where: { id: target.driverProfile.id },
+          data: {
+            verificationStatus: status,
+            isVerified: status === VerificationStatus.VERIFIED,
+          },
+        });
+      }
+      if (target.merchantProfile) {
+        await tx.merchantProfile.update({
+          where: { id: target.merchantProfile.id },
+          data: {
+            verificationStatus: status,
+            isVerified: status === VerificationStatus.VERIFIED,
+          },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: reviewer.id,
+          actorEmail: reviewer.accountId ?? "staff",
+          action: "verification.status_set",
+          entityType: "User",
+          entityId: target.id,
+          metadata: { accountId: input.accountId, status, reason: input.reason ?? null },
+        },
+      });
+    });
+    return { accountId: input.accountId, verificationStatus: status };
+  });
+
   app.post("/verification/manual-approve", async (request) => {
     const reviewer = await requireAdmin(request);
     const input = manualApprovalSchema.parse(request.body);

@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Linking, ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
@@ -14,6 +14,7 @@ import {
   submitIdentityEvidence,
   type IdentityDocument,
   type LivenessGesture,
+  type BusinessRegistration,
   type VerificationChallenge,
   type VerificationResult,
 } from "@/services/biometrics";
@@ -178,8 +179,14 @@ export function IdentityVerification() {
   >("idle");
   const [copiedAccountId, setCopiedAccountId] = useState(false);
   const [stage, setStage] = useState<
-    "loading" | "intro" | "documents" | "liveness" | "review"
+    "loading" | "intro" | "business" | "documents" | "liveness" | "review"
   >("loading");
+  const [business, setBusiness] = useState<{
+    legalEntityType: BusinessRegistration["legalEntityType"] | "";
+    tin: string;
+    iban: string;
+    idramPhone: string;
+  }>({ legalEntityType: "", tin: "", iban: "", idramPhone: "" });
   const [documentIndex, setDocumentIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -305,7 +312,7 @@ export function IdentityVerification() {
       setDocumentIndex(0);
       setVideoUri("");
       setResult(null);
-      setStage("documents");
+      setStage(isMerchantRole ? "business" : "documents");
     } catch (cause) {
       console.error("Could not start identity verification.", cause);
       setError(
@@ -314,7 +321,7 @@ export function IdentityVerification() {
     } finally {
       setBusy(false);
     }
-  }, [applicationId, cameraPermission, requestCameraPermission, role]);
+  }, [applicationId, cameraPermission, isMerchantRole, requestCameraPermission, role]);
 
   useEffect(() => {
     if (
@@ -450,6 +457,18 @@ export function IdentityVerification() {
         videoUri,
         documents,
         role,
+        ...(isMerchantRole && business.legalEntityType && business.tin
+          ? {
+              business: {
+                legalEntityType: business.legalEntityType,
+                tin: business.tin,
+                ...(business.iban ? { iban: business.iban } : {}),
+                ...(business.idramPhone
+                  ? { idramPhone: business.idramPhone }
+                  : {}),
+              } satisfies BusinessRegistration,
+            }
+          : {}),
       });
       setResult(review);
       await persistPartnerVerificationStatus(review.status);
@@ -840,6 +859,70 @@ export function IdentityVerification() {
           )}
         </ScrollView>
       ) : null}
+      {stage === "business" ? (
+        <ScrollView style={styles.introScroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <Text style={styles.title}>Armenian business registration</Text>
+          <Text style={styles.body}>
+            Enter your legal entity details. TIN is the 8-digit Armenian
+            taxpayer number (ՀՎՀՀ).
+          </Text>
+          <Text style={styles.sectionTitle}>Legal entity type</Text>
+          <View style={styles.chipRow}>
+            {(["LLC", "IE", "SOLE_PROPRIETOR", "OTHER"] as const).map((option) => (
+              <TouchableOpacity
+                key={option}
+                style={[styles.chip, business.legalEntityType === option && styles.chipActive]}
+                onPress={() => setBusiness((b) => ({ ...b, legalEntityType: option }))}
+              >
+                <Text style={[styles.chipText, business.legalEntityType === option && styles.chipTextActive]}>{option.replace("_", " ")}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={styles.sectionTitle}>Tax ID / TIN (8 digits)</Text>
+          <TextInput
+            style={styles.input}
+            value={business.tin}
+            onChangeText={(v) => setBusiness((b) => ({ ...b, tin: v.replace(/\D/g, "").slice(0, 8) }))}
+            placeholder="12345678"
+            placeholderTextColor={tokens.colors.muted}
+            keyboardType="number-pad"
+            maxLength={8}
+          />
+          <Text style={styles.sectionTitle}>Bank IBAN (optional)</Text>
+          <TextInput
+            style={styles.input}
+            value={business.iban}
+            onChangeText={(v) => setBusiness((b) => ({ ...b, iban: v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 34) }))}
+            placeholder="AM00 0000 0000 0000 0000 0000"
+            placeholderTextColor={tokens.colors.muted}
+            autoCapitalize="characters"
+          />
+          <Text style={styles.sectionTitle}>Idram payout phone (optional)</Text>
+          <TextInput
+            style={styles.input}
+            value={business.idramPhone}
+            onChangeText={(v) => setBusiness((b) => ({ ...b, idramPhone: v }))}
+            placeholder="+374XXXXXXXX"
+            placeholderTextColor={tokens.colors.muted}
+            keyboardType="phone-pad"
+          />
+          {error ? (
+            <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+          ) : null}
+          <Button
+            busy={busy}
+            label="Continue to document capture"
+            onPress={() => {
+              if (!business.legalEntityType) { setError("Choose a legal entity type."); return; }
+              if (!/^\d{8}$/.test(business.tin)) { setError("TIN must be exactly 8 digits."); return; }
+              if (business.iban && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(business.iban)) { setError("Enter a valid IBAN or leave it empty."); return; }
+              if (business.idramPhone && !/^\+374\d{8}$/.test(business.idramPhone)) { setError("Idram phone must be +374 followed by 8 digits."); return; }
+              setError("");
+              setStage("documents");
+            }}
+          />
+        </ScrollView>
+      ) : null}
       {stage === "documents" && currentDocument ? (
         <View style={styles.captureContent}>
           <View style={styles.progressRow}>
@@ -1154,6 +1237,28 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.white,
   },
+  input: {
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    marginBottom: 14,
+    backgroundColor: tokens.colors.surface,
+  },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 },
+  chip: {
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  chipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.blueSoft ?? tokens.colors.surface },
+  chipText: { color: tokens.colors.muted, fontSize: tokens.typography.body.fontSize },
+  chipTextActive: { color: tokens.colors.blue, fontWeight: "600" },
   primaryButton: {
     minHeight: 56,
     alignItems: "center",

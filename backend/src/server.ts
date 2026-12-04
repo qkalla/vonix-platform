@@ -432,7 +432,31 @@ export function buildServer() {
       .header("x-content-type-options", "nosniff")
       .header("x-frame-options", "DENY")
       .header("referrer-policy", "no-referrer")
-      .header("cross-origin-resource-policy", "same-site");
+      .header("cross-origin-resource-policy", "same-site")
+      .header(
+        "strict-transport-security",
+        "max-age=31536000; includeSubDomains",
+      );
+    const contentType = String(reply.getHeader("content-type") ?? "");
+    if (contentType.includes("text/html")) {
+      reply.header(
+        "content-security-policy",
+        [
+          "default-src 'self'",
+          "script-src 'self' https://challenges.cloudflare.com https://unpkg.com",
+          "style-src 'self' 'unsafe-inline' https://unpkg.com",
+          "img-src 'self' data: blob: https:",
+          "connect-src 'self' https:",
+          "frame-src https://challenges.cloudflare.com",
+          "font-src 'self' data:",
+          "worker-src 'self' blob:",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "form-action 'self'",
+          "frame-ancestors 'none'",
+        ].join("; "),
+      );
+    }
     if (
       env.PAYLOAD_ENCRYPTION &&
       wantsEncryptedResponse(request) &&

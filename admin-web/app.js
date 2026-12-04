@@ -4,19 +4,19 @@
 const API = "/v1";
 
 const STAFF_ROLES = {
-  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance"],
-  OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog"],
-  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements"],
-  SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog"],
+  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
+  OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog", "orders"],
+  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements", "orders"],
+  SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog", "orders"],
   IN_OFFICE_VERIFIER: ["verification", "partners", "compliance"],
   FINANCE_MANAGER: ["finance", "promos", "auditlog", "legal"],
   SUPPORT_AGENT: ["support", "auditlog"],
   OFFICE_MANAGER: ["operations", "maps", "support", "offices", "workers", "auditlog"],
-  OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog"],
+  OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog", "orders"],
   FINANCE_ACCOUNTANT: ["finance", "promos", "auditlog", "legal"],
   KYC_OFFICER: ["verification", "legal", "auditlog", "compliance"],
   MARKETING_MANAGER: ["promos", "announcements", "celebrations", "auditlog"],
-  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance"],
+  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
 };
 
 const NAV = [
@@ -39,6 +39,7 @@ const NAV = [
   { id: "announcements", label: "Announcements", icon: "📣" },
   { id: "legal", label: "Legal & KYC", icon: "§" },
   { id: "compliance", label: "Doc compliance", icon: "🛡" },
+  { id: "orders", label: "Orders & rides", icon: "⇄" },
 ];
 
 let token = null;
@@ -2884,7 +2885,7 @@ async function renderLegal(root) {
 async function renderCompliance(root) {
   root.innerHTML = `<div class="empty">Loading document compliance…</div>`;
   try {
-    const { documents } = await api("/verification/documents");
+    const { documents } = await api("/admin/verification/documents");
     const rows = (documents || []).map((d) => `
       <tr>
         <td>${esc(d.kind)}</td>
@@ -2898,6 +2899,21 @@ async function renderCompliance(root) {
         <td><button class="btn" data-doc="${esc(d.id)}">View</button></td>
       </tr>`).join("");
     root.innerHTML = `
+      <div class="card"><h3 style="margin-bottom:10px">Set verification status</h3>
+        <div class="form-grid" style="align-items:end">
+          <label style="flex:1">Account ID <input id="vs-account" placeholder="VNX-…"/></label>
+          <label>Status <select id="vs-status">
+            <option value="UNVERIFIED">UNVERIFIED</option>
+            <option value="PENDING_REVIEW">PENDING_REVIEW</option>
+            <option value="PENDING_OFFICE_VISIT">PENDING_OFFICE_VISIT</option>
+            <option value="VERIFIED">VERIFIED</option>
+            <option value="REJECTED">REJECTED</option>
+          </select></label>
+          <label style="flex:2">Reason <input id="vs-reason" placeholder="optional"/></label>
+          <button class="btn primary" id="vs-go">Apply</button>
+        </div>
+        <div id="vs-note" class="muted" style="margin-top:8px"></div>
+      </div>
       <div class="card"><h3 style="margin-bottom:10px">Office visit QR pass redemption</h3>
         <div class="form-grid" style="align-items:end">
           <label style="flex:1">QR token <input id="cmp-qr" placeholder="uuid from booking pass"/></label>
@@ -2909,12 +2925,27 @@ async function renderCompliance(root) {
         <table><thead><tr><th>Kind</th><th>User</th><th>TIN</th><th>Plate</th><th>Entity</th><th>Engine</th><th>Status</th><th>Submitted</th><th></th></tr></thead>
         <tbody>${rows || `<tr><td colspan="9" class="empty">No documents yet.</td></tr>`}</tbody></table>
       </div>`;
+    document.getElementById("vs-go").addEventListener("click", async () => {
+      const note = document.getElementById("vs-note");
+      const accountId = document.getElementById("vs-account").value.trim();
+      const status = document.getElementById("vs-status").value;
+      const reason = document.getElementById("vs-reason").value.trim();
+      if (!accountId) { note.textContent = "Account ID required."; note.className = "error"; return; }
+      try {
+        await api("/admin/verification/status", {
+          method: "POST",
+          body: JSON.stringify({ accountId, status, ...(reason ? { reason } : {}) }),
+        });
+        note.textContent = `${accountId} → ${status} (audit logged)`;
+        note.className = "muted";
+      } catch (e) { note.textContent = e.message; note.className = "error"; }
+    });
     document.getElementById("cmp-scan").addEventListener("click", async () => {
       const note = document.getElementById("cmp-scan-note");
       const qrToken = document.getElementById("cmp-qr").value.trim();
       if (!qrToken) { note.textContent = "Paste the QR token first."; note.className = "error"; return; }
       try {
-        const res = await api("/verification/office-visit/scan", {
+        const res = await api("/admin/verification/office-visit/scan", {
           method: "POST",
           body: JSON.stringify({ qrToken }),
         });
@@ -2926,13 +2957,58 @@ async function renderCompliance(root) {
       btn.addEventListener("click", async () => {
         btn.disabled = true;
         try {
-          const { url } = await api(`/verification/documents/${btn.dataset.doc}/url`);
+          const { url } = await api(`/admin/verification/documents/${btn.dataset.doc}/url`);
           window.open(url, "_blank", "noopener");
         } catch (e) { alert(e.message); }
         btn.disabled = false;
       });
     });
   } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+async function renderOrders(root) {
+  root.innerHTML = `<div class="empty">Loading orders…</div>`;
+  const statusOptions = ["", "REQUESTED", "ACCEPTED", "DRIVER_EN_ROUTE", "ARRIVED_AT_PICKUP", "IN_TRANSIT", "DELIVERED", "CANCELLED", "COMPLETED"];
+  const typeOptions = ["", "RIDE", "EXPRESS_MOPED", "CARGO", "FOOD_DELIVERY", "GROCERY_PICKUP", "PHARMA_PRESCRIPTION"];
+  root.innerHTML = `
+    <div class="card"><div class="form-grid" style="align-items:end">
+      <label style="flex:2">Search <input id="ord-q" placeholder="account, name, pickup, dropoff, merchant"/></label>
+      <label>Status <select id="ord-status">${statusOptions.map((s) => `<option value="${s}">${s || "All"}</option>`).join("")}</select></label>
+      <label>Type <select id="ord-type">${typeOptions.map((t) => `<option value="${t}">${t || "All"}</option>`).join("")}</select></label>
+      <button class="btn primary" id="ord-go">Filter</button>
+    </div></div>
+    <div class="card"><table><thead><tr><th>#</th><th>Type</th><th>Status</th><th>Customer</th><th>Driver</th><th>Merchant</th><th>Route</th><th>Fare</th><th>Created</th></tr></thead>
+    <tbody id="ord-rows"><tr><td colspan="9" class="empty">Pick filters and press Filter.</td></tr></tbody></table></div>`;
+  const load = async () => {
+    const params = new URLSearchParams();
+    const q = document.getElementById("ord-q").value.trim();
+    const status = document.getElementById("ord-status").value;
+    const type = document.getElementById("ord-type").value;
+    if (q) params.set("q", q);
+    if (status) params.set("status", status);
+    if (type) params.set("type", type);
+    params.set("limit", "100");
+    try {
+      const { orders } = await api(`/admin/orders?${params.toString()}`);
+      const rows = (orders || []).map((o) => `
+        <tr>
+          <td class="muted">#${esc(String(o.orderNumber))}</td>
+          <td>${esc(o.type)}</td>
+          <td><span class="pill ${o.status === "DELIVERED" || o.status === "COMPLETED" ? "ok" : o.status === "CANCELLED" ? "warn" : ""}">${esc(o.status)}</span>${o.isOnHold ? ' <span class="pill warn">HOLD</span>' : ""}</td>
+          <td>${esc(o.customer?.name || o.customer?.accountId || "—")}</td>
+          <td>${esc(o.driver?.name || "—")}</td>
+          <td>${esc(o.merchant || "—")}</td>
+          <td class="muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis">${esc(o.pickupLabel)} → ${esc(o.dropoffLabel)}</td>
+          <td>${esc(String(o.fareAmd))} ${esc(o.currency)}</td>
+          <td class="muted">${esc(String(o.createdAt).slice(0, 16).replace("T", " "))}</td>
+        </tr>`).join("");
+      document.getElementById("ord-rows").innerHTML = rows || `<tr><td colspan="9" class="empty">No orders match.</td></tr>`;
+    } catch (e) {
+      document.getElementById("ord-rows").innerHTML = `<tr><td colspan="9" class="empty">${esc(e.message)}</td></tr>`;
+    }
+  };
+  document.getElementById("ord-go").addEventListener("click", load);
+  load();
 }
 
 const VIEWS = {
@@ -2955,6 +3031,7 @@ const VIEWS = {
   announcements: renderAnnouncements,
   legal: renderLegal,
   compliance: renderCompliance,
+  orders: renderOrders,
 };
 
 function renderNav() {

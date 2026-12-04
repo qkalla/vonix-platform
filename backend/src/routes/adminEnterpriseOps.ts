@@ -1,4 +1,4 @@
-import { Prisma, Role } from "@prisma/client";
+import { OrderStatus, OrderType, Prisma, Role } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { recordAdminAudit } from "../audit.js";
@@ -125,6 +125,97 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   app.addHook("preHandler", async (request) => {
     await app.authenticate(request);
     await assertStaffAccess(request);
+  });
+
+  /* ================= Orders & Rides directory ================= */
+
+  const ordersQuerySchema = z
+    .object({
+      status: z.string().trim().max(40).optional(),
+      type: z.string().trim().max(40).optional(),
+      q: z.string().trim().max(120).optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(100),
+    })
+    .strict();
+
+  app.get("/orders", async (request) => {
+    requireRoles(request, STAFF_ONLY);
+    const query = ordersQuerySchema.parse(request.query ?? {});
+    const where: Prisma.OrderWhereInput = {};
+    if (query.status) {
+      where.status = query.status as OrderStatus;
+    }
+    if (query.type) {
+      where.type = query.type as OrderType;
+    }
+    if (query.q) {
+      const term = query.q;
+      where.OR = [
+        { pickupLabel: { contains: term, mode: "insensitive" } },
+        { dropoffLabel: { contains: term, mode: "insensitive" } },
+        { customer: { accountId: { contains: term, mode: "insensitive" } } },
+        { customer: { firstName: { contains: term, mode: "insensitive" } } },
+        { customer: { lastName: { contains: term, mode: "insensitive" } } },
+        { merchant: { businessName: { contains: term, mode: "insensitive" } } },
+      ];
+    }
+    const orders = await prisma.order.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: query.limit,
+      select: {
+        id: true,
+        orderNumber: true,
+        type: true,
+        status: true,
+        paymentMethod: true,
+        fareAmd: true,
+        currency: true,
+        pickupLabel: true,
+        dropoffLabel: true,
+        isOnHold: true,
+        createdAt: true,
+        completedAt: true,
+        customer: {
+          select: { accountId: true, firstName: true, lastName: true },
+        },
+        driver: {
+          select: {
+            user: {
+              select: { accountId: true, firstName: true, lastName: true },
+            },
+          },
+        },
+        merchant: { select: { businessName: true } },
+      },
+    });
+    return {
+      orders: orders.map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        type: o.type,
+        status: o.status,
+        paymentMethod: o.paymentMethod,
+        fareAmd: o.fareAmd,
+        currency: o.currency,
+        pickupLabel: o.pickupLabel,
+        dropoffLabel: o.dropoffLabel,
+        isOnHold: o.isOnHold,
+        createdAt: o.createdAt.toISOString(),
+        completedAt: o.completedAt?.toISOString() ?? null,
+        customer: {
+          accountId: o.customer.accountId,
+          name: `${o.customer.firstName} ${o.customer.lastName}`.trim(),
+        },
+        driver: o.driver
+          ? {
+              accountId: o.driver.user.accountId,
+              name: `${o.driver.user.firstName} ${o.driver.user.lastName}`.trim(),
+            }
+          : null,
+        merchant: o.merchant?.businessName ?? null,
+      })),
+    };
   });
 
   /* ================= Celebrations & Holiday Engine ================= */

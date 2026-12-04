@@ -123,12 +123,20 @@ export async function createLivenessChallenge(
   };
 }
 
+export type BusinessRegistration = {
+  legalEntityType: "LLC" | "IE" | "SOLE_PROPRIETOR" | "OTHER";
+  tin: string;
+  iban?: string;
+  idramPhone?: string;
+};
+
 export async function submitIdentityEvidence(input: {
   sessionId: string;
   applicationId: string;
   videoUri: string;
   documents: IdentityDocument[];
   role: PartnerRole;
+  business?: BusinessRegistration;
 }): Promise<VerificationResult> {
   if (!input.videoUri || input.documents.length < 2) {
     throw new Error("Capture the liveness video and all requested documents.");
@@ -160,6 +168,7 @@ export async function submitIdentityEvidence(input: {
   )}/documents`;
   const documentTypeMap = isMerchant ? merchantTypeByKind : driverTypeByKind;
 
+  let registrationSent = false;
   for (const document of input.documents) {
     if (isMerchant && document.kind === "selfie") continue;
     const type = documentTypeMap[document.kind];
@@ -169,6 +178,15 @@ export async function submitIdentityEvidence(input: {
     const form = new FormData();
     form.append("type", type);
     form.append("document", new File(document.uri));
+    if (isMerchant && input.business && !registrationSent) {
+      form.append("legalEntityType", input.business.legalEntityType);
+      form.append("tin", input.business.tin);
+      if (input.business.iban) form.append("iban", input.business.iban);
+      if (input.business.idramPhone) {
+        form.append("idramPhone", input.business.idramPhone);
+      }
+      registrationSent = true;
+    }
     if (!isMerchant && type === "SELFIE") {
       form.append("biometricSessionId", input.sessionId);
     }
