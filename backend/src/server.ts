@@ -447,6 +447,21 @@ export function buildServer() {
 
   app.get("/health/live", async () => ({ status: "ok" }));
 
+  // Render/edge load-balancer probe: single cheap SELECT, no Redis or heavy
+  // work. Lives outside /v1/* and /api/* so the edge-secret guard never
+  // applies. Render's health check is configured for GET /healthz.
+  app.get("/healthz", async (_request, reply) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      return { status: "ok" };
+    } catch {
+      return reply.code(503).send({ status: "unavailable" });
+    }
+  });
+
+  // Ops hostname root -> admin portal (portal itself lives under /admin).
+  app.get("/", async (_request, reply) => reply.redirect("/admin/"));
+
   app.get("/health/ready", async (request, reply) => {
     const checks = await Promise.all([
       prisma.$queryRaw`SELECT 1`.then(
