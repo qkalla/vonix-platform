@@ -94,11 +94,25 @@ export async function edgeSecretOnRequest(
   if (!PUBLIC_API_PREFIXES.some((prefix) => url.startsWith(prefix))) {
     return undefined;
   }
-  const secret = edgeSecret();
-  if (!secret) return undefined;
   if (headers.upgrade === "websocket") return undefined;
-  const value = headerValue(headers, EDGE_HEADER);
-  if (!value || !safeEqual(value, secret)) {
+  const secret = edgeSecret();
+  const adminSecret = adminEdgeSecret();
+  if (!secret && !adminSecret) return undefined;
+  // Public API paths accept EITHER edge credential: the public
+  // X-Vonix-Edge-Secret, or the admin secret injected only on the ops
+  // hostname — ops-host traffic legitimately calls shared endpoints like
+  // /v1/auth/login that are not under /v1/admin/*.
+  const edgeValue = headerValue(headers, EDGE_HEADER);
+  const edgeOk =
+    secret !== null && edgeValue !== undefined && safeEqual(edgeValue, secret);
+  const adminValue = ADMIN_EDGE_HEADERS.map((name) =>
+    headerValue(headers, name),
+  ).find((candidate) => candidate !== undefined);
+  const adminOk =
+    adminSecret !== null &&
+    adminValue !== undefined &&
+    safeEqual(adminValue, adminSecret);
+  if (!edgeOk && !adminOk) {
     return reply.code(404).send(NOT_FOUND);
   }
   return undefined;
