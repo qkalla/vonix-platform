@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 
 const EDGE_HEADER = "x-vonix-edge-secret";
+const ADMIN_EDGE_HEADER = "x-vonix-admin-edge-secret";
 
 function safeEqual(a: string, b: string): boolean {
   const ba = Buffer.from(a);
@@ -9,17 +10,34 @@ function safeEqual(a: string, b: string): boolean {
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 }
 
+function headerValue(
+  headers: Record<string, string | string[] | undefined>,
+  name: string,
+): string | undefined {
+  const provided = headers[name];
+  return Array.isArray(provided) ? provided[0] : provided;
+}
+
 /**
  * Cloudflare edge lock: when VONIX_EDGE_SECRET is configured, every request
  * hitting public /v1/* routes must carry the matching X-Vonix-Edge-Secret
  * header injected by the Cloudflare Worker/Transform Rule. Direct-to-origin
- * traffic without the header is rejected before reaching handlers.
- * Admin, health, and websocket upgrade paths are exempt (admin already sits
- * behind staff auth + IP allowlist).
+ * traffic without the header is rejected with a plain 404 (not 403) so
+ * probes cannot distinguish protected routes from missing ones.
+ *
+ * /v1/admin/* routes are guarded separately by VONIX_ADMIN_EDGE_SECRET
+ * (injected only on the ops hostname): missing or invalid credentials also
+ * return 404. When the admin secret is not configured, admin routes fall
+ * back to staff auth + IP allowlist only.
+ *
+ * Add at ROOT scope via app.addHook("onRequest", edgeSecretOnRequest) —
+ * register() would encapsulate the hook to an empty route set.
  */
 export const EDGE_SECRET_ENV = "VONIX_EDGE_SECRET";
+export const ADMIN_EDGE_SECRET_ENV = "VONIX_ADMIN_EDGE_SECRET";
 
 let cachedSecret: string | null | undefined;
+let cachedAdminSecret: string | null | undefined;
 
 function edgeSecret(): string | null {
   if (cachedSecret === undefined) {
@@ -28,37 +46,45 @@ function edgeSecret(): string | null {
   return cachedSecret;
 }
 
-/** Test hook: clear the cached env read. */
-export function resetEdgeSecretCache(): void {
-  cachedSecret = undefined;
+function adminEdgeSecret(): string | null {
+  if (cachedAdminSecret === undefined) {
+    cachedAdminSecret = process.env[ADMIN_EDGE_SECRET_ENV]?.trim() || null;
+  }
+  return cachedAdminSecret;
 }
 
-/**
- * Cloudflare edge lock: when VONIX_EDGE_SECRET is configured, every request
- * hitting public /v1/* routes must carry the matching X-Vonix-Edge-Secret
- * header injected by the Cloudflare Worker/Transform Rule. Direct-to-origin
- * traffic without the header is rejected before reaching handlers.
- * Admin, health, and websocket upgrade paths are exempt (admin already sits
- * behind staff auth + IP allowlist).
- *
- * Add at ROOT scope via app.addHook("onRequest", edgeSecretOnRequest) —
- * register() would encapsulate the hook to an empty route set.
- */
+/** Test hook: clear the cached env reads. */
+export function resetEdgeSecretCache(): void {
+  cachedSecret = undefined;
+  cachedAdminSecret = undefined;
+}
+
+const NOT_FOUND = { error: "Not Found" };
+
 export async function edgeSecretOnRequest(
   request: { url: string; headers: Record<string, unknown>; headersDistinct?: never },
   reply: { code: (n: number) => { send: (b: unknown) => unknown } },
 ): Promise<unknown> {
-  const secret = edgeSecret();
-  if (!secret) return undefined;
   const url = request.url.split("?")[0] ?? "";
   if (!url.startsWith("/v1/")) return undefined;
-  if (url.startsWith("/v1/admin")) return undefined;
   const headers = request.headers as Record<string, string | string[] | undefined>;
+
+  if (url.startsWith("/v1/admin")) {
+    const adminSecret = adminEdgeSecret();
+    if (!adminSecret) return undefined;
+    const value = headerValue(headers, ADMIN_EDGE_HEADER);
+    if (!value || !safeEqual(value, adminSecret)) {
+      return reply.code(404).send(NOT_FOUND);
+    }
+    return undefined;
+  }
+
+  const secret = edgeSecret();
+  if (!secret) return undefined;
   if (headers.upgrade === "websocket") return undefined;
-  const provided = headers[EDGE_HEADER];
-  const value = Array.isArray(provided) ? provided[0] : provided;
+  const value = headerValue(headers, EDGE_HEADER);
   if (!value || !safeEqual(value, secret)) {
-    return reply.code(403).send({ error: "EDGE_REQUIRED" });
+    return reply.code(404).send(NOT_FOUND);
   }
   return undefined;
 }

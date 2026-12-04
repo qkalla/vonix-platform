@@ -24,11 +24,11 @@ describe("development API host resolution", () => {
       expect(
         resolveReleaseEndpoint(
           "http://192.168.100.58/v1",
-          "https://vonix-platform.onrender.com",
+          "https://api.vonixride.live",
           "https:",
           "API",
         ),
-      ).toBe("https://vonix-platform.onrender.com");
+      ).toBe("https://api.vonixride.live");
       expect(console.warn).toHaveBeenCalledTimes(1);
     });
 
@@ -37,11 +37,11 @@ describe("development API host resolution", () => {
       expect(
         resolveReleaseEndpoint(
           "ws://192.168.100.58",
-          "wss://vonix-platform.onrender.com",
+          "wss://api.vonixride.live",
           "wss:",
           "WebSocket",
         ),
-      ).toBe("wss://vonix-platform.onrender.com");
+      ).toBe("wss://api.vonixride.live");
       expect(console.warn).toHaveBeenCalledTimes(1);
     });
 
@@ -49,7 +49,7 @@ describe("development API host resolution", () => {
       expect(
         resolveReleaseEndpoint(
           "https://api.vonix.am/v1",
-          "https://vonix-platform.onrender.com",
+          "https://api.vonixride.live",
           "https:",
           "API",
         ),
@@ -57,7 +57,7 @@ describe("development API host resolution", () => {
       expect(
         resolveReleaseEndpoint(
           "wss://ws.vonix.am",
-          "wss://vonix-platform.onrender.com",
+          "wss://api.vonixride.live",
           "wss:",
           "WebSocket",
         ),

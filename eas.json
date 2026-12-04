@@ -9,8 +9,8 @@
       "distribution": "store",
       "env": {
         "VONIX_APP_VARIANT": "vonix",
-        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
-        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.vonixride.live",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.vonixride.live"
       }
     },
     "vonix-android": {
@@ -21,8 +21,8 @@
       },
       "env": {
         "VONIX_APP_VARIANT": "vonix",
-        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
-        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.vonixride.live",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.vonixride.live"
       }
     },
     "vonix-business": {
@@ -32,8 +32,8 @@
       "env": {
         "VONIX_APP_VARIANT": "business",
         "VONIX_STANDALONE_BUILD": "1",
-        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
-        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.vonixride.live",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.vonixride.live"
       }
     },
     "business-sandbox": {
@@ -43,8 +43,8 @@
       "env": {
         "VONIX_APP_VARIANT": "business",
         "VONIX_STANDALONE_BUILD": "1",
-        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
-        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.vonixride.live",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.vonixride.live"
       }
     },
     "vonix-business-android": {
@@ -55,8 +55,8 @@
       },
       "env": {
         "VONIX_APP_VARIANT": "business",
-        "EXPO_PUBLIC_API_BASE_URL": "https://vonix-platform.onrender.com",
-        "EXPO_PUBLIC_WS_BASE_URL": "wss://vonix-platform.onrender.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.vonixride.live",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.vonixride.live"
       }
     },
     "vonix-development": {

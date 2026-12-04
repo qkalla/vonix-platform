@@ -63,6 +63,22 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// Never ship JS source maps inside release artifacts: the RN bundle task can
+// emit .map files (packager/hermes/DOM) next to the JS bundle, and anything
+// under generated/assets is packaged into the APK. Strip them after bundling.
+tasks.configureEach { task ->
+    if (task.name ==~ /(?i).*bundle.*/) {
+        task.doLast {
+            def assetsDir = file("${buildDir}/generated/assets")
+            if (assetsDir.exists()) {
+                assetsDir.eachFileRecurse { f ->
+                    if (f.name.endsWith(".map")) f.delete()
+                }
+            }
+        }
+    }
+}
+
 /**
  * Set this to true in release builds to optimize the app using [R8](https://developer.android.com/topic/performance/app-optimization/enable-app-optimization).
  */

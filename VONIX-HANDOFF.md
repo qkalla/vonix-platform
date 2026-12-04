@@ -28,7 +28,7 @@ iPhone installs: both `Vonix` (`com.vonix.app`) and `Vonix Business` (`com.vonix
 - `/food` — food & markets hub: banner, intro transition card, search, categories (restaurants/markets/pharmacy/flowers/stores), popular dishes, AMD-priced inspirations, client-side filter.
 - `/account` — profile card, Vonix Pay/card/cash payments, saved places, promos, safety/help, partner-role grid → `/earn/*` + `/join`.
 - `/join` — partner onboarding wizard: role select (driver/courier/merchant/fleet w/ vehicle images) → phone → 6-digit code step (30s resend countdown, 3-resend rate limit, wrong-code state) → personal info (name, language, referral, fleet-owner toggle) → vehicle details (make/year/plate/color) OR company details (LLC/sole prop, reg no, tax ID, VAT, bank holder, IBAN, SWIFT) → document upload (ID front/back, bank proof, license/hygiene/vehicle-reg; dropzone, expiry, readability check) → success.
-- Asset mapping discipline: landing cards use `cab.png`/`food.jpg`/`grocery.png`/`deliervy.png`/`cargoo.png`; inner pages use DISTINCT assets (`ride.png`/`delivery.png`/`cargo.png`/`market.jpg`); `art-1..5.png` = transparent 3D cutouts for food/account/partner sections. Portrait renders sit on neutral `#f4f6f9`, never tinted boxes. Zero `onrender.com` references.
+- Asset mapping discipline: landing cards use `cab.png`/`food.jpg`/`grocery.png`/`deliervy.png`/`cargoo.png`; inner pages use DISTINCT assets (`ride.png`/`delivery.png`/`cargo.png`/`market.jpg`); `art-1..5.png` = transparent 3D cutouts for food/account/partner sections. Portrait renders sit on neutral `#f4f6f9`, never tinted boxes. Zero Render-host references.
 
 ## Mobile app (`vonix`) — what exists
 
@@ -48,7 +48,7 @@ iPhone installs: both `Vonix` (`com.vonix.app`) and `Vonix Business` (`com.vonix
 
 ## Known issues / honest caveats
 
-- **Backend**: production builds point at `https://vonix-platform.onrender.com` (`config.ts` `PRODUCTION_API_BASE`, `wss://` WS). Free-tier Render sleeps → first request may be slow; offline banner now tolerates this. Changing the API base requires a decision — do NOT guess a new URL.
+- **Backend**: production builds point at `https://api.vonixride.live` (`config.ts` `PRODUCTION_API_BASE`, `wss://` WS). Free-tier Render sleeps → first request may be slow; offline banner now tolerates this. Changing the API base requires a decision — do NOT guess a new URL.
 - **Tests**: `npx jest services/__tests__` — connectivity/api/otp/partnerAuth pass. 5 suites fail PRE-EXISTING (unrelated): `courier.test.ts` (delivery parse), `mapStyle.test.ts` (name:hy label), `globalRoutes.test.ts` (fetch credentials), `driverDashboardStorage.test.ts`, `vonixApi.test.ts` (vehicle vs registration field).
 - **Cutout verification**: art re-mattes are statistically sound but not human-verified — eyeball `art-1/2/3/5` on device; bake any that still erode.
 - App language coverage is 4 (en/ru/hy/fr); website is 6 (+ar RTL, es). Native ar/es not implemented.
