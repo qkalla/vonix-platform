@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1078314741132",
+    "project_id": "vonix-armenia",
+    "storage_bucket": "vonix-armenia.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1078314741132:android:4b34c0276ec5eb75797aa9",
+        "android_client_info": {
+          "package_name": "live.vonixride.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCFUQkgzzaroR5yPgpwh6gNlkD-BqVTzxc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

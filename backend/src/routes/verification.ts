@@ -17,6 +17,7 @@ import {
   createVerificationChallenge,
   submitVerificationAnalysis,
 } from "../biometricalVerify.js";
+import { createKycSignedDownload, createPresignedKycUpload } from "../media/r2.js";
 import {
   analyzeDocumentBuffer,
   phashDistance,
@@ -310,6 +311,11 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
       challengeId: z.string().trim().max(128).optional(),
       nonce: z.string().trim().max(256).optional(),
       selfieVideoBase64: z.string().min(64).max(30_000_000).optional(),
+      r2Key: z.string().regex(/^kyc-vault\/[a-zA-Z0-9/_-]+$/).max(300).optional(),
+      legalEntityType: z.string().trim().max(40).optional(),
+      licenseNumber: z.string().trim().max(60).optional(),
+      iban: z.string().trim().max(40).optional(),
+      idramPhone: z.string().trim().max(20).optional(),
     })
     .strict();
 
@@ -465,7 +471,49 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
         receiptId,
       },
     });
+    if (input.r2Key) {
+      await prisma.partnerDocument.create({
+        data: {
+          userId: request.user.sub,
+          kind: input.kind,
+          r2Key: input.r2Key,
+          sha256: result.sha256,
+          phash: input.phash ?? null,
+          tin: input.tin ?? null,
+          plateNumber: input.plateNumber ?? null,
+          legalEntityType: input.legalEntityType ?? null,
+          licenseNumber: input.licenseNumber ?? null,
+          iban: input.iban ?? null,
+          idramPhone: input.idramPhone ?? null,
+          engineDecision,
+          receiptId,
+          status: status === "ENGINE_APPROVED" ? "ENGINE_APPROVED" : status,
+        },
+      });
+    }
     return { report, verdict: status, engine: engineDecision };
+  });
+
+  const kycUploadSchema = z
+    .object({
+      kind: z.enum(["id", "passport", "license", "techpassport", "selfie", "business_doc"]),
+      contentType: z.enum(["image/jpeg", "image/png", "image/webp", "video/mp4"]),
+      extension: z.string().regex(/^[a-z0-9]{2,5}$/),
+    })
+    .strict();
+
+  app.post("/documents/upload-url", async (request, reply) => {
+    const input = kycUploadSchema.parse(request.body);
+    const presigned = await createPresignedKycUpload({
+      userId: request.user.sub,
+      kind: input.kind,
+      contentType: input.contentType,
+      extension: input.extension,
+    });
+    if (!presigned) {
+      throw new ApiError(503, "VAULT_NOT_CONFIGURED", "Document vault is not configured.");
+    }
+    return reply.code(201).send({ upload: presigned });
   });
 
   const officeSlotsQuery = z
@@ -727,6 +775,102 @@ export async function adminVerificationRoutes(
   app.addHook("preHandler", async (request) => {
     await app.authenticate(request);
     await assertStaffAccess(request);
+  });
+
+  app.get("/verification/documents", async (request) => {
+    await requireAdmin(request);
+    const { status, userId } = z
+      .object({
+        status: z.string().trim().max(40).optional(),
+        userId: z.string().trim().max(64).optional(),
+      })
+      .strict()
+      .parse(request.query);
+    const documents = await prisma.partnerDocument.findMany({
+      where: {
+        ...(status ? { status } : {}),
+        ...(userId ? { userId } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+    return { documents };
+  });
+
+  app.get("/verification/documents/:documentId/url", async (request) => {
+    await requireAdmin(request);
+    const { documentId } = z
+      .object({ documentId: z.string().cuid() })
+      .parse(request.params);
+    const doc = await prisma.partnerDocument.findUnique({
+      where: { id: documentId },
+      select: { r2Key: true },
+    });
+    if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.");
+    const url = await createKycSignedDownload(doc.r2Key);
+    if (!url) {
+      throw new ApiError(503, "VAULT_NOT_CONFIGURED", "Document vault is not configured.");
+    }
+    return { url, expiresIn: 300 };
+  });
+
+  app.post("/verification/office-visit/scan", async (request) => {
+    const reviewer = await requireAdmin(request);
+    const { qrToken } = z
+      .object({ qrToken: z.string().uuid() })
+      .strict()
+      .parse(request.body);
+    const booking = await prisma.officeVisitBooking.findUnique({
+      where: { qrToken },
+    });
+    if (!booking || booking.status === "CANCELLED") {
+      throw new ApiError(404, "VISIT_NOT_FOUND", "Office visit pass not found.");
+    }
+    if (booking.status === "COMPLETED") {
+      return { bookingId: booking.id, status: "COMPLETED", alreadyScanned: true };
+    }
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.officeVisitBooking.update({
+        where: { id: booking.id },
+        data: { status: "COMPLETED" },
+      });
+      await tx.user.update({
+        where: { id: booking.userId },
+        data: { verificationStatus: VerificationStatus.VERIFIED },
+      });
+      const driver = await tx.driverProfile.findFirst({
+        where: { userId: booking.userId },
+        select: { id: true },
+      });
+      if (driver) {
+        await tx.driverProfile.update({
+          where: { id: driver.id },
+          data: { verificationStatus: VerificationStatus.VERIFIED, isVerified: true },
+        });
+      }
+      const merchant = await tx.merchantProfile.findFirst({
+        where: { userId: booking.userId },
+        select: { id: true },
+      });
+      if (merchant) {
+        await tx.merchantProfile.update({
+          where: { id: merchant.id },
+          data: { verificationStatus: VerificationStatus.VERIFIED, isVerified: true },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: reviewer.id,
+          actorEmail: reviewer.accountId ?? "staff",
+          action: "verification.office_visit_completed",
+          entityType: "OfficeVisitBooking",
+          entityId: booking.id,
+          metadata: { userId: booking.userId },
+        },
+      });
+      return booking;
+    });
+    return { bookingId: result.id, status: "COMPLETED" };
   });
 
   app.post("/verification/manual-approve", async (request) => {

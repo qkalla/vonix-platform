@@ -1432,3 +1432,27 @@ model OfficeVisitBooking {
   @@index([userId])
   @@index([slotStart])
 }
+
+model PartnerDocument {
+  id               String   @id @default(cuid())
+  userId           String
+  kind             String
+  r2Key            String
+  sha256           String?
+  phash            String?
+  tin              String?
+  plateNumber      String?
+  legalEntityType  String?
+  licenseNumber    String?
+  iban             String?
+  idramPhone       String?
+  engineDecision   String?
+  receiptId        String?
+  scores           Json?
+  status           String   @default("PENDING_REVIEW")
+  createdAt        DateTime @default(now())
+
+  @@index([userId])
+  @@index([status])
+  @@index([sha256])
+}

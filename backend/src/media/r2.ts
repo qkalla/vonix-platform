@@ -1,4 +1,5 @@
-import { S3Client } from "@aws-sdk/client-s3";
+import { randomUUID } from "node:crypto";
+import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 
@@ -85,4 +86,43 @@ export async function createPresignedUpload(input: {
   const publicUrl = mediaPublicUrl(key);
   if (!publicUrl) return null;
   return { uploadUrl, publicUrl, key, expiresIn: 300 };
+}
+
+/**
+ * Permanent KYC vault: documents live under the private `kyc-vault/`
+ * prefix — never publicly addressable. Access only via short-lived
+ * admin-authenticated signed GET URLs.
+ */
+export const KYC_VAULT_PREFIX = "kyc-vault";
+
+export async function createPresignedKycUpload(input: {
+  userId: string;
+  kind: string;
+  contentType: string;
+  extension: string;
+}): Promise<{ uploadUrl: string; key: string; expiresIn: number } | null> {
+  const s3 = getClient();
+  const cfg = r2Config();
+  if (!s3 || !cfg) return null;
+  const allowed = ["image/jpeg", "image/png", "image/webp", "video/mp4"];
+  if (!allowed.includes(input.contentType)) return null;
+  const safeExt = input.extension.replace(/[^a-z0-9]/g, "").slice(0, 5) || "bin";
+  const key = `${KYC_VAULT_PREFIX}/${input.userId}/${randomUUID()}.${safeExt}`;
+  const command = new PutObjectCommand({
+    Bucket: cfg.bucket,
+    Key: key,
+    ContentType: input.contentType,
+  });
+  const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 300 });
+  return { uploadUrl, key, expiresIn: 300 };
+}
+
+/** 5-minute signed GET for staff review of vaulted documents. */
+export async function createKycSignedDownload(key: string): Promise<string | null> {
+  const s3 = getClient();
+  const cfg = r2Config();
+  if (!s3 || !cfg) return null;
+  if (!key.startsWith(`${KYC_VAULT_PREFIX}/`)) return null;
+  const command = new GetObjectCommand({ Bucket: cfg.bucket, Key: key });
+  return getSignedUrl(s3, command, { expiresIn: 300 });
 }
