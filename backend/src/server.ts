@@ -138,6 +138,10 @@ import {
   partnerSupportRoutes,
   partnerBenchmarksRoutes,
 } from "./routes/partnerSuite.js";
+import {
+  driverAuthRoutes,
+  driverOnboardingRoutes,
+} from "./routes/driverAuth.js";
 import { aiConciergeRoutes } from "./routes/aiConciergeController.js";
 import { adminPortalRoutes } from "./routes/adminPortal.js";
 import { partnerPortalRoutes } from "./routes/partnerPortal.js";
@@ -517,6 +521,8 @@ export function buildServer() {
     { suffix: "verification", plugin: verificationRoutes },
     { suffix: "driver", plugin: driverAppRoutes },
     { suffix: "driver", plugin: driverSuiteRoutes },
+    { suffix: "driver/auth", plugin: driverAuthRoutes },
+    { suffix: "driver", plugin: driverOnboardingRoutes },
     { suffix: "courier/moped", plugin: mopedCourierRoutes },
     { suffix: "identity", plugin: identityRoutes },
     { suffix: "drivers", plugin: driverRoutes },
