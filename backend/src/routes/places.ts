@@ -8,6 +8,7 @@ const reverseQuerySchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90),
   lng: z.coerce.number().finite().min(-180).max(180),
   languageCode: z.enum(["en", "hy", "ru", "fr"]).default("en"),
+  snap: z.enum(["0", "1"]).default("1"),
 });
 const autocompleteBodySchema = z.object({
   input: z.string().trim().min(2).max(200),
@@ -412,6 +413,59 @@ function formatDescription(address: NominatimAddress | undefined): string | null
   return description || null;
 }
 
+type OsrmNearestResponse = {
+  code?: unknown;
+  waypoints?: { location?: unknown; name?: unknown; distance?: unknown }[];
+};
+
+/**
+ * Snap a coordinate to the nearest drivable road via the self-hosted OSRM
+ * /nearest service — the magnetic pin lands on the pickup curb instead of an
+ * arbitrary rooftop. ~5-15 ms on the local router; failures return null.
+ */
+async function fetchRoadSnap(
+  lat: number,
+  lng: number,
+): Promise<{ lat: number; lng: number; street?: string; distanceM?: number } | null> {
+  try {
+    const url = new URL(
+      `/nearest/v1/driving/${lng},${lat}`,
+      `${env.OSRM_ROUTING_BASE_URL.replace(/\/+$/, "")}/`,
+    );
+    url.searchParams.set("number", "1");
+    url.searchParams.set("radiuses", "75");
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(2_500),
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as OsrmNearestResponse;
+    const waypoint = Array.isArray(body.waypoints) ? body.waypoints[0] : null;
+    const location = waypoint?.location;
+    if (
+      body.code !== "Ok" ||
+      !Array.isArray(location) ||
+      location.length < 2 ||
+      typeof location[0] !== "number" ||
+      typeof location[1] !== "number"
+    ) {
+      return null;
+    }
+    return {
+      lng: location[0],
+      lat: location[1],
+      ...(typeof waypoint?.name === "string" && waypoint.name
+        ? { street: waypoint.name }
+        : {}),
+      ...(typeof waypoint?.distance === "number"
+        ? { distanceM: Math.round(waypoint.distance) }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchGeocoder(url: URL): Promise<unknown> {
   const queuedRequest = requestQueue.then(async () => {
     const delay = Math.max(
@@ -743,7 +797,9 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/reverse", async (request) => {
-    const { lat, lng, languageCode } = reverseQuerySchema.parse(request.query);
+    const { lat, lng, languageCode, snap } = reverseQuerySchema.parse(
+      request.query,
+    );
     const cacheKey = `${lat.toFixed(5)}:${lng.toFixed(5)}:${languageCode}`;
     const cachedDescription = cacheGet(cacheKey);
     if (cachedDescription) {
@@ -833,11 +889,14 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       entrances: [] as PlaceEntrance[],
     };
 
+    const roadSnap =
+      snap === "1" ? await fetchRoadSnap(lat, lng) : null;
     cacheSet(cacheKey, description);
     return {
       location: { lat, lng },
       description,
       place,
+      ...(roadSnap ? { roadSnap } : {}),
     };
   });
 }

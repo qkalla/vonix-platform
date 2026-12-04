@@ -300,6 +300,7 @@ model User {
   consecutiveCancellations Int                       @default(0)
   cancellationDebtEntries CustomerCancellationDebtEntry[]
   merchantProfile          MerchantProfile?
+  ownedFleets              Fleet[]                   @relation("FleetOwner")
   customerOrders           Order[]                   @relation("CustomerOrders")
   deferredCancellationFees DeferredCancellationFee[] @relation("CancellationFeeCustomer")
   vonixCoinWallet          VonixCoinWallet?
@@ -426,6 +427,8 @@ model SavedAddress {
 model DriverProfile {
   id                         String                               @id @default(dbgenerated("('drv_'::text || gen_random_uuid()::text)"))
   userId                     String                               @unique
+  fleetId                    String?
+  fleet                      Fleet?                                @relation(fields: [fleetId], references: [id], onDelete: SetNull)
   user                       User                                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   vehicleType                VehicleType?
   serviceTier                ServiceTier?
@@ -489,6 +492,38 @@ model DriverDocument {
 
   @@unique([driverProfileId, type, objectKey])
   @@index([driverProfileId, status])
+}
+
+model Fleet {
+  id              String   @id @default(cuid())
+  name            String
+  legalEntityType String?
+  tin             String?
+  iban            String?
+  idramPhone      String?
+  ownerUserId     String
+  owner           User     @relation("FleetOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  drivers         DriverProfile[]
+  payouts         FleetPayout[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([ownerUserId])
+}
+
+model FleetPayout {
+  id          String   @id @default(cuid())
+  fleetId     String
+  fleet       Fleet    @relation(fields: [fleetId], references: [id], onDelete: Cascade)
+  amountAmd   Int
+  currency    String   @default("AMD")
+  destination String?
+  status      String   @default("PENDING")
+  note        String?
+  createdAt   DateTime @default(now())
+  processedAt DateTime?
+
+  @@index([fleetId, status])
 }
 
 model MerchantProfile {
@@ -706,6 +741,8 @@ model Order {
   deliveryDetails                Json?
   routeStops                     Json?
   rideOptions                    Json?
+  routeCoordinates               Json?
+  trafficSegments                Json?
   driverTipAmd                   Int                       @default(0)
   prescriptionObjectKey          String?
   notes                          String?

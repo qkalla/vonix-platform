@@ -4,19 +4,19 @@
 const API = "/v1";
 
 const STAFF_ROLES = {
-  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
+  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders", "fleets"],
   OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog", "orders"],
-  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements", "orders"],
+  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements", "orders", "fleets"],
   SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog", "orders"],
   IN_OFFICE_VERIFIER: ["verification", "partners", "compliance"],
-  FINANCE_MANAGER: ["finance", "promos", "auditlog", "legal"],
+  FINANCE_MANAGER: ["finance", "promos", "auditlog", "legal", "fleets"],
   SUPPORT_AGENT: ["support", "auditlog"],
   OFFICE_MANAGER: ["operations", "maps", "support", "offices", "workers", "auditlog"],
   OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog", "orders"],
-  FINANCE_ACCOUNTANT: ["finance", "promos", "auditlog", "legal"],
+  FINANCE_ACCOUNTANT: ["finance", "promos", "auditlog", "legal", "fleets"],
   KYC_OFFICER: ["verification", "legal", "auditlog", "compliance"],
   MARKETING_MANAGER: ["promos", "announcements", "celebrations", "auditlog"],
-  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
+  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders", "fleets"],
 };
 
 const NAV = [
@@ -40,6 +40,7 @@ const NAV = [
   { id: "legal", label: "Legal & KYC", icon: "§" },
   { id: "compliance", label: "Doc compliance", icon: "🛡" },
   { id: "orders", label: "Orders & rides", icon: "⇄" },
+  { id: "fleets", label: "Fleets", icon: "⛟" },
 ];
 
 let token = null;
@@ -3011,6 +3012,63 @@ async function renderOrders(root) {
   load();
 }
 
+async function renderFleets(root) {
+  root.innerHTML = `<div class="empty">Loading fleets…</div>`;
+  try {
+    const { fleets } = await api("/admin/fleets");
+    const rows = (fleets || []).map((f) => `
+      <tr>
+        <td><b>${esc(f.name)}</b><div class="muted">${esc(f.id)}</div></td>
+        <td>${esc(f.owner?.name || "")}<div class="muted">${esc(f.owner?.accountId || "")}</div></td>
+        <td>${f.driverCount}</td>
+        <td class="muted">${esc(f.legalEntityType || "—")} ${esc(f.tin || "")}</td>
+        <td class="muted">${esc(f.iban || f.idramPhone || "—")}</td>
+        <td>${(f.pendingPayouts || []).map((p) => `<div>⏳ ${p.amountAmd} ֏ <button class="btn" data-pay="${esc(p.id)}" data-fleet="${esc(f.id)}">resolve</button></div>`).join("") || '<span class="muted">—</span>'}</td>
+        <td><button class="btn" data-wallet="${esc(f.id)}">Wallet</button></td>
+      </tr>`).join("");
+    root.innerHTML = `
+      <div class="card"><h3 style="margin-bottom:10px">Fleet registry (${(fleets || []).length})</h3>
+        <table><thead><tr><th>Fleet</th><th>Owner</th><th>Drivers</th><th>Entity / TIN</th><th>Payout dest</th><th>Pending payouts</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="7" class="empty">No fleets registered.</td></tr>`}</tbody></table>
+      </div>
+      <div id="fleet-wallet" class="card hidden"></div>`;
+    root.querySelectorAll("[data-wallet]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const box = document.getElementById("fleet-wallet");
+        box.classList.remove("hidden");
+        box.innerHTML = `<div class="empty">Loading wallet…</div>`;
+        try {
+          const { fleet, wallet } = await api(`/admin/fleets/${btn.dataset.wallet}/wallet`);
+          const drivers = (wallet.drivers || []).map((d) => `
+            <tr><td>${esc(d.name)}</td><td class="muted">${esc(d.accountId)}</td>
+            <td>${d.availableBalanceAmd} ֏</td><td>${d.pendingCashCommissionAmd} ֏</td></tr>`).join("");
+          box.innerHTML = `
+            <h3 style="margin-bottom:8px">${esc(fleet.name)} — consolidated wallet</h3>
+            <div class="muted" style="margin-bottom:10px">
+              Available ${wallet.availableBalanceAmd} ֏ · Pending commission ${wallet.pendingCashCommissionAmd} ֏ ·
+              Last payout ${esc(wallet.lastPayoutAt ? String(wallet.lastPayoutAt).slice(0, 10) : "—")} · ${wallet.driverCount} drivers
+            </div>
+            <table><thead><tr><th>Driver</th><th>Account</th><th>Available</th><th>Pending</th></tr></thead>
+            <tbody>${drivers || `<tr><td colspan="4" class="empty">No drivers linked.</td></tr>`}</tbody></table>`;
+        } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+      });
+    });
+    root.querySelectorAll("[data-pay]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const action = prompt("Resolve payout — type PAID or FAILED:", "PAID");
+        if (!action) return;
+        try {
+          await api(`/admin/fleets/payouts/${btn.dataset.pay}/resolve`, {
+            method: "POST",
+            body: JSON.stringify({ action: action.trim().toUpperCase() }),
+          });
+          renderFleets(root);
+        } catch (e) { alert(e.message); }
+      });
+    });
+  } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
 const VIEWS = {
   verification: renderVerification,
   partners: renderPartners,
@@ -3032,6 +3090,7 @@ const VIEWS = {
   legal: renderLegal,
   compliance: renderCompliance,
   orders: renderOrders,
+  fleets: renderFleets,
 };
 
 function renderNav() {

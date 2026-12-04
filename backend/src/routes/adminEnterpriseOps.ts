@@ -7,6 +7,7 @@ import { ApiError } from "../errors.js";
 import { ALL_STAFF_ROLES, assertStaffAccess } from "../staffAccess.js";
 import { generateTotpSecret, totpAuthUri, verifyTotp } from "../totp.js";
 import { adjustVonixCoins } from "../vonixCoins.js";
+import { fleetWalletSummary } from "./fleet.js";
 import {
   PARTICLE_STYLES,
   ensureCelebrationSeeds,
@@ -216,6 +217,89 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
         merchant: o.merchant?.businessName ?? null,
       })),
     };
+  });
+
+  /* ================= Fleet registry & batch payouts ================= */
+
+  app.get("/fleets", async (request) => {
+    requireRoles(request, STAFF_ONLY);
+    const fleets = await prisma.fleet.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      include: {
+        owner: { select: { accountId: true, firstName: true, lastName: true } },
+        _count: { select: { drivers: true } },
+        payouts: {
+          where: { status: "PENDING" },
+          select: { id: true, amountAmd: true, createdAt: true },
+        },
+      },
+    });
+    return {
+      fleets: fleets.map((f) => ({
+        id: f.id,
+        name: f.name,
+        legalEntityType: f.legalEntityType,
+        tin: f.tin,
+        iban: f.iban,
+        idramPhone: f.idramPhone,
+        owner: {
+          accountId: f.owner.accountId,
+          name: `${f.owner.firstName} ${f.owner.lastName}`.trim(),
+        },
+        driverCount: f._count.drivers,
+        pendingPayouts: f.payouts,
+        createdAt: f.createdAt.toISOString(),
+      })),
+    };
+  });
+
+  app.get("/fleets/:fleetId/wallet", async (request) => {
+    requireRoles(request, STAFF_ONLY);
+    const { fleetId } = z
+      .object({ fleetId: z.string().trim().min(4).max(64) })
+      .parse(request.params);
+    const fleet = await prisma.fleet.findUnique({
+      where: { id: fleetId },
+      select: { id: true, name: true },
+    });
+    if (!fleet) throw new ApiError(404, "FLEET_NOT_FOUND", "Fleet not found.");
+    return { fleet, wallet: await fleetWalletSummary(fleetId) };
+  });
+
+  const fleetPayoutActionSchema = z
+    .object({ action: z.enum(["PAID", "FAILED"]), note: z.string().max(300).optional() })
+    .strict();
+
+  app.post("/fleets/payouts/:payoutId/resolve", async (request) => {
+    requireRoles(request, WRITE_ADMIN);
+    const { payoutId } = z
+      .object({ payoutId: z.string().trim().min(4).max(64) })
+      .parse(request.params);
+    const input = fleetPayoutActionSchema.parse(request.body);
+    const payout = await prisma.fleetPayout.findUnique({
+      where: { id: payoutId },
+      select: { id: true, fleetId: true, status: true },
+    });
+    if (!payout) throw new ApiError(404, "PAYOUT_NOT_FOUND", "Payout not found.");
+    if (payout.status !== "PENDING") {
+      throw new ApiError(409, "PAYOUT_RESOLVED", "Payout already resolved.");
+    }
+    const updated = await prisma.fleetPayout.update({
+      where: { id: payoutId },
+      data: {
+        status: input.action,
+        processedAt: new Date(),
+        ...(input.note ? { note: input.note } : {}),
+      },
+    });
+    await recordAdminAudit(request, {
+      action: `fleet_payout.${input.action.toLowerCase()}`,
+      entityType: "FleetPayout",
+      entityId: payoutId,
+      metadata: { fleetId: payout.fleetId, amountAmd: updated.amountAmd },
+    });
+    return { payout: updated };
   });
 
   /* ================= Celebrations & Holiday Engine ================= */

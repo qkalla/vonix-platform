@@ -132,6 +132,7 @@ import { trackingRoutes } from "./routes/tracking.js";
 import { storefrontRoutes } from "./routes/storefront.js";
 import { campaignRoutes } from "./routes/campaigns.js";
 import { appConfigRoutes, promotionRoutes } from "./routes/appPublic.js";
+import { fleetRoutes } from "./routes/fleet.js";
 import {
   driverSuiteRoutes,
   merchantSuiteRoutes,
@@ -565,6 +566,9 @@ export function buildServer() {
   }
   for (const prefix of ["/api/app", "/api/v1/app", "/v1/app"]) {
     app.register(appConfigRoutes, { prefix });
+  }
+  for (const prefix of ["/api/fleet", "/api/v1/fleet", "/v1/fleet"]) {
+    app.register(fleetRoutes, { prefix });
   }
   for (const prefix of ["/api/promotions", "/api/v1/promotions", "/v1/promotions"]) {
     app.register(promotionRoutes, { prefix });

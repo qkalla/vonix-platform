@@ -31,6 +31,8 @@ export async function trackingRoutes(app: FastifyInstance): Promise<void> {
       where: { id: orderId },
       select: {
         customerId: true,
+        routeCoordinates: true,
+        trafficSegments: true,
         driver: { select: { userId: true } },
         merchant: { select: { userId: true } },
       },
@@ -56,6 +58,10 @@ export async function trackingRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { recordedAt: "asc" },
       take: 20_000,
     });
-    return { points };
+    return {
+      points,
+      routeCoordinates: order.routeCoordinates ?? null,
+      trafficSegments: order.trafficSegments ?? null,
+    };
   });
 }
