@@ -32,6 +32,10 @@ type NominatimAddress = {
 
 type NominatimResult = {
   address?: NominatimAddress;
+  name?: string;
+  display_name?: string;
+  category?: string;
+  type?: string;
 };
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -46,11 +50,33 @@ const searchCache = new Map<
 let requestQueue: Promise<void> = Promise.resolve();
 let lastProviderRequestAt = 0;
 
+export type PlaceCategory =
+  | "hospital"
+  | "pharmacy"
+  | "school"
+  | "airport"
+  | "mall"
+  | "supermarket"
+  | "restaurant"
+  | "cafe"
+  | "park"
+  | "street"
+  | "saved"
+  | "other";
+
+export type PlaceEntrance = { lat: number; lng: number; label?: string };
+
 type PlaceSearchSuggestion = {
   placeId: string;
   label: string;
   subtitle: string;
   location: { lat: number; lng: number };
+  /** Clean primary title: POI name or "Street, House Number" — never "Near …". */
+  title: string;
+  /** Normalized POI class so clients render the right icon. */
+  category: PlaceCategory;
+  /** Building entrances for curbside pickup snapping, when the provider has them. */
+  entrances?: PlaceEntrance[];
 };
 
 type NominatimSearchResult = {
@@ -61,6 +87,8 @@ type NominatimSearchResult = {
   lon?: string;
   display_name?: string;
   name?: string;
+  category?: string;
+  type?: string;
   address?: NominatimAddress;
 };
 
@@ -106,11 +134,20 @@ function nominatimSuggestion(
     item.osm_type && item.osm_id !== undefined
       ? `${item.osm_type}:${item.osm_id}`
       : `${lon},${lat}`;
+  const category = inferPlaceCategory(
+    item.category,
+    item.type,
+    item.name,
+    road,
+  );
+  const title = label.slice(0, 120);
   return {
     placeId,
-    label: label.slice(0, 120),
-    subtitle: subtitle.slice(0, 160),
+    label: title,
+    subtitle: withCategoryPrefix(subtitle, category).slice(0, 160),
     location: { lng: lon, lat },
+    title,
+    category,
   };
 }
 
@@ -266,14 +303,18 @@ function matchYerevanPois(input: string): PlaceSearchSuggestion[] {
     const key = `${poi.lat},${poi.lng}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const title = name
+      .split(" ")
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ");
+    const category = inferPlaceCategory(name, poi.subtitle);
     results.push({
       placeId: `yerevan-poi:${key}`,
-      label: name
-        .split(" ")
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(" "),
-      subtitle: poi.subtitle,
+      label: title,
+      subtitle: withCategoryPrefix(poi.subtitle, category),
       location: { lat: poi.lat, lng: poi.lng },
+      title,
+      category,
     });
     if (results.length >= 4) break;
   }
@@ -295,17 +336,63 @@ function uniqueParts(parts: Array<string | undefined>): string[] {
   });
 }
 
+const CATEGORY_DISPLAY: Record<PlaceCategory, string> = {
+  hospital: "Hospital",
+  pharmacy: "Pharmacy",
+  school: "School",
+  airport: "Airport",
+  mall: "Mall",
+  supermarket: "Supermarket",
+  restaurant: "Restaurant",
+  cafe: "Cafe",
+  park: "Park",
+  street: "Street",
+  saved: "Saved",
+  other: "Place",
+};
+
+/**
+ * Infer the normalized POI category from OSM/Nominatim class tokens and name
+ * keywords. Order matters: specific classes win over generic ones.
+ */
+export function inferPlaceCategory(...sources: Array<string | undefined>): PlaceCategory {
+  const haystack = sources
+    .filter((v): v is string => Boolean(v))
+    .join(" ")
+    .toLocaleLowerCase();
+  if (!haystack) return "other";
+  if (/hospital|clinic|polyclinic|doctor|medical|health_?care|medical_?centre/.test(haystack)) return "hospital";
+  if (/pharmacy|chemist|drug_?store/.test(haystack)) return "pharmacy";
+  if (/school|university|college|kindergarten|academy/.test(haystack)) return "school";
+  if (/airport|aerodrome|aeroway/.test(haystack)) return "airport";
+  if (/mall|shopping_?centre|shopping_?center/.test(haystack)) return "mall";
+  if (/supermarket|grocery|greengrocer|convenience/.test(haystack)) return "supermarket";
+  if (/restaurant|fast_?food|food_?court|cafe|coffee|bakery|bar$|pub$/.test(haystack)) {
+    return /cafe|coffee/.test(haystack) ? "cafe" : "restaurant";
+  }
+  if (/park|garden|playground|recreation|pitch/.test(haystack)) return "park";
+  if (/street|road|avenue|lane|boulevard|highway|square$/.test(haystack)) return "street";
+  return "other";
+}
+
+/** Prefix the subtitle with the category label for non-street POIs. */
+function withCategoryPrefix(subtitle: string, category: PlaceCategory): string {
+  if (category === "street" || category === "other" || category === "saved") {
+    return subtitle;
+  }
+  const prefix = CATEGORY_DISPLAY[category];
+  return subtitle ? `${prefix} · ${subtitle}` : prefix;
+}
+
 function formatDescription(address: NominatimAddress | undefined): string | null {
   if (!address) return null;
   const road = text(address.road) ?? text(address.pedestrian) ?? text(address.footway);
   const houseNumber = text(address.house_number);
-  // OSM often lacks house numbers in Yerevan: compose "Near <street>" so the
-  // pin still resolves to a real street + district instead of a generic label.
+  // OSM often lacks house numbers in Yerevan: fall back to the bare street
+  // name so the primary label stays clean ("Abovyan Ave", never "Near …").
   const street = houseNumber
     ? [houseNumber, road].filter(Boolean).join(" ")
-    : road
-      ? `Near ${road}`
-      : "";
+    : road ?? "";
   const locality =
     text(address.neighbourhood) ??
     text(address.suburb) ??
@@ -586,11 +673,21 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       const dedupeKey = placeId.toLowerCase();
       if (seenPhotonIds.has(dedupeKey)) return [];
       seenPhotonIds.add(dedupeKey);
+      const category = inferPlaceCategory(
+        text(properties.osm_key),
+        text(properties.osm_value),
+        text(properties.type),
+        text(properties.name),
+        street,
+      );
+      const title = label.slice(0, 120);
       return [{
         placeId,
-        label,
-        subtitle,
+        label: title,
+        subtitle: withCategoryPrefix(subtitle, category).slice(0, 160),
         location: { lng: coordinates[0], lat: coordinates[1] },
+        title,
+        category,
       }];
     });
 
@@ -679,10 +776,11 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
-    const address =
-      typeof result === "object" && result !== null && "address" in result
-        ? (result as NominatimResult).address
-        : undefined;
+    const geocoded =
+      typeof result === "object" && result !== null
+        ? (result as NominatimResult)
+        : {};
+    const address = geocoded.address;
     const description = formatDescription(address);
     if (!description) {
       throw new ApiError(
@@ -692,7 +790,54 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
+    // Structured place card: clean title (never a bare "Near …" string),
+    // category-prefixed subtitle and normalized POI class for client icons.
+    const road =
+      text(address?.road) ??
+      text(address?.pedestrian) ??
+      text(address?.footway);
+    const houseNumber = text(address?.house_number);
+    const streetTitle = houseNumber
+      ? [houseNumber, road].filter(Boolean).join(" ")
+      : road ?? "";
+    const locality =
+      text(address?.neighbourhood) ??
+      text(address?.suburb) ??
+      text(address?.city_district);
+    const city =
+      text(address?.city) ??
+      text(address?.town) ??
+      text(address?.village) ??
+      text(address?.municipality);
+    const poiName = text(geocoded.name);
+    const category = inferPlaceCategory(
+      geocoded.category,
+      geocoded.type,
+      poiName,
+      road,
+    );
+    const title = (poiName ?? streetTitle).slice(0, 120);
+    const subtitle = withCategoryPrefix(
+      uniqueParts([
+        streetTitle && streetTitle !== title ? streetTitle : undefined,
+        locality,
+        city,
+        "Armenia",
+      ]).join(", "),
+      category,
+    ).slice(0, 160);
+    const place = {
+      title: title || description.slice(0, 120),
+      subtitle: subtitle || description.slice(0, 160),
+      category,
+      entrances: [] as PlaceEntrance[],
+    };
+
     cacheSet(cacheKey, description);
-    return { location: { lat, lng }, description };
+    return {
+      location: { lat, lng },
+      description,
+      place,
+    };
   });
 }

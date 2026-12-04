@@ -1364,18 +1364,48 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/wallet", async (request) => {
     const driver = await requireDriver(request.user.sub, request.user.roles);
-    const wallet = await prisma.driverWallet.findUnique({
-      where: { driverProfileId: driver.id },
-      select: {
-        escrowBalanceAmd: true,
-        cashDebtAmd: true,
-        updatedAt: true,
-      },
-    });
+    const [wallet, pendingSettlement, lastPaidSettlement, lastPayout] =
+      await Promise.all([
+        prisma.driverWallet.findUnique({
+          where: { driverProfileId: driver.id },
+          select: {
+            escrowBalanceAmd: true,
+            cashDebtAmd: true,
+            updatedAt: true,
+          },
+        }),
+        prisma.driverWeeklySettlement.aggregate({
+          where: {
+            driverProfileId: driver.id,
+            status: "AWAITING_BANK_TRANSFER",
+          },
+          _sum: { transferAmountAmd: true },
+        }),
+        prisma.driverWeeklySettlement.findFirst({
+          where: { driverProfileId: driver.id, status: "PAID", paidAt: { not: null } },
+          orderBy: { paidAt: "desc" },
+          select: { paidAt: true },
+        }),
+        prisma.payoutRequest.findFirst({
+          where: { driverProfileId: driver.id, status: "PAID", processedAt: { not: null } },
+          orderBy: { processedAt: "desc" },
+          select: { processedAt: true },
+        }),
+      ]);
     const cashDebtAmd = wallet?.cashDebtAmd ?? driver.cashDebtAmd;
+    const escrowBalanceAmd = wallet?.escrowBalanceAmd ?? 0;
+    const payoutTimes = [lastPaidSettlement?.paidAt, lastPayout?.processedAt]
+      .filter((d): d is Date => d instanceof Date)
+      .map((d) => d.getTime());
+    const lastPayoutAt = payoutTimes.length
+      ? new Date(Math.max(...payoutTimes)).toISOString()
+      : null;
     return {
       cashDebtAmd,
-      escrowBalanceAmd: wallet?.escrowBalanceAmd ?? 0,
+      escrowBalanceAmd,
+      availableBalanceAmd: Math.max(0, escrowBalanceAmd - cashDebtAmd),
+      pendingCashCommissionAmd: pendingSettlement._sum.transferAmountAmd ?? 0,
+      lastPayoutAt,
       cashDebtLimitAmd: DRIVER_CASH_DEBT_LIMIT_AMD,
       dispatchStatus: driverCashDispatchStatus(
         cashDebtAmd,

@@ -5,6 +5,7 @@ import { recordAdminAudit } from "../audit.js";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { assertStaffAccess } from "../staffAccess.js";
+import { invalidateAppConfigCache } from "../appConfigCache.js";
 
 const READ_ROLES = [
   Role.ADMIN,
@@ -112,6 +113,7 @@ export async function adminRemoteConfigRoutes(app: FastifyInstance): Promise<voi
         updatedById: request.user.sub,
       },
     });
+    invalidateAppConfigCache();
     await recordAdminAudit(request, {
       action: "remote_config.update",
       entityType: "AppRemoteConfig",

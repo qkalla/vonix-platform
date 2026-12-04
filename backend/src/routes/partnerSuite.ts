@@ -604,7 +604,27 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
       }),
       { grossAmd: 0, commissionAmd: 0, payoutAmd: 0 },
     );
+    const awaiting = settlements.filter(
+      (s) => s.status === "AWAITING_BANK_TRANSFER",
+    );
+    const paidTimes = settlements
+      .map((s) => s.paidAt)
+      .filter((d): d is Date => d instanceof Date)
+      .map((d) => d.getTime());
     return {
+      summary: {
+        availableBalanceAmd: Math.max(
+          0,
+          totals.payoutAmd - awaiting.reduce((a, s) => a + s.payoutAmountAmd, 0),
+        ),
+        pendingCashCommissionAmd: awaiting.reduce(
+          (a, s) => a + s.commissionAmd,
+          0,
+        ),
+        lastPayoutAt: paidTimes.length
+          ? new Date(Math.max(...paidTimes)).toISOString()
+          : null,
+      },
       finance: {
         lifetime: totals,
         recentEntries: entries,

@@ -471,6 +471,17 @@ export function buildServer() {
 
   app.get("/health/live", async () => ({ status: "ok" }));
 
+  // Edge/load-balancer probe: single cheap SELECT, no Redis or heavy work.
+  // Lives outside /v1/* so the edge-secret guard never applies.
+  app.get("/healthz", async (_request, reply) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      return { status: "ok" };
+    } catch {
+      return reply.code(503).send({ status: "unavailable" });
+    }
+  });
+
   app.get("/health/ready", async (request, reply) => {
     const checks = await Promise.all([
       prisma.$queryRaw`SELECT 1`.then(
