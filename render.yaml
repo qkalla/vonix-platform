@@ -10,7 +10,7 @@ services:
     branch: main
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
-    healthCheckPath: /health/live
+    healthCheckPath: /healthz
     autoDeploy: true
     envVars:
       - key: NODE_ENV
@@ -33,3 +33,7 @@ services:
         sync: false
       - key: TRAFFIC_PROVIDER_URL
         value: https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json?point={lat},{lon}&key={key}
+      - key: VONIX_EDGE_SECRET
+        sync: false # injected by Cloudflare on public API traffic as X-Vonix-Edge-Secret
+      - key: VONIX_ADMIN_EDGE_SECRET
+        sync: false # injected by Cloudflare on ops hostname as X-Vonix-Admin-Secret
