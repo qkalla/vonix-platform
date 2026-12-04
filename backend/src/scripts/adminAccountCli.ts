@@ -44,6 +44,29 @@ async function hashPassword(password: string): Promise<string> {
 }
 
 async function main(): Promise<void> {
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    console.log(`Vonix admin account CLI
+
+Usage: npm run admin:account -- [options]
+
+Identity (at least one required):
+  --phone +37491234567     E.164 phone
+  --email user@example.com
+Profile:
+  --first-name NAME --last-name NAME   (default: Admin Account)
+  --password SECRET         sets password hash on create/update
+  --roles RIDE_DRIVER,RESTAURANT_OWNER comma-separated Role enum values
+  --status VERIFIED         UNVERIFIED|PENDING_REVIEW|PENDING_OFFICE_VISIT|VERIFIED|REJECTED
+Partner provisioning:
+  --kind client|driver|merchant   (default: client)
+  --category FOOD|GROCERY|PHARMACY|BEAUTY|SHOP   (merchant, default FOOD)
+  --address "Yerevan, AM" --lat 40.18 --lng 44.51   (merchant geo)
+  --tin 12345678 --entity LLC|IE|SOLE_PROPRIETOR|OTHER
+  --iban AM00... --idram +374XXXXXXXX   (stored on merchant profile fields)
+
+Requires DATABASE_URL. Every mutation writes an AuditLog row.`);
+    return;
+  }
   const phone = arg("phone")?.trim();
   const email = arg("email")?.trim().toLowerCase();
   const firstName = arg("first-name")?.trim() ?? "Admin";
@@ -123,6 +146,28 @@ async function main(): Promise<void> {
     });
   }
   if (kind === "merchant" || roles.some((r) => ["RESTAURANT_OWNER", "GROCERY_OWNER", "PHARMA_BEAUTY_OWNER"].includes(r))) {
+    const merchantFields: {
+      taxRegistrationNumber?: string;
+      bankIban?: string;
+      storeSettings?: Prisma.InputJsonValue;
+    } = {};
+    if (tin) merchantFields.taxRegistrationNumber = tin;
+    if (iban) merchantFields.bankIban = iban;
+    if (entity || idram) {
+      const current = await prisma.merchantProfile.findUnique({
+        where: { userId: user.id },
+        select: { storeSettings: true },
+      });
+      const settings =
+        typeof current?.storeSettings === "object" &&
+        current.storeSettings !== null &&
+        !Array.isArray(current.storeSettings)
+          ? { ...(current.storeSettings as Record<string, unknown>) }
+          : {};
+      if (entity) settings.legalEntityType = entity;
+      if (idram) settings.idramPhone = idram;
+      merchantFields.storeSettings = settings as Prisma.InputJsonValue;
+    }
     await prisma.merchantProfile.upsert({
       where: { userId: user.id },
       create: {
@@ -134,8 +179,13 @@ async function main(): Promise<void> {
         longitude: Number(arg("lng") ?? "44.5152"),
         verificationStatus: status,
         isVerified: status === VerificationStatus.VERIFIED,
+        ...merchantFields,
       },
-      update: { verificationStatus: status },
+      update: {
+        verificationStatus: status,
+        ...(status === VerificationStatus.VERIFIED ? { isVerified: true } : {}),
+        ...merchantFields,
+      },
     });
   }
 
