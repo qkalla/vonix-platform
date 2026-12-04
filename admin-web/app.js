@@ -4,19 +4,19 @@
 const API = "/v1";
 
 const STAFF_ROLES = {
-  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal"],
+  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance"],
   OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog"],
   OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements"],
   SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog"],
-  IN_OFFICE_VERIFIER: ["verification", "partners"],
+  IN_OFFICE_VERIFIER: ["verification", "partners", "compliance"],
   FINANCE_MANAGER: ["finance", "promos", "auditlog", "legal"],
   SUPPORT_AGENT: ["support", "auditlog"],
   OFFICE_MANAGER: ["operations", "maps", "support", "offices", "workers", "auditlog"],
   OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog"],
   FINANCE_ACCOUNTANT: ["finance", "promos", "auditlog", "legal"],
-  KYC_OFFICER: ["verification", "legal", "auditlog"],
+  KYC_OFFICER: ["verification", "legal", "auditlog", "compliance"],
   MARKETING_MANAGER: ["promos", "announcements", "celebrations", "auditlog"],
-  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal"],
+  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance"],
 };
 
 const NAV = [
@@ -38,6 +38,7 @@ const NAV = [
   { id: "workers", label: "Workers", icon: "♟" },
   { id: "announcements", label: "Announcements", icon: "📣" },
   { id: "legal", label: "Legal & KYC", icon: "§" },
+  { id: "compliance", label: "Doc compliance", icon: "🛡" },
 ];
 
 let token = null;
@@ -2880,6 +2881,60 @@ async function renderLegal(root) {
   } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 
+async function renderCompliance(root) {
+  root.innerHTML = `<div class="empty">Loading document compliance…</div>`;
+  try {
+    const { documents } = await api("/verification/documents");
+    const rows = (documents || []).map((d) => `
+      <tr>
+        <td>${esc(d.kind)}</td>
+        <td class="muted">${esc(String(d.userId).slice(0, 10))}…</td>
+        <td>${esc(d.tin || "—")}</td>
+        <td>${esc(d.plateNumber || "—")}</td>
+        <td>${esc(d.legalEntityType || "—")}</td>
+        <td>${esc(d.engineDecision || "—")}</td>
+        <td><span class="pill ${d.status === "ENGINE_APPROVED" || d.status === "CLEAR" ? "ok" : d.status === "FLAGGED" ? "warn" : ""}">${esc(d.status)}</span></td>
+        <td class="muted">${esc(String(d.createdAt).slice(0, 16).replace("T", " "))}</td>
+        <td><button class="btn" data-doc="${esc(d.id)}">View</button></td>
+      </tr>`).join("");
+    root.innerHTML = `
+      <div class="card"><h3 style="margin-bottom:10px">Office visit QR pass redemption</h3>
+        <div class="form-grid" style="align-items:end">
+          <label style="flex:1">QR token <input id="cmp-qr" placeholder="uuid from booking pass"/></label>
+          <button class="btn primary" id="cmp-scan">Scan / redeem</button>
+        </div>
+        <div id="cmp-scan-note" class="muted" style="margin-top:8px"></div>
+      </div>
+      <div class="card"><h3 style="margin-bottom:10px">Partner documents (${(documents || []).length})</h3>
+        <table><thead><tr><th>Kind</th><th>User</th><th>TIN</th><th>Plate</th><th>Entity</th><th>Engine</th><th>Status</th><th>Submitted</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="9" class="empty">No documents yet.</td></tr>`}</tbody></table>
+      </div>`;
+    document.getElementById("cmp-scan").addEventListener("click", async () => {
+      const note = document.getElementById("cmp-scan-note");
+      const qrToken = document.getElementById("cmp-qr").value.trim();
+      if (!qrToken) { note.textContent = "Paste the QR token first."; note.className = "error"; return; }
+      try {
+        const res = await api("/verification/office-visit/scan", {
+          method: "POST",
+          body: JSON.stringify({ qrToken }),
+        });
+        note.textContent = res.alreadyScanned ? "Already redeemed." : "Visit completed — account VERIFIED.";
+        note.className = "muted";
+      } catch (e) { note.textContent = e.message; note.className = "error"; }
+    });
+    root.querySelectorAll("[data-doc]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          const { url } = await api(`/verification/documents/${btn.dataset.doc}/url`);
+          window.open(url, "_blank", "noopener");
+        } catch (e) { alert(e.message); }
+        btn.disabled = false;
+      });
+    });
+  } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
 const VIEWS = {
   verification: renderVerification,
   partners: renderPartners,
@@ -2899,6 +2954,7 @@ const VIEWS = {
   workers: renderWorkers,
   announcements: renderAnnouncements,
   legal: renderLegal,
+  compliance: renderCompliance,
 };
 
 function renderNav() {

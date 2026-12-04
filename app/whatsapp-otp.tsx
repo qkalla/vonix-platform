@@ -13,6 +13,10 @@ import {
   verifyWhatsAppOtp,
   type WhatsAppOtpAppSource,
 } from "@/services/whatsappOtp";
+import {
+  confirmFirebasePhoneOtp,
+  sendFirebasePhoneOtp,
+} from "@/services/firebasePhoneAuth";
 import { useAppTheme } from "@/services/theme";
 import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
@@ -46,6 +50,7 @@ export default function PhoneAuthScreen() {
   const turnstileTokenRef = useRef<string | null>(null);
   const actionInFlightRef = useRef(false);
   const [step, setStep] = useState<"phone" | "code">("phone");
+  const [firebaseVerificationId, setFirebaseVerificationId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [toast, setToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
@@ -84,12 +89,21 @@ export default function PhoneAuthScreen() {
     return requireE164Phone(`${country.dialCode}${nationalNumber}`);
   };
 
-  const requestOtp = async (resend = false) => {
+  const requestOtp = async (
+    channel: "whatsapp" | "sms" = "whatsapp",
+    resend = false,
+  ) => {
     if (actionInFlightRef.current || (resend && countdown > 0)) return;
     actionInFlightRef.current = true;
     setLoading(true);
     try {
-      await sendWhatsAppOtp(fullPhone(), appSource, turnstileTokenRef.current ?? undefined);
+      if (channel === "sms") {
+        const verificationId = await sendFirebasePhoneOtp(fullPhone());
+        setFirebaseVerificationId(verificationId);
+      } else {
+        await sendWhatsAppOtp(fullPhone(), appSource, turnstileTokenRef.current ?? undefined);
+        setFirebaseVerificationId(null);
+      }
       setStep("code");
       setCode("");
       setCountdown(60);
@@ -110,7 +124,9 @@ export default function PhoneAuthScreen() {
     Keyboard.dismiss();
     setLoading(true);
     try {
-      const session = await verifyWhatsAppOtp(fullPhone(), value, appSource);
+      const session = firebaseVerificationId
+        ? await confirmFirebasePhoneOtp(firebaseVerificationId, value, appSource)
+        : await verifyWhatsAppOtp(fullPhone(), value, appSource);
       router.replace(
         session.appSource === "business" ? "/driver" : "/(tabs)",
       );
@@ -195,8 +211,14 @@ export default function PhoneAuthScreen() {
                 fullWidth
                 loading={loading}
                 label={t("auth.sendCode")}
-                onPress={() => void requestOtp()}
+                onPress={() => void requestOtp("whatsapp")}
                 icon={<Ionicons name="paper-plane-outline" size={18} color={tokens.colors.onPrimary} />}
+              />
+              <SecondaryButton
+                fullWidth
+                disabled={loading}
+                label={t("auth.sendCodeSms")}
+                onPress={() => void requestOtp("sms")}
               />
             </View>
           ) : (
@@ -220,7 +242,7 @@ export default function PhoneAuthScreen() {
                 fullWidth
                 disabled={loading || countdown > 0}
                 label={countdown > 0 ? t("auth.resendIn").replace("{seconds}", String(countdown).padStart(2, "0")) : t("auth.resendCode")}
-                onPress={() => void requestOtp(true)}
+                onPress={() => void requestOtp(firebaseVerificationId ? "sms" : "whatsapp", true)}
               />
               <Pressable
                 accessibilityRole="button"

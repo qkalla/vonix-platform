@@ -1,0 +1,88 @@
+import { getAuth, signInWithPhoneNumber, PhoneAuthProvider, signInWithCredential } from "@react-native-firebase/auth";
+import { api } from "@/services/api";
+import { markSignedIn, refreshAuthState } from "@/services/authState";
+import { bumpSessionEpoch, setApiAccessToken } from "@/services/api";
+import { initializeFirebaseSafely } from "@/services/firebase";
+
+export type FirebasePhoneAppSource = "business" | "vonix";
+
+export type FirebasePhoneSession = {
+  accessToken: string;
+  tokenType: "Bearer";
+  expiresIn: number;
+  appSource: FirebasePhoneAppSource;
+  isNewUser?: boolean;
+};
+
+function record(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`Firebase phone verification returned an invalid ${label}.`);
+  }
+  return value as Record<string, unknown>;
+}
+
+/**
+ * Step 1 — Firebase sends the SMS and returns a verification id.
+ * Requires google-services.json / GoogleService-Info.plist for
+ * vonix-armenia and Firebase App Check where configured.
+ */
+export async function sendFirebasePhoneOtp(
+  e164Phone: string,
+): Promise<string> {
+  await initializeFirebaseSafely();
+  const confirmation = await signInWithPhoneNumber(getAuth(), e164Phone);
+  return confirmation.verificationId;
+}
+
+/** Step 2 — confirm the SMS code, then exchange the Firebase ID token
+ *  for a Vonix session. DB records are created only after Firebase
+ *  verifies the number. */
+export async function confirmFirebasePhoneOtp(
+  verificationId: string,
+  code: string,
+  appSource: FirebasePhoneAppSource,
+): Promise<FirebasePhoneSession> {
+  const credential = PhoneAuthProvider.credential(verificationId, code);
+  const userCredential = await signInWithCredential(getAuth(), credential);
+  const idToken = await userCredential.user.getIdToken();
+  if (!idToken) {
+    throw new Error("Firebase did not return an ID token.");
+  }
+
+  const value = await api.post<unknown>(
+    "/auth/firebase-phone/verify",
+    { idToken, appSource },
+    { authenticated: false, retryOnUnauthorized: false },
+  );
+  const response = record(value, "session response");
+  if (
+    response.success !== true ||
+    typeof response.accessToken !== "string" ||
+    response.accessToken.length < 16 ||
+    response.tokenType !== "Bearer"
+  ) {
+    throw new Error("Firebase phone verification returned an invalid session.");
+  }
+  const session: FirebasePhoneSession = {
+    accessToken: response.accessToken,
+    tokenType: "Bearer",
+    expiresIn: typeof response.expiresIn === "number" ? response.expiresIn : 900,
+    appSource:
+      response.appSource === "business" ? "business" : "vonix",
+    ...(response.isNewUser === true ? { isNewUser: true } : {}),
+  };
+  await setApiAccessToken(session.accessToken);
+  bumpSessionEpoch();
+  markSignedIn();
+  await refreshAuthState().catch(() => undefined);
+  return session;
+}
+
+/** Optional resend via Firebase's auto-retrieval; callers should prefer
+ *  a fresh signInWithPhoneNumber for explicit resends. */
+export async function resendFirebasePhoneOtp(
+  e164Phone: string,
+): Promise<string> {
+  return sendFirebasePhoneOtp(e164Phone);
+}
+
