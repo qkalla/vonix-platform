@@ -8,6 +8,7 @@ export type WhatsAppOtpSendResult = {
   success: true;
   cooldown: number;
   message: string;
+  fallback?: "sms";
 };
 
 export type WhatsAppOtpSession = {
@@ -51,12 +52,14 @@ export async function sendWhatsAppOtp(
     success: true,
     cooldown: response.cooldown,
     message: response.message,
+    ...(response.fallback === "sms" ? { fallback: "sms" as const } : {}),
   };
 }
 
 export async function verifyWhatsAppOtp(
   phoneNumber: string,
   code: string,
+  appSource?: WhatsAppOtpAppSource,
 ): Promise<WhatsAppOtpSession> {
   const normalizedPhone = requireE164Phone(phoneNumber);
   if (!/^\d{6}$/.test(code)) {
@@ -64,7 +67,11 @@ export async function verifyWhatsAppOtp(
   }
   const value = await api.post<unknown>(
     "/auth/whatsapp/verify-otp",
-    { phoneNumber: normalizedPhone, code },
+    {
+      phoneNumber: normalizedPhone,
+      code,
+      ...(appSource ? { appSource } : {}),
+    },
     { authenticated: false },
   );
   const response = record(value, "verification response");

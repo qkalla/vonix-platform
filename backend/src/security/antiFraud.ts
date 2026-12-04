@@ -26,7 +26,10 @@ export type FraudKind =
   | "VELOCITY_JUMP"
   | "RIDER_DRIVER_COLLUSION"
   | "SHARED_IP_SUBNET"
-  | "GEOFENCE_ABUSE";
+  | "GEOFENCE_ABUSE"
+  | "MERCHANT_SELF_ORDER"
+  | "DEVICE_BINDING_CONFLICT"
+  | "PROMO_FARM_SAME_LOCATION";
 
 export async function recordAntiFraudFlag(input: {
   kind: FraudKind;
@@ -209,6 +212,80 @@ export async function detectRiderDriverCollusion(now = new Date()): Promise<numb
     flagged += 1;
   }
   return flagged;
+}
+
+/**
+ * Blocks a merchant from ordering from their own store (self-dealing,
+ * fake reviews, promo farming). Call inside the order-creation
+ * transaction after locking the customer row.
+ */
+export async function assertNoMerchantSelfOrder(
+  tx: Prisma.TransactionClient,
+  input: { customerId: string; merchantId: string; ip?: string | null },
+): Promise<void> {
+  const merchant = await tx.merchantProfile.findUnique({
+    where: { id: input.merchantId },
+    select: { userId: true, businessName: true },
+  });
+  if (merchant && merchant.userId === input.customerId) {
+    await recordAntiFraudFlag({
+      kind: "MERCHANT_SELF_ORDER",
+      subjectType: "MerchantProfile",
+      subjectId: input.merchantId,
+      userId: input.customerId,
+      ip: input.ip ?? null,
+      metadata: { businessName: merchant.businessName },
+    });
+    throw new ApiError(
+      403,
+      "MERCHANT_SELF_ORDER_BLOCKED",
+      "Merchant accounts cannot place orders at their own store.",
+    );
+  }
+}
+
+/**
+ * Binds a driver account to a single verified device fingerprint. If the
+ * same fingerprint was already bound to a DIFFERENT driver user, the
+ * attempt is flagged and rejected (account-sharing / device farming).
+ */
+export async function assertDriverDeviceBinding(
+  tx: Prisma.TransactionClient,
+  input: { driverUserId: string; deviceFingerprint: string; ip?: string | null },
+): Promise<void> {
+  const fingerprint = hashFraudIdentifier("device", input.deviceFingerprint);
+  const claim = await tx.welcomePromotionIdentityClaim.findUnique({
+    where: { installHash: fingerprint },
+    select: { userId: true },
+  });
+  if (claim && claim.userId !== input.driverUserId) {
+    await recordAntiFraudFlag({
+      kind: "DEVICE_BINDING_CONFLICT",
+      subjectType: "DriverProfile",
+      subjectId: input.driverUserId,
+      userId: input.driverUserId,
+      ip: input.ip ?? null,
+      metadata: { conflictingUserId: claim.userId },
+    });
+    throw new ApiError(
+      403,
+      "DEVICE_ALREADY_BOUND",
+      "This device is already linked to another driver account.",
+    );
+  }
+  if (claim) return;
+  try {
+    await tx.welcomePromotionIdentityClaim.create({
+      data: {
+        userId: input.driverUserId,
+        installHash: fingerprint,
+        phoneHash: hashFraudIdentifier("device", `bind:${input.driverUserId}`),
+      },
+    });
+  } catch {
+    // userId/installHash already claimed (e.g. welcome promo) — binding is
+    // best-effort and must not block driver operations.
+  }
 }
 
 /** Driver-side roles eligible for telemetry screening context. */

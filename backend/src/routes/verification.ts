@@ -14,6 +14,10 @@ import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { isBallerineConfigured } from "../ballerine.js";
 import { assertStaffAccess } from "../staffAccess.js";
+import {
+  analyzeDocumentBuffer,
+  phashDistance,
+} from "../security/documentForensics.js";
 
 const startSchema = z
   .object({
@@ -369,6 +373,221 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
       verificationStatus: VerificationStatus.PENDING_REVIEW,
       status: "pending",
     };
+  });
+
+  const forensicSchema = z
+    .object({
+      kind: z.enum([
+        "id",
+        "passport",
+        "license",
+        "techpassport",
+        "selfie",
+        "business_doc",
+      ]),
+      imageBase64: z.string().min(64).max(14_000_000).optional(),
+      sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      phash: z.string().regex(/^[a-f0-9]{16}$/).optional(),
+      tin: z.string().trim().max(20).optional(),
+      plateNumber: z.string().trim().max(20).optional(),
+    })
+    .strict();
+
+  app.post("/documents/analyze", async (request) => {
+    const input = forensicSchema.parse(request.body);
+    let buffer: Buffer | null = null;
+    if (input.imageBase64) {
+      buffer = Buffer.from(input.imageBase64, "base64");
+      if (buffer.length < 32 || buffer.length > 10 * 1024 * 1024) {
+        throw new ApiError(400, "INVALID_DOCUMENT", "Document image is empty or too large.");
+      }
+    }
+    if (!buffer && !input.sha256) {
+      throw new ApiError(400, "INVALID_DOCUMENT", "Provide imageBase64 or sha256.");
+    }
+
+    const sha256 = input.sha256 ?? null;
+    const duplicateSha256 = sha256
+      ? (await prisma.documentForensicReport.count({
+          where: { sha256, userId: { not: request.user.sub } },
+        })) > 0
+      : false;
+    let duplicatePhash = false;
+    if (input.phash) {
+      const prior = await prisma.documentForensicReport.findMany({
+        where: { phash: { not: null }, userId: { not: request.user.sub } },
+        select: { phash: true },
+        take: 500,
+      });
+      duplicatePhash = prior.some(
+        (row) =>
+          row.phash !== null &&
+          (phashDistance(row.phash, input.phash!) ?? 99) <= 10,
+      );
+    }
+
+    const result = buffer
+      ? analyzeDocumentBuffer({
+          buffer,
+          ...(input.tin ? { tin: input.tin } : {}),
+          ...(input.plateNumber ? { plateNumber: input.plateNumber } : {}),
+          duplicateSha256,
+          duplicatePhash,
+        })
+      : {
+          sha256: sha256!,
+          format: "unknown" as const,
+          flags: [
+            ...(duplicateSha256 ? (["DUPLICATE_SHA256"] as const) : []),
+            ...(duplicatePhash ? (["DUPLICATE_PHASH"] as const) : []),
+          ],
+          riskScore: duplicateSha256 ? 60 : duplicatePhash ? 45 : 0,
+          tinValid: input.tin ? null : null,
+          plateValid: input.plateNumber ? null : null,
+        };
+
+    const status =
+      result.riskScore >= 60
+        ? "FLAGGED"
+        : result.riskScore >= 25
+          ? "REVIEW"
+          : "CLEAR";
+    const report = await prisma.documentForensicReport.create({
+      data: {
+        userId: request.user.sub,
+        kind: input.kind,
+        sha256: result.sha256,
+        phash: input.phash ?? null,
+        tin: input.tin ?? null,
+        plateNumber: input.plateNumber ?? null,
+        flags: [...result.flags],
+        riskScore: result.riskScore,
+        status,
+      },
+    });
+    return { report, verdict: status };
+  });
+
+  const officeSlotsQuery = z
+    .object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
+    .strict();
+
+  app.get("/office-slots", async (request) => {
+    const { date } = officeSlotsQuery.parse(request.query);
+    const day = date ? new Date(`${date}T00:00:00Z`) : new Date();
+    if (Number.isNaN(day.getTime())) {
+      throw new ApiError(400, "INVALID_DATE", "Invalid date.");
+    }
+    const slots: { start: string; end: string; available: boolean }[] = [];
+    for (let hour = 10; hour < 18; hour += 1) {
+      for (const minute of [0, 30]) {
+        const start = new Date(day);
+        start.setUTCHours(hour, minute, 0, 0);
+        const end = new Date(start.getTime() + 30 * 60_000);
+        if (start.getTime() <= Date.now()) continue;
+        const booked = await prisma.officeVisitBooking.count({
+          where: {
+            slotStart: start,
+            status: { in: ["BOOKED", "COMPLETED"] },
+          },
+        });
+        slots.push({
+          start: start.toISOString(),
+          end: end.toISOString(),
+          available: booked < 4,
+        });
+      }
+    }
+    return { date: day.toISOString().slice(0, 10), slots };
+  });
+
+  const officeVisitSchema = z
+    .object({
+      slotStart: z.string().datetime(),
+      officeId: z.string().trim().max(64).optional(),
+    })
+    .strict();
+
+  app.post("/office-visit/book", async (request, reply) => {
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: {
+        id: true,
+        driverProfile: { select: { id: true } },
+        merchantProfile: { select: { id: true } },
+      },
+    });
+    if (!user || (!user.driverProfile && !user.merchantProfile)) {
+      throw new ApiError(404, "APPLICATION_NOT_FOUND", "No partner application exists.");
+    }
+    const input = officeVisitSchema.parse(request.body);
+    const slotStart = new Date(input.slotStart);
+    if (Number.isNaN(slotStart.getTime()) || slotStart.getTime() <= Date.now()) {
+      throw new ApiError(400, "INVALID_SLOT", "Choose a future time slot.");
+    }
+    const slotEnd = new Date(slotStart.getTime() + 30 * 60_000);
+    const clash = await prisma.officeVisitBooking.count({
+      where: {
+        userId: user.id,
+        status: { in: ["BOOKED", "COMPLETED"] },
+        slotStart: { gte: new Date(slotStart.getTime() - 30 * 60_000), lte: slotEnd },
+      },
+    });
+    if (clash > 0) {
+      throw new ApiError(409, "SLOT_CONFLICT", "You already have a visit booked in this window.");
+    }
+    const capacity = await prisma.officeVisitBooking.count({
+      where: { slotStart, status: { in: ["BOOKED", "COMPLETED"] } },
+    });
+    if (capacity >= 4) {
+      throw new ApiError(409, "SLOT_FULL", "This time slot is fully booked.");
+    }
+    const qrToken = randomUUID();
+    const booking = await prisma.$transaction(async (tx) => {
+      const created = await tx.officeVisitBooking.create({
+        data: {
+          userId: user.id,
+          officeId: input.officeId ?? null,
+          slotStart,
+          slotEnd,
+          qrToken,
+        },
+      });
+      await tx.user.update({
+        where: { id: user.id },
+        data: { verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT },
+      });
+      if (user.driverProfile) {
+        await tx.driverProfile.update({
+          where: { id: user.driverProfile.id },
+          data: { verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT },
+        });
+      }
+      if (user.merchantProfile) {
+        await tx.merchantProfile.update({
+          where: { id: user.merchantProfile.id },
+          data: { verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT },
+        });
+      }
+      await tx.verificationAudit.create({
+        data: {
+          subjectUserId: user.id,
+          reviewerUserId: user.id,
+          method: "OFFICE_VISIT_BOOKED",
+        },
+      });
+      return created;
+    });
+    return reply.code(201).send({
+      booking: {
+        id: booking.id,
+        slotStart: booking.slotStart.toISOString(),
+        slotEnd: booking.slotEnd.toISOString(),
+        qrToken: booking.qrToken,
+        status: booking.status,
+      },
+      verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT,
+    });
   });
 }
 

@@ -110,7 +110,7 @@ export default function PhoneAuthScreen() {
     Keyboard.dismiss();
     setLoading(true);
     try {
-      const session = await verifyWhatsAppOtp(fullPhone(), value);
+      const session = await verifyWhatsAppOtp(fullPhone(), value, appSource);
       router.replace(
         session.appSource === "business" ? "/driver" : "/(tabs)",
       );

@@ -190,6 +190,7 @@ enum DriverDocumentStatus {
 enum VerificationStatus {
   UNVERIFIED
   PENDING_REVIEW
+  PENDING_OFFICE_VISIT
   VERIFIED
   REJECTED
 }
@@ -1396,4 +1397,36 @@ model ServiceZone {
   updatedAt      DateTime @updatedAt
 
   @@index([isActive, marz])
+}
+
+model DocumentForensicReport {
+  id           String   @id @default(cuid())
+  userId       String
+  kind         String
+  sha256       String?
+  phash        String?
+  tin          String?
+  plateNumber  String?
+  flags        String[] @default([])
+  riskScore    Int      @default(0)
+  status       String   @default("PENDING_REVIEW")
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@index([sha256])
+  @@index([status])
+}
+
+model OfficeVisitBooking {
+  id          String   @id @default(cuid())
+  userId      String
+  officeId    String?
+  slotStart   DateTime
+  slotEnd     DateTime
+  qrToken     String   @unique
+  status      String   @default("BOOKED")
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([slotStart])
 }

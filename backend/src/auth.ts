@@ -19,6 +19,12 @@ import {
 } from "./security.js";
 import { WhatsAppDeliveryError } from "./whatsapp.js";
 import {
+  enqueueSmsJob,
+  markSmsJob,
+  pendingSmsJobs,
+  smsRelayEnabled,
+} from "./smsRelay.js";
+import {
   normalizeWhatsAppPhone,
   whatsAppOtpService,
 } from "./whatsappOtp.js";
@@ -45,6 +51,7 @@ const whatsappSendOtpSchema = z.object({
 const whatsappVerifyOtpSchema = z.object({
   phoneNumber: z.string().trim().min(7).max(32),
   code: z.string().regex(/^\d{6}$/),
+  appSource: z.enum(["business", "vonix"]).optional(),
   cfTurnstileResponse: z.string().max(2048).optional(),
 }).strict();
 const passwordResetSchema = z.object({
@@ -246,6 +253,20 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         ...(developmentCode ? { developmentCode } : {}),
       };
     } catch (error) {
+      // SMS provider outage: fall back to the local SIM relay queue so
+      // +374 numbers still receive the code via the Android relay device.
+      if (input.channel === "phone" && smsRelayEnabled()) {
+        const jobId = await enqueueSmsJob({
+          to: user.phone!,
+          body: `Your Vonix verification code is ${code}. It expires in 5 minutes.`,
+        });
+        if (jobId) {
+          return {
+            message: "If the account is eligible, a verification code will be sent.",
+            smsRelay: "queued",
+          };
+        }
+      }
       await redis.del(key);
       throw error;
     }
@@ -332,6 +353,34 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post("/otp/request", sendOtp);
   app.post("/otp/send", sendOtp);
 
+  const requireSmsRelay = (request: FastifyRequest) => {
+    const token = process.env.SMS_RELAY_TOKEN;
+    if (!token) {
+      throw new ApiError(503, "SMS_RELAY_DISABLED", "SMS relay is not configured.");
+    }
+    if (request.headers["x-sms-relay-token"] !== token) {
+      throw new ApiError(401, "SMS_RELAY_UNAUTHORIZED", "Invalid relay token.");
+    }
+  };
+
+  app.get("/sms-queue/pending", async (request) => {
+    requireSmsRelay(request);
+    return { jobs: await pendingSmsJobs(10) };
+  });
+
+  app.post("/sms-queue/:id/status", async (request) => {
+    requireSmsRelay(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { status } = z
+      .object({ status: z.enum(["delivered", "failed"]) })
+      .parse(request.body);
+    const ok = await markSmsJob(id, status);
+    if (!ok) {
+      throw new ApiError(404, "SMS_JOB_NOT_FOUND", "SMS job not found or already completed.");
+    }
+    return { ok: true };
+  });
+
   app.post("/whatsapp/send-otp", async (request) => {
     const input = whatsappSendOtpSchema.parse(request.body);
     const phoneNumber = normalizeWhatsAppPhone(input.phoneNumber);
@@ -352,8 +401,39 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       if (error instanceof WhatsAppDeliveryError) {
         request.log.error(
           { providerFailures: error.providerFailures },
-          "WhatsApp OTP delivery failed.",
+          "WhatsApp OTP delivery failed; falling back to SMS.",
         );
+        // WhatsApp unavailable (no WA account / provider down): issue a
+        // standard phone OTP so the user can still verify via SMS.
+        const fallbackUser = await prisma.user.findUnique({
+          where: { phone: phoneNumber },
+          select: { id: true, phone: true },
+        });
+        if (fallbackUser?.phone) {
+          const code = createOtp();
+          const key = `auth:otp:${fallbackUser.id}:phone`;
+          const hash = await hashSecret(code);
+          await redis.set(key, hash, "EX", 5 * 60);
+          try {
+            await deliverOtp(fallbackUser.phone, "phone", code);
+          } catch {
+            if (smsRelayEnabled()) {
+              const jobId = await enqueueSmsJob({
+                to: fallbackUser.phone,
+                body: `Your Vonix verification code is ${code}. It expires in 5 minutes.`,
+              });
+              if (!jobId) await redis.del(key);
+            } else {
+              await redis.del(key);
+            }
+          }
+          return {
+            success: true,
+            fallback: "sms",
+            cooldown: 60,
+            message: "WhatsApp unavailable — code sent via SMS instead.",
+          };
+        }
       }
       throw error;
     }
@@ -398,18 +478,32 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     }
     await assertNotLocked(user.id);
 
-    let challenge: Awaited<ReturnType<typeof whatsAppOtpService.verify>>;
+    let challenge: { appSource: "business" | "vonix" };
     try {
       challenge = await whatsAppOtpService.verify(phoneNumber, input.code);
     } catch (error) {
-      if (
+      const invalidOtp =
         error instanceof ApiError &&
         (error.code === "INVALID_OTP" ||
-          error.code === "WHATSAPP_OTP_ATTEMPTS_EXCEEDED")
+          error.code === "WHATSAPP_OTP_ATTEMPTS_EXCEEDED");
+      // SMS fallback path: /whatsapp/send-otp falls back to a standard
+      // phone OTP when WhatsApp delivery fails, so accept that code here
+      // and issue the same session.
+      const otpKey = `auth:otp:${user.id}:phone`;
+      const otpHash = await redis.get(otpKey);
+      if (
+        invalidOtp &&
+        otpHash &&
+        (await verifySecret(otpHash, input.code))
       ) {
-        await recordFailedAttempt(user.id);
+        await redis.del(otpKey, `${otpKey}:attempts`);
+        challenge = { appSource: input.appSource ?? "vonix" };
+      } else {
+        if (invalidOtp) {
+          await recordFailedAttempt(user.id);
+        }
+        throw error;
       }
-      throw error;
     }
 
     if (!user.phoneVerifiedAt) {
