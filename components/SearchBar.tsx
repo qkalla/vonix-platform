@@ -57,6 +57,36 @@ function formatSuggestionDistance(km: number): string {
   return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
 }
 
+const CATEGORY_ICON_NAMES: Record<
+  string,
+  React.ComponentProps<typeof Ionicons>["name"]
+> = {
+  hospital: "medkit-outline",
+  pharmacy: "medical-outline",
+  school: "school-outline",
+  airport: "airplane-outline",
+  mall: "cart-outline",
+  supermarket: "basket-outline",
+  restaurant: "restaurant-outline",
+  cafe: "cafe-outline",
+  park: "leaf-outline",
+  street: "navigate-outline",
+  other: "location-outline",
+};
+
+function suggestionIconName(
+  item: PlaceSearchResult,
+): React.ComponentProps<typeof Ionicons>["name"] {
+  if (item.id.startsWith("recent-")) return "time-outline";
+  if (item.id.startsWith("saved-") || item.id.startsWith("frequent-")) {
+    return "bookmark-outline";
+  }
+  return (
+    (item.category && CATEGORY_ICON_NAMES[item.category]) ||
+    "location-outline"
+  );
+}
+
 export default function SearchBar({
   target = "origin",
   onFocusChange,
@@ -210,7 +240,7 @@ export default function SearchBar({
         .finally(() => {
           if (!controller.signal.aborted) setSearchingQuery("");
         });
-    }, 120);
+    }, 250);
 
     return () => {
       clearTimeout(timer);
@@ -413,22 +443,18 @@ export default function SearchBar({
                   style={[styles.suggestion, { borderBottomColor: tokens.colors.border }]}
                 >
                   <Ionicons
-                    name={
-                      item.id.startsWith("recent-")
-                        ? "time-outline"
-                        : item.id.startsWith("saved-")
-                        ? "bookmark-outline"
-                        : "location-outline"
-                    }
+                    name={suggestionIconName(item)}
                     size={19}
                     color={tokens.colors.blue}
                   />
                   <View style={styles.suggestionCopy}>
                     <Text
                       numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
                       style={[styles.suggestionTitle, { color: tokens.colors.text }]}
                     >
-                      {cleanAddressText(cleanItem.label)}
+                      {cleanAddressText(cleanItem.title ?? cleanItem.label)}
                     </Text>
                     <Text
                       numberOfLines={1}

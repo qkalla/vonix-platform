@@ -84,6 +84,11 @@ export type Driver = {
   serviceTier?: VehicleServiceTier | null;
 };
 
+export type TrafficSegment = {
+  coords: [number, number][];
+  congestion: "low" | "moderate" | "heavy";
+};
+
 export type RouteQuote = {
   id: string;
   dispatchCapacity?: "standard" | "car" | "moped" | "cargo";
@@ -98,6 +103,7 @@ export type RouteQuote = {
   platformCommissionAmd?: number;
   driverEarningsAmd?: number;
   route: Coordinate[];
+  trafficSegments?: TrafficSegment[];
 };
 
 export interface VonixState {

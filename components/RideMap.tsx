@@ -15,7 +15,7 @@ import { useMapLocation } from "@/hooks/useMapLocation";
 import { useAppTheme } from "@/services/theme";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
-import { VonixRoute } from "@/components/map/VonixRoute";
+import { VonixRoute, type RouteSegment } from "@/components/map/VonixRoute";
 import { RidePlacePin } from "@/components/map/RidePlacePin";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
 import { useOSRMRoute } from "@/hooks/useOSRMRoute";
@@ -34,7 +34,9 @@ import {
   selectQuote,
   selectService,
 } from "@/store/vonixSlices";
-import type { Coordinate } from "@/type";
+import type { Coordinate, TrafficSegment } from "@/type";
+import { api } from "@/services/api";
+import { toCoordinates, toRouteSegments } from "@/services/trafficSegments";
 
 type Props = {
   onMapPress?: (coordinate: Coordinate) => void;
@@ -143,6 +145,25 @@ export function RideMap({
     location: Coordinate | null;
     rematchGeneration: number;
   }>({ requestId: null, location: null, rematchGeneration: 0 });
+  const [orderRoute, setOrderRoute] = useState<{
+    orderId: string;
+    coordinates: Coordinate[];
+    segments: RouteSegment[];
+  } | null>(null);
+  const activeOrderRoute =
+    orderRoute?.orderId === booking.requestId ? orderRoute : null;
+  const quoteSegments = useMemo(
+    () => toRouteSegments(quote?.trafficSegments),
+    [quote?.trafficSegments],
+  );
+  const routeSegments = useMemo<RouteSegment[] | undefined>(() => {
+    if (booking.requestId) {
+      return activeOrderRoute?.segments.length
+        ? activeOrderRoute.segments
+        : undefined;
+    }
+    return quoteSegments.length ? quoteSegments : undefined;
+  }, [booking.requestId, activeOrderRoute, quoteSegments]);
   const routeOrigin =
     routeOriginState.requestId === booking.requestId &&
     routeOriginState.rematchGeneration === booking.rematchGeneration
@@ -212,6 +233,37 @@ export function RideMap({
     routeOriginState.requestId,
     routeOriginState.rematchGeneration,
   ]);
+  const trackingRequestId = booking.requestId;
+  useEffect(() => {
+    if (!trackingRequestId) {
+      setOrderRoute(null);
+      return;
+    }
+    let active = true;
+    void api
+      .get<{
+        routeCoordinates?: unknown;
+        trafficSegments?: TrafficSegment[] | null;
+      }>(`/tracking/${encodeURIComponent(trackingRequestId)}`)
+      .then((payload) => {
+        if (!active) return;
+        const coordinates = toCoordinates(payload?.routeCoordinates);
+        const segments = toRouteSegments(payload?.trafficSegments);
+        if (coordinates.length || segments.length) {
+          setOrderRoute({
+            orderId: trackingRequestId,
+            coordinates,
+            segments,
+          });
+        }
+      })
+      .catch(() => {
+        // Traffic overlay is best-effort; the flat route still renders.
+      });
+    return () => {
+      active = false;
+    };
+  }, [trackingRequestId]);
   const osrmRoute = useOSRMRoute(
     service,
     hasIncompleteStop ? null : origin?.location ?? null,
@@ -368,7 +420,9 @@ export function RideMap({
   );
   const routeCoordinates = booking.requestId
     ? liveTrip && !isSearchingForDriver
-      ? driverRoute?.coordinates ?? []
+      ? activeOrderRoute?.coordinates.length
+        ? activeOrderRoute.coordinates
+        : driverRoute?.coordinates ?? []
       : []
     : stops.length > 0
       ? quote?.route ?? osrmRoute?.coordinates ?? []
@@ -516,7 +570,10 @@ export function RideMap({
           />
         ) : null}
         {routeCoordinates.length > 1 ? (
-          <VonixRoute coordinates={routeCoordinates} />
+          <VonixRoute
+            coordinates={routeCoordinates}
+            segments={routeSegments}
+          />
         ) : null}
         {liveDriverCoordinate ? (
           <Smooth3DVehicleMarker

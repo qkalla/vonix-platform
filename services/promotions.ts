@@ -531,8 +531,16 @@ export async function syncPromotionsFromBackend(): Promise<void> {
  * Pulls sponsored-merchant flags and featured banners from the dashboard.
  * Optional endpoint: failures keep the last cached/local values.
  */
+let lastAppConfigSyncAt = 0;
+const APP_CONFIG_SYNC_MIN_INTERVAL_MS = 30_000;
+
 export async function syncAppConfigFromBackend(): Promise<void> {
   await hydrateRemoteConfig();
+  // The API serves /v1/app/config with max-age=30 + ETag; mirror that window
+  // client-side so rapid screen mounts don't refetch identical config.
+  if (Date.now() - lastAppConfigSyncAt < APP_CONFIG_SYNC_MIN_INTERVAL_MS) {
+    return;
+  }
   const payload = await fetchJson(APP_CONFIG_ENDPOINT);
   if (payload === null || !isRecord(payload)) return;
   const root = isRecord(payload.config) ? payload.config : payload;
@@ -554,6 +562,7 @@ export async function syncAppConfigFromBackend(): Promise<void> {
     announcements: extractList(root, "announcements").filter(isAnnouncement),
   };
   if (promos.length) activePromos = promos;
+  lastAppConfigSyncAt = Date.now();
   await persistRemoteConfig();
   emitAppConfigChange();
 }

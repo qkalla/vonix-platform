@@ -21,6 +21,7 @@ import type {
   RideOptions,
   RouteQuote,
   ServiceType,
+  TrafficSegment,
   VehicleServiceTier,
   VonixPlace,
 } from "@/type";
@@ -268,6 +269,41 @@ export function parseAvailableVehicles(body: unknown): AvailableVehicleOption[] 
   return result.options.map(parseAvailableVehicle);
 }
 
+function parseTrafficSegments(
+  value: unknown,
+): RouteQuote["trafficSegments"] {
+  if (!Array.isArray(value)) return undefined;
+  const segments = value.flatMap((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      return [];
+    }
+    const record = item as Record<string, unknown>;
+    const coords = record.coords;
+    const congestion = record.congestion;
+    if (
+      !Array.isArray(coords) ||
+      (congestion !== "low" &&
+        congestion !== "moderate" &&
+        congestion !== "heavy")
+    ) {
+      return [];
+    }
+    const pairs = coords.filter(
+      (pair): pair is [number, number] =>
+        Array.isArray(pair) &&
+        pair.length === 2 &&
+        typeof pair[0] === "number" &&
+        typeof pair[1] === "number" &&
+        Number.isFinite(pair[0]) &&
+        Number.isFinite(pair[1]),
+    );
+    return pairs.length >= 2
+      ? [{ coords: pairs, congestion: congestion as TrafficSegment["congestion"] }]
+      : [];
+  });
+  return segments.length ? segments : undefined;
+}
+
 function parseQuote(body: unknown): RouteQuote {
   const quote = asRecord(body, "route quote");
   if (
@@ -334,6 +370,7 @@ function parseQuote(body: unknown): RouteQuote {
     throw new Error("Vonix API returned a route with fewer than two points.");
   }
 
+  const trafficSegments = parseTrafficSegments(quote.trafficSegments);
   return {
     id: quote.id,
     ...(quote.dispatchCapacity === undefined
@@ -361,6 +398,7 @@ function parseQuote(body: unknown): RouteQuote {
     ...(quote.driverEarningsAmd === undefined
       ? {}
       : { driverEarningsAmd: quote.driverEarningsAmd }),
+    ...(trafficSegments === undefined ? {} : { trafficSegments }),
     route,
   };
 }

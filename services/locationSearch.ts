@@ -3,12 +3,34 @@ import { API_BASE_URL } from "@/config";
 import type { AppLanguage } from "@/services/language";
 import type { DynamicGeoPoint, UniversalAddress } from "@/type";
 
+export type PlaceCategory =
+  | "hospital"
+  | "pharmacy"
+  | "school"
+  | "airport"
+  | "mall"
+  | "supermarket"
+  | "restaurant"
+  | "cafe"
+  | "park"
+  | "street"
+  | "saved"
+  | "other";
+
+export type PlaceEntrance = { lat: number; lng: number; label?: string };
+
 export type PlaceSearchResult = {
   id: string;
   label: string;
   subtitle: string;
   placeId: string;
   location: DynamicGeoPoint;
+  /** Clean headline (POI name or "Street, Number") — preferred over `label`. */
+  title?: string;
+  /** Normalized POI class used to pick the row icon. */
+  category?: PlaceCategory;
+  /** Building entrances for curbside pickup snapping, when available. */
+  entrances?: PlaceEntrance[];
 };
 
 export type RestaurantSearchResult = {
@@ -162,6 +184,9 @@ function parseSuggestions(payload: unknown): PlaceSearchResult[] {
     const label = result?.label;
     const subtitle = result?.subtitle;
     const location = coordinateFrom(result?.location);
+    const title = result?.title;
+    const category = result?.category;
+    const entrances = result?.entrances;
     if (
       typeof id !== "string" ||
       !id ||
@@ -172,7 +197,45 @@ function parseSuggestions(payload: unknown): PlaceSearchResult[] {
     ) {
       return [];
     }
-    return [cleanPlaceSearchResult({ id, placeId: id, label, subtitle, location })];
+    const parsedEntrances = Array.isArray(entrances)
+      ? entrances.flatMap((entry) => {
+          const point = asRecord(entry);
+          const lat = point?.lat;
+          const lng = point?.lng;
+          if (
+            typeof lat !== "number" ||
+            typeof lng !== "number" ||
+            !Number.isFinite(lat) ||
+            !Number.isFinite(lng)
+          ) {
+            return [];
+          }
+          const entranceLabel = point?.label;
+          return [
+            {
+              lat,
+              lng,
+              ...(typeof entranceLabel === "string" && entranceLabel.trim()
+                ? { label: entranceLabel.trim() }
+                : {}),
+            },
+          ];
+        })
+      : undefined;
+    return [
+      cleanPlaceSearchResult({
+        id,
+        placeId: id,
+        label,
+        subtitle,
+        location,
+        ...(typeof title === "string" && title.trim()
+          ? { title: title.trim() }
+          : {}),
+        ...(typeof category === "string" ? { category: category as PlaceCategory } : {}),
+        ...(parsedEntrances?.length ? { entrances: parsedEntrances } : {}),
+      }),
+    ];
   });
 }
 
