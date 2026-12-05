@@ -60,12 +60,19 @@ export async function confirmFirebasePhoneOtp(
   code: string,
   appSource: FirebasePhoneAppSource,
   intent: FirebasePhoneIntent = "signup",
+  profile?: { firstName?: string; lastName?: string },
 ): Promise<FirebasePhoneSession> {
   const idToken = await confirmFirebasePhoneCredential(verificationId, code);
 
   const value = await api.post<unknown>(
     "/auth/firebase-phone/verify",
-    { idToken, appSource, intent },
+    {
+      idToken,
+      appSource,
+      intent,
+      ...(profile?.firstName ? { firstName: profile.firstName } : {}),
+      ...(profile?.lastName ? { lastName: profile.lastName } : {}),
+    },
     { authenticated: false, retryOnUnauthorized: false },
   );
   const response = record(value, "session response");

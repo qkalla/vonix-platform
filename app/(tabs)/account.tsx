@@ -24,9 +24,11 @@ import {
   copyToClipboardSafe,
   getPublicVonixTag,
   loadPassengerProfile,
+  savePassengerProfile,
   type PassengerProfile,
 } from "@/components/account/accountStorage";
 import type { DesignTokens } from "@/constants/tokens";
+import { api } from "@/services/api";
 import { useAuthState } from "@/services/authState";
 import { performLogout } from "@/services/logout";
 import { selectionHaptic } from "@/services/haptics";
@@ -76,10 +78,36 @@ export default function AccountScreen() {
           getSavedPlaces().catch(() => []),
           getStoredPaymentMethod(),
         ]);
-        setProfile(loadedProfile);
+        // Prefer the server-side registered name/phone so the header shows
+        // the real account identity instead of "Vonix member".
+        let mergedProfile = loadedProfile;
+        try {
+          const me = await api.get<{
+            user?: { firstName?: string; lastName?: string; phone?: string | null };
+          }>("/auth/me", { retryOnUnauthorized: false });
+          const serverName = [me?.user?.firstName, me?.user?.lastName]
+            .filter(Boolean)
+            .join(" ")
+            .trim();
+          const serverPhone = typeof me?.user?.phone === "string" ? me.user.phone : "";
+          if (serverName || serverPhone) {
+            mergedProfile = {
+              name: serverName || loadedProfile?.name || "",
+              phone: serverPhone || loadedProfile?.phone || "",
+              avatarUri: loadedProfile?.avatarUri,
+              avatarEmoji: loadedProfile?.avatarEmoji,
+              publicId: loadedProfile?.publicId,
+              rating: loadedProfile?.rating,
+            };
+            void savePassengerProfile(mergedProfile).catch(() => undefined);
+          }
+        } catch {
+          // offline — keep the local profile
+        }
+        setProfile(mergedProfile);
         setSavedPlacesCount(places.length);
         setPaymentMethod(method);
-        setVonixId(await getPublicVonixTag(loadedProfile));
+        setVonixId(await getPublicVonixTag(mergedProfile));
 
         void getVonixCoinWallet()
           .then((wallet) => setCoinBalance(wallet.balanceCoins))
@@ -252,6 +280,11 @@ export default function AccountScreen() {
                   <AppText variant="sectionTitle" weight="semibold" numberOfLines={1}>
                     {profile?.name || tt("ui.account.memberFallback")}
                   </AppText>
+                  {profile?.phone ? (
+                    <AppText variant="caption" tone="muted" tabular>
+                      {profile.phone}
+                    </AppText>
+                  ) : null}
                   <View style={styles.profileMetaRow}>
                     <Pressable
                       accessibilityRole="button"

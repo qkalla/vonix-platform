@@ -303,7 +303,7 @@ function ThemedNavigation() {
           <Stack.Screen name="support" options={{ headerShown: false }} />
           <Stack.Screen
             name="whatsapp-otp"
-            options={{ headerShown: false, presentation: "modal" }}
+            options={{ headerShown: false, presentation: "card" }}
           />
           {IS_BUSINESS_APP ? (
             <Stack.Screen name="verification" options={{ headerShown: false }} />

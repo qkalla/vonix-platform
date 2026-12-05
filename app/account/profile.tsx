@@ -27,6 +27,8 @@ import {
   savePassengerProfile,
 } from "@/components/account/accountStorage";
 import type { DesignTokens } from "@/constants/tokens";
+import { api, ApiError } from "@/services/api";
+import { useAuthState } from "@/services/authState";
 import { selectionHaptic } from "@/services/haptics";
 import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
 import { useAppTheme } from "@/services/theme";
@@ -39,6 +41,8 @@ export default function EditProfileScreen() {
   const insets = useSafeAreaInsets();
   const { darkMode } = useAppTheme();
   const { tt } = useUiText();
+  const auth = useAuthState();
+  const signedIn = auth.status === "signedIn";
   const goBack = useSafeBack({ fallback: "/(tabs)/account" });
 
   const [loading, setLoading] = useState(true);
@@ -55,23 +59,36 @@ export default function EditProfileScreen() {
 
   useEffect(() => {
     let active = true;
-    void loadPassengerProfile()
-      .then((profile) => {
-        if (!active || !profile) return;
-        setName(profile.name);
-        setPhone(profile.phone);
-        setAvatarUri(profile.avatarUri);
-        setAvatarEmoji(profile.avatarEmoji);
-        setPublicId(profile.publicId);
-        setRating(profile.rating);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    void (async () => {
+      const profile = await loadPassengerProfile().catch(() => null);
+      let serverName = "";
+      let serverPhone = "";
+      if (signedIn) {
+        try {
+          const payload = await api.get<{ user?: { firstName?: string; lastName?: string; phone?: string | null } }>(
+            "/auth/me",
+            { retryOnUnauthorized: false },
+          );
+          const u = payload?.user;
+          serverName = [u?.firstName, u?.lastName].filter(Boolean).join(" ").trim();
+          serverPhone = typeof u?.phone === "string" ? u.phone : "";
+        } catch {
+          // offline or session expired — fall back to local profile
+        }
+      }
+      if (!active) return;
+      setName(serverName || profile?.name || "");
+      setPhone(serverPhone || profile?.phone || "");
+      setAvatarUri(profile?.avatarUri);
+      setAvatarEmoji(profile?.avatarEmoji);
+      setPublicId(profile?.publicId);
+      setRating(profile?.rating);
+      setLoading(false);
+    })();
     return () => {
       active = false;
     };
-  }, []);
+  }, [signedIn]);
 
   const pickAvatar = useCallback((emoji: string) => {
     selectionHaptic();
@@ -102,6 +119,18 @@ export default function EditProfileScreen() {
 
     setSaving(true);
     try {
+      const parts = cleanName.split(/\s+/u).filter(Boolean);
+      if (signedIn) {
+        await api.patch<unknown>(
+          "/auth/me",
+          {
+            firstName: parts[0] ?? cleanName,
+            lastName: parts.slice(1).join(" ") || parts[0] || cleanName,
+            ...(cleanPhone ? { phone: normalizePhoneInput(cleanPhone) } : {}),
+          },
+          { retryOnUnauthorized: false },
+        );
+      }
       await savePassengerProfile({
         name: cleanName,
         phone: cleanPhone ? normalizePhoneInput(cleanPhone) : "",
@@ -113,10 +142,16 @@ export default function EditProfileScreen() {
       selectionHaptic();
       setToast(tt("ui.profile.saved"));
       setTimeout(() => goBack(), 350);
+    } catch (cause) {
+      setToast(
+        cause instanceof ApiError && cause.code === "PHONE_TAKEN"
+          ? tt("ui.profile.phoneTaken")
+          : tt("ui.profile.saveFailed"),
+      );
     } finally {
       setSaving(false);
     }
-  }, [avatarEmoji, avatarUri, goBack, name, phone, publicId, rating, tt]);
+  }, [avatarEmoji, avatarUri, goBack, name, phone, publicId, rating, signedIn, tt]);
 
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>

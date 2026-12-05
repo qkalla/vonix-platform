@@ -15,6 +15,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
 import { ApiError } from "@/services/api";
+import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
 import {
   loginWithPassword,
   registerEmailAccount,
@@ -50,12 +51,14 @@ export default function EmailAuthScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
 
   const [emailError, setEmailError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [confirmPasswordError, setConfirmPasswordError] = useState("");
   const [codeError, setCodeError] = useState("");
   const [nameError, setNameError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
 
   const verifyTargetRef = useRef<{ email: string; action: "signIn" | "register" | "reset" } | null>(null);
 
@@ -103,6 +106,12 @@ export default function EmailAuthScreen() {
   const validateName = (value: string) => {
     const valid = value.trim().length >= 2;
     setNameError(valid ? "" : t("auth.nameRequired"));
+    return valid;
+  };
+
+  const validatePhone = (value: string) => {
+    const valid = isValidE164Phone(normalizePhoneInput(value));
+    setPhoneError(valid ? "" : t("auth.phoneInvalid"));
     return valid;
   };
 
@@ -160,7 +169,7 @@ export default function EmailAuthScreen() {
   };
 
   const handleRegister = async () => {
-    if (!validateName(name) || !validateEmail(email) || !validatePassword(password) || !validateConfirmPassword(confirmPassword)) return;
+    if (!validateName(name) || !validateEmail(email) || !validatePhone(phone) || !validatePassword(password) || !validateConfirmPassword(confirmPassword)) return;
     setLoading(true);
     try {
       const { firstName, lastName } = splitName();
@@ -169,6 +178,7 @@ export default function EmailAuthScreen() {
         password,
         firstName,
         lastName,
+        phone: normalizePhoneInput(phone),
       });
       await requestEmailOtp(email);
       verifyTargetRef.current = { email, action: "register" };
@@ -377,6 +387,19 @@ export default function EmailAuthScreen() {
                 autoComplete="email"
                 autoCapitalize="none"
                 placeholder={t("auth.emailPlaceholder")}
+              />
+              <TextField
+                label={t("auth.phoneNumber")}
+                value={phone}
+                onChangeText={(value) => {
+                  setPhone(normalizePhoneInput(value));
+                  validatePhone(value);
+                }}
+                error={phoneError}
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                maxLength={16}
+                placeholder={t("auth.phonePlaceholder")}
               />
               <TextField
                 label={t("auth.password")}
