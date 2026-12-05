@@ -28,11 +28,14 @@ import { LiveOrderTimeline } from "@/components/LiveOrderTimeline";
 import { useDispatch, useSelector } from "react-redux";
 import {
   mergeStoredTripHistory,
+  requestStatusChanged,
+  resetBooking,
   selectBooking,
   selectService,
   selectTripHistory,
   selectOrigin,
   selectDestination,
+  selectQuote,
 } from "@/store/vonixSlices";
 import type { RequestStatus, ServiceType } from "@/type";
 import { useLanguage } from "@/services/language";
@@ -55,7 +58,15 @@ import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
 import { useAuthState } from "@/services/authState";
 import { requireSignIn } from "@/services/authGuard";
-import type { CustomerOrderSummary } from "@/services/vonixApi";
+import {
+  cancelBooking,
+  cancelCustomerOrder,
+  fetchOrderStatus,
+  getCustomerOrders,
+  isActiveCustomerOrder,
+  isTerminalOrderStatus,
+  type CustomerOrderSummary,
+} from "@/services/vonixApi";
 
 const serviceKey: Record<ServiceType, string> = {
   taxi: "service.start",
@@ -76,6 +87,14 @@ const ACTIVE_FOOD_ORDER_STATUSES = new Set<FoodOrderStatus>([
   "preparing",
   "picked_up",
   "delivering",
+]);
+
+// Store orders render through the dedicated food-order cards; the unified
+// orders endpoint would otherwise duplicate them in the Active tab.
+const STORE_ORDER_TYPES = new Set([
+  "FOOD_DELIVERY",
+  "GROCERY_PICKUP",
+  "PHARMA_PRESCRIPTION",
 ]);
 
 const storeCategoryIcon = (
@@ -108,11 +127,15 @@ export default function Activity() {
   const history = useSelector(selectTripHistory);
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
+  const quote = useSelector(selectQuote);
   const [serverHistory, setServerHistory] = useState<UnifiedHistoryEntry[]>([]);
   const [activeFoodOrders, setActiveFoodOrders] = useState<FoodOrder[]>([]);
+  const [activeServerOrders, setActiveServerOrders] = useState<CustomerOrderSummary[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<"active" | "past">("active");
   const [selectedEntry, setSelectedEntry] = useState<UnifiedHistoryEntry | null>(null);
+  const [cancellingRide, setCancellingRide] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const router = useRouter();
   const dispatch = useDispatch();
   const auth = useAuthState();
@@ -140,7 +163,7 @@ export default function Activity() {
         dropoffLabel: destination?.description ?? "",
         pickupLocation: origin?.location ?? null,
         dropoffLocation: destination?.location ?? null,
-        fareAmd: 0,
+        fareAmd: quote?.fareAmd ?? 0,
         createdAt: null,
         driverName: booking.driver?.name ?? null,
         vehicleLabel: booking.driver?.vehicle ?? null,
@@ -185,7 +208,34 @@ export default function Activity() {
                 }
               })
               .catch(() => undefined),
-          ]);
+            getCustomerOrders()
+              .then((orders) => {
+                if (!cancelled) {
+                  setActiveServerOrders(
+                    orders.filter(
+                      (order) =>
+                        isActiveCustomerOrder(order.status) &&
+                        !STORE_ORDER_TYPES.has(order.type),
+                    ),
+                  );
+                }
+              })
+              .catch(() => undefined),
+          ]).then(async () => {
+            // Reconcile the locally persisted active trip with the server —
+            // a ride cancelled or completed while the app was closed must
+            // not stay stuck under "Active".
+            if (cancelled || !isActiveRide || !booking.requestId) return;
+            try {
+              const status = await fetchOrderStatus(booking.requestId);
+              if (cancelled || !isTerminalOrderStatus(status)) return;
+              dispatch(resetBooking());
+              const entries = await fetchUnifiedOrderHistory();
+              if (!cancelled) setServerHistory(entries);
+            } catch {
+              // offline or order not visible — keep the local state
+            }
+          });
         })
         .finally(() => {
           if (!cancelled) {
@@ -195,7 +245,71 @@ export default function Activity() {
       return () => {
         cancelled = true;
       };
-    }, [auth.status, connectionState, dispatch]),
+    }, [auth.status, connectionState, dispatch, isActiveRide, booking.requestId]),
+  );
+
+  const handleCancelActiveRide = useCallback(async () => {
+    const requestId = booking.requestId;
+    if (!requestId || cancellingRide) return;
+    setCancellingRide(true);
+    setActionError(null);
+    try {
+      await cancelBooking(requestId);
+      dispatch(
+        requestStatusChanged({
+          requestId,
+          status: "cancelled",
+          occurredAt: new Date().toISOString(),
+        }),
+      );
+      const entries = await fetchUnifiedOrderHistory().catch(() => null);
+      if (entries) setServerHistory(entries);
+    } catch (cause) {
+      console.warn("Could not cancel the active ride.", cause);
+      setActionError(t("activity.cancelFailed"));
+    } finally {
+      setCancellingRide(false);
+    }
+  }, [booking.requestId, cancellingRide, dispatch, t]);
+
+  const handleCancelServerOrder = useCallback(
+    async (order: CustomerOrderSummary) => {
+      setCancellingRide(true);
+      setActionError(null);
+      try {
+        await cancelCustomerOrder(order.id, order.type);
+        const [orders, entries] = await Promise.all([
+          getCustomerOrders().catch(() => null),
+          fetchUnifiedOrderHistory().catch(() => null),
+        ]);
+        if (orders) {
+          setActiveServerOrders(
+            orders.filter(
+              (item) =>
+                isActiveCustomerOrder(item.status) &&
+                !STORE_ORDER_TYPES.has(item.type),
+            ),
+          );
+        }
+        if (entries) setServerHistory(entries);
+      } catch (cause) {
+        console.warn("Could not cancel the order.", cause);
+        setActionError(t("activity.cancelFailed"));
+      } finally {
+        setCancellingRide(false);
+      }
+    },
+    [t],
+  );
+
+  // The in-session Redux booking renders its own live card; skip the
+  // duplicate server row for the same request.
+  const visibleServerOrders = useMemo(
+    () =>
+      activeServerOrders.filter(
+        (order) => !(isActiveRide && order.id === booking.requestId),
+      ),
+    [activeServerOrders, isActiveRide, booking.requestId],
   );
 
   const displayHistory = React.useMemo<UnifiedHistoryEntry[]>(() => {
@@ -348,8 +462,34 @@ export default function Activity() {
         {tab === "active" ? (
           <>
             {activeOrder ? (
-              <LiveOrderTimeline order={activeOrder} onPress={() => router.push("/map" as never)} />
+              <View>
+                <LiveOrderTimeline
+                  order={activeOrder}
+                  onPress={() => router.push("/map" as never)}
+                  onCancel={() => void handleCancelActiveRide()}
+                  cancelLabel={t("booking.cancelRide")}
+                  cancelling={cancellingRide}
+                />
+                {actionError ? (
+                  <Text style={styles.actionError}>{actionError}</Text>
+                ) : null}
+              </View>
             ) : null}
+            {visibleServerOrders.map((order) => (
+              <View key={order.id}>
+                <LiveOrderTimeline
+                  order={order}
+                  onPress={() =>
+                    router.push(
+                      `/order-tracking?orderId=${encodeURIComponent(order.id)}` as never,
+                    )
+                  }
+                  onCancel={() => void handleCancelServerOrder(order)}
+                  cancelLabel={t("booking.cancelRide")}
+                  cancelling={cancellingRide}
+                />
+              </View>
+            ))}
             {activeFoodOrders.map((order) => (
               <TapScale
                 key={order.id}
@@ -385,7 +525,7 @@ export default function Activity() {
               </TapScale>
             ))}
 
-            {!activeOrder && !isActiveRide && activeFoodOrders.length === 0 ? (
+            {!activeOrder && !isActiveRide && activeFoodOrders.length === 0 && visibleServerOrders.length === 0 ? (
               <EmptyState
                 icon="receipt-outline"
                 title={t("orders.noActive")}
@@ -656,6 +796,12 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingTop: tokens.spacing.md,
   },
   driverText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
+  actionError: {
+    color: tokens.colors.danger,
+    fontSize: 13,
+    marginTop: 8,
+    textAlign: "center",
+  },
   activeFooter: {
     flexDirection: "row",
     alignItems: "center",

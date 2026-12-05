@@ -8,7 +8,7 @@ import { resolveOrderProgressVisual } from "@/services/orderProgressState";
 import type { CustomerOrderSummary } from "@/services/vonixApi";
 
 const formatAmd = (amount?: number) =>
-  typeof amount === "number"
+  typeof amount === "number" && Number.isFinite(amount) && amount > 0
     ? `${new Intl.NumberFormat("hy-AM").format(amount)} ֏`
     : null;
 
@@ -42,9 +42,15 @@ function stepIndex(status: string): number {
 export function LiveOrderTimeline({
   order,
   onPress,
+  onCancel,
+  cancelLabel,
+  cancelling = false,
 }: {
   order: CustomerOrderSummary;
   onPress?: () => void;
+  onCancel?: () => void;
+  cancelLabel?: string;
+  cancelling?: boolean;
 }) {
   const tokens = useTokens();
   const step = stepIndex(order.status);
@@ -137,6 +143,19 @@ export function LiveOrderTimeline({
           );
         })}
       </View>
+      {onCancel ? (
+        <View style={styles.cancelRow}>
+          <AppText
+            variant="label"
+            weight="medium"
+            tone={cancelling ? "muted" : "danger"}
+            onPress={cancelling ? undefined : onCancel}
+            suppressHighlighting
+          >
+            {cancelling ? "…" : (cancelLabel ?? "Cancel")}
+          </AppText>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -164,4 +183,5 @@ const styles = StyleSheet.create({
   steps: { flexDirection: "row", justifyContent: "space-between" },
   step: { alignItems: "center", gap: 4, flex: 1 },
   dot: { width: 6, height: 6, borderRadius: 3 },
+  cancelRow: { alignItems: "flex-end", marginTop: 2 },
 });

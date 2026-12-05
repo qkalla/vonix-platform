@@ -933,6 +933,43 @@ export async function cancelBooking(requestId: string): Promise<void> {
   await api.delete(`/requests/${encodeURIComponent(requestId)}`);
 }
 
+const TERMINAL_ORDER_STATUSES = new Set([
+  "COMPLETED",
+  "DELIVERED",
+  "CANCELLED",
+  "FAILED",
+]);
+
+/** Fetch the live server status for an order/request. Returns null when
+ *  the order is not visible to this account (e.g. already purged). */
+export async function fetchOrderStatus(orderId: string): Promise<string | null> {
+  const payload = await api.get<unknown>(
+    `/orders/${encodeURIComponent(orderId)}`,
+  );
+  const record = asRecord(payload, "order status response");
+  const order = asRecord(record.order, "order");
+  return typeof order.status === "string" ? order.status : null;
+}
+
+export function isTerminalOrderStatus(status: string | null): boolean {
+  return status !== null && TERMINAL_ORDER_STATUSES.has(status);
+}
+
+const RIDE_ORDER_TYPES = new Set(["RIDE", "EXPRESS_MOPED", "CARGO"]);
+
+/** Cancel any customer order: rides go through the ride-request endpoint,
+ *  store/merchant orders through the unified order cancellation endpoint. */
+export async function cancelCustomerOrder(
+  orderId: string,
+  type: string,
+): Promise<void> {
+  if (RIDE_ORDER_TYPES.has(type)) {
+    await cancelBooking(orderId);
+    return;
+  }
+  await api.post(`/orders/${encodeURIComponent(orderId)}/cancel`, {});
+}
+
 export function bookingEventsUrl(requestId: string): string {
   const configuredBase = WS_BASE_URL || apiBaseUrl();
   const base = configuredBase.replace(/\/+$/, "");
