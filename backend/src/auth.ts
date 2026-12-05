@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { OrderStatus, Role } from "@prisma/client";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createAccountId } from "./accountId.js";
 import { env } from "./config.js";
 import { prisma } from "./db.js";
@@ -301,6 +301,40 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
+  /**
+   * Pending consumer registrations live in Redis until BOTH the email OTP
+   * and the Firebase phone proof succeed — no unverified User rows are
+   * ever persisted, so abandoned signups leave zero orphans and retries
+   * can never hit unique-constraint or ACCOUNT_NOT_VERIFIED errors.
+   */
+  type PendingConsumerRegistration = {
+    firstName: string;
+    middleName?: string;
+    lastName: string;
+    birthDate?: string;
+    email?: string;
+    phone?: string;
+    passwordHash: string;
+    emailChallenge?: { id: string; hash: string };
+    emailVerified: boolean;
+  };
+  const pendingRegKey = (token: string) => `pending_reg:${token}`;
+  const pendingRegTtlSeconds = 15 * 60;
+  const pendingRegSchema = z
+    .object({
+      token: z.string().min(16).max(128),
+      challengeId: z.uuid().optional(),
+      code: z.string().regex(/^\d{6}$/).optional(),
+    })
+    .strict();
+  const loadPendingReg = async (token: string) => {
+    const raw = await redis.get(pendingRegKey(token));
+    if (!raw) {
+      throw new ApiError(400, "REGISTRATION_EXPIRED", "This registration expired. Start again.");
+    }
+    return JSON.parse(raw) as PendingConsumerRegistration;
+  };
+
   app.post("/register", async (request, reply) => {
     const input = registerSchema.parse(request.body);
     if (input.role !== Role.CLIENT) {
@@ -320,43 +354,121 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
             ...(phone ? [{ phone }] : []),
           ],
         },
-        select: { deactivatedAt: true, suspendedAt: true },
+        select: {
+          deactivatedAt: true,
+          suspendedAt: true,
+          suspensionReason: true,
+        },
       });
       if (existing?.deactivatedAt) throw accountDeactivatedError();
+      if (existing?.suspendedAt && !existing.suspensionReason) {
+        throw accountDeactivatedError();
+      }
       if (existing?.suspendedAt) {
         throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
       }
-    }
-    const passwordHash = await hashSecret(input.password);
-    try {
-      const user = await prisma.user.create({
-        data: {
-          accountId: createAccountId(),
-          ...(email ? { email } : {}),
-          ...(phone ? { phone } : {}),
-          passwordHash,
-          firstName: input.firstName,
-          ...(input.middleName ? { middleName: input.middleName } : {}),
-          lastName: input.lastName,
-          ...(input.birthDate
-            ? { birthDate: new Date(`${input.birthDate}T00:00:00.000Z`) }
-            : {}),
-          roles: [input.role],
-          clientProfile: { create: {} },
-        },
-        select: { id: true, roles: true },
-      });
-      return reply.code(201).send({ user });
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        "code" in error &&
-        error.code === "P2002"
-      ) {
-        throw new ApiError(409, "ACCOUNT_EXISTS", "An account already exists for these details.");
+      if (existing) {
+        throw new ApiError(
+          409,
+          "ALREADY_REGISTERED",
+          "This email or phone number is already registered. Please sign in.",
+        );
       }
-      throw error;
     }
+    const registrationToken = randomUUID();
+    const pending: PendingConsumerRegistration = {
+      firstName: input.firstName,
+      ...(input.middleName ? { middleName: input.middleName } : {}),
+      lastName: input.lastName,
+      ...(input.birthDate ? { birthDate: input.birthDate } : {}),
+      ...(email ? { email } : {}),
+      ...(phone ? { phone } : {}),
+      passwordHash: await hashSecret(input.password),
+      emailVerified: !email,
+    };
+    let emailChallenge: { challengeId: string; expiresAt: string; developmentCode?: string } | undefined;
+    if (email) {
+      const code = createOtp();
+      const challenge = { id: randomUUID(), hash: await hashSecret(code) };
+      pending.emailChallenge = challenge;
+      let developmentCode: string | undefined;
+      try {
+        developmentCode = await deliverOtp(email, "email", code);
+      } catch (cause) {
+        request.log.error({ err: cause }, "Consumer registration email OTP delivery failed.");
+        throw new ApiError(503, "OTP_DELIVERY_UNAVAILABLE", "Could not deliver verification code.");
+      }
+      emailChallenge = {
+        challengeId: challenge.id,
+        expiresAt: new Date(Date.now() + pendingRegTtlSeconds * 1000).toISOString(),
+        ...(developmentCode ? { developmentCode } : {}),
+      };
+    }
+    await redis.set(pendingRegKey(registrationToken), JSON.stringify(pending), "EX", pendingRegTtlSeconds);
+    return reply.code(201).send({
+      registrationToken,
+      ...(emailChallenge ? { emailChallenge } : {}),
+    });
+  });
+
+  app.post("/register/email/verify", async (request) => {
+    const input = pendingRegSchema.parse(request.body);
+    const pending = await loadPendingReg(input.token);
+    if (pending.emailVerified || !pending.email || !pending.emailChallenge) {
+      throw new ApiError(400, "REGISTRATION_STEP_INVALID", "This registration step is not valid.");
+    }
+    if (
+      !input.challengeId ||
+      pending.emailChallenge.id !== input.challengeId ||
+      !input.code ||
+      !(await verifySecret(pending.emailChallenge.hash, input.code))
+    ) {
+      throw new ApiError(400, "INVALID_OTP", "The verification code is invalid or expired.");
+    }
+    await redis.set(
+      pendingRegKey(input.token),
+      JSON.stringify({ ...pending, emailVerified: true, emailChallenge: undefined }),
+      "EX",
+      pendingRegTtlSeconds,
+      "XX",
+    );
+    return { verified: true };
+  });
+
+  app.post("/register/resend-email", async (request) => {
+    const input = z
+      .object({ registrationToken: z.string().min(16).max(128) })
+      .strict()
+      .parse(request.body);
+    const pending = await loadPendingReg(input.registrationToken);
+    if (pending.emailVerified || !pending.email) {
+      throw new ApiError(400, "REGISTRATION_STEP_INVALID", "This registration step is not valid.");
+    }
+    const cooldown = await redis.set(`pending_reg:resend:${input.registrationToken}`, "1", "EX", 60, "NX");
+    if (cooldown !== "OK") {
+      throw new ApiError(429, "OTP_RESEND_WAIT", "Wait before requesting another code.");
+    }
+    const code = createOtp();
+    const challenge = { id: randomUUID(), hash: await hashSecret(code) };
+    await redis.set(
+      pendingRegKey(input.registrationToken),
+      JSON.stringify({ ...pending, emailChallenge: challenge }),
+      "EX",
+      pendingRegTtlSeconds,
+      "XX",
+    );
+    let developmentCode: string | undefined;
+    try {
+      developmentCode = await deliverOtp(pending.email, "email", code);
+    } catch (cause) {
+      request.log.error({ err: cause }, "Consumer registration email OTP resend failed.");
+      throw new ApiError(503, "OTP_DELIVERY_UNAVAILABLE", "Could not deliver verification code.");
+    }
+    return {
+      challengeId: challenge.id,
+      expiresAt: new Date(Date.now() + pendingRegTtlSeconds * 1000).toISOString(),
+      ...(developmentCode ? { developmentCode } : {}),
+    };
   });
 
   app.post("/otp/request", sendOtp);
@@ -423,13 +535,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
    * create/retrieve a User record and receive a Vonix session.
    */
   app.post("/firebase-phone/verify", async (request, reply) => {
-    const { idToken, appSource, intent, firstName, lastName } = z
+    const { idToken, appSource, intent, firstName, lastName, registrationToken } = z
       .object({
         idToken: z.string().min(20).max(8192),
         appSource: z.enum(["business", "vonix"]).optional(),
         intent: z.enum(["signin", "signup"]).default("signup"),
         firstName: z.string().trim().min(1).max(80).optional(),
         lastName: z.string().trim().min(1).max(80).optional(),
+        registrationToken: z.string().min(16).max(128).optional(),
       })
       .strict()
       .parse(request.body);
@@ -448,22 +561,36 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       select: userSelect,
     });
     let isNewUser = false;
-    if (!user && intent === "signin") {
-      throw new ApiError(
-        404,
-        "ACCOUNT_NOT_FOUND",
-        "No account found with this phone number. Please create an account first.",
-      );
-    }
-    if (!user) {
+
+    // Pending-registration completion: the Firebase proof must match the
+    // phone captured at /register, and the email OTP must already be
+    // verified. The User row is created here — never earlier.
+    if (registrationToken) {
+      const pending = await loadPendingReg(registrationToken);
+      if (!pending.emailVerified) {
+        throw new ApiError(403, "EMAIL_NOT_VERIFIED", "Verify your email before verifying your phone.");
+      }
+      if (pending.phone && normalizeIdentifier(pending.phone) !== identity.phone) {
+        throw new ApiError(400, "PHONE_MISMATCH", "Verify the phone number used for this registration.");
+      }
+      if (!pending.phone) {
+        throw new ApiError(400, "REGISTRATION_STEP_INVALID", "This registration has no phone number to verify.");
+      }
       try {
         user = await prisma.user.create({
           data: {
             accountId: createAccountId(),
-            passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
-            firstName: firstName ?? "Customer",
-            lastName: lastName ?? "Vonix",
+            passwordHash: pending.passwordHash,
+            firstName: pending.firstName,
+            ...(pending.middleName ? { middleName: pending.middleName } : {}),
+            lastName: pending.lastName,
+            ...(pending.birthDate
+              ? { birthDate: new Date(`${pending.birthDate}T00:00:00.000Z`) }
+              : {}),
+            ...(pending.email ? { email: pending.email } : {}),
             phone: identity.phone,
+            phoneVerifiedAt: new Date(),
+            ...(pending.email ? { emailVerifiedAt: new Date() } : {}),
             roles: [Role.CLIENT],
             clientProfile: { create: {} },
           },
@@ -478,6 +605,40 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           });
         }
         if (!user) throw error;
+      }
+      await redis.del(pendingRegKey(registrationToken));
+    } else {
+      if (!user && intent === "signin") {
+        throw new ApiError(
+          404,
+          "ACCOUNT_NOT_FOUND",
+          "No account found with this phone number. Please create an account first.",
+        );
+      }
+      if (!user) {
+        try {
+          user = await prisma.user.create({
+            data: {
+              accountId: createAccountId(),
+              passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
+              firstName: firstName ?? "Customer",
+              lastName: lastName ?? "Vonix",
+              phone: identity.phone,
+              roles: [Role.CLIENT],
+              clientProfile: { create: {} },
+            },
+            select: userSelect,
+          });
+          isNewUser = true;
+        } catch (error) {
+          if (error instanceof Error && "code" in error && error.code === "P2002") {
+            user = await prisma.user.findUnique({
+              where: { phone: identity.phone },
+              select: userSelect,
+            });
+          }
+          if (!user) throw error;
+        }
       }
     }
     if (user.deactivatedAt) throw accountDeactivatedError();
@@ -1323,6 +1484,147 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
     reply.clearCookie(ACCESS_COOKIE_NAME, accessCookieOptions);
     return reply.code(204).send();
+  });
+
+  /**
+   * OTP-verified contact changes. The current email/phone stays active
+   * until the NEW address proves ownership — email via Brevo OTP,
+   * phone via a Firebase ID token for the new number.
+   */
+  const profileEmailChangeSchema = z
+    .object({ newEmail: z.email().max(320) })
+    .strict();
+  const profileEmailConfirmSchema = z
+    .object({ code: z.string().regex(/^\d{6}$/) })
+    .strict();
+  const profilePhoneChangeSchema = z
+    .object({ newPhone: z.string().trim().min(8).max(24) })
+    .strict();
+
+  app.post("/profile/email/request-change", { preHandler: [app.authenticate] }, async (request) => {
+    const input = profileEmailChangeSchema.parse(request.body);
+    const newEmail = input.newEmail.trim().toLowerCase();
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { id: true, email: true },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+    if (user.email === newEmail) {
+      throw new ApiError(400, "EMAIL_UNCHANGED", "This is already your account email.");
+    }
+    const taken = await prisma.user.findUnique({
+      where: { email: newEmail },
+      select: { id: true },
+    });
+    if (taken) {
+      throw new ApiError(409, "EMAIL_TAKEN", "This email is already in use by another account.");
+    }
+    const code = createOtp();
+    await redis.set(
+      `profile:emailchange:${user.id}`,
+      JSON.stringify({ newEmail, hash: await hashSecret(code) }),
+      "EX",
+      10 * 60,
+    );
+    await deliverOtp(newEmail, "email", code);
+    return { sent: true };
+  });
+
+  app.post("/profile/email/confirm-change", { preHandler: [app.authenticate] }, async (request) => {
+    const input = profileEmailConfirmSchema.parse(request.body);
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { id: true },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+    const key = `profile:emailchange:${user.id}`;
+    const raw = await redis.get(key);
+    const pending = raw ? (JSON.parse(raw) as { newEmail: string; hash: string }) : null;
+    if (!pending || !(await verifySecret(pending.hash, input.code))) {
+      throw new ApiError(400, "INVALID_OTP", "The verification code is invalid or expired.");
+    }
+    const taken = await prisma.user.findUnique({
+      where: { email: pending.newEmail },
+      select: { id: true },
+    });
+    if (taken) {
+      await redis.del(key);
+      throw new ApiError(409, "EMAIL_TAKEN", "This email is already in use by another account.");
+    }
+    await redis.del(key);
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { email: pending.newEmail, emailVerifiedAt: new Date() },
+      select: { id: true, email: true, phone: true, firstName: true, lastName: true },
+    });
+    return { user: updated };
+  });
+
+  app.post("/profile/phone/request-change", { preHandler: [app.authenticate] }, async (request) => {
+    const input = profilePhoneChangeSchema.parse(request.body);
+    const newPhone = normalizeIdentifier(input.newPhone);
+    if (!/^\+[1-9]\d{7,14}$/.test(newPhone)) {
+      throw new ApiError(400, "INVALID_PHONE", "Enter a valid international phone number.");
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { id: true, phone: true },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+    if (user.phone === newPhone) {
+      throw new ApiError(400, "PHONE_UNCHANGED", "This is already your account phone number.");
+    }
+    const taken = await prisma.user.findUnique({
+      where: { phone: newPhone },
+      select: { id: true },
+    });
+    if (taken) {
+      throw new ApiError(409, "PHONE_TAKEN", "This phone number is already in use by another account.");
+    }
+    await redis.set(
+      `profile:phonechange:${user.id}`,
+      JSON.stringify({ newPhone }),
+      "EX",
+      10 * 60,
+    );
+    return { pending: true };
+  });
+
+  app.post("/profile/phone/confirm-change", { preHandler: [app.authenticate] }, async (request) => {
+    const input = z
+      .object({ firebaseIdToken: z.string().min(20).max(8192) })
+      .strict()
+      .parse(request.body);
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { id: true },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+    const key = `profile:phonechange:${user.id}`;
+    const raw = await redis.get(key);
+    const pending = raw ? (JSON.parse(raw) as { newPhone: string }) : null;
+    if (!pending) {
+      throw new ApiError(400, "PHONE_CHANGE_EXPIRED", "Request a new phone number change first.");
+    }
+    const identity = await verifyFirebaseIdToken(input.firebaseIdToken);
+    if (normalizeIdentifier(identity.phone) !== pending.newPhone) {
+      throw new ApiError(400, "PHONE_MISMATCH", "Verify the new phone number you requested to change to.");
+    }
+    const taken = await prisma.user.findUnique({
+      where: { phone: pending.newPhone },
+      select: { id: true },
+    });
+    if (taken) {
+      await redis.del(key);
+      throw new ApiError(409, "PHONE_TAKEN", "This phone number is already in use by another account.");
+    }
+    await redis.del(key);
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { phone: pending.newPhone, phoneVerifiedAt: new Date() },
+      select: { id: true, email: true, phone: true, firstName: true, lastName: true },
+    });
+    return { user: updated };
   });
 
   app.get("/me", { preHandler: [app.authenticate] }, async (request) => {

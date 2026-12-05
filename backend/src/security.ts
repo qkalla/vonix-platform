@@ -167,19 +167,22 @@ export async function consumeOtpRequestLimit(
   ip: string,
   identifier: string,
 ): Promise<void> {
+  // Mobile carriers put many users behind one NAT IP, so the per-IP bucket
+  // must be generous; the per-identifier bucket stays strict (3/15min).
   const keys = [
     `otp:limit:ip:${hashOpaque(ip)}`,
     `otp:limit:identifier:${hashOpaque(identifier)}`,
   ];
   const lua = `
-    for _, key in ipairs(KEYS) do
+    for i, key in ipairs(KEYS) do
       local count = redis.call('INCR', key)
       if count == 1 then redis.call('EXPIRE', key, ARGV[1]) end
-      if count > tonumber(ARGV[2]) then return 0 end
+      local limit = (i == 1) and tonumber(ARGV[2]) or tonumber(ARGV[3])
+      if count > limit then return 0 end
     end
     return 1
   `;
-  const accepted = await redis.eval(lua, keys.length, ...keys, 900, 3);
+  const accepted = await redis.eval(lua, keys.length, ...keys, 900, 30, 3);
   if (accepted !== 1) {
     throw new ApiError(429, "OTP_RATE_LIMITED", "Try again later.");
   }

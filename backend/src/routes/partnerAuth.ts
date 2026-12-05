@@ -91,6 +91,9 @@ const registrationEmailVerifySchema = z.object({
   challengeId: z.uuid(),
   code: z.string().regex(/^\d{6}$/),
 }).strict();
+const registrationEmailResendSchema = z.object({
+  registrationId: z.uuid(),
+}).strict();
 const registrationPhoneVerifySchema = z.object({
   registrationId: z.uuid(),
   challengeId: z.uuid().optional(),
@@ -157,6 +160,8 @@ const registrationAttemptKey = (registrationId: string) =>
   `partner:registration:attempts:${registrationId}`;
 const registrationResendKey = (registrationId: string) =>
   `partner:registration:resend:${registrationId}`;
+const registrationEmailResendKey = (registrationId: string) =>
+  `partner:registration:email-resend:${registrationId}`;
 const phoneOtpKey = (appVariant: string, phoneNumber: string) =>
   `partner:phone-otp:${hashOpaque(`${appVariant}:${phoneNumber}`)}`;
 const phoneOtpAttemptsKey = (appVariant: string, phoneNumber: string) =>
@@ -773,6 +778,48 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
       ...(phoneOtp.developmentCode
         ? { developmentCode: phoneOtp.developmentCode }
         : {}),
+    };
+  });
+
+  app.post("/registrations/email/resend", async (request) => {
+    const input = registrationEmailResendSchema.parse(request.body);
+    const pending = await getPendingRegistration(input.registrationId);
+    if (pending.emailVerified) {
+      throw new ApiError(400, "REGISTRATION_STEP_INVALID", "The email is already verified.");
+    }
+    await consumeOtpRequestLimit(request.ip, pending.email);
+    const cooldown = await redis.set(
+      registrationEmailResendKey(input.registrationId),
+      "1",
+      "EX",
+      60,
+      "NX",
+    );
+    if (cooldown !== "OK") {
+      throw new ApiError(429, "OTP_RESEND_WAIT", "Wait before requesting another code.");
+    }
+    const emailCode = createOtp();
+    const emailChallenge = {
+      id: randomUUID(),
+      hash: await hashSecret(emailCode),
+    };
+    await savePendingRegistration(input.registrationId, {
+      ...pending,
+      emailChallenge,
+    });
+    let developmentCode: string | undefined;
+    try {
+      developmentCode = await deliverOtp(pending.email, "email", emailCode);
+    } catch (cause) {
+      await savePendingRegistration(input.registrationId, pending);
+      await redis.del(registrationEmailResendKey(input.registrationId));
+      request.log.error({ err: cause }, "Partner registration email OTP resend failed.");
+      throw cause;
+    }
+    return {
+      challengeId: emailChallenge.id,
+      expiresAt: new Date(Date.now() + registrationTtlSeconds * 1000).toISOString(),
+      ...(developmentCode ? { developmentCode } : {}),
     };
   });
 
