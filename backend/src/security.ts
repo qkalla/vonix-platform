@@ -221,7 +221,9 @@ export async function deliverOtp(
   const deliveryUrl = env.OTP_DELIVERY_URL;
   const deliveryToken = env.OTP_DELIVERY_TOKEN;
 
-  if (deliveryUrl && deliveryToken) {
+  // Prefer native Brevo when configured; the legacy OTP_DELIVERY_*
+  // webhook is only a fallback for deployments without a Brevo key.
+  if (!env.BREVO_API_KEY && deliveryUrl && deliveryToken) {
     let legacyResponse: Response;
     try {
       legacyResponse = await fetch(deliveryUrl, {
