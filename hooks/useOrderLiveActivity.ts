@@ -4,6 +4,7 @@ import type {
   LiveActivityServiceKind,
 } from "@/modules/vonix-live-activities";
 import {
+  endAllLiveActivities,
   finishTrackingActivity,
   formatLiveActivityPrice,
   liveActivityEtaMinutes,
@@ -192,6 +193,12 @@ function createLiveActivityTracker(
     dispose() {
       disposed = true;
       unsubscribe?.();
+      // Orphan cleanup: if the activity was started but never ended (app
+      // killed mid-trip, backend reported no active order), sweep it now.
+      if (started && !ended) {
+        ended = true;
+        void endAllLiveActivities();
+      }
     },
   };
 }

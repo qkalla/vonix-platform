@@ -1,5 +1,5 @@
 import { getAuth, signInWithPhoneNumber, PhoneAuthProvider, signInWithCredential } from "@react-native-firebase/auth";
-import { api } from "@/services/api";
+import { api, ApiError } from "@/services/api";
 import { markSignedIn, refreshAuthState } from "@/services/authState";
 import { bumpSessionEpoch, setApiAccessToken } from "@/services/api";
 import { initializeFirebaseSafely } from "@/services/firebase";
@@ -64,17 +64,32 @@ export async function confirmFirebasePhoneOtp(
 ): Promise<FirebasePhoneSession> {
   const idToken = await confirmFirebasePhoneCredential(verificationId, code);
 
-  const value = await api.post<unknown>(
-    "/auth/firebase-phone/verify",
-    {
-      idToken,
-      appSource,
-      intent,
-      ...(profile?.firstName ? { firstName: profile.firstName } : {}),
-      ...(profile?.lastName ? { lastName: profile.lastName } : {}),
-    },
-    { authenticated: false, retryOnUnauthorized: false },
-  );
+  let value: unknown;
+  try {
+    value = await api.post<unknown>(
+      "/auth/firebase-phone/verify",
+      {
+        idToken,
+        appSource,
+        intent,
+        ...(profile?.firstName ? { firstName: profile.firstName } : {}),
+        ...(profile?.lastName ? { lastName: profile.lastName } : {}),
+      },
+      { authenticated: false, retryOnUnauthorized: false },
+    );
+  } catch (cause) {
+    // A verified phone number that belongs to a self-deactivated account is
+    // reactivated in place — the Firebase proof already establishes ownership.
+    if (cause instanceof ApiError && cause.code === "ACCOUNT_DEACTIVATED") {
+      value = await api.post<unknown>(
+        "/auth/reactivate",
+        { firebaseIdToken: idToken, appSource },
+        { authenticated: false, retryOnUnauthorized: false },
+      );
+    } else {
+      throw cause;
+    }
+  }
   const response = record(value, "session response");
   if (
     response.success !== true ||

@@ -4,6 +4,7 @@ import {
   isAnyOf,
 } from "@reduxjs/toolkit";
 import vonixReducer, {
+  clearTripSession,
   mergeStoredTripHistory,
   requestRematched,
   requestStatusChanged,
@@ -23,6 +24,14 @@ import {
   loadActiveTripSnapshot,
   saveActiveTripSnapshot,
 } from "@/services/activeTripStorage";
+import { ApiError } from "@/services/api";
+import { finishTrackingActivity } from "@/services/liveActivity";
+import { endAllLiveActivities } from "@/modules/vonix-live-activities";
+import {
+  getBookingStatus,
+  getCustomerOrders,
+  isActiveCustomerOrder,
+} from "@/services/vonixApi";
 
 const historyPersistence = createListenerMiddleware<VonixRootState>();
 
@@ -107,6 +116,85 @@ export async function hydrateActiveTrip(): Promise<void> {
     if (snapshot) store.dispatch(restoreActiveTrip(snapshot));
   } catch (cause) {
     console.error("Could not restore the saved passenger trip.", cause);
+  }
+}
+
+const ACTIVE_REQUEST_STATUSES = new Set([
+  "matching",
+  "driver_assigned",
+  "en_route",
+  "in_progress",
+]);
+
+/**
+ * The persisted active-trip snapshot is only a cache. On launch/foreground
+ * we revalidate it against the backend: if the order is terminal or gone,
+ * the whole trip session (request, route form, polyline source) is cleared
+ * so a cancelled ride can never resurrect as "Finding nearest driver".
+ */
+export async function reconcileActiveTripWithServer(): Promise<void> {
+  const state = store.getState().vonix;
+  if (
+    !state.requestId ||
+    !state.requestStatus ||
+    !ACTIVE_REQUEST_STATUSES.has(state.requestStatus)
+  ) {
+    return;
+  }
+  const requestId = state.requestId;
+  const endOrphanedActivity = (finalStatus: string) => {
+    void finishTrackingActivity(requestId, finalStatus).catch(() => undefined);
+  };
+  try {
+    const result = await getBookingStatus(requestId, { fresh: true });
+    if (
+      result.status === "completed" ||
+      result.status === "cancelled" ||
+      result.status === "failed"
+    ) {
+      endOrphanedActivity(
+        result.status === "completed" ? "COMPLETED" : result.status.toUpperCase(),
+      );
+      store.dispatch(clearTripSession());
+      return;
+    }
+    // Server still active — make sure local status reflects reality.
+    if (result.status !== state.requestStatus) {
+      store.dispatch(
+        requestStatusChanged({
+          requestId,
+          status: result.status,
+          occurredAt: new Date().toISOString(),
+        }),
+      );
+    }
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 404) {
+      endOrphanedActivity("CANCELLED");
+      store.dispatch(clearTripSession());
+    }
+    // Network/other failures keep the local snapshot — never wipe state
+    // just because the server is unreachable.
+  }
+}
+
+/**
+ * Launch/foreground sync: reconcile the local active trip, then — when the
+ * backend reports zero active orders — end every orphaned iOS Live
+ * Activity left over from previous sessions.
+ */
+export async function syncActiveOrderState(): Promise<void> {
+  await reconcileActiveTripWithServer().catch(() => undefined);
+  try {
+    const orders = await getCustomerOrders(20);
+    const hasActive = orders.some((order) =>
+      isActiveCustomerOrder(order.status),
+    );
+    if (!hasActive) {
+      await endAllLiveActivities();
+    }
+  } catch {
+    // Offline or unauthenticated — leave Live Activities untouched.
   }
 }
 

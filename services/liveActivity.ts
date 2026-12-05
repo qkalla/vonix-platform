@@ -1,4 +1,5 @@
 import {
+  endAllLiveActivities as endAllNativeLiveActivities,
   endLiveActivity,
   requestLiveActivityPermission,
   startLiveActivity,
@@ -189,6 +190,12 @@ export function finishTrackingActivity(
   finalState?: LiveActivityContent,
 ): Promise<void> {
   return endLiveActivity(orderId, status, finalState);
+}
+
+/** Ends every live activity — used to sweep orphans when the backend
+ *  reports no active order on launch/foreground. */
+export function endAllLiveActivities(): Promise<void> {
+  return endAllNativeLiveActivities();
 }
 
 export function requestStatusProgress(status: RequestStatus): number {

@@ -280,41 +280,6 @@ const HomeScreen = () => {
           }} />
         </Animated.View>
 
-        {/* Deals for you dual cards */}
-        <Animated.View style={entrance.section(5)}>
-          <View style={styles.dealsRow}>
-            <View style={[styles.dealCard, { backgroundColor: "#F59E0B" }]}>
-              <Text style={styles.dealTitle}>{t("home.deal.weekend")}</Text>
-              <Text style={styles.dealSubtitle}>{t("home.deal.weekendSub")}</Text>
-              <View style={styles.dealBadge}>
-                <Text style={styles.dealBadgeText}>Claim</Text>
-              </View>
-            </View>
-            <View style={[styles.dealCard, { backgroundColor: "#8B5CF6" }]}>
-              <Text style={styles.dealTitle}>{t("home.deal.sweet")}</Text>
-              <Text style={styles.dealSubtitle}>{t("home.deal.sweetSub")}</Text>
-              <View style={styles.dealBadge}>
-                <Text style={styles.dealBadgeText}>Claim</Text>
-              </View>
-            </View>
-          </View>
-        </Animated.View>
-
-        {/* Fast delivery merchant row */}
-        <Animated.View style={entrance.section(7)}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.merchantRow}>
-            {["Lavash", "Sherep", "The Club", "Dolmama"].map((name, i) => (
-              <TouchableOpacity key={name} onPress={() => {}} style={styles.merchantCard} activeOpacity={0.8}>
-                <View style={styles.merchantImage} />
-                <Text numberOfLines={1} style={styles.merchantName}>{name}</Text>
-                <View style={styles.merchantBadge}>
-                  <Text style={styles.merchantBadgeText}>{["-20%", "-40%", "-15%", "-25%"][i]}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </Animated.View>
-
         <Animated.View style={entrance.section(8)}>
           <CampaignBanner audience="CLIENT" />
         </Animated.View>

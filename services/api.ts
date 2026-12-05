@@ -516,6 +516,7 @@ export async function request<T>(
       authenticated !== false &&
       !path.startsWith("/auth") &&
       (error.code === "ACCOUNT_SUSPENDED" ||
+        error.code === "ACCOUNT_DEACTIVATED" ||
         (error.status === 401 && error.code === "UNAUTHORIZED"))
     ) {
       emitAccountEvent(error.code ?? "UNAUTHORIZED");

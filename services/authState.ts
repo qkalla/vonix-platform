@@ -228,7 +228,10 @@ export async function refreshAuthState(): Promise<AuthState> {
         if (error instanceof ApiError && error.status === 401) {
           currentUserId = null;
           emit({ status: "signedOut", isGuest: true, deactivated: false });
-        } else if (error instanceof ApiError && error.code === "ACCOUNT_SUSPENDED") {
+        } else if (
+          error instanceof ApiError &&
+          (error.code === "ACCOUNT_SUSPENDED" || error.code === "ACCOUNT_DEACTIVATED")
+        ) {
           currentUserId = null;
           emit({ status: "signedOut", isGuest: true, deactivated: true });
         } else if (state.status !== "signedIn") {

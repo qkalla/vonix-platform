@@ -71,6 +71,35 @@ export async function registerEmailAccount(
   );
 }
 
+export async function reactivateAccount(
+  identifier: string,
+  password: string,
+): Promise<EmailAuthSession> {
+  const value = await api.post<unknown>(
+    "/auth/reactivate",
+    { identifier: identifier.trim(), password },
+    { authenticated: false, retryOnUnauthorized: false },
+  );
+  const response = asRecord(value);
+  if (
+    typeof response.accessToken !== "string" ||
+    response.accessToken.length < 16 ||
+    response.tokenType !== "Bearer"
+  ) {
+    throw new Error("Auth returned an invalid session.");
+  }
+  const session: EmailAuthSession = {
+    accessToken: response.accessToken,
+    tokenType: "Bearer",
+    expiresIn: typeof response.expiresIn === "number" ? response.expiresIn : 900,
+  };
+  await setApiAccessToken(session.accessToken);
+  bumpSessionEpoch();
+  markSignedIn();
+  await refreshAuthState().catch(() => undefined);
+  return session;
+}
+
 export async function requestEmailOtp(email: string): Promise<void> {
   await api.post<unknown>(
     "/auth/otp/request",

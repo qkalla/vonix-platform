@@ -17,7 +17,7 @@ import { useAppTheme } from "@/services/theme";
 import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
 import { VonixErrorBoundary } from "@/components/VonixErrorBoundary";
 import { CompletedRideRatingHost } from "@/components/CompletedRideRatingHost";
-import { View } from "react-native";
+import { AppState, View } from "react-native";
 import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
@@ -38,6 +38,7 @@ import {
 } from "@/services/authState";
 import { resolveWelcomeBackDraftResume } from "@/services/welcomeBack";
 import { subscribeAccountEvents } from "@/services/accountEvents";
+import { syncActiveOrderState } from "@/store/store";
 import { signOut } from "@/services/logout";
 import { useUiText } from "@/components/ui/i18n";
 
@@ -169,7 +170,7 @@ function ThemedNavigation() {
   useEffect(
     () =>
       subscribeAccountEvents((code) => {
-        if (code === "ACCOUNT_SUSPENDED") {
+        if (code === "ACCOUNT_SUSPENDED" || code === "ACCOUNT_DEACTIVATED") {
           void signOut({ deactivate: true }).then(() => {
             router.replace("/account-deactivated" as never);
           });
@@ -228,6 +229,17 @@ function ThemedNavigation() {
       }
     };
   }, []);
+
+  // Foreground resume: revalidate the persisted active trip against the
+  // backend and clean up orphaned Live Activities when nothing is active.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active" && auth.status === "signedIn") {
+        void syncActiveOrderState();
+      }
+    });
+    return () => subscription.remove();
+  }, [auth.status]);
   const navigationTheme = useMemo(() => {
     const base = darkMode ? DarkTheme : DefaultTheme;
     const palette = darkMode ? DarkPalette : LightPalette;

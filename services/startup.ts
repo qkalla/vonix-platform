@@ -1,5 +1,5 @@
 import { api, getApiAccessToken } from "@/services/api";
-import { hydratePersistedState } from "@/store/store";
+import { hydratePersistedState, syncActiveOrderState } from "@/store/store";
 import { initAuthState, isPersistedSignedOut } from "@/services/authState";
 
 const SESSION_PROBE_TIMEOUT_MS = 3_500;
@@ -47,5 +47,12 @@ export async function whenAppReady(): Promise<void> {
       )
     : Promise.resolve(null);
   const authInit = withTimeout(initAuthState(), SESSION_PROBE_TIMEOUT_MS * 2);
-  await Promise.allSettled([persisted, probe, authInit]);
+  // After persisted state hydrates, reconcile the cached active trip with
+  // the backend and sweep orphaned Live Activities — bounded so a dead
+  // network can never delay the splash.
+  const orderSync = withTimeout(
+    persisted.then(() => syncActiveOrderState()).catch(() => undefined),
+    SESSION_PROBE_TIMEOUT_MS * 2,
+  );
+  await Promise.allSettled([persisted, probe, authInit, orderSync]);
 }

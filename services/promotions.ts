@@ -29,42 +29,7 @@ export type AppliedPromo = {
   minOrderAmd?: number;
 };
 
-// Fallback launch promos when backend promo routes are not yet available
-const FALLBACK_PROMOS: PromoCode[] = [
-  {
-    code: "PROMO15",
-    title: "Fast & Free Delivery",
-    subtitle: "15% off your first food order",
-    discountType: "percent",
-    discountValue: 15,
-    appliesTo: "restaurants",
-    active: true,
-    badgeColor: "#0066FF",
-  },
-  {
-    code: "WELCOME40",
-    title: "40% Off First 3 Orders",
-    subtitle: "Up to 5 000 ֏ off",
-    discountType: "percent",
-    discountValue: 40,
-    minOrderAmd: 10000,
-    appliesTo: "all",
-    active: true,
-    badgeColor: "#0F172A",
-  },
-  {
-    code: "SHOP20",
-    title: "2 000 ֏ Off Stores",
-    subtitle: "Shops & markets across Armenia",
-    discountType: "fixed_amd",
-    discountValue: 2000,
-    appliesTo: "magasins",
-    active: true,
-    badgeColor: "#0066FF",
-  },
-];
-
-let activePromos: PromoCode[] = FALLBACK_PROMOS;
+let activePromos: PromoCode[] = [];
 
 export function getActivePromos(): PromoCode[] {
   return activePromos.filter((p) => p.active);

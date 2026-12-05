@@ -159,6 +159,10 @@ export default function EmailAuthScreen() {
       router.replace("/(tabs)");
     } catch (cause) {
       const code = errorCode(cause);
+      if (code === "ACCOUNT_DEACTIVATED" || code === "ACCOUNT_SUSPENDED") {
+        router.replace("/account-deactivated" as never);
+        return;
+      }
       showToast(
         code === "ACCOUNT_NOT_VERIFIED" ? t("auth.accountNotVerified") : t("auth.signInFailed"),
         "danger",
@@ -186,7 +190,11 @@ export default function EmailAuthScreen() {
       setCode("");
       setCountdown(60);
       showToast(t("auth.verificationCodeSent"));
-    } catch {
+    } catch (cause) {
+      if (errorCode(cause) === "ACCOUNT_DEACTIVATED" || errorCode(cause) === "ACCOUNT_SUSPENDED") {
+        router.replace("/account-deactivated" as never);
+        return;
+      }
       showToast(t("auth.registerFailed"), "danger");
     } finally {
       setLoading(false);

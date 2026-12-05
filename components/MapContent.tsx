@@ -26,6 +26,7 @@ import { useLanguage } from "@/services/language";
 import { useMapLocation } from "@/hooks/useMapLocation";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute } from "@/components/map/VonixRoute";
@@ -37,6 +38,7 @@ import {
   serviceTypeForOrder,
 } from "@/services/orderVehicle";
 import {
+  finishTrackingActivity,
   formatLiveActivityPrice,
   liveActivityEtaMinutes,
   liveActivityOrderStatusForRequestStatus,
@@ -103,6 +105,8 @@ const MapContent = ({
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const { location, locate } = useMapLocation();
+  const insets = useSafeAreaInsets();
+  const topOverlayOffset = insets.top + tokens.spacing.sm;
   const cameraRef = useRef<CameraRef>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [locationNoticeVisible, setLocationNoticeVisible] = useState(false);
@@ -360,6 +364,18 @@ const MapContent = ({
     publishLiveActivity,
     quote,
   ]);
+  // If the tracked order disappears from local state without a terminal
+  // status event (session reset, sign-out, stale-snapshot cleanup) the
+  // ActivityKit activity must not linger on the lock screen.
+  const prevLiveActivityOrderId = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = prevLiveActivityOrderId.current;
+    prevLiveActivityOrderId.current = liveActivityOrderId;
+    if (previous && !liveActivityOrderId) {
+      void finishTrackingActivity(previous, "CANCELLED").catch(() => undefined);
+    }
+  }, [liveActivityOrderId]);
+
   const isSearchingForDriver =
     Boolean(trackingOrderId && booking.requestId === trackingOrderId) &&
     booking.requestStatus === "matching" &&
@@ -909,12 +925,18 @@ const MapContent = ({
         ) : null}
       </VonixMap>
       {hasActiveDriver && backendTracking.driverLocationStale ? (
-        <View style={styles.staleBadgeWrap} pointerEvents="none">
+        <View
+          style={[styles.staleBadgeWrap, { top: topOverlayOffset + 60 }]}
+          pointerEvents="none"
+        >
           <DriverStaleBadge dark={darkMode} />
         </View>
       ) : null}
       {!booking.requestId && !trackingOrderId ? (
-        <View style={styles.selectionHint} pointerEvents="none">
+        <View
+          style={[styles.selectionHint, { top: topOverlayOffset }]}
+          pointerEvents="none"
+        >
           <Ionicons
             name="hand-left-outline"
             size={14}
@@ -926,7 +948,7 @@ const MapContent = ({
         </View>
       ) : null}
       {!booking.requestId && !trackingOrderId ? (
-        <View style={styles.selectionSwitch}>
+        <View style={[styles.selectionSwitch, { top: topOverlayOffset }]}>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityState={{ selected: selectionTarget === "origin" }}
