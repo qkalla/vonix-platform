@@ -1,4 +1,4 @@
-import { AppText as Text, Toast } from "@/components/ui";
+import { AppText as Text, SecondaryButton, Toast } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -226,6 +226,15 @@ export default function WelcomeScreen() {
               );
             })}
           </View>
+
+          <SecondaryButton
+            fullWidth
+            label={t("auth.createAccount")}
+            onPress={() => {
+              selectionHaptic();
+              router.push({ pathname: "/auth/email", params: { step: "register" } });
+            }}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
       {toast ? (

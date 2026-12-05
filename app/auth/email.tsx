@@ -1,6 +1,7 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   AppText as Text,
+  OTPInput,
   PrimaryButton,
   SecondaryButton,
   TextField,
@@ -35,10 +36,15 @@ const CODE_LENGTH = 6;
 
 export default function EmailAuthScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ step?: string }>();
   const tokens = useTokens();
   const { tt: t } = useUiText();
   const styles = createStyles(tokens);
-  const [step, setStep] = useState<EmailAuthStep>("signIn");
+  const [step, setStep] = useState<EmailAuthStep>(() =>
+    params.step === "register" || params.step === "forgotPassword"
+      ? params.step
+      : "signIn",
+  );
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -226,14 +232,34 @@ export default function EmailAuthScreen() {
         setStep("resetPassword");
         setPassword("");
         setConfirmPassword("");
+      } else if (verifyTargetRef.current.action === "register") {
+        await verifyEmailOtp(verifyTargetRef.current.email, code);
+        // Email verified — hand off to Firebase phone verification for the
+        // number captured at registration (login requires both verified).
+        const e164 = normalizePhoneInput(phone);
+        if (isValidE164Phone(e164)) {
+          showToast(t("auth.verifyPhoneToFinish"));
+          router.push({
+            pathname: "/whatsapp-otp",
+            params: { phone: e164 },
+          });
+        } else {
+          await loginWithPassword(verifyTargetRef.current.email, password);
+          router.replace("/(tabs)");
+        }
       } else {
         await verifyEmailOtp(verifyTargetRef.current.email, code);
         await loginWithPassword(verifyTargetRef.current.email, password);
         router.replace("/(tabs)");
       }
     } catch (cause) {
+      const backendMessage =
+        cause instanceof ApiError && cause.code !== "INVALID_OTP" && cause.message
+          ? cause.message
+          : "";
       const mapped =
-        errorCode(cause) === "INVALID_OTP" ? t("auth.codeInvalid") : t("auth.signInFailed");
+        backendMessage ||
+        (errorCode(cause) === "INVALID_OTP" ? t("auth.codeInvalid") : t("auth.signInFailed"));
       showToast(mapped, "danger");
       setCode("");
     } finally {
@@ -354,18 +380,14 @@ export default function EmailAuthScreen() {
                 label={t("auth.signIn")}
                 onPress={handleSignIn}
               />
-              <Pressable
-                accessibilityRole="button"
+              <SecondaryButton
+                fullWidth
+                label={t("auth.createAccount")}
                 onPress={() => {
                   selectionHaptic();
                   setStep("register");
                 }}
-                style={styles.switchButton}
-              >
-                <Text style={styles.switchText}>
-                  {t("auth.noAccount")} <Text style={styles.switchLink}>{t("auth.createAccount")}</Text>
-                </Text>
-              </Pressable>
+              />
             </View>
           )}
 
@@ -506,19 +528,15 @@ export default function EmailAuthScreen() {
 
           {step === "verifyCode" && (
             <View style={styles.card}>
-              <TextField
-                label={t("auth.verificationCode")}
+              <OTPInput
                 value={code}
                 onChangeText={(value) => {
-                  const clean = value.replace(/\D/gu, "").slice(0, CODE_LENGTH);
-                  setCode(clean);
-                  validateCode(clean);
+                  setCode(value);
+                  validateCode(value);
                 }}
-                error={codeError}
-                keyboardType="number-pad"
-                maxLength={CODE_LENGTH}
-                placeholder="000000"
-                style={styles.codeInput}
+                length={CODE_LENGTH}
+                error={codeError || undefined}
+                accessibilityLabel={t("auth.verificationCode")}
               />
               <PrimaryButton
                 fullWidth

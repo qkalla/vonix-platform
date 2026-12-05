@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -33,6 +33,7 @@ const CODE_LENGTH = 6;
 
 export default function PhoneAuthScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ phone?: string }>();
   const { darkMode } = useAppTheme();
   const { tt: t } = useUiText();
   const tokens = useTokens();
@@ -66,6 +67,23 @@ export default function PhoneAuthScreen() {
     },
     [],
   );
+
+  // Registration handoff: /auth/email forwards the E.164 number captured
+  // during sign-up so the user only has to confirm it, not retype it.
+  useEffect(() => {
+    const raw = typeof params.phone === "string" ? params.phone : "";
+    const digits = raw.replace(/\D/gu, "");
+    if (!digits) return;
+    const match = [...COUNTRIES]
+      .sort((a, b) => b.dialCode.length - a.dialCode.length)
+      .find((option) => digits.startsWith(option.dialCode.slice(1)));
+    if (match) {
+      setCountry(match);
+      setPhone(digits.slice(match.dialCode.length - 1));
+    } else {
+      setPhone(digits);
+    }
+  }, [params.phone]);
 
   useEffect(() => {
     if (countdown <= 0) return undefined;
