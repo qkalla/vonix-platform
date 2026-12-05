@@ -389,11 +389,13 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
    * create/retrieve a User record and receive a Vonix session.
    */
   app.post("/firebase-phone/verify", async (request, reply) => {
-    const { idToken, appSource, intent } = z
+    const { idToken, appSource, intent, firstName, lastName } = z
       .object({
         idToken: z.string().min(20).max(8192),
         appSource: z.enum(["business", "vonix"]).optional(),
         intent: z.enum(["signin", "signup"]).default("signup"),
+        firstName: z.string().trim().min(1).max(80).optional(),
+        lastName: z.string().trim().min(1).max(80).optional(),
       })
       .strict()
       .parse(request.body);
@@ -423,8 +425,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           data: {
             accountId: createAccountId(),
             passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
-            firstName: "Customer",
-            lastName: "Vonix",
+            firstName: firstName ?? "Customer",
+            lastName: lastName ?? "Vonix",
             phone: identity.phone,
             roles: [Role.CLIENT],
             clientProfile: { create: {} },
@@ -1063,5 +1065,72 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
     return { user };
+  });
+
+  /**
+   * Consumer profile update. Name changes apply immediately; a phone
+   * change is normalized to E.164, must be unique, and resets
+   * phoneVerifiedAt so the new number must be re-verified (Firebase
+   * phone sign-in or OTP) before it is trusted again.
+   */
+  app.patch("/me", { preHandler: [app.authenticate] }, async (request) => {
+    const input = z
+      .object({
+        firstName: z.string().trim().min(1).max(80).optional(),
+        lastName: z.string().trim().min(1).max(80).optional(),
+        phone: z.string().trim().min(8).max(24).optional(),
+      })
+      .strict()
+      .refine(
+        (value) =>
+          value.firstName !== undefined ||
+          value.lastName !== undefined ||
+          value.phone !== undefined,
+        { message: "Nothing to update." },
+      )
+      .parse(request.body);
+
+    const current = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { id: true, phone: true },
+    });
+    if (!current) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+
+    const data: {
+      firstName?: string;
+      lastName?: string;
+      phone?: string;
+      phoneVerifiedAt?: Date | null;
+    } = {};
+    if (input.firstName !== undefined) data.firstName = input.firstName;
+    if (input.lastName !== undefined) data.lastName = input.lastName;
+    if (input.phone !== undefined) {
+      const phone = normalizeIdentifier(input.phone);
+      if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
+        throw new ApiError(400, "INVALID_PHONE", "Enter a valid international phone number.");
+      }
+      if (phone !== current.phone) {
+        const taken = await prisma.user.findUnique({
+          where: { phone },
+          select: { id: true },
+        });
+        if (taken && taken.id !== current.id) {
+          throw new ApiError(409, "PHONE_TAKEN", "This phone number is already in use.");
+        }
+        data.phone = phone;
+        data.phoneVerifiedAt = null;
+      }
+    }
+    if (Object.keys(data).length === 0) return { updated: false };
+
+    try {
+      await prisma.user.update({ where: { id: current.id }, data });
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "P2002") {
+        throw new ApiError(409, "PHONE_TAKEN", "This phone number is already in use.");
+      }
+      throw error;
+    }
+    return { updated: true };
   });
 }
