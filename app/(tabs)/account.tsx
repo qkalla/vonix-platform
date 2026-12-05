@@ -382,6 +382,12 @@ export default function AccountScreen() {
                 showDivider
               />
               <ListRow
+                icon="star-outline"
+                title={tt("ui.account.points", "Vonix Points")}
+                onPress={() => push("/account/points" as never)}
+                showDivider
+              />
+              <ListRow
                 icon="wallet-outline"
                 title={tt("ui.account.walletPromo")}
                 value={coinBalance !== null ? formatCurrencyAMD(coinBalance) : undefined}

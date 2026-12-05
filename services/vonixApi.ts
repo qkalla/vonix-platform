@@ -107,6 +107,35 @@ export async function getVonixCoinWallet(): Promise<VonixCoinWallet> {
   };
 }
 
+export type VonixPointsSummary = {
+  balanceCoins: number;
+  lifetimeEarnedCoins: number;
+  completedOrders: number;
+  earnRatePercent: number;
+  signupBonusCoins: number;
+  coinLifetimeDays: number;
+  nextMilestone: {
+    ordersRequired: number;
+    completedOrders: number;
+    milestoneSize: number;
+  };
+  nextExpiry: { coins: number; expiresAt: string | null } | null;
+};
+
+export async function getVonixPointsSummary(): Promise<VonixPointsSummary> {
+  const result = await api.get<unknown>("/loyalty/summary");
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    typeof (result as VonixPointsSummary).balanceCoins !== "number" ||
+    typeof (result as VonixPointsSummary).completedOrders !== "number" ||
+    typeof (result as VonixPointsSummary).nextMilestone !== "object"
+  ) {
+    throw new Error("Vonix API returned an invalid points summary.");
+  }
+  return result as VonixPointsSummary;
+}
+
 export type AvailableVehicleOption = {
   id: string;
   driverName: string;

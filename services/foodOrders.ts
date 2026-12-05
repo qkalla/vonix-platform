@@ -271,6 +271,8 @@ export type FoodCheckoutQuote = {
   };
   serviceFeeAmd: number;
   totalAmd: number;
+  promoDiscountAmd: number;
+  promoCode?: string;
   coinRedemptionAmd: number;
   maxCoinRedemptionAmd: number;
   welcomeDiscountAmd: number;
@@ -1144,6 +1146,7 @@ export async function placeFoodOrder(input: {
   items: FoodOrderLine[];
   language: AppLanguage;
   vonixCoinsToRedeem?: number;
+  promoCode?: string;
   specialInstructions?: string;
   merchantName?: string;
   /** Commerce vertical for dashboard maintenance gating. */
@@ -1170,6 +1173,7 @@ export async function placeFoodOrder(input: {
       deliveryAddress: input.deliveryAddress.trim().slice(0, 200),
       languageCode: input.language,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
+      ...(input.promoCode ? { promoCode: input.promoCode } : {}),
       items: input.items,
       ...(input.specialInstructions
         ? { specialInstructions: input.specialInstructions.slice(0, 500) }
@@ -1202,6 +1206,7 @@ export async function getFoodCheckoutQuote(input: {
   items: FoodOrderLine[];
   language: AppLanguage;
   vonixCoinsToRedeem?: number;
+  promoCode?: string;
   signal?: AbortSignal;
 }): Promise<FoodCheckoutQuote> {
   if (!input.items.length || !text(input.deliveryAddress)) {
@@ -1223,6 +1228,7 @@ export async function getFoodCheckoutQuote(input: {
       deliveryAddress: input.deliveryAddress.trim().slice(0, 200),
       languageCode: input.language,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
+      ...(input.promoCode ? { promoCode: input.promoCode } : {}),
       items: input.items,
     }, { signal: controller.signal });
   } finally {
@@ -1241,6 +1247,12 @@ export async function getFoodCheckoutQuote(input: {
   const coinRedemptionAmd = result.coinRedemptionAmd;
   const maxCoinRedemptionAmd = result.maxCoinRedemptionAmd;
   const welcomeDiscountAmd = result.welcomeDiscountAmd ?? 0;
+  const promoDiscountAmd =
+    typeof result.promoDiscountAmd === "number" &&
+    Number.isSafeInteger(result.promoDiscountAmd) &&
+    result.promoDiscountAmd >= 0
+      ? result.promoDiscountAmd
+      : 0;
   if (
     !text(result.quoteId) ||
     !amount(result.itemSubtotalAmd) ||
@@ -1265,7 +1277,8 @@ export async function getFoodCheckoutQuote(input: {
     result.totalAmd !==
       Math.round(unroundedTotalAmd / 100) * 100 -
         coinRedemptionAmd -
-        welcomeDiscountAmd ||
+        welcomeDiscountAmd -
+        promoDiscountAmd ||
     !amount(surge.baseFeeAmd) ||
     !text(surge.zone) ||
     !text(surge.weatherCondition) ||
@@ -1296,6 +1309,10 @@ export async function getFoodCheckoutQuote(input: {
     },
     serviceFeeAmd: result.serviceFeeAmd,
     totalAmd: result.totalAmd,
+    promoDiscountAmd,
+    ...(typeof result.promoCode === "string" && result.promoCode
+      ? { promoCode: result.promoCode }
+      : {}),
     coinRedemptionAmd,
     maxCoinRedemptionAmd,
     welcomeDiscountAmd,

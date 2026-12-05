@@ -117,6 +117,7 @@ export default function CheckoutScreen() {
                 selectedAddons: l.selectedAddons,
               })),
               language,
+              ...(appliedPromo?.code ? { promoCode: appliedPromo.code } : {}),
             });
             setQuote(liveQuote);
           } catch {
@@ -128,7 +129,7 @@ export default function CheckoutScreen() {
         setLoading(false);
       }
     })();
-  }, [language]);
+  }, [language, appliedPromo?.code]);
 
   const storeMeta = useMemo(
     () => (basket ? getBundledStoreMeta(basket.merchantId) : undefined),
@@ -145,11 +146,16 @@ export default function CheckoutScreen() {
           ? 0
           : (storeMeta?.deliveryFeeAmd ?? 500)));
   const serviceFeeAmd = quote?.serviceFeeAmd ?? 150;
-  const discountAmd = appliedPromo?.discountAmd ?? 0;
-  const finalTotalAmd = Math.max(
-    0,
-    itemsSubtotalAmd + baseDeliveryFee + serviceFeeAmd - discountAmd,
-  );
+  const discountAmd =
+    quote && quote.promoDiscountAmd > 0
+      ? quote.promoDiscountAmd
+      : (appliedPromo?.discountAmd ?? 0);
+  const finalTotalAmd = quote
+    ? quote.totalAmd
+    : Math.max(
+        0,
+        itemsSubtotalAmd + baseDeliveryFee + serviceFeeAmd - discountAmd,
+      );
 
   const isGroceryOrRetail =
     basket?.storeCategory === "grocery" || Boolean(basket?.retailCategory);
@@ -211,6 +217,7 @@ export default function CheckoutScreen() {
           selectedAddons: l.selectedAddons,
         })),
         language,
+        promoCode: appliedPromo?.code,
         specialInstructions: detailParts.join(" · "),
         merchantName: basket.merchantName,
         commerceService: maintenanceServiceForStoreCategory(
