@@ -103,15 +103,6 @@ const verify1 = await api("/v1/auth/register/email/verify", {
   ? ok
   : fail)("email OTP verify succeeds", `HTTP ${verify1.status} ${errMsg(verify1)}`);
 
-const resend1 = await api("/v1/auth/register/resend-email", {
-  method: "POST",
-  body: { registrationToken: regToken },
-});
-// 429 OTP_RESEND_WAIT is acceptable if the cooldown already tripped.
-(resend1.status === 200 || (resend1.status === 429 && errCode(resend1) === "OTP_RESEND_WAIT")
-  ? ok
-  : fail)("resend-email works or respects cooldown", `HTTP ${resend1.status} ${errCode(resend1)}`);
-
 // Abandoned-signup retry: same email registers again with a NEW token
 // (no unique-constraint crash, no orphan User row).
 const reg2 = await api("/v1/auth/register", {
@@ -128,6 +119,24 @@ const reg2 = await api("/v1/auth/register", {
 (reg2.status === 201 && reg2.data?.registrationToken !== regToken
   ? ok
   : fail)("abandoned signup retry creates fresh pending registration", `HTTP ${reg2.status} ${errMsg(reg2)}`);
+
+// Resend is only valid BEFORE the email is verified — exercise it on the
+// fresh pending registration, then confirm a verified one rejects.
+const resendFresh = await api("/v1/auth/register/resend-email", {
+  method: "POST",
+  body: { registrationToken: reg2.data?.registrationToken },
+});
+(resendFresh.status === 200 || (resendFresh.status === 429 && errCode(resendFresh) === "OTP_RESEND_WAIT")
+  ? ok
+  : fail)("resend-email on fresh pending registration", `HTTP ${resendFresh.status} ${errCode(resendFresh)}`);
+
+const resendAfterVerify = await api("/v1/auth/register/resend-email", {
+  method: "POST",
+  body: { registrationToken: regToken },
+});
+(resendAfterVerify.status === 400 && errCode(resendAfterVerify) === "REGISTRATION_STEP_INVALID"
+  ? ok
+  : fail)("resend after email verified is rejected", `HTTP ${resendAfterVerify.status} ${errCode(resendAfterVerify)}`);
 
 const doubleVerify = await api("/v1/auth/register/email/verify", {
   method: "POST",
@@ -208,9 +217,24 @@ const pWrong = await api("/v1/partner/auth/registrations/email/verify", {
   ? ok
   : fail)("partner wrong email OTP rejected (no 'Try again later')", `HTTP ${pWrong.status} ${errCode(pWrong)} ${errMsg(pWrong)}`);
 
+// Resend rotates the challenge — the new challengeId must verify.
+const pResend = await api("/v1/partner/auth/registrations/email/resend", {
+  method: "POST",
+  body: { registrationId: pRegId },
+});
+let pActiveChallenge = pChallengeId;
+if (pResend.status === 200 && pResend.data?.challengeId) {
+  ok("partner email resend rotates challenge", `new challengeId issued`);
+  pActiveChallenge = pResend.data.challengeId;
+} else if (pResend.status === 429 && errCode(pResend) === "OTP_RESEND_WAIT") {
+  ok("partner email resend respects cooldown", "HTTP 429 OTP_RESEND_WAIT");
+} else {
+  fail("partner email resend endpoint", `HTTP ${pResend.status} ${errCode(pResend)} ${errMsg(pResend)}`);
+}
+
 const pVerify = await api("/v1/partner/auth/registrations/email/verify", {
   method: "POST",
-  body: { registrationId: pRegId, challengeId: pChallengeId, code: pOtp },
+  body: { registrationId: pRegId, challengeId: pActiveChallenge, code: pOtp },
 });
 // Success returns the phone challenge; regression guard for the
 // consumeOtpRequestLimit false-positive that produced "Try again later."
@@ -218,13 +242,14 @@ const pVerify = await api("/v1/partner/auth/registrations/email/verify", {
   ? ok
   : fail)("partner email OTP verify succeeds (200, advances to phone step)", `HTTP ${pVerify.status} ${errCode(pVerify)} ${errMsg(pVerify)}`);
 
-const pResend = await api("/v1/partner/auth/registrations/email/resend", {
+// Once verified, resending must be rejected cleanly.
+const pResendAfter = await api("/v1/partner/auth/registrations/email/resend", {
   method: "POST",
   body: { registrationId: pRegId },
 });
-(pResend.status === 200 || (pResend.status === 429 && errCode(pResend) === "OTP_RESEND_WAIT") || pVerify.status !== 200
+(pResendAfter.status === 400
   ? ok
-  : fail)("partner email resend endpoint", `HTTP ${pResend.status} ${errCode(pResend)}`);
+  : fail)("partner resend after verify rejected", `HTTP ${pResendAfter.status} ${errCode(pResendAfter)}`);
 
 skip("partner phone verify + business profile", "requires real Firebase SMS on device");
 
@@ -235,7 +260,7 @@ const driverOnboard = await api("/v1/driver/onboarding", {
   body: {
     name: "E2E Driver",
     phoneNumber: `+37443${String(stamp).slice(-7)}`,
-    serviceInterest: "ride",
+    serviceInterest: "taxi",
   },
 });
 (driverOnboard.status < 500
