@@ -170,6 +170,13 @@ const envSchema = z.object({
   ),
   OTP_DELIVERY_URL: z.string().url().optional(),
   OTP_DELIVERY_TOKEN: z.string().min(16).optional(),
+  BREVO_API_KEY: z.preprocess(
+    (value) => typeof value === "string" && !value.trim() ? undefined : value,
+    z.string().min(8).optional(),
+  ),
+  BREVO_SENDER_EMAIL: z.string().email().default("support@vonixride.live"),
+  BREVO_SENDER_NAME: z.string().trim().min(1).max(80).default("VONIX RIDE"),
+  FIREBASE_PROJECT_ID: z.string().trim().min(1).default("vonix-armenia"),
   OPENWEATHER_BASE_URL: z.string().url().default("https://api.openweathermap.org"),
   OPENWEATHER_API_KEY: z.preprocess(
     (value) => typeof value === "string" && !value.trim() ? undefined : value,
@@ -263,57 +270,6 @@ const envSchema = z.object({
       code: "custom",
       path: ["CORS_ORIGINS"],
       message: "At least one browser origin must be configured in production.",
-    });
-  }
-  const customEmailDeliveryRequired =
-    value.NODE_ENV === "production" ||
-    (value.USE_REAL_OTP &&
-      !value.BYPASS_PARTNER_EMAIL_VERIFICATION);
-  if (customEmailDeliveryRequired && !value.OTP_DELIVERY_URL) {
-    context.addIssue({
-      code: "custom",
-      path: ["OTP_DELIVERY_URL"],
-      message: "OTP delivery URL is required in production.",
-    });
-  }
-  if (customEmailDeliveryRequired && !value.OTP_DELIVERY_TOKEN) {
-    context.addIssue({
-      code: "custom",
-      path: ["OTP_DELIVERY_TOKEN"],
-      message: "OTP delivery token is required in production.",
-    });
-  }
-  if (
-    value.USE_REAL_OTP &&
-    !value.BYPASS_PARTNER_EMAIL_VERIFICATION &&
-    (!value.OTP_DELIVERY_URL || !value.OTP_DELIVERY_TOKEN)
-  ) {
-    context.addIssue({
-      code: "custom",
-      path: ["OTP_DELIVERY_URL"],
-      message: "Real OTP delivery requires an OTP URL and token.",
-    });
-  }
-  if (
-    value.NODE_ENV !== "test" &&
-    value.SMS_PROVIDER === "infobip" &&
-    !value.INFOBIP_API_KEY
-  ) {
-    context.addIssue({
-      code: "custom",
-      path: ["INFOBIP_API_KEY"],
-      message: "Phone OTP delivery requires an Infobip API key.",
-    });
-  }
-  if (
-    value.SMS_PROVIDER === "nikita_mobile" &&
-    value.NODE_ENV !== "development" &&
-    (!value.NIKITA_MOBILE_API_URL || !value.NIKITA_MOBILE_API_KEY)
-  ) {
-    context.addIssue({
-      code: "custom",
-      path: ["NIKITA_MOBILE_API_URL"],
-      message: "Nikita Mobile SMS requires its configured HTTPS endpoint and API key.",
     });
   }
   if (

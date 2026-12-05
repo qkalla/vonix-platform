@@ -26,6 +26,7 @@ import {
   verifySecret,
 } from "../security.js";
 import { redis } from "../redis.js";
+import { verifyFirebaseIdToken } from "../firebaseAuth.js";
 import { loginSchema } from "../schemas.js";
 import { creditSignupVonixCoins } from "../vonixCoins.js";
 import { PARTNER_AGREEMENT_VERSION } from "../partnerAgreements.js";
@@ -92,10 +93,11 @@ const registrationEmailVerifySchema = z.object({
 }).strict();
 const registrationPhoneVerifySchema = z.object({
   registrationId: z.uuid(),
-  challengeId: z.uuid(),
+  challengeId: z.uuid().optional(),
   role: partnerRegistrationRoleSchema,
   phoneNumber: z.string().trim().min(8).max(24),
-  code: z.string().regex(/^\d{6}$/),
+  code: z.string().regex(/^\d{6}$/).optional(),
+  firebaseIdToken: z.string().min(20).max(8192).optional(),
 }).strict();
 const registrationPhoneResendSchema = z.object({
   registrationId: z.uuid(),
@@ -107,8 +109,9 @@ const phoneOtpSendSchema = z.object({
   appVariant: z.enum(["Vonix Business", "Vonix"]).default("Vonix Business"),
 }).strict();
 const phoneOtpVerifySchema = phoneOtpSendSchema.extend({
-  challengeId: z.uuid(),
-  code: z.string().regex(/^\d{6}$/),
+  challengeId: z.uuid().optional(),
+  code: z.string().regex(/^\d{6}$/).optional(),
+  firebaseIdToken: z.string().min(20).max(8192).optional(),
   role: partnerRegistrationRoleSchema,
 }).strict();
 const emailOtpSendSchema = z.object({
@@ -275,7 +278,14 @@ async function deliverPartnerPhoneOtp(
   phoneNumber: string,
   code: string,
 ): Promise<void> {
-  if (!isDevelopmentPhoneOtpSandbox(phoneNumber)) {
+  // Production phone verification is Firebase Phone Auth on the client
+  // ($0 Spark tier) — the backend only verifies the ID token, so there is
+  // no SMS to deliver. Dev/test/sandbox flows still exercise the legacy
+  // code path.
+  if (
+    env.NODE_ENV !== "production" ||
+    isDevelopmentPhoneOtpSandbox(phoneNumber)
+  ) {
     await deliverOtp(phoneNumber, "phone", code);
   }
 }
@@ -823,19 +833,30 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (normalizePhone(input.phoneNumber) !== pending.phoneNumber) {
       throw new ApiError(400, "PHONE_NUMBER_MISMATCH", "Verify the phone number used for this registration.");
     }
-    if (
-      !pending.phoneChallenge ||
-      pending.phoneChallenge.id !== input.challengeId ||
-      Date.parse(pending.phoneChallenge.expiresAt) <= Date.now()
-    ) {
-      throw new ApiError(400, "INVALID_PHONE_VERIFICATION", "Phone verification failed.");
+    if (input.firebaseIdToken) {
+      // Firebase Phone Auth proof: the verified token must carry the same
+      // E.164 number as this registration.
+      const identity = await verifyFirebaseIdToken(input.firebaseIdToken);
+      if (normalizePhone(identity.phone) !== pending.phoneNumber) {
+        throw new ApiError(400, "PHONE_NUMBER_MISMATCH", "Verify the phone number used for this registration.");
+      }
+    } else {
+      if (
+        !input.challengeId ||
+        !input.code ||
+        !pending.phoneChallenge ||
+        pending.phoneChallenge.id !== input.challengeId ||
+        Date.parse(pending.phoneChallenge.expiresAt) <= Date.now()
+      ) {
+        throw new ApiError(400, "INVALID_PHONE_VERIFICATION", "Phone verification failed.");
+      }
+      await verifyRegistrationChallenge(
+        input.registrationId,
+        input.challengeId,
+        input.code,
+        pending.phoneChallenge,
+      );
     }
-    await verifyRegistrationChallenge(
-      input.registrationId,
-      input.challengeId,
-      input.code,
-      pending.phoneChallenge,
-    );
 
     let user: {
       id: string;
@@ -1217,6 +1238,38 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post("/otp/verify", async (request, reply) => {
     const input = phoneOtpVerifySchema.parse(request.body);
     const phoneNumber = normalizePhone(input.phoneNumber);
+    if (input.firebaseIdToken) {
+      // Firebase Phone Auth proof — $0 Spark tier, no SMS round-trip.
+      const identity = await verifyFirebaseIdToken(input.firebaseIdToken);
+      if (normalizePhone(identity.phone) !== phoneNumber) {
+        throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
+      }
+      const firebaseUser = await prisma.user.findFirst({
+        where: { phone: phoneNumber, phoneVerifiedAt: { not: null } },
+        select: { id: true, roles: true },
+      });
+      if (
+        !firebaseUser ||
+        !roleMap[input.role].some((role) => firebaseUser.roles.includes(role))
+      ) {
+        throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
+      }
+      await assertNotLocked(firebaseUser.id);
+      const firebaseApplication = await resolvePartnerApplication(
+        firebaseUser.id,
+        input.role,
+      );
+      return issuePartnerSession(
+        reply,
+        firebaseUser,
+        firebaseApplication.applicationId,
+        firebaseApplication.accountId,
+        firebaseApplication.verificationStatus,
+      );
+    }
+    if (!input.challengeId || !input.code) {
+      throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
+    }
     const key = phoneOtpKey(input.appVariant, phoneNumber);
     const attemptsKey = phoneOtpAttemptsKey(input.appVariant, phoneNumber);
     const rawChallenge = await redis.get(key);

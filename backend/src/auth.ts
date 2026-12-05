@@ -36,6 +36,7 @@ import { revokeAppleSignIn, storeAppleRefreshToken } from "./appleTokens.js";
 import { ALL_STAFF_ROLES } from "./staffAccess.js";
 import { effectiveStaffAllowlist, isIpAllowed } from "./ipAllowlist.js";
 import { verifyTotp } from "./totp.js";
+import { verifyFirebaseIdToken } from "./firebaseAuth.js";
 
 const whatsappSendOtpSchema = z.object({
   phoneNumber: z.string().trim().min(7).max(32),
@@ -357,6 +358,95 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       }
       throw error;
     }
+  });
+
+  /**
+   * Firebase Phone Auth (primary $0 SMS via Firebase Spark). The client
+   * completes Firebase phone sign-in, then posts the ID token here. We
+   * verify it against Google's JWKS — only a verified +374 number may
+   * create/retrieve a User record and receive a Vonix session.
+   */
+  app.post("/firebase-phone/verify", async (request, reply) => {
+    const { idToken, appSource } = z
+      .object({
+        idToken: z.string().min(20).max(8192),
+        appSource: z.enum(["business", "vonix"]).optional(),
+      })
+      .strict()
+      .parse(request.body);
+    await consumeOtpRequestLimit(request.ip, "firebase-phone");
+    const identity = await verifyFirebaseIdToken(idToken);
+
+    const userSelect = {
+      id: true,
+      roles: true,
+      phoneVerifiedAt: true,
+    } as const;
+    let user = await prisma.user.findUnique({
+      where: { phone: identity.phone },
+      select: userSelect,
+    });
+    let isNewUser = false;
+    if (!user) {
+      try {
+        user = await prisma.user.create({
+          data: {
+            accountId: createAccountId(),
+            passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
+            firstName: "Customer",
+            lastName: "Vonix",
+            phone: identity.phone,
+            roles: [Role.CLIENT],
+            clientProfile: { create: {} },
+          },
+          select: userSelect,
+        });
+        isNewUser = true;
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "P2002") {
+          user = await prisma.user.findUnique({
+            where: { phone: identity.phone },
+            select: userSelect,
+          });
+        }
+        if (!user) throw error;
+      }
+    }
+    await assertNotLocked(user.id);
+    if (!user.phoneVerifiedAt) {
+      await prisma.$transaction(async (transaction) => {
+        const verifiedAt = new Date();
+        await transaction.user.update({
+          where: { id: user.id },
+          data: { phoneVerifiedAt: verifiedAt },
+        });
+        await creditSignupVonixCoins(transaction, user.id, verifiedAt);
+      });
+    }
+    await clearFailedAttempts(user.id);
+    const otpChallenge = await staffLoginChallenge(request, reply, user);
+    if (otpChallenge) {
+      return {
+        ...otpChallenge,
+        tokenType: "Bearer",
+        expiresIn: 300,
+        appSource: appSource ?? "vonix",
+      };
+    }
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const accessToken = await reply.jwtSign(
+      { sub: user.id, sid: session.sessionId, roles: user.roles },
+      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    );
+    setAccessCookie(reply, accessToken);
+    return {
+      success: true,
+      accessToken,
+      tokenType: "Bearer",
+      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+      appSource: appSource ?? "vonix",
+      isNewUser,
+    };
   });
 
   app.post("/whatsapp/verify-otp", async (request, reply) => {
