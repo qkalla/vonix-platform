@@ -17,6 +17,10 @@ import type {
   VehicleServiceTier,
 } from "@/type";
 import { deactivateBusinessDemo } from "@/services/businessDemo";
+import {
+  confirmFirebasePhoneCredential,
+  sendFirebasePhoneOtp,
+} from "@/services/firebasePhoneAuth";
 
 const ACCESS_TOKEN_KEY = "vonix.driver.accessToken";
 const REFRESH_TOKEN_KEY = "vonix.driver.refreshToken";
@@ -703,6 +707,41 @@ export async function submitDriverApplication(input: {
     body: JSON.stringify(normalizedInput),
   });
   return parseResponse(response, parseDriverApplication);
+}
+
+/**
+ * Firebase Phone Auth ($0 Spark tier) — production driver sign-in sends
+ * the SMS through Firebase and posts the ID token; the backend no
+ * longer delivers driver SMS codes itself.
+ */
+export async function requestDriverOtpFirebase(
+  phoneNumber: string,
+): Promise<string> {
+  return sendFirebasePhoneOtp(requireE164Phone(phoneNumber));
+}
+
+export async function verifyDriverOtpFirebase(input: {
+  phoneNumber: string;
+  verificationId: string;
+  code: string;
+}): Promise<void> {
+  const firebaseIdToken = await confirmFirebasePhoneCredential(
+    input.verificationId,
+    input.code,
+  );
+  const response = await fetch(`${baseUrl()}/v1/driver/auth/otp/verify`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(await getMobileClientHeaders()),
+    },
+    body: JSON.stringify({
+      phoneNumber: requireE164Phone(input.phoneNumber),
+      firebaseIdToken,
+    }),
+  });
+  const tokens = await parseResponse(response, parseTokens);
+  await persistSession(tokens);
 }
 
 export async function verifyDriverOtp(

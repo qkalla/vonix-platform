@@ -36,9 +36,9 @@ import {
 import { selectionHaptic } from "@/services/haptics";
 import {
   sendEmailOTP,
-  sendOTP,
+  sendPartnerPhoneOtpFirebase,
   verifyEmailOTP,
-  verifyOTP,
+  verifyPartnerPhoneOtpFirebase,
 } from "@/services/otpService";
 import { NativeDatePickerField } from "@/components/NativeDatePickerField";
 import { PhoneNumberInput } from "@/components/PhoneNumberInput";
@@ -275,6 +275,9 @@ export function PartnerOnboarding() {
   const [email, setEmail] = useState("");
   const [registrationId, setRegistrationId] = useState("");
   const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
+  const [firebaseVerificationId, setFirebaseVerificationId] = useState<
+    string | null
+  >(null);
   const [code, setCode] = useState("");
   const [resendRemaining, setResendRemaining] = useState(0);
   const [resendProgress] = useState(() => new Animated.Value(1));
@@ -301,7 +304,7 @@ export function PartnerOnboarding() {
       (step !== "phone" &&
         step !== "signInPhoneOtp" &&
         step !== "signInEmailOtp") ||
-      !challenge
+      (!challenge && !firebaseVerificationId)
     ) {
       return;
     }
@@ -319,7 +322,7 @@ export function PartnerOnboarding() {
       clearInterval(interval);
       animation.stop();
     };
-  }, [challenge, resendProgress, step]);
+  }, [challenge, firebaseVerificationId, resendProgress, step]);
 
   const text = (key: BusinessMessageKey) => getBusinessMessage(language, key);
   const textWith = (
@@ -465,14 +468,11 @@ export function PartnerOnboarding() {
     setBusy(true);
     setError("");
     try {
-      const nextChallenge = await sendOTP(otpLoginPhone, "Vonix Business");
-      setChallenge(nextChallenge);
+      const verificationId = await sendPartnerPhoneOtpFirebase(otpLoginPhone);
+      setFirebaseVerificationId(verificationId);
+      setChallenge(null);
       setResendRemaining(60);
-      setCode(
-        __DEV__
-          ? nextChallenge.developmentCode ?? ""
-          : "",
-      );
+      setCode("");
       setStep("signInPhoneOtp");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : text("networkUnavailable"));
@@ -482,17 +482,18 @@ export function PartnerOnboarding() {
   };
 
   const verifyOtpSignIn = async (submittedCode = code) => {
-    if (!role || !challenge || !/^\d{6}$/.test(submittedCode)) {
+    if (!role || !firebaseVerificationId || !/^\d{6}$/.test(submittedCode)) {
       setError(text("phoneOtpRequired"));
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const session = await verifyOTP(otpLoginPhone, submittedCode, {
-        flow: "sign-in",
-        role,
-        challengeId: challenge.challengeId,
+      const session = await verifyPartnerPhoneOtpFirebase({
+        phoneNumber: otpLoginPhone,
+        verificationId: firebaseVerificationId,
+        code: submittedCode,
+        context: { flow: "sign-in", role },
       });
       persistIntroCompletion();
       setPassword("");
@@ -607,11 +608,9 @@ export function PartnerOnboarding() {
       if (result.phoneChallenge) {
         setChallenge(result.phoneChallenge);
         setResendRemaining(60);
-        setCode(
-          __DEV__
-            ? result.phoneChallenge.developmentCode ?? ""
-            : "",
-        );
+        setCode("");
+        const verificationId = await sendPartnerPhoneOtpFirebase(phone);
+        setFirebaseVerificationId(verificationId);
         setStep("phone");
       } else if (result.emailChallenge) {
         setChallenge(result.emailChallenge);
@@ -653,11 +652,9 @@ export function PartnerOnboarding() {
       });
       setChallenge(phoneChallenge);
       setResendRemaining(60);
-      setCode(
-        __DEV__
-          ? phoneChallenge.developmentCode ?? ""
-          : "",
-      );
+      setCode("");
+      const verificationId = await sendPartnerPhoneOtpFirebase(phone);
+      setFirebaseVerificationId(verificationId);
       setStep("phone");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Email check failed.");
@@ -667,26 +664,16 @@ export function PartnerOnboarding() {
   };
 
   const resendPhoneOtp = async () => {
-    if (!challenge || resendRemaining > 0) return;
+    if (resendRemaining > 0) return;
     setBusy(true);
     setError("");
     try {
-      const nextChallenge =
-        step === "signInPhoneOtp"
-          ? await sendOTP(otpLoginPhone, "Vonix Business")
-          : await sendOTP(phone, "Vonix Business", {
-              flow: "registration",
-              registrationId,
-              challengeId: challenge.challengeId,
-              role: role ?? "ride_driver",
-            });
-      setChallenge(nextChallenge);
-      setResendRemaining(60);
-      setCode(
-        __DEV__
-          ? nextChallenge.developmentCode ?? ""
-          : "",
+      const verificationId = await sendPartnerPhoneOtpFirebase(
+        step === "signInPhoneOtp" ? otpLoginPhone : phone,
       );
+      setFirebaseVerificationId(verificationId);
+      setResendRemaining(60);
+      setCode("");
     } catch (cause) {
       console.warn("Partner phone OTP could not be resent.", cause);
       setError(
@@ -700,18 +687,22 @@ export function PartnerOnboarding() {
   };
 
   const verifyPhone = async (submittedCode = code) => {
-    if (!role || !challenge || !/^\d{6}$/.test(submittedCode)) {
+    if (!role || !firebaseVerificationId || !/^\d{6}$/.test(submittedCode)) {
       setError(text("phoneOtpRequired"));
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const session = await verifyOTP(phone, submittedCode, {
-        flow: "registration",
-        role,
-        registrationId,
-        challengeId: challenge.challengeId,
+      const session = await verifyPartnerPhoneOtpFirebase({
+        phoneNumber: phone,
+        verificationId: firebaseVerificationId,
+        code: submittedCode,
+        context: {
+          flow: "registration",
+          role,
+          registrationId,
+        },
       });
       persistIntroCompletion();
       setPassword("");

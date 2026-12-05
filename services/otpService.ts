@@ -10,19 +10,23 @@ import {
   type PartnerRole,
 } from "@/services/partnerOnboarding";
 import { requireE164Phone } from "@/services/phoneNumber";
+import {
+  confirmFirebasePhoneCredential,
+  sendFirebasePhoneOtp,
+} from "@/services/firebasePhoneAuth";
 
 export type OtpAppVariant = "Vonix Business" | "Vonix";
 
 export type OtpRegistrationContext = {
   flow: "registration";
   registrationId: string;
-  challengeId: string;
+  challengeId?: string;
   role: PartnerRole;
 };
 
 export type OtpSignInContext = {
   flow: "sign-in";
-  challengeId: string;
+  challengeId?: string;
   role: PartnerRole;
 };
 
@@ -130,7 +134,7 @@ export async function sendOTP(
     context
       ? {
           registrationId: context.registrationId,
-          challengeId: context.challengeId,
+          challengeId: context.challengeId ?? "",
           phoneNumber: normalizedPhone,
         }
       : {
@@ -189,6 +193,58 @@ export async function verifyEmailOTP(
   return session;
 }
 
+/**
+ * Firebase Phone Auth ($0 Spark tier) — the backend no longer delivers
+ * partner SMS codes in production, so the client completes Firebase
+ * phone sign-in and posts the resulting ID token instead.
+ */
+export async function sendPartnerPhoneOtpFirebase(
+  phoneNumber: string,
+): Promise<string> {
+  return sendFirebasePhoneOtp(requireE164Phone(phoneNumber));
+}
+
+export async function verifyPartnerPhoneOtpFirebase(input: {
+  phoneNumber: string;
+  verificationId: string;
+  code: string;
+  context: OtpContext;
+  appVariant?: OtpAppVariant;
+}) {
+  if (!/^\d{6}$/.test(input.code)) {
+    throw new Error("Enter the six-digit verification code.");
+  }
+  const appVariant = input.appVariant ?? "Vonix Business";
+  const normalizedPhone = requireE164Phone(input.phoneNumber);
+  const firebaseIdToken = await confirmFirebasePhoneCredential(
+    input.verificationId,
+    input.code,
+  );
+  const { context } = input;
+  const payload = await postJson(
+    context.flow === "registration"
+      ? "/v1/partner/auth/registrations/phone/verify"
+      : "/v1/partner/auth/otp/verify",
+    context.flow === "registration"
+      ? {
+          registrationId: context.registrationId,
+          role: context.role,
+          phoneNumber: normalizedPhone,
+          firebaseIdToken,
+        }
+      : {
+          phoneNumber: normalizedPhone,
+          role: context.role,
+          appVariant,
+          firebaseIdToken,
+        },
+    appVariant,
+  );
+  const session = parsePartnerSession(payload, input.context.role);
+  await persistPartnerSession(session, input.context.role);
+  return session;
+}
+
 export async function verifyOTP(
   phoneNumber: string,
   otpCode: string,
@@ -207,13 +263,13 @@ export async function verifyOTP(
     registration
       ? {
           registrationId: context.registrationId,
-          challengeId: context.challengeId,
+          challengeId: context.challengeId ?? "",
           role: context.role,
           phoneNumber: normalizedPhone,
           code: otpCode,
         }
       : {
-          challengeId: context.challengeId,
+          challengeId: context.challengeId ?? "",
           role: context.role,
           phoneNumber: normalizedPhone,
           code: otpCode,

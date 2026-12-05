@@ -34,6 +34,22 @@ export async function sendFirebasePhoneOtp(
   return confirmation.verificationId;
 }
 
+/** Step 2a — confirm the SMS code with Firebase and return the ID token.
+ *  Callers that need a Vonix partner/driver session post this token to
+ *  the matching backend endpoint themselves. */
+export async function confirmFirebasePhoneCredential(
+  verificationId: string,
+  code: string,
+): Promise<string> {
+  const credential = PhoneAuthProvider.credential(verificationId, code);
+  const userCredential = await signInWithCredential(getAuth(), credential);
+  const idToken = await userCredential.user.getIdToken();
+  if (!idToken) {
+    throw new Error("Firebase did not return an ID token.");
+  }
+  return idToken;
+}
+
 /** Step 2 — confirm the SMS code, then exchange the Firebase ID token
  *  for a Vonix session. DB records are created only after Firebase
  *  verifies the number. */
@@ -42,12 +58,7 @@ export async function confirmFirebasePhoneOtp(
   code: string,
   appSource: FirebasePhoneAppSource,
 ): Promise<FirebasePhoneSession> {
-  const credential = PhoneAuthProvider.credential(verificationId, code);
-  const userCredential = await signInWithCredential(getAuth(), credential);
-  const idToken = await userCredential.user.getIdToken();
-  if (!idToken) {
-    throw new Error("Firebase did not return an ID token.");
-  }
+  const idToken = await confirmFirebasePhoneCredential(verificationId, code);
 
   const value = await api.post<unknown>(
     "/auth/firebase-phone/verify",

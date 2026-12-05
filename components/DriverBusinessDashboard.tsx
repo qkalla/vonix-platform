@@ -41,12 +41,12 @@ import {
   parseDriverEvent,
   rejectDriverOffer,
   refreshDriverAccessToken,
-  requestDriverOtp,
+  requestDriverOtpFirebase,
   sendDriverLocation,
   setDriverAvailability,
   updateDriverOrderStatus,
   verifyDriverStorePickup,
-  verifyDriverOtp,
+  verifyDriverOtpFirebase,
   type DriverDashboardData,
   type DriverWalletData,
   type DriverZoneStatus,
@@ -575,10 +575,7 @@ function SignIn({
     __DEV__ ? "driver.e2e@vonix.local" : "",
   );
   const [password, setPassword] = useState("");
-  const [challenge, setChallenge] = useState<{
-    challengeId: string;
-    expiresAt: string;
-  } | null>(null);
+  const [verificationId, setVerificationId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -590,7 +587,7 @@ function SignIn({
     setBusy(true);
     setError(null);
     try {
-      setChallenge(await requestDriverOtp(requireE164Phone(phone)));
+      setVerificationId(await requestDriverOtpFirebase(requireE164Phone(phone)));
     } catch (cause) {
       console.error("Driver sign-in code request failed.", cause);
       setError(t("driver.sendFailed"));
@@ -600,14 +597,18 @@ function SignIn({
   };
 
   const verifyCode = async () => {
-    if (!challenge || !/^\d{6}$/.test(code)) {
+    if (!verificationId || !/^\d{6}$/.test(code)) {
       setError(t("driver.codeError"));
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await verifyDriverOtp(challenge.challengeId, code);
+      await verifyDriverOtpFirebase({
+        phoneNumber: phone,
+        verificationId,
+        code,
+      });
       await onSignedIn();
     } catch (cause) {
       console.error("Driver sign-in code verification failed.", cause);
@@ -700,23 +701,16 @@ function SignIn({
             autoComplete="tel"
             autoCapitalize="none"
             autoCorrect={false}
-            editable={!challenge && !busy}
+            editable={!verificationId && !busy}
             onChangeText={setPhone}
             placeholder="+374 XXXXXXXXX"
             placeholderTextColor={tokens.colors.muted}
             style={styles.input}
             value={phone}
           />
-          {challenge ? (
+          {verificationId ? (
             <>
-              <Text style={styles.otpInfo}>
-                {t("driver.codeSent")}{" "}
-                {new Date(challenge.expiresAt).toLocaleTimeString("hy-AM", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-                .
-              </Text>
+              <Text style={styles.otpInfo}>{t("driver.codeSent")}</Text>
               <Text style={styles.fieldLabel}>{t("driver.code")}</Text>
               <TextInput
                 accessibilityLabel={t("driver.code")}
@@ -740,7 +734,7 @@ function SignIn({
         onPress={
           __DEV__
             ? () => void signInDevelopmentAccount()
-            : challenge
+            : verificationId
               ? () => void verifyCode()
               : () => void sendCode()
         }
@@ -752,18 +746,18 @@ function SignIn({
           <Text style={styles.primaryButtonText}>
             {__DEV__
               ? "Sign in to test ride driver"
-              : challenge
+              : verificationId
                 ? t("driver.verify")
                 : t("driver.sendCode")}
           </Text>
         )}
       </TouchableOpacity>
-      {!__DEV__ && challenge ? (
+      {!__DEV__ && verificationId ? (
         <TouchableOpacity
           accessibilityRole="button"
           disabled={busy}
           onPress={() => {
-            setChallenge(null);
+            setVerificationId(null);
             setCode("");
             setError(null);
           }}
