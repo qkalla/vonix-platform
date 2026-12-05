@@ -4,15 +4,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
-import { TurnstileChallenge } from "@/components/TurnstileChallenge";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { APP_VARIANT } from "@/services/appVariant";
+import { ApiError } from "@/services/api";
 import { requireE164Phone } from "@/services/phoneNumber";
-import {
-  sendWhatsAppOtp,
-  verifyWhatsAppOtp,
-  type WhatsAppOtpAppSource,
-} from "@/services/whatsappOtp";
 import {
   confirmFirebasePhoneOtp,
   sendFirebasePhoneOtp,
@@ -32,8 +27,7 @@ const COUNTRIES = [
   { name: "France", dialCode: "+33", flag: "🇫🇷" },
 ] as const;
 
-const appSource: WhatsAppOtpAppSource =
-  APP_VARIANT === "business" ? "business" : "vonix";
+const appSource = APP_VARIANT === "business" ? "business" : "vonix";
 const CODE_LENGTH = 6;
 
 export default function PhoneAuthScreen() {
@@ -47,9 +41,9 @@ export default function PhoneAuthScreen() {
   const [countryQuery, setCountryQuery] = useState("");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
-  const turnstileTokenRef = useRef<string | null>(null);
   const actionInFlightRef = useRef(false);
   const [step, setStep] = useState<"phone" | "code">("phone");
+  const [accountNotFound, setAccountNotFound] = useState(false);
   const [firebaseVerificationId, setFirebaseVerificationId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
@@ -89,21 +83,14 @@ export default function PhoneAuthScreen() {
     return requireE164Phone(`${country.dialCode}${nationalNumber}`);
   };
 
-  const requestOtp = async (
-    channel: "whatsapp" | "sms" = "whatsapp",
-    resend = false,
-  ) => {
+  const requestOtp = async (resend = false) => {
     if (actionInFlightRef.current || (resend && countdown > 0)) return;
     actionInFlightRef.current = true;
     setLoading(true);
     try {
-      if (channel === "sms") {
-        const verificationId = await sendFirebasePhoneOtp(fullPhone());
-        setFirebaseVerificationId(verificationId);
-      } else {
-        await sendWhatsAppOtp(fullPhone(), appSource, turnstileTokenRef.current ?? undefined);
-        setFirebaseVerificationId(null);
-      }
+      const verificationId = await sendFirebasePhoneOtp(fullPhone());
+      setFirebaseVerificationId(verificationId);
+      setAccountNotFound(false);
       setStep("code");
       setCode("");
       setCountdown(60);
@@ -119,20 +106,28 @@ export default function PhoneAuthScreen() {
   };
 
   const submitCode = async (value: string) => {
-    if (actionInFlightRef.current || value.length !== CODE_LENGTH) return;
+    if (actionInFlightRef.current || value.length !== CODE_LENGTH || !firebaseVerificationId) return;
     actionInFlightRef.current = true;
     Keyboard.dismiss();
     setLoading(true);
     try {
-      const session = firebaseVerificationId
-        ? await confirmFirebasePhoneOtp(firebaseVerificationId, value, appSource)
-        : await verifyWhatsAppOtp(fullPhone(), value, appSource);
+      const session = await confirmFirebasePhoneOtp(
+        firebaseVerificationId,
+        value,
+        appSource,
+        "signin",
+      );
       router.replace(
         session.appSource === "business" ? "/driver" : "/(tabs)",
       );
-    } catch {
-      console.warn("Could not verify phone verification code.");
-      showToast(t("auth.codeInvalid"), "danger");
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === "ACCOUNT_NOT_FOUND") {
+        setAccountNotFound(true);
+        showToast(t("auth.accountNotFound"), "danger");
+      } else {
+        console.warn("Could not verify phone verification code.");
+        showToast(t("auth.codeInvalid"), "danger");
+      }
       setCode("");
     } finally {
       actionInFlightRef.current = false;
@@ -211,15 +206,17 @@ export default function PhoneAuthScreen() {
                 fullWidth
                 loading={loading}
                 label={t("auth.sendCode")}
-                onPress={() => void requestOtp("whatsapp")}
+                onPress={() => void requestOtp()}
                 icon={<Ionicons name="paper-plane-outline" size={18} color={tokens.colors.onPrimary} />}
               />
-              <SecondaryButton
-                fullWidth
-                disabled={loading}
-                label={t("auth.sendCodeSms")}
-                onPress={() => void requestOtp("sms")}
-              />
+              {accountNotFound ? (
+                <SecondaryButton
+                  fullWidth
+                  disabled={loading}
+                  label={t("auth.createAccount")}
+                  onPress={() => router.push("/auth/email")}
+                />
+              ) : null}
             </View>
           ) : (
             <View style={styles.card}>
@@ -242,7 +239,7 @@ export default function PhoneAuthScreen() {
                 fullWidth
                 disabled={loading || countdown > 0}
                 label={countdown > 0 ? t("auth.resendIn").replace("{seconds}", String(countdown).padStart(2, "0")) : t("auth.resendCode")}
-                onPress={() => void requestOtp(firebaseVerificationId ? "sms" : "whatsapp", true)}
+                onPress={() => void requestOtp(true)}
               />
               <Pressable
                 accessibilityRole="button"
@@ -305,7 +302,6 @@ export default function PhoneAuthScreen() {
             ) : null}
         </ScrollView>
       </BottomSheet>
-      <TurnstileChallenge onToken={(t) => { turnstileTokenRef.current = t; }} />
     </SafeAreaView>
   );
 }

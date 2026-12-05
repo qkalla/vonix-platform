@@ -6,6 +6,8 @@ import { initializeFirebaseSafely } from "@/services/firebase";
 
 export type FirebasePhoneAppSource = "business" | "vonix";
 
+export type FirebasePhoneIntent = "signin" | "signup";
+
 export type FirebasePhoneSession = {
   accessToken: string;
   tokenType: "Bearer";
@@ -57,12 +59,13 @@ export async function confirmFirebasePhoneOtp(
   verificationId: string,
   code: string,
   appSource: FirebasePhoneAppSource,
+  intent: FirebasePhoneIntent = "signup",
 ): Promise<FirebasePhoneSession> {
   const idToken = await confirmFirebasePhoneCredential(verificationId, code);
 
   const value = await api.post<unknown>(
     "/auth/firebase-phone/verify",
-    { idToken, appSource },
+    { idToken, appSource, intent },
     { authenticated: false, retryOnUnauthorized: false },
   );
   const response = record(value, "session response");

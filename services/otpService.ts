@@ -245,6 +245,35 @@ export async function verifyPartnerPhoneOtpFirebase(input: {
   return session;
 }
 
+/** Confirm a Firebase phone credential and return the raw ID token —
+ *  used by the password-reset flow before setting a new password. */
+export async function confirmPartnerPhoneCredential(
+  verificationId: string,
+  code: string,
+): Promise<string> {
+  if (!/^\d{6}$/.test(code)) {
+    throw new Error("Enter the six-digit verification code.");
+  }
+  return confirmFirebasePhoneCredential(verificationId, code);
+}
+
+/** Set a new partner password after Firebase phone verification. */
+export async function resetPartnerPasswordPhone(input: {
+  phoneNumber: string;
+  firebaseIdToken: string;
+  newPassword: string;
+}): Promise<void> {
+  await postJson(
+    "/v1/partner/auth/password/reset-phone",
+    {
+      phoneNumber: requireE164Phone(input.phoneNumber),
+      firebaseIdToken: input.firebaseIdToken,
+      newPassword: input.newPassword,
+    },
+    "Vonix Business",
+  );
+}
+
 export async function verifyOTP(
   phoneNumber: string,
   otpCode: string,

@@ -20,21 +20,19 @@ import {
 import {
   beginPartnerRegistration,
   clearPartnerSession,
-  requestPartnerPasswordReset,
-  resetPartnerPassword,
   signInPartnerDemo,
   signInPartner,
   PartnerOnboardingApiError,
   verifyPartnerEmail,
-  verifyPartnerPasswordReset,
   type PartnerSession,
   type OtpChallenge,
-  type PasswordResetChallenge,
   type DemoMerchantCategory,
   type PartnerRole,
 } from "@/services/partnerOnboarding";
 import { selectionHaptic } from "@/services/haptics";
 import {
+  confirmPartnerPhoneCredential,
+  resetPartnerPasswordPhone,
   sendEmailOTP,
   sendPartnerPhoneOtpFirebase,
   verifyEmailOTP,
@@ -282,9 +280,10 @@ export function PartnerOnboarding() {
   const [resendRemaining, setResendRemaining] = useState(0);
   const [resendProgress] = useState(() => new Animated.Value(1));
   const [resetIdentifier, setResetIdentifier] = useState("");
-  const [resetChallenge, setResetChallenge] =
-    useState<PasswordResetChallenge | null>(null);
-  const [resetToken, setResetToken] = useState("");
+  const [resetVerificationId, setResetVerificationId] = useState<
+    string | null
+  >(null);
+  const [resetFirebaseToken, setResetFirebaseToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const introPager = React.useRef<ScrollView>(null);
@@ -720,23 +719,18 @@ export function PartnerOnboarding() {
       return;
     }
     const normalized = resetIdentifier.trim().replace(/[\s()-]/g, "");
-    const channel = normalized.includes("@") ? "email" : "phone";
-    const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized);
-    const validPhone = /^\+?\d{8,15}$/.test(normalized);
-    if ((channel === "email" && !validEmail) || (channel === "phone" && !validPhone)) {
+    if (!/^\+?\d{8,15}$/.test(normalized)) {
       setError(text("invalidContact"));
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const nextChallenge = await requestPartnerPasswordReset({
-        role,
-        identifier: normalized,
-        channel,
-      });
-      setResetIdentifier(normalized);
-      setResetChallenge(nextChallenge);
+      const e164 = requireE164Phone(normalized);
+      const verificationId = await sendPartnerPhoneOtpFirebase(e164);
+      setResetIdentifier(e164);
+      setResetVerificationId(verificationId);
+      setResetFirebaseToken("");
       setCode("");
       setStep("forgotCode");
     } catch (cause) {
@@ -748,24 +742,18 @@ export function PartnerOnboarding() {
   };
 
   const verifyPasswordResetCode = async () => {
-    if (!role || !resetChallenge || !/^\d{6}$/.test(code)) {
+    if (!resetVerificationId || !/^\d{6}$/.test(code)) {
       setError(text("otpRequired"));
-      return;
-    }
-    if (Date.parse(resetChallenge.expiresAt) <= Date.now()) {
-      setError(text("otpExpired"));
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const verified = await verifyPartnerPasswordReset({
-        role,
-        identifier: resetIdentifier,
-        challengeId: resetChallenge.challengeId,
+      const idToken = await confirmPartnerPhoneCredential(
+        resetVerificationId,
         code,
-      });
-      setResetToken(verified.resetToken);
+      );
+      setResetFirebaseToken(idToken);
       setCode("");
       setStep("newPassword");
     } catch (cause) {
@@ -790,22 +778,22 @@ export function PartnerOnboarding() {
       setError(text("passwordMismatch"));
       return;
     }
-    if (!role || !resetToken) {
+    if (!resetFirebaseToken) {
       setError(text("otpExpired"));
       return;
     }
     setBusy(true);
     setError("");
     try {
-      await resetPartnerPassword({
-        role,
-        resetToken,
-        password: newPassword,
+      await resetPartnerPasswordPhone({
+        phoneNumber: resetIdentifier,
+        firebaseIdToken: resetFirebaseToken,
+        newPassword,
       });
       setPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setResetToken("");
+      setResetFirebaseToken("");
       setStep("forgotDone");
     } catch (cause) {
       console.error("Partner password reset failed.", cause);
@@ -1617,11 +1605,11 @@ export function PartnerOnboarding() {
           {step === "forgot" ? (
             <View style={styles.form}>
               <Text style={styles.description}>{text("forgotHelp")}</Text>
-              <Field label={text("phoneOrEmail")}>
+              <Field label={text("phone")}>
                 <TextInput
                   autoCapitalize="none"
                   autoCorrect={false}
-                  keyboardType="email-address"
+                  keyboardType="phone-pad"
                   onChangeText={setResetIdentifier}
                   placeholder={text("phoneOrEmailPlaceholder")}
                   placeholderTextColor={tokens.colors.muted}
@@ -1643,13 +1631,8 @@ export function PartnerOnboarding() {
             <View style={styles.form}>
               <Text style={styles.description}>
                 {textWith("resetCodeHelp", {
-                  channel:
-                    resetChallenge?.channel === "phone"
-                      ? resetIdentifier
-                      : resetIdentifier,
-                  time: resetChallenge
-                    ? new Date(resetChallenge.expiresAt).toLocaleTimeString()
-                    : "--:--",
+                  channel: resetIdentifier,
+                  time: "10:00",
                 })}
               </Text>
               <TextInput
