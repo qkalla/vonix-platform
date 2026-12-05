@@ -244,6 +244,8 @@ const PUBLIC_API_PATTERNS: readonly RegExp[] = [
   /^\/(?:api|api\/v1|v1)\/promotions\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/campaigns\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/partner\/benchmarks\/?$/,
+  /^\/(?:api|api\/v1|v1)\/driver\/onboarding\/?$/,
+  /^\/(?:api|api\/v1|v1)\/driver\/auth\//,
 ];
 
 export function isProtectedApiPath(method: string, url: string): boolean {
