@@ -367,10 +367,11 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
    * create/retrieve a User record and receive a Vonix session.
    */
   app.post("/firebase-phone/verify", async (request, reply) => {
-    const { idToken, appSource } = z
+    const { idToken, appSource, intent } = z
       .object({
         idToken: z.string().min(20).max(8192),
         appSource: z.enum(["business", "vonix"]).optional(),
+        intent: z.enum(["signin", "signup"]).default("signup"),
       })
       .strict()
       .parse(request.body);
@@ -387,6 +388,13 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       select: userSelect,
     });
     let isNewUser = false;
+    if (!user && intent === "signin") {
+      throw new ApiError(
+        404,
+        "ACCOUNT_NOT_FOUND",
+        "No account found with this phone number. Please create an account first.",
+      );
+    }
     if (!user) {
       try {
         user = await prisma.user.create({

@@ -177,6 +177,13 @@ const envSchema = z.object({
   BREVO_SENDER_EMAIL: z.string().email().default("support@vonixride.live"),
   BREVO_SENDER_NAME: z.string().trim().min(1).max(80).default("VONIX RIDE"),
   FIREBASE_PROJECT_ID: z.string().trim().min(1).default("vonix-armenia"),
+  // Comma-separated allowlist of Firebase project IDs whose phone-auth ID
+  // tokens are accepted. Defaults cover the legacy bundled project while
+  // client apps migrate to vonix-armenia.
+  FIREBASE_PROJECT_IDS: z.preprocess(
+    (value) => typeof value === "string" && !value.trim() ? undefined : value,
+    z.string().trim().min(1).default("vonix-armenia,amggroupe-728cb"),
+  ),
   OPENWEATHER_BASE_URL: z.string().url().default("https://api.openweathermap.org"),
   OPENWEATHER_API_KEY: z.preprocess(
     (value) => typeof value === "string" && !value.trim() ? undefined : value,

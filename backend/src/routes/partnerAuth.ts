@@ -114,6 +114,16 @@ const phoneOtpVerifySchema = phoneOtpSendSchema.extend({
   firebaseIdToken: z.string().min(20).max(8192).optional(),
   role: partnerRegistrationRoleSchema,
 }).strict();
+const passwordResetPhoneSchema = z
+  .object({
+    phoneNumber: z.string().trim().min(8).max(24),
+    firebaseIdToken: z.string().min(20).max(8192),
+    newPassword:
+      env.NODE_ENV === "development"
+        ? z.string().min(8).max(128)
+        : z.string().min(12).max(128).regex(/[a-z]/).regex(/[A-Z]/).regex(/\d/),
+  })
+  .strict();
 const emailOtpSendSchema = z.object({
   email: z.email().trim().toLowerCase(),
   role: partnerRegistrationRoleSchema,
@@ -1328,6 +1338,49 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
       partnerApplication.accountId,
       partnerApplication.verificationStatus,
     );
+  });
+
+  /**
+   * Password reset via Firebase Phone Auth — the client proves ownership of
+   * the phone number with a Firebase ID token, then sets a new password.
+   * All existing sessions are revoked.
+   */
+  app.post("/password/reset-phone", async (request) => {
+    const input = passwordResetPhoneSchema.parse(request.body);
+    await consumeOtpRequestLimit(
+      request.ip,
+      `partner:reset:${normalizeIdentifier(input.phoneNumber)}`,
+    );
+    const identity = await verifyFirebaseIdToken(input.firebaseIdToken);
+    const phoneNumber = normalizePhone(identity.phone);
+    if (phoneNumber !== normalizePhone(input.phoneNumber)) {
+      throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
+    }
+    const partnerRoles: Role[] = Object.values(roleMap).flat();
+    const user = await prisma.user.findFirst({
+      where: { phone: phoneNumber },
+      select: { id: true, roles: true },
+    });
+    if (!user || !user.roles.some((role) => partnerRoles.includes(role))) {
+      throw new ApiError(
+        404,
+        "ACCOUNT_NOT_FOUND",
+        "No partner account found with this phone number.",
+      );
+    }
+    await assertNotLocked(user.id);
+    const passwordHash = await hashSecret(input.newPassword);
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash },
+      }),
+      prisma.refreshSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    return { success: true };
   });
 
   app.post("/login", async (request, reply) => {

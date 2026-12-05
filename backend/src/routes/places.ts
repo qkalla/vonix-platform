@@ -323,6 +323,13 @@ function formatDescription(address: NominatimAddress | undefined): string | null
   return description || null;
 }
 
+class GeocoderRateLimitError extends Error {
+  constructor() {
+    super("Geocoder rate limit exceeded.");
+    this.name = "GeocoderRateLimitError";
+  }
+}
+
 async function fetchGeocoder(url: URL): Promise<unknown> {
   const queuedRequest = requestQueue.then(async () => {
     const delay = Math.max(
@@ -341,6 +348,9 @@ async function fetchGeocoder(url: URL): Promise<unknown> {
         "User-Agent": env.NOMINATIM_USER_AGENT,
       },
     });
+    if (response.status === 429) {
+      throw new GeocoderRateLimitError();
+    }
     if (!response.ok) {
       throw new Error(`Reverse geocoder returned ${response.status}.`);
     }
@@ -428,10 +438,16 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
     try {
       result = await fetchGeocoder(url);
     } catch (cause) {
-      request.log.warn(
-        { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-        "Primary address search provider failed; trying Nominatim fallback.",
-      );
+      if (cause instanceof GeocoderRateLimitError) {
+        request.log.info(
+          "Primary address search provider rate-limited; trying Nominatim fallback.",
+        );
+      } else {
+        request.log.warn(
+          { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+          "Primary address search provider failed; trying Nominatim fallback.",
+        );
+      }
       // Photon unreachable (common on flaky cellular): fall back to Nominatim
       // search directly instead of failing the whole autocomplete.
       try {
@@ -465,10 +481,12 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           }
         }
       } catch (fallbackCause) {
-        request.log.warn(
-          { errorName: fallbackCause instanceof Error ? fallbackCause.name : "UnknownError" },
-          "Nominatim fallback also failed.",
-        );
+        if (!(fallbackCause instanceof GeocoderRateLimitError)) {
+          request.log.warn(
+            { errorName: fallbackCause instanceof Error ? fallbackCause.name : "UnknownError" },
+            "Nominatim fallback also failed.",
+          );
+        }
       }
       if (poiSuggestions.length) {
         searchCacheSet(cacheKey, poiSuggestions);
@@ -593,10 +611,12 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           }
         }
       } catch (cause) {
-        request.log.warn(
-          { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-          "Armenia address fallback request failed; keeping primary results.",
-        );
+        if (!(cause instanceof GeocoderRateLimitError)) {
+          request.log.warn(
+            { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+            "Armenia address fallback request failed; keeping primary results.",
+          );
+        }
       }
     }
 
@@ -627,6 +647,13 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
     try {
       result = await fetchGeocoder(url);
     } catch (cause) {
+      if (cause instanceof GeocoderRateLimitError) {
+        request.log.info("Reverse geocoding provider rate-limited.");
+        return {
+          location: { lat, lng },
+          description: cacheGet(cacheKey) ?? "",
+        };
+      }
       request.log.warn(
         { errorName: cause instanceof Error ? cause.name : "UnknownError" },
         "Reverse geocoding provider request failed.",

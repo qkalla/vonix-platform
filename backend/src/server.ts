@@ -242,6 +242,7 @@ const PUBLIC_API_PATTERNS: readonly RegExp[] = [
   /^\/(?:api|api\/v1|v1)\/food\/restaurants/,
   /^\/(?:api|api\/v1|v1)\/app\/config\/?$/,
   /^\/(?:api|api\/v1|v1)\/promotions\/active\/?$/,
+  /^\/(?:api|api\/v1|v1)\/campaigns\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/partner\/benchmarks\/?$/,
 ];
 

@@ -245,6 +245,9 @@ export async function deliverOtp(
   // Native Brevo transactional email ($0 tier) — used when no legacy
   // OTP_DELIVERY_* webhook is configured.
   if (!env.BREVO_API_KEY) {
+    console.error(
+      "Brevo OTP delivery skipped: BREVO_API_KEY is not configured.",
+    );
     throw new ApiError(503, "OTP_DELIVERY_UNAVAILABLE", "Could not deliver verification code.");
   }
   let response: Response;
