@@ -10,6 +10,7 @@ import {
   OTPInput,
   PrimaryButton,
   SecondaryButton,
+  TextButton,
   TextField,
   TopBar,
   useLockedNavigation,
@@ -36,6 +37,7 @@ export default function DeleteAccountScreen() {
 
   const [me, setMe] = useState<MePayload["user"] | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [permanentOpen, setPermanentOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [otpChannel, setOtpChannel] = useState<"email" | "phone" | null>(null);
   const [otpCode, setOtpCode] = useState("");
@@ -68,17 +70,21 @@ export default function DeleteAccountScreen() {
     }
   };
 
+  const buildReauthBody = () => {
+    const body: Record<string, string> = {};
+    if (password.trim()) body.password = password;
+    if (otpChannel && otpCode.length === 6) {
+      body.otpChannel = otpChannel;
+      body.otpCode = otpCode;
+    }
+    return body;
+  };
+
   const handleConfirmDelete = async () => {
     setBusy(true);
     setError(null);
     try {
-      const body: Record<string, string> = {};
-      if (password.trim()) body.password = password;
-      if (otpChannel && otpCode.length === 6) {
-        body.otpChannel = otpChannel;
-        body.otpCode = otpCode;
-      }
-      await api.post("/auth/deactivate", body, { retryOnUnauthorized: false });
+      await api.post("/auth/deactivate", buildReauthBody(), { retryOnUnauthorized: false });
       await performLogout({ deactivate: true });
       setConfirmOpen(false);
       router.replace("/account-deactivated" as never);
@@ -99,7 +105,90 @@ export default function DeleteAccountScreen() {
     }
   };
 
+  const handleConfirmPermanentDelete = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/auth/delete", buildReauthBody(), { retryOnUnauthorized: false });
+      await performLogout({ deactivate: true });
+      setPermanentOpen(false);
+      router.replace("/(tabs)" as never);
+    } catch (cause) {
+      if (cause instanceof ApiError) {
+        if (cause.code === "ACTIVE_ORDERS") {
+          setError(tt("ui.deactivate.activeOrders"));
+        } else if (cause.code === "REAUTH_REQUIRED") {
+          setError(tt("ui.deactivate.reauthRequired"));
+        } else {
+          setError(tt("ui.permadelete.failed"));
+        }
+      } else {
+        setError(tt("ui.permadelete.failed"));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const canSubmit = Boolean(password.trim()) || (otpChannel !== null && otpCode.length === 6);
+
+  const reauthContent = (
+    <View style={styles.reauth}>
+      <TextField
+        label={tt("ui.deactivate.passwordLabel")}
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoComplete="current-password"
+      />
+      <AppText variant="caption" tone="muted">
+        {tt("ui.deactivate.orCode")}
+      </AppText>
+      <View style={styles.channelRow}>
+        {me?.email ? (
+          <SecondaryButton
+            label={tt("ui.deactivate.useEmail")}
+            onPress={() => {
+              setOtpChannel("email");
+              setOtpCode("");
+              setCodeSent(false);
+            }}
+          />
+        ) : null}
+        {me?.phone ? (
+          <SecondaryButton
+            label={tt("ui.deactivate.usePhone")}
+            onPress={() => {
+              setOtpChannel("phone");
+              setOtpCode("");
+              setCodeSent(false);
+            }}
+          />
+        ) : null}
+      </View>
+      {otpChannel && identifier ? (
+        <View style={styles.otpBlock}>
+          {!codeSent ? (
+            <PrimaryButton
+              label={tt("ui.deactivate.sendCode")}
+              fullWidth
+              loading={busy}
+              onPress={() => void sendCode()}
+            />
+          ) : (
+            <>
+              <OTPInput value={otpCode} onChangeText={setOtpCode} length={6} />
+            </>
+          )}
+        </View>
+      ) : null}
+      {error ? (
+        <AppText variant="caption" tone="danger">
+          {error}
+        </AppText>
+      ) : null}
+    </View>
+  );
 
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
@@ -125,6 +214,14 @@ export default function DeleteAccountScreen() {
             fullWidth
             onPress={() => replace("/support" as never)}
           />
+          <TextButton
+            label={tt("ui.permadelete.button")}
+            fullWidth
+            onPress={() => {
+              setError(null);
+              setPermanentOpen(true);
+            }}
+          />
         </View>
       </ScrollView>
 
@@ -145,61 +242,27 @@ export default function DeleteAccountScreen() {
           onPress: handleConfirmDelete,
         }}
       >
-        <View style={styles.reauth}>
-          <TextField
-            label={tt("ui.deactivate.passwordLabel")}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            autoComplete="current-password"
-          />
-          <AppText variant="caption" tone="muted">
-            {tt("ui.deactivate.orCode")}
-          </AppText>
-          <View style={styles.channelRow}>
-            {me?.email ? (
-              <SecondaryButton
-                label={tt("ui.deactivate.useEmail")}
-                onPress={() => {
-                  setOtpChannel("email");
-                  setOtpCode("");
-                  setCodeSent(false);
-                }}
-              />
-            ) : null}
-            {me?.phone ? (
-              <SecondaryButton
-                label={tt("ui.deactivate.usePhone")}
-                onPress={() => {
-                  setOtpChannel("phone");
-                  setOtpCode("");
-                  setCodeSent(false);
-                }}
-              />
-            ) : null}
-          </View>
-          {otpChannel && identifier ? (
-            <View style={styles.otpBlock}>
-              {!codeSent ? (
-                <PrimaryButton
-                  label={tt("ui.deactivate.sendCode")}
-                  fullWidth
-                  loading={busy}
-                  onPress={() => void sendCode()}
-                />
-              ) : (
-                <>
-                  <OTPInput value={otpCode} onChangeText={setOtpCode} length={6} />
-                </>
-              )}
-            </View>
-          ) : null}
-          {error ? (
-            <AppText variant="caption" tone="danger">
-              {error}
-            </AppText>
-          ) : null}
-        </View>
+        {reauthContent}
+      </Dialog>
+
+      <Dialog
+        visible={permanentOpen}
+        title={tt("ui.permadelete.dialogTitle")}
+        description={tt("ui.permadelete.dialogBody")}
+        onClose={() => setPermanentOpen(false)}
+        secondaryAction={{
+          label: tt("ui.common.cancel"),
+          onPress: () => setPermanentOpen(false),
+        }}
+        primaryAction={{
+          label: tt("ui.permadelete.submit"),
+          tone: "danger",
+          loading: busy,
+          disabled: !canSubmit,
+          onPress: handleConfirmPermanentDelete,
+        }}
+      >
+        {reauthContent}
       </Dialog>
     </SafeAreaView>
   );
