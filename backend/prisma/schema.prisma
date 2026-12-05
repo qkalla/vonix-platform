@@ -295,6 +295,7 @@ model User {
   lockedUntil              DateTime?
   suspendedAt               DateTime?
   suspensionReason          String?
+  deactivatedAt             DateTime?
   expoPushToken             String?
   zeroDeliveryFeeUntil      DateTime?
   preferredLanguage         String?

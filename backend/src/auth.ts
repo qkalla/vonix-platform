@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { createAccountId } from "./accountId.js";
 import { env } from "./config.js";
 import { prisma } from "./db.js";
-import { ApiError } from "./errors.js";
+import { ApiError, accountDeactivatedError } from "./errors.js";
 import {
   assertNotLocked,
   clearFailedAttempts,
@@ -63,6 +63,20 @@ const deactivateSchema = z
   .refine(
     (value) => Boolean(value.password) || Boolean(value.otpChannel && value.otpCode),
     { message: "Re-authentication is required." },
+  );
+const reactivateSchema = z
+  .object({
+    identifier: z.string().trim().min(3).max(320).optional(),
+    password: z.string().min(1).max(128).optional(),
+    firebaseIdToken: z.string().min(20).max(8192).optional(),
+    appSource: z.enum(["business", "vonix"]).optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      Boolean(value.firebaseIdToken) ||
+      Boolean(value.identifier && value.password),
+    { message: "A verified credential is required." },
   );
 const socialLoginSchema = z.object({
   provider: z.enum(["apple", "google"]),
@@ -298,6 +312,21 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     }
     const email = input.email?.trim().toLowerCase();
     const phone = input.phone ? normalizeIdentifier(input.phone) : undefined;
+    if (email || phone) {
+      const existing = await prisma.user.findFirst({
+        where: {
+          OR: [
+            ...(email ? [{ email }] : []),
+            ...(phone ? [{ phone }] : []),
+          ],
+        },
+        select: { deactivatedAt: true, suspendedAt: true },
+      });
+      if (existing?.deactivatedAt) throw accountDeactivatedError();
+      if (existing?.suspendedAt) {
+        throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+      }
+    }
     const passwordHash = await hashSecret(input.password);
     try {
       const user = await prisma.user.create({
@@ -377,9 +406,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     await consumeOtpRequestLimit(request.ip, `phone-check:${phone}`);
     const user = await prisma.user.findUnique({
       where: { phone },
-      select: { id: true },
+      select: { id: true, deactivatedAt: true, suspendedAt: true, suspensionReason: true },
     });
-    return { exists: Boolean(user) };
+    return {
+      exists: Boolean(user),
+      deactivated: Boolean(
+        user && (user.deactivatedAt || (user.suspendedAt && !user.suspensionReason)),
+      ),
+    };
   });
 
   /**
@@ -406,6 +440,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       id: true,
       roles: true,
       phoneVerifiedAt: true,
+      suspendedAt: true,
+      deactivatedAt: true,
     } as const;
     let user = await prisma.user.findUnique({
       where: { phone: identity.phone },
@@ -443,6 +479,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         }
         if (!user) throw error;
       }
+    }
+    if (user.deactivatedAt) throw accountDeactivatedError();
+    if (user.suspendedAt) {
+      throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
     }
     await assertNotLocked(user.id);
     if (!user.phoneVerifiedAt) {
@@ -488,6 +528,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       id: true,
       roles: true,
       phoneVerifiedAt: true,
+      suspendedAt: true,
+      deactivatedAt: true,
     } as const;
     let user = await prisma.user.findUnique({
       where: { phone: phoneNumber },
@@ -517,6 +559,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         }
         throw error;
       }
+    }
+    if (user.deactivatedAt) throw accountDeactivatedError();
+    if (user.suspendedAt) {
+      throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
     }
     await assertNotLocked(user.id);
 
@@ -660,6 +706,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       id: true,
       roles: true,
       suspendedAt: true,
+      deactivatedAt: true,
       email: true,
       emailVerifiedAt: true,
       appleSub: true,
@@ -710,6 +757,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           throw error;
         }
       }
+    } else if (user.deactivatedAt) {
+      throw accountDeactivatedError();
     } else if (user.suspendedAt) {
       throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
     } else {
@@ -761,6 +810,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         phone: true,
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
+        suspendedAt: true,
+        deactivatedAt: true,
       },
     });
     if (!user) throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
@@ -768,6 +819,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (!(await verifySecret(user.passwordHash, input.password))) {
       await recordFailedAttempt(user.id);
       throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
+    }
+    if (user.deactivatedAt) throw accountDeactivatedError();
+    if (user.suspendedAt) {
+      throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
     }
     if (
       (user.email && !user.emailVerifiedAt) ||
@@ -875,14 +930,19 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         roles: true,
         fleetPartnerId: true,
         suspendedAt: true,
+        deactivatedAt: true,
       },
     });
-    if (!user || user.suspendedAt) {
+    if (!user) {
       throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
     }
     await assertNotLocked(user.id);
     if (!(await verifySecret(user.passwordHash, input.password))) {
       await recordFailedAttempt(user.id);
+      throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
+    }
+    if (user.deactivatedAt) throw accountDeactivatedError();
+    if (user.suspendedAt) {
       throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
     }
     if (!user.roles.some((role) => (PARTNER_LOGIN_ROLES as readonly Role[]).includes(role))) {
@@ -964,12 +1024,13 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         passwordHash: true,
         isGuest: true,
         suspendedAt: true,
+        deactivatedAt: true,
         email: true,
         phone: true,
       },
     });
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
-    if (user.suspendedAt) {
+    if (user.suspendedAt || user.deactivatedAt) {
       throw new ApiError(409, "ACCOUNT_ALREADY_DISABLED", "This account is already deactivated.");
     }
 
@@ -1024,7 +1085,11 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     await prisma.$transaction([
       prisma.user.update({
         where: { id: user.id },
-        data: { suspendedAt: now, expoPushToken: null },
+        data: {
+          suspendedAt: now,
+          deactivatedAt: now,
+          expoPushToken: null,
+        },
       }),
       prisma.refreshSession.updateMany({
         where: { userId: user.id, revokedAt: null },
@@ -1037,6 +1102,222 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       request.log.warn(
         { errorName: error instanceof Error ? error.name : "UnknownError" },
         "Apple token revocation failed during account deactivation.",
+      );
+    }
+    reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
+    reply.clearCookie(ACCESS_COOKIE_NAME, accessCookieOptions);
+    return reply.code(204).send();
+  });
+
+  /**
+   * Reactivate a self-deactivated account. Accepts either a password
+   * (email/phone identifier) or a Firebase phone ID token — both prove
+   * ownership of the original credentials. Admin-suspended accounts
+   * (suspensionReason set) cannot self-reactivate.
+   */
+  app.post("/reactivate", async (request, reply) => {
+    const input = reactivateSchema.parse(request.body ?? {});
+    await consumeOtpRequestLimit(request.ip, "reactivate");
+
+    const statusSelect = {
+      id: true,
+      roles: true,
+      passwordHash: true,
+      deactivatedAt: true,
+      suspendedAt: true,
+      suspensionReason: true,
+    } as const;
+    type Candidate = {
+      id: string;
+      roles: Role[];
+      passwordHash: string;
+      deactivatedAt: Date | null;
+      suspendedAt: Date | null;
+      suspensionReason: string | null;
+    };
+    let candidate: Candidate | null = null;
+
+    if (input.firebaseIdToken) {
+      const identity = await verifyFirebaseIdToken(input.firebaseIdToken);
+      candidate = await prisma.user.findUnique({
+        where: { phone: identity.phone },
+        select: statusSelect,
+      });
+    } else {
+      const identifier = normalizeIdentifier(input.identifier ?? "");
+      const user = await prisma.user.findFirst({
+        where: { OR: [{ email: identifier }, { phone: identifier }] },
+        select: statusSelect,
+      });
+      if (
+        user &&
+        (await verifySecret(user.passwordHash, input.password ?? ""))
+      ) {
+        candidate = user;
+      }
+    }
+
+    if (!candidate) {
+      throw new ApiError(
+        401,
+        "INVALID_CREDENTIALS",
+        "The credentials could not be verified.",
+      );
+    }
+    const reactivatable =
+      candidate.deactivatedAt !== null ||
+      (candidate.suspendedAt !== null && !candidate.suspensionReason);
+    if (!reactivatable) {
+      if (candidate.suspendedAt) {
+        throw new ApiError(
+          403,
+          "ACCOUNT_SUSPENDED",
+          "This account is suspended. Contact support.",
+        );
+      }
+      throw new ApiError(
+        409,
+        "ACCOUNT_NOT_DEACTIVATED",
+        "This account is already active.",
+      );
+    }
+
+    await prisma.user.update({
+      where: { id: candidate.id },
+      data: {
+        deactivatedAt: null,
+        suspendedAt: null,
+        suspensionReason: null,
+        failedLoginCount: 0,
+        lockedUntil: null,
+      },
+    });
+    await clearFailedAttempts(candidate.id);
+    const session = await issueRefresh(candidate.id, reply, {
+      revokeExisting: true,
+    });
+    const accessToken = await reply.jwtSign(
+      { sub: candidate.id, sid: session.sessionId, roles: candidate.roles },
+      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+    );
+    setAccessCookie(reply, accessToken);
+    return {
+      accessToken,
+      tokenType: "Bearer",
+      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+      appSource: input.appSource ?? "vonix",
+      reactivated: true,
+    };
+  });
+
+  /**
+   * Permanent account deletion. PII is anonymized in place so historical
+   * orders/rides keep their foreign keys while the real email, phone,
+   * name and credentials are freed for future re-registration.
+   */
+  app.post("/delete", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const input = deactivateSchema.parse(request.body ?? {});
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: {
+        id: true,
+        passwordHash: true,
+        isGuest: true,
+        suspendedAt: true,
+        deactivatedAt: true,
+        email: true,
+        phone: true,
+      },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+    if (user.isGuest) {
+      throw new ApiError(400, "GUEST_ACCOUNT", "Guest sessions cannot be deleted.");
+    }
+    if (user.suspendedAt || user.deactivatedAt) {
+      throw new ApiError(409, "ACCOUNT_ALREADY_DISABLED", "This account is already deactivated.");
+    }
+
+    let reauthenticated = false;
+    if (input.password && user.passwordHash) {
+      reauthenticated = await verifySecret(user.passwordHash, input.password);
+    }
+    if (!reauthenticated && input.otpChannel && input.otpCode) {
+      const key = `auth:otp:${user.id}:${input.otpChannel}`;
+      const hash = await redis.get(key);
+      if (hash && (await verifySecret(hash, input.otpCode))) {
+        await redis.del(key);
+        reauthenticated = true;
+      }
+    }
+    if (!reauthenticated) {
+      throw new ApiError(
+        403,
+        "REAUTH_REQUIRED",
+        "Confirm it is you before deleting your account.",
+      );
+    }
+
+    const activeOrderCount = await prisma.order.count({
+      where: {
+        customerId: user.id,
+        status: {
+          in: [
+            OrderStatus.REQUESTED,
+            OrderStatus.PAYMENT_FAILED_PENDING_RETRY,
+            OrderStatus.ACCEPTED,
+            OrderStatus.DRIVER_EN_ROUTE,
+            OrderStatus.ARRIVED_AT_PICKUP,
+            OrderStatus.PREPARING,
+            OrderStatus.READY_FOR_PICKUP,
+            OrderStatus.READY_FOR_DELIVERY,
+            OrderStatus.PICKED_UP,
+            OrderStatus.IN_TRANSIT,
+          ],
+        },
+      },
+    });
+    if (activeOrderCount > 0) {
+      throw new ApiError(
+        409,
+        "ACTIVE_ORDERS",
+        "You have an active order or ride. Finish or cancel it before deleting your account.",
+      );
+    }
+
+    const now = new Date();
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: {
+          email: `deleted_${user.id}@vonix.invalid`,
+          phone: null,
+          appleSub: null,
+          googleSub: null,
+          appleRefreshToken: null,
+          passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
+          firstName: "Deleted",
+          middleName: null,
+          lastName: "User",
+          birthDate: null,
+          emailVerifiedAt: null,
+          phoneVerifiedAt: null,
+          expoPushToken: null,
+          suspendedAt: now,
+          deactivatedAt: now,
+          suspensionReason: "ACCOUNT_DELETED",
+        },
+      }),
+      prisma.refreshSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+    ]);
+    try {
+      await revokeAppleSignIn(user.id);
+    } catch (error) {
+      request.log.warn(
+        { errorName: error instanceof Error ? error.name : "UnknownError" },
+        "Apple token revocation failed during account deletion.",
       );
     }
     reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { env } from "../config.js";
 import { prisma } from "../db.js";
 import { userIdSchema } from "../entityIds.js";
-import { ApiError } from "../errors.js";
+import { ApiError, accountDeactivatedError } from "../errors.js";
 import {
   assertNotLocked,
   clearFailedAttempts,
@@ -1256,7 +1256,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
       }
       const firebaseUser = await prisma.user.findFirst({
         where: { phone: phoneNumber, phoneVerifiedAt: { not: null } },
-        select: { id: true, roles: true },
+        select: { id: true, roles: true, suspendedAt: true, deactivatedAt: true },
       });
       if (
         !firebaseUser ||
@@ -1265,6 +1265,10 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
         throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
       }
       await assertNotLocked(firebaseUser.id);
+      if (firebaseUser.deactivatedAt) throw accountDeactivatedError();
+      if (firebaseUser.suspendedAt) {
+        throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+      }
       const firebaseApplication = await resolvePartnerApplication(
         firebaseUser.id,
         input.role,
@@ -1320,13 +1324,17 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
 
     const user = await prisma.user.findFirst({
       where: { phone: phoneNumber, phoneVerifiedAt: { not: null } },
-      select: { id: true, roles: true },
+      select: { id: true, roles: true, suspendedAt: true, deactivatedAt: true },
     });
     if (!user || !roleMap[input.role].some((role) => user.roles.includes(role))) {
       await redis.del(key, attemptsKey, phoneOtpResendKey(input.appVariant, phoneNumber));
       throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
     }
     await assertNotLocked(user.id);
+    if (user.deactivatedAt) throw accountDeactivatedError();
+    if (user.suspendedAt) {
+      throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+    }
 
     const partnerApplication = await resolvePartnerApplication(user.id, input.role);
 

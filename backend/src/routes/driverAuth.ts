@@ -5,7 +5,7 @@ import { z } from "zod";
 import { createAccountId } from "../accountId.js";
 import { env } from "../config.js";
 import { prisma } from "../db.js";
-import { ApiError } from "../errors.js";
+import { ApiError, accountDeactivatedError } from "../errors.js";
 import { redis } from "../redis.js";
 import { verifyFirebaseIdToken } from "../firebaseAuth.js";
 import {
@@ -181,12 +181,16 @@ export async function driverAuthRoutes(app: FastifyInstance): Promise<void> {
       }
       const firebaseUser = await prisma.user.findFirst({
         where: { phone: firebasePhone },
-        select: { id: true, roles: true, phoneVerifiedAt: true },
+        select: { id: true, roles: true, phoneVerifiedAt: true, suspendedAt: true, deactivatedAt: true },
       });
       if (!firebaseUser) {
         throw new ApiError(401, "INVALID_CREDENTIALS", "Phone or verification code is incorrect.");
       }
       await assertNotLocked(firebaseUser.id);
+      if (firebaseUser.deactivatedAt) throw accountDeactivatedError();
+      if (firebaseUser.suspendedAt) {
+        throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+      }
       if (!firebaseUser.phoneVerifiedAt) {
         await prisma.user.update({
           where: { id: firebaseUser.id },
@@ -232,12 +236,16 @@ export async function driverAuthRoutes(app: FastifyInstance): Promise<void> {
 
     const user = await prisma.user.findFirst({
       where: { phone: phoneNumber },
-      select: { id: true, roles: true, phoneVerifiedAt: true },
+      select: { id: true, roles: true, phoneVerifiedAt: true, suspendedAt: true, deactivatedAt: true },
     });
     if (!user) {
       throw new ApiError(401, "INVALID_CREDENTIALS", "Phone or verification code is incorrect.");
     }
     await assertNotLocked(user.id);
+    if (user.deactivatedAt) throw accountDeactivatedError();
+    if (user.suspendedAt) {
+      throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+    }
     if (!user.phoneVerifiedAt) {
       await prisma.user.update({
         where: { id: user.id },

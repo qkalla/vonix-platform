@@ -2,7 +2,7 @@ import { Role } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "./db.js";
-import { ApiError, unauthorized } from "./errors.js";
+import { ApiError, accountDeactivatedError, unauthorized } from "./errors.js";
 import { userIdSchema } from "./entityIds.js";
 import type { AccessClaims } from "./types.js";
 
@@ -37,6 +37,7 @@ export async function validateAccessClaims(
       roles: true,
       fleetPartnerId: true,
       suspendedAt: true,
+      deactivatedAt: true,
       isGuest: true,
       refreshSessions: {
         where: { id: parsed.data.sid },
@@ -45,6 +46,7 @@ export async function validateAccessClaims(
     },
   });
   if (!user) throw unauthorized();
+  if (user.deactivatedAt) throw accountDeactivatedError();
   if (user.suspendedAt) {
     throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account has been suspended.");
   }

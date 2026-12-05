@@ -702,7 +702,11 @@ export function buildServer() {
         );
       }
       return reply.code(error.statusCode).send({
-        error: { code: error.code, message: error.message },
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.details ?? {}),
+        },
       });
     }
     if (
