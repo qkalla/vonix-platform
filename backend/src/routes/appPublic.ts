@@ -6,6 +6,7 @@ import { env } from "../config.js";
 import { effectiveSeasonalTheme } from "./adminRemoteConfig.js";
 import { listActiveCampaignBanners } from "./campaigns.js";
 import { resolveActiveCelebration } from "../celebrations.js";
+import { listPublicPromos } from "../promoPricing.js";
 
 const publicQuerySchema = z.object({
   audience: z.enum(["CLIENT", "BUSINESS"]).default("CLIENT"),
@@ -46,6 +47,7 @@ function toFeaturedBanner(banner: {
 export const appConfigRoutes: FastifyPluginAsync = async (app) => {
   app.get("/config", async (request) => {
     const query = publicQuerySchema.parse(request.query ?? {});
+    const publicPromos = await listPublicPromos().catch(() => []);
     let banners: ReturnType<typeof toFeaturedBanner>[] = [];
     try {
       const active = await listActiveCampaignBanners(query.audience, query.locale);
@@ -74,8 +76,8 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
     }
     return {
       config: {
-        promotions: [],
-        promos: [],
+        promotions: publicPromos,
+        promos: publicPromos,
         merchantOverrides: [],
         banners,
         minAppVersion: remote?.minAppVersion ?? null,
@@ -198,6 +200,7 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
 export const promotionRoutes: FastifyPluginAsync = async (app) => {
   app.get("/active", async (request) => {
     publicQuerySchema.parse(request.query ?? {});
-    return { promotions: [], promos: [] };
+    const promos = await listPublicPromos();
+    return { promotions: promos, promos };
   });
 };

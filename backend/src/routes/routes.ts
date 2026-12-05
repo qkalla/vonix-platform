@@ -18,6 +18,7 @@ import { prisma } from "../db.js";
 import { applyWelcomeDiscount } from "../pricing.js";
 import { welcomeDiscountForCustomer } from "../welcomePromotion.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
+import { resolvePromoDiscount } from "../promoPricing.js";
 
 type OSRMRouteResponse = {
   code?: unknown;
@@ -257,6 +258,24 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
             ),
           )
         : 0;
+    const promoResolution =
+      input.promoCode && request.user?.roles.includes(Role.CLIENT)
+        ? await resolvePromoDiscount(prisma, {
+            code: input.promoCode,
+            userId: request.user.sub,
+            subtotalAmd: fare.fareAmd,
+            service:
+              fareService === "cargo"
+                ? "cargo"
+                : fareService === "taxi"
+                  ? "ride"
+                  : "moped",
+          })
+        : null;
+    const promoDiscountAmd = Math.min(
+      promoResolution?.discountAmd ?? 0,
+      Math.max(0, fare.fareAmd - welcomeDiscountAmd),
+    );
     const pricingReceipt = applyWelcomeDiscount(
       calculatePricingReceipt({
         service: fareService === "taxi"
@@ -289,8 +308,11 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
       etaMinutes,
       estimatedFare: true,
       ...fare,
-      fareAmd: fare.fareAmd - welcomeDiscountAmd,
+      fareAmd: fare.fareAmd - welcomeDiscountAmd - promoDiscountAmd,
       welcomeDiscountAmd,
+      promoDiscountAmd,
+      promoCodeId: promoResolution?.promo.id ?? null,
+      promoCode: promoResolution ? input.promoCode!.trim().toUpperCase() : null,
       pricingReceipt,
       routeCoordinates,
     };
