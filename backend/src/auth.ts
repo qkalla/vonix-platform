@@ -361,6 +361,28 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /**
+   * Phone-existence pre-check — lets clients avoid burning Firebase SMS
+   * quota for numbers that have no account. Public but rate-limited;
+   * returns only a boolean, never account details.
+   */
+  app.post("/phone/check", async (request) => {
+    const { phoneNumber } = z
+      .object({ phoneNumber: z.string().trim().min(8).max(24) })
+      .strict()
+      .parse(request.body);
+    const phone = normalizeIdentifier(phoneNumber);
+    if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
+      throw new ApiError(400, "INVALID_PHONE", "Enter a valid international phone number.");
+    }
+    await consumeOtpRequestLimit(request.ip, `phone-check:${phone}`);
+    const user = await prisma.user.findUnique({
+      where: { phone },
+      select: { id: true },
+    });
+    return { exists: Boolean(user) };
+  });
+
+  /**
    * Firebase Phone Auth (primary $0 SMS via Firebase Spark). The client
    * completes Firebase phone sign-in, then posts the ID token here. We
    * verify it against Google's JWKS — only a verified +374 number may
