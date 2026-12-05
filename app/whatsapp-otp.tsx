@@ -12,6 +12,7 @@ import {
   confirmFirebasePhoneOtp,
   sendFirebasePhoneOtp,
 } from "@/services/firebasePhoneAuth";
+import { checkPhoneExists } from "@/services/otpService";
 import { useAppTheme } from "@/services/theme";
 import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
@@ -88,7 +89,16 @@ export default function PhoneAuthScreen() {
     actionInFlightRef.current = true;
     setLoading(true);
     try {
-      const verificationId = await sendFirebasePhoneOtp(fullPhone());
+      const e164 = fullPhone();
+      // Don't burn Firebase SMS quota on numbers with no account —
+      // route straight to registration instead.
+      const exists = await checkPhoneExists(e164, "Vonix");
+      if (!exists) {
+        setAccountNotFound(true);
+        showToast(t("auth.accountNotFound"), "danger");
+        return;
+      }
+      const verificationId = await sendFirebasePhoneOtp(e164);
       setFirebaseVerificationId(verificationId);
       setAccountNotFound(false);
       setStep("code");

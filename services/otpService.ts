@@ -121,6 +121,27 @@ function parseOtpChallenge(value: unknown): OtpChallenge {
   };
 }
 
+/**
+ * Pre-check whether a phone number has an account BEFORE spending a
+ * Firebase SMS. Returns false for unknown numbers so the UI can route
+ * to registration without triggering SMS quota.
+ */
+export async function checkPhoneExists(
+  phoneNumber: string,
+  appVariant: OtpAppVariant = "Vonix Business",
+): Promise<boolean> {
+  const normalizedPhone = requireE164Phone(phoneNumber);
+  const payload = await postJson(
+    "/v1/auth/phone/check",
+    { phoneNumber: normalizedPhone },
+    appVariant,
+  );
+  if (typeof payload !== "object" || payload === null) {
+    throw new Error("The verification service returned an invalid response.");
+  }
+  return (payload as Record<string, unknown>).exists === true;
+}
+
 export async function sendOTP(
   phoneNumber: string,
   appVariant: OtpAppVariant = "Vonix Business",

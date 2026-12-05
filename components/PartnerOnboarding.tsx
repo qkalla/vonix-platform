@@ -31,6 +31,7 @@ import {
 } from "@/services/partnerOnboarding";
 import { selectionHaptic } from "@/services/haptics";
 import {
+  checkPhoneExists,
   confirmPartnerPhoneCredential,
   resetPartnerPasswordPhone,
   sendEmailOTP,
@@ -467,6 +468,10 @@ export function PartnerOnboarding() {
     setBusy(true);
     setError("");
     try {
+      if (!(await checkPhoneExists(otpLoginPhone, "Vonix Business"))) {
+        setError(text("phoneNotRegistered"));
+        return;
+      }
       const verificationId = await sendPartnerPhoneOtpFirebase(otpLoginPhone);
       setFirebaseVerificationId(verificationId);
       setChallenge(null);

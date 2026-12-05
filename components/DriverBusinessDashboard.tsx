@@ -55,6 +55,7 @@ import {
   type DriverPosition,
   type DriverStatusTransition,
 } from "@/services/driverApi";
+import { checkPhoneExists } from "@/services/otpService";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   loadDriverActiveTripSnapshot,
@@ -587,7 +588,12 @@ function SignIn({
     setBusy(true);
     setError(null);
     try {
-      setVerificationId(await requestDriverOtpFirebase(requireE164Phone(phone)));
+      const e164Phone = requireE164Phone(phone);
+      if (!(await checkPhoneExists(e164Phone, "Vonix Business"))) {
+        setError(t("driver.phoneNotRegistered"));
+        return;
+      }
+      setVerificationId(await requestDriverOtpFirebase(e164Phone));
     } catch (cause) {
       console.error("Driver sign-in code request failed.", cause);
       setError(t("driver.sendFailed"));
