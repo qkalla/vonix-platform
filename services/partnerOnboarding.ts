@@ -308,6 +308,16 @@ export async function verifyPartnerEmail(input: {
   );
 }
 
+export async function resendPartnerRegistrationEmail(input: {
+  registrationId: string;
+}): Promise<OtpChallenge> {
+  return post(
+    "/v1/partner/auth/registrations/email/resend",
+    input,
+    parseChallenge,
+  );
+}
+
 export async function signInPartner(input: {
   role: PartnerRole;
   identifier: string;

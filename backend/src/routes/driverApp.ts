@@ -173,7 +173,6 @@ const driverSelect = {
   isOnline: true,
   cashDebtAmd: true,
   promoCommissionFreeUntil: true,
-  promoCommissionRatePercent: true,
   dispatchBlockedUntil: true,
   latitude: true,
   longitude: true,
@@ -385,17 +384,11 @@ function toOffer(
         order.type === OrderType.PHARMA_PRESCRIPTION;
       const standardCommissionRate =
         service === "taxi" ? 0.13 : service === "moped" ? 0.14 : 0.1;
-      const promoRate = driver?.promoCommissionRatePercent;
-      const promoActive =
-        typeof promoRate === "number" &&
-        promoRate > 0 &&
-        promoRate <= 8 &&
-        (driver?.promoCommissionFreeUntil === null ||
-          driver?.promoCommissionFreeUntil === undefined ||
-          driver.promoCommissionFreeUntil.getTime() > Date.now());
-      const commissionRate = promoActive
-        ? (promoRate ?? 0) / 100
-        : standardCommissionRate;
+      const commissionRate =
+        driver?.promoCommissionFreeUntil &&
+        driver.promoCommissionFreeUntil.getTime() > Date.now()
+          ? 0
+          : standardCommissionRate;
       const commissionableFareAmd = isStoreDelivery
         ? order.deliveryFeeAmd
         : order.fareAmd;
@@ -1364,48 +1357,18 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/wallet", async (request) => {
     const driver = await requireDriver(request.user.sub, request.user.roles);
-    const [wallet, pendingSettlement, lastPaidSettlement, lastPayout] =
-      await Promise.all([
-        prisma.driverWallet.findUnique({
-          where: { driverProfileId: driver.id },
-          select: {
-            escrowBalanceAmd: true,
-            cashDebtAmd: true,
-            updatedAt: true,
-          },
-        }),
-        prisma.driverWeeklySettlement.aggregate({
-          where: {
-            driverProfileId: driver.id,
-            status: "AWAITING_BANK_TRANSFER",
-          },
-          _sum: { transferAmountAmd: true },
-        }),
-        prisma.driverWeeklySettlement.findFirst({
-          where: { driverProfileId: driver.id, status: "PAID", paidAt: { not: null } },
-          orderBy: { paidAt: "desc" },
-          select: { paidAt: true },
-        }),
-        prisma.payoutRequest.findFirst({
-          where: { driverProfileId: driver.id, status: "PAID", processedAt: { not: null } },
-          orderBy: { processedAt: "desc" },
-          select: { processedAt: true },
-        }),
-      ]);
+    const wallet = await prisma.driverWallet.findUnique({
+      where: { driverProfileId: driver.id },
+      select: {
+        escrowBalanceAmd: true,
+        cashDebtAmd: true,
+        updatedAt: true,
+      },
+    });
     const cashDebtAmd = wallet?.cashDebtAmd ?? driver.cashDebtAmd;
-    const escrowBalanceAmd = wallet?.escrowBalanceAmd ?? 0;
-    const payoutTimes = [lastPaidSettlement?.paidAt, lastPayout?.processedAt]
-      .filter((d): d is Date => d instanceof Date)
-      .map((d) => d.getTime());
-    const lastPayoutAt = payoutTimes.length
-      ? new Date(Math.max(...payoutTimes)).toISOString()
-      : null;
     return {
       cashDebtAmd,
-      escrowBalanceAmd,
-      availableBalanceAmd: Math.max(0, escrowBalanceAmd - cashDebtAmd),
-      pendingCashCommissionAmd: pendingSettlement._sum.transferAmountAmd ?? 0,
-      lastPayoutAt,
+      escrowBalanceAmd: wallet?.escrowBalanceAmd ?? 0,
       cashDebtLimitAmd: DRIVER_CASH_DEBT_LIMIT_AMD,
       dispatchStatus: driverCashDispatchStatus(
         cashDebtAmd,

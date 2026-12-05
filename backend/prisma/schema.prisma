@@ -161,6 +161,11 @@ enum Role {
   FINANCE_ACCOUNTANT
   KYC_OFFICER
   MARKETING_MANAGER
+  LIVE_OPS_LEAD
+  KYC_VERIFIER
+  FINANCE_OPS
+  GROWTH_PRICING
+  SYSTEM_SRE
 }
 
 enum VehicleType {
@@ -190,7 +195,6 @@ enum DriverDocumentStatus {
 enum VerificationStatus {
   UNVERIFIED
   PENDING_REVIEW
-  PENDING_OFFICE_VISIT
   VERIFIED
   REJECTED
 }
@@ -291,6 +295,7 @@ model User {
   lockedUntil              DateTime?
   suspendedAt               DateTime?
   suspensionReason          String?
+  deactivatedAt             DateTime?
   expoPushToken             String?
   zeroDeliveryFeeUntil      DateTime?
   preferredLanguage         String?
@@ -300,7 +305,6 @@ model User {
   consecutiveCancellations Int                       @default(0)
   cancellationDebtEntries CustomerCancellationDebtEntry[]
   merchantProfile          MerchantProfile?
-  ownedFleets              Fleet[]                   @relation("FleetOwner")
   customerOrders           Order[]                   @relation("CustomerOrders")
   deferredCancellationFees DeferredCancellationFee[] @relation("CancellationFeeCustomer")
   vonixCoinWallet          VonixCoinWallet?
@@ -427,8 +431,6 @@ model SavedAddress {
 model DriverProfile {
   id                         String                               @id @default(dbgenerated("('drv_'::text || gen_random_uuid()::text)"))
   userId                     String                               @unique
-  fleetId                    String?
-  fleet                      Fleet?                                @relation(fields: [fleetId], references: [id], onDelete: SetNull)
   user                       User                                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   vehicleType                VehicleType?
   serviceTier                ServiceTier?
@@ -463,7 +465,6 @@ model DriverProfile {
   acceptedTripDropsDay       DateTime?                            @db.Date
   dispatchBlockedUntil       DateTime?
   promoCommissionFreeUntil   DateTime?
-  promoCommissionRatePercent Int?                                @default(0)
   dispatchPreferences        Json?
   launchPromo                DriverLaunchPromo?
   partnerAgreementAcceptedAt DateTime?
@@ -492,38 +493,6 @@ model DriverDocument {
 
   @@unique([driverProfileId, type, objectKey])
   @@index([driverProfileId, status])
-}
-
-model Fleet {
-  id              String   @id @default(cuid())
-  name            String
-  legalEntityType String?
-  tin             String?
-  iban            String?
-  idramPhone      String?
-  ownerUserId     String
-  owner           User     @relation("FleetOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  drivers         DriverProfile[]
-  payouts         FleetPayout[]
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-
-  @@index([ownerUserId])
-}
-
-model FleetPayout {
-  id          String   @id @default(cuid())
-  fleetId     String
-  fleet       Fleet    @relation(fields: [fleetId], references: [id], onDelete: Cascade)
-  amountAmd   Int
-  currency    String   @default("AMD")
-  destination String?
-  status      String   @default("PENDING")
-  note        String?
-  createdAt   DateTime @default(now())
-  processedAt DateTime?
-
-  @@index([fleetId, status])
 }
 
 model MerchantProfile {
@@ -741,8 +710,6 @@ model Order {
   deliveryDetails                Json?
   routeStops                     Json?
   rideOptions                    Json?
-  routeCoordinates               Json?
-  trafficSegments                Json?
   driverTipAmd                   Int                       @default(0)
   prescriptionObjectKey          String?
   notes                          String?
@@ -1413,83 +1380,4 @@ model LegalDocument {
 
   @@unique([kind, version, locale])
   @@index([kind, locale, publishedAt])
-}
-
-model ServiceZone {
-  id             String   @id @default(cuid())
-  code           String   @unique
-  name           String
-  nameHy         String?
-  nameRu         String?
-  nameFr         String?
-  marz           String
-  centerLat      Float
-  centerLng      Float
-  radiusKm       Float    @default(25)
-  minFareAmd     Int      @default(100)
-  perKmAmd       Int      @default(100)
-  surgeCap       Float    @default(1.25)
-  isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  @@index([isActive, marz])
-}
-
-model DocumentForensicReport {
-  id           String   @id @default(cuid())
-  userId       String
-  kind         String
-  sha256       String?
-  phash        String?
-  tin          String?
-  plateNumber  String?
-  flags        String[] @default([])
-  riskScore    Int      @default(0)
-  status       String   @default("PENDING_REVIEW")
-  engineDecision String?
-  receiptId    String?
-  createdAt    DateTime @default(now())
-
-  @@index([userId])
-  @@index([sha256])
-  @@index([status])
-}
-
-model OfficeVisitBooking {
-  id          String   @id @default(cuid())
-  userId      String
-  officeId    String?
-  slotStart   DateTime
-  slotEnd     DateTime
-  qrToken     String   @unique
-  status      String   @default("BOOKED")
-  createdAt   DateTime @default(now())
-
-  @@index([userId])
-  @@index([slotStart])
-}
-
-model PartnerDocument {
-  id               String   @id @default(cuid())
-  userId           String
-  kind             String
-  r2Key            String
-  sha256           String?
-  phash            String?
-  tin              String?
-  plateNumber      String?
-  legalEntityType  String?
-  licenseNumber    String?
-  iban             String?
-  idramPhone       String?
-  engineDecision   String?
-  receiptId        String?
-  scores           Json?
-  status           String   @default("PENDING_REVIEW")
-  createdAt        DateTime @default(now())
-
-  @@index([userId])
-  @@index([status])
-  @@index([sha256])
 }

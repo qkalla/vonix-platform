@@ -168,7 +168,6 @@ import { trackingRoutes } from "./routes/tracking.js";
 import { storefrontRoutes } from "./routes/storefront.js";
 import { campaignRoutes } from "./routes/campaigns.js";
 import { appConfigRoutes, promotionRoutes } from "./routes/appPublic.js";
-import { fleetRoutes } from "./routes/fleet.js";
 import {
   driverSuiteRoutes,
   merchantSuiteRoutes,
@@ -243,6 +242,7 @@ const PUBLIC_API_PATTERNS: readonly RegExp[] = [
   /^\/(?:api|api\/v1|v1)\/food\/restaurants/,
   /^\/(?:api|api\/v1|v1)\/app\/config\/?$/,
   /^\/(?:api|api\/v1|v1)\/promotions\/active\/?$/,
+  /^\/(?:api|api\/v1|v1)\/campaigns\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/partner\/benchmarks\/?$/,
 ];
 
@@ -473,31 +473,7 @@ export function buildServer() {
       .header("x-content-type-options", "nosniff")
       .header("x-frame-options", "DENY")
       .header("referrer-policy", "no-referrer")
-      .header("cross-origin-resource-policy", "same-site")
-      .header(
-        "strict-transport-security",
-        "max-age=31536000; includeSubDomains",
-      );
-    const contentType = String(reply.getHeader("content-type") ?? "");
-    if (contentType.includes("text/html")) {
-      reply.header(
-        "content-security-policy",
-        [
-          "default-src 'self'",
-          "script-src 'self' https://challenges.cloudflare.com https://unpkg.com",
-          "style-src 'self' 'unsafe-inline' https://unpkg.com",
-          "img-src 'self' data: blob: https:",
-          "connect-src 'self' https:",
-          "frame-src https://challenges.cloudflare.com",
-          "font-src 'self' data:",
-          "worker-src 'self' blob:",
-          "object-src 'none'",
-          "base-uri 'self'",
-          "form-action 'self'",
-          "frame-ancestors 'none'",
-        ].join("; "),
-      );
-    }
+      .header("cross-origin-resource-policy", "same-site");
     if (
       env.PAYLOAD_ENCRYPTION &&
       wantsEncryptedResponse(request) &&
@@ -512,8 +488,9 @@ export function buildServer() {
 
   app.get("/health/live", async () => ({ status: "ok" }));
 
-  // Edge/load-balancer probe: single cheap SELECT, no Redis or heavy work.
-  // Lives outside /v1/* so the edge-secret guard never applies.
+  // Render/edge load-balancer probe: single cheap SELECT, no Redis or heavy
+  // work. Lives outside /v1/* and /api/* so the edge-secret guard never
+  // applies. Render's health check is configured for GET /healthz.
   app.get("/healthz", async (_request, reply) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
@@ -621,9 +598,6 @@ export function buildServer() {
   for (const prefix of ["/api/app", "/api/v1/app", "/v1/app"]) {
     app.register(appConfigRoutes, { prefix });
   }
-  for (const prefix of ["/api/fleet", "/api/v1/fleet", "/v1/fleet"]) {
-    app.register(fleetRoutes, { prefix });
-  }
   for (const prefix of ["/api/promotions", "/api/v1/promotions", "/v1/promotions"]) {
     app.register(promotionRoutes, { prefix });
   }
@@ -728,7 +702,11 @@ export function buildServer() {
         );
       }
       return reply.code(error.statusCode).send({
-        error: { code: error.code, message: error.message },
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.details ?? {}),
+        },
       });
     }
     if (

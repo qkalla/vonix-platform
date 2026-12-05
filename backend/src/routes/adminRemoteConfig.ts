@@ -5,20 +5,23 @@ import { recordAdminAudit } from "../audit.js";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { assertStaffAccess } from "../staffAccess.js";
-import { invalidateAppConfigCache } from "../appConfigCache.js";
 
 const READ_ROLES = [
   Role.ADMIN,
   Role.SUPER_ADMIN,
   Role.OPERATIONS_AGENT,
   Role.OPERATIONS_MANAGER,
+  Role.LIVE_OPS_LEAD,
   Role.SUPERVISOR,
   Role.IN_OFFICE_VERIFIER,
   Role.FINANCE_MANAGER,
+  Role.FINANCE_OPS,
   Role.SUPPORT_AGENT,
+  Role.GROWTH_PRICING,
+  Role.SYSTEM_SRE,
 ] as const;
 
-const WRITE_ROLES = [Role.ADMIN, Role.SUPER_ADMIN] as const;
+const WRITE_ROLES = [Role.ADMIN, Role.SUPER_ADMIN, Role.SYSTEM_SRE] as const;
 
 const SERVICES = ["ride", "cargo", "moped", "food", "market", "shop"] as const;
 const THEMES = ["DEFAULT", "NEW_YEAR", "HOLIDAY", "SUMMER"] as const;
@@ -113,7 +116,6 @@ export async function adminRemoteConfigRoutes(app: FastifyInstance): Promise<voi
         updatedById: request.user.sub,
       },
     });
-    invalidateAppConfigCache();
     await recordAdminAudit(request, {
       action: "remote_config.update",
       entityType: "AppRemoteConfig",

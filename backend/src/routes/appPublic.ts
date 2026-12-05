@@ -6,11 +6,6 @@ import { env } from "../config.js";
 import { effectiveSeasonalTheme } from "./adminRemoteConfig.js";
 import { listActiveCampaignBanners } from "./campaigns.js";
 import { resolveActiveCelebration } from "../celebrations.js";
-import {
-  buildConfigEtag,
-  getCachedAppConfig,
-  setCachedAppConfig,
-} from "../appConfigCache.js";
 
 const publicQuerySchema = z.object({
   audience: z.enum(["CLIENT", "BUSINESS"]).default("CLIENT"),
@@ -48,39 +43,41 @@ function toFeaturedBanner(banner: {
  * return safe defaults so the app never breaks when the dashboard has no
  * campaigns configured.
  */
-export { invalidateAppConfigCache } from "../appConfigCache.js";
-
 export const appConfigRoutes: FastifyPluginAsync = async (app) => {
-  app.get("/config", async (request, reply) => {
+  app.get("/config", async (request) => {
     const query = publicQuerySchema.parse(request.query ?? {});
-    const cacheKey = `${query.audience}:${query.locale}`;
-    const cached = getCachedAppConfig(cacheKey);
-    if (cached) {
-      reply
-        .header("Cache-Control", "public, max-age=30")
-        .header("ETag", cached.etag);
-      if (request.headers["if-none-match"] === cached.etag) {
-        return reply.code(304).send();
-      }
-      return cached.body;
+    let banners: ReturnType<typeof toFeaturedBanner>[] = [];
+    try {
+      const active = await listActiveCampaignBanners(query.audience, query.locale);
+      banners = active.map(toFeaturedBanner);
+    } catch {
+      banners = [];
     }
-    // Independent lookups run in parallel — banners, remote config and the
-    // celebration resolver do not depend on each other.
-    const [bannersResult, remote, celebration] = await Promise.all([
-      listActiveCampaignBanners(query.audience, query.locale)
-        .then((active) => active.map(toFeaturedBanner))
-        .catch(() => [] as ReturnType<typeof toFeaturedBanner>[]),
-      prisma.appRemoteConfig
-        .findUnique({ where: { id: "global" } })
-        .catch(() => null),
-      resolveActiveCelebration(query.locale).catch(() => null),
-    ]);
-    const body = {
+    let remote: {
+      maintenanceMode: boolean;
+      maintenanceServices: string[];
+      maintenanceMessage: string | null;
+      testerAllowlist: string[];
+      minAppVersion: string | null;
+      latestAppVersion: string | null;
+      iosStoreUrl: string | null;
+      androidStoreUrl: string | null;
+      forceUpdate: boolean;
+      seasonalTheme: string;
+      seasonalThemeStartsAt: Date | null;
+      seasonalThemeEndsAt: Date | null;
+    } | null = null;
+    try {
+      remote = await prisma.appRemoteConfig.findUnique({ where: { id: "global" } });
+    } catch {
+      remote = null;
+    }
+    return {
       config: {
         promotions: [],
         promos: [],
         merchantOverrides: [],
-        banners: bannersResult,
+        banners,
         minAppVersion: remote?.minAppVersion ?? null,
         latestAppVersion: remote?.latestAppVersion ?? null,
         iosStoreUrl: remote?.iosStoreUrl ?? null,
@@ -94,7 +91,9 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
         defaultLocale: "en",
         supportedLocales: ["en", "hy", "ru", "fr"],
         currency: "AMD",
-        celebration,
+        celebration: await resolveActiveCelebration(query.locale).catch(
+          () => null,
+        ),
         // Public site key only — the secret never leaves the backend.
         turnstileSiteKey: env.CLOUDFLARE_TURNSTILE_SITE_KEY || null,
         turnstileRequired: Boolean(
@@ -102,15 +101,6 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
         ),
       },
     };
-    const etag = buildConfigEtag(body);
-    setCachedAppConfig(cacheKey, body, etag);
-    reply
-      .header("Cache-Control", "public, max-age=30")
-      .header("ETag", etag);
-    if (request.headers["if-none-match"] === etag) {
-      return reply.code(304).send();
-    }
-    return body;
   });
 
   /** Active marketing announcements for the requesting locale/segment. */

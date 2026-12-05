@@ -57,57 +57,28 @@ const lookupNearbyMerchants: NearbyMerchantLookup = (lat, lng, radiusMeters) =>
       LIMIT 12
     `;
 
-const NEARBY_CACHE_TTL_MS = 20_000;
-const nearbyCache = new Map<
-  string,
-  { merchants: NearbyMerchantRow[]; expiresAt: number }
->();
-
-function nearbyCacheKey(lat: number, lng: number, radiusMeters: number): string {
-  // ~110 m grid + radius bucket — fine enough for a 20 s TTL cache.
-  return `${lat.toFixed(3)}:${lng.toFixed(3)}:${radiusMeters}`;
-}
-
 export function createNearbyMerchantRoutes(
   lookup: NearbyMerchantLookup = lookupNearbyMerchants,
 ): FastifyPluginAsync {
   return async (app) => {
-    app.get("/nearby", async (request, reply) => {
+    app.get("/nearby", async (request) => {
       const { lat, lng, radiusMeters } = nearbyQuerySchema.parse(request.query);
-      const key = nearbyCacheKey(lat, lng, radiusMeters);
-      const cached = nearbyCache.get(key);
-      if (cached && cached.expiresAt > Date.now()) {
-        reply.header("Cache-Control", "private, max-age=15");
-        return { merchants: cached.merchants.map(serializeMerchant) };
-      }
       const merchants = await lookup(lat, lng, radiusMeters);
-      nearbyCache.delete(key);
-      nearbyCache.set(key, {
-        merchants,
-        expiresAt: Date.now() + NEARBY_CACHE_TTL_MS,
-      });
-      if (nearbyCache.size > 500) {
-        const oldest = nearbyCache.keys().next().value;
-        if (oldest !== undefined) nearbyCache.delete(oldest);
-      }
-      reply.header("Cache-Control", "private, max-age=15");
-      return { merchants: merchants.map(serializeMerchant) };
+      return {
+        merchants: merchants.map((merchant) => ({
+          id: merchant.id,
+          name: merchant.businessName,
+          category: merchant.category,
+          address: merchant.address,
+          location: {
+            lat: merchant.latitude,
+            lng: merchant.longitude,
+          },
+          distanceMeters: Number(merchant.distanceMeters),
+          completedOrders: merchant.completedOrders,
+        })),
+      };
     });
-  };
-}
-
-function serializeMerchant(merchant: NearbyMerchantRow) {
-  return {
-    id: merchant.id,
-    name: merchant.businessName,
-    category: merchant.category,
-    address: merchant.address,
-    location: {
-      lat: merchant.latitude,
-      lng: merchant.longitude,
-    },
-    distanceMeters: Number(merchant.distanceMeters),
-    completedOrders: merchant.completedOrders,
   };
 }
 

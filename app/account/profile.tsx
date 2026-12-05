@@ -12,7 +12,10 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   AppText,
   Avatar,
+  BottomSheet,
+  OTPInput,
   PrimaryButton,
+  SecondaryButton,
   Skeleton,
   TextButton,
   TextField,
@@ -31,6 +34,16 @@ import { api, ApiError } from "@/services/api";
 import { useAuthState } from "@/services/authState";
 import { selectionHaptic } from "@/services/haptics";
 import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
+import {
+  confirmProfileEmailChange,
+  confirmProfilePhoneChange,
+  requestProfileEmailChange,
+  requestProfilePhoneChange,
+} from "@/services/emailAuth";
+import {
+  confirmFirebasePhoneCredential,
+  sendFirebasePhoneOtp,
+} from "@/services/firebasePhoneAuth";
 import { useAppTheme } from "@/services/theme";
 
 const PROFILE_AVATARS = ["🙂", "😎", "🤓", "🥳", "😇", "🤠"] as const;
@@ -56,6 +69,15 @@ export default function EditProfileScreen() {
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [phoneError, setPhoneError] = useState<string | undefined>(undefined);
   const [toast, setToast] = useState<string | null>(null);
+  const [serverEmail, setServerEmail] = useState("");
+  const [contactSheet, setContactSheet] = useState<"email" | "phone" | null>(null);
+  const [contactStep, setContactStep] = useState<"input" | "code">("input");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [contactBusy, setContactBusy] = useState(false);
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [fbVerificationId, setFbVerificationId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -63,15 +85,17 @@ export default function EditProfileScreen() {
       const profile = await loadPassengerProfile().catch(() => null);
       let serverName = "";
       let serverPhone = "";
+      let serverEmail = "";
       if (signedIn) {
         try {
-          const payload = await api.get<{ user?: { firstName?: string; lastName?: string; phone?: string | null } }>(
+          const payload = await api.get<{ user?: { firstName?: string; lastName?: string; phone?: string | null; email?: string | null } }>(
             "/auth/me",
             { retryOnUnauthorized: false },
           );
           const u = payload?.user;
           serverName = [u?.firstName, u?.lastName].filter(Boolean).join(" ").trim();
           serverPhone = typeof u?.phone === "string" ? u.phone : "";
+          if (typeof u?.email === "string") serverEmail = u.email;
         } catch {
           // offline or session expired — fall back to local profile
         }
@@ -79,6 +103,7 @@ export default function EditProfileScreen() {
       if (!active) return;
       setName(serverName || profile?.name || "");
       setPhone(serverPhone || profile?.phone || "");
+      setServerEmail(serverEmail);
       setAvatarUri(profile?.avatarUri);
       setAvatarEmoji(profile?.avatarEmoji);
       setPublicId(profile?.publicId);
@@ -95,6 +120,86 @@ export default function EditProfileScreen() {
     setAvatarEmoji((current) => (current === emoji ? undefined : emoji));
     setAvatarUri(undefined);
   }, []);
+
+  const openContactSheet = useCallback((target: "email" | "phone") => {
+    selectionHaptic();
+    setContactSheet(target);
+    setContactStep("input");
+    setOtpCode("");
+    setContactError(null);
+    setNewEmail("");
+    setNewPhone("");
+    setFbVerificationId(null);
+  }, []);
+
+  const closeContactSheet = useCallback(() => {
+    setContactSheet(null);
+    setContactStep("input");
+    setOtpCode("");
+    setContactError(null);
+    setFbVerificationId(null);
+  }, []);
+
+  const sendContactCode = useCallback(async () => {
+    setContactBusy(true);
+    setContactError(null);
+    try {
+      if (contactSheet === "email") {
+        const value = newEmail.trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+          setContactError(tt("auth.emailInvalid"));
+          return;
+        }
+        await requestProfileEmailChange(value);
+        setContactStep("code");
+        setToast(tt("ui.profile.emailSent"));
+      } else {
+        const e164 = normalizePhoneInput(newPhone);
+        if (!isValidE164Phone(e164)) {
+          setContactError(tt("ui.profile.phoneError"));
+          return;
+        }
+        await requestProfilePhoneChange(e164);
+        const verificationId = await sendFirebasePhoneOtp(e164);
+        setFbVerificationId(verificationId);
+        setContactStep("code");
+        setToast(tt("ui.profile.smsSent"));
+      }
+    } catch (cause) {
+      setContactError(
+        cause instanceof ApiError && cause.message ? cause.message : tt("ui.profile.contactChangeFailed"),
+      );
+    } finally {
+      setContactBusy(false);
+    }
+  }, [contactSheet, newEmail, newPhone, tt]);
+
+  const confirmContactChange = useCallback(async () => {
+    if (otpCode.length !== 6) return;
+    setContactBusy(true);
+    setContactError(null);
+    try {
+      if (contactSheet === "email") {
+        await confirmProfileEmailChange(otpCode);
+        setServerEmail(newEmail.trim().toLowerCase());
+      } else {
+        if (!fbVerificationId) throw new Error("Missing verification.");
+        const idToken = await confirmFirebasePhoneCredential(fbVerificationId, otpCode);
+        await confirmProfilePhoneChange(idToken);
+        setPhone(normalizePhoneInput(newPhone));
+      }
+      selectionHaptic();
+      setToast(tt("ui.profile.contactUpdated"));
+      closeContactSheet();
+    } catch (cause) {
+      setContactError(
+        cause instanceof ApiError && cause.message ? cause.message : tt("ui.profile.contactChangeFailed"),
+      );
+      setOtpCode("");
+    } finally {
+      setContactBusy(false);
+    }
+  }, [closeContactSheet, contactSheet, fbVerificationId, newEmail, newPhone, otpCode, phone, tt]);
 
   const handleSave = useCallback(async () => {
     const cleanName = name.trim();
@@ -246,6 +351,41 @@ export default function EditProfileScreen() {
                 hint={tt("ui.profile.phoneHint")}
                 error={phoneError}
               />
+
+              {signedIn ? (
+                <View style={styles.contactRows}>
+                  <View style={styles.contactRow}>
+                    <View style={styles.contactInfo}>
+                      <AppText variant="caption" tone="muted">
+                        {tt("auth.email")}
+                      </AppText>
+                      <AppText variant="body" numberOfLines={1}>
+                        {serverEmail || "—"}
+                      </AppText>
+                    </View>
+                    <TextButton
+                      size="sm"
+                      label={tt("ui.profile.changeEmail")}
+                      onPress={() => openContactSheet("email")}
+                    />
+                  </View>
+                  <View style={styles.contactRow}>
+                    <View style={styles.contactInfo}>
+                      <AppText variant="caption" tone="muted">
+                        {tt("ui.profile.phone")}
+                      </AppText>
+                      <AppText variant="body" numberOfLines={1}>
+                        {phone || "—"}
+                      </AppText>
+                    </View>
+                    <TextButton
+                      size="sm"
+                      label={tt("ui.profile.changePhone")}
+                      onPress={() => openContactSheet("phone")}
+                    />
+                  </View>
+                </View>
+              ) : null}
             </>
           )}
         </ScrollView>
@@ -276,6 +416,84 @@ export default function EditProfileScreen() {
           <Toast message={toast} tone="success" />
         </View>
       ) : null}
+      <BottomSheet
+        visible={contactSheet !== null}
+        title={
+          contactSheet === "email"
+            ? tt("ui.profile.changeEmail")
+            : tt("ui.profile.changePhone")
+        }
+        onClose={closeContactSheet}
+      >
+        <View style={styles.contactSheetBody}>
+          {contactStep === "input" ? (
+            <>
+              {contactSheet === "email" ? (
+                <TextField
+                  label={tt("ui.profile.newEmail")}
+                  value={newEmail}
+                  onChangeText={setNewEmail}
+                  placeholder="name@example.com"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              ) : (
+                <TextField
+                  label={tt("ui.profile.newPhone")}
+                  value={newPhone}
+                  onChangeText={(value) => setNewPhone(normalizePhoneInput(value))}
+                  placeholder="+374 XXXXXXXXX"
+                  keyboardType="phone-pad"
+                  maxLength={16}
+                />
+              )}
+              {contactError ? (
+                <AppText variant="caption" tone="danger">{contactError}</AppText>
+              ) : null}
+              <PrimaryButton
+                label={tt("ui.profile.sendCode")}
+                fullWidth
+                loading={contactBusy}
+                onPress={() => void sendContactCode()}
+              />
+            </>
+          ) : (
+            <>
+              <AppText variant="body" tone="muted">
+                {tt("ui.profile.enterCode")}
+              </AppText>
+              <OTPInput
+                value={otpCode}
+                onChangeText={setOtpCode}
+                length={6}
+                autoFocus
+                disabled={contactBusy}
+              />
+              {contactError ? (
+                <AppText variant="caption" tone="danger">{contactError}</AppText>
+              ) : null}
+              <PrimaryButton
+                label={tt("ui.profile.verifyChange")}
+                fullWidth
+                loading={contactBusy}
+                disabled={otpCode.length !== 6}
+                onPress={() => void confirmContactChange()}
+              />
+              <SecondaryButton
+                label={tt("ui.profile.sendCode")}
+                fullWidth
+                disabled={contactBusy}
+                onPress={() => {
+                  setContactStep("input");
+                  setOtpCode("");
+                  setContactError(null);
+                }}
+              />
+            </>
+          )}
+        </View>
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -322,6 +540,22 @@ const createStyles = (tokens: DesignTokens) =>
     },
     avatarOptionEmoji: {
       fontSize: 26,
+    },
+    contactRows: {
+      gap: tokens.spacing.sm,
+    },
+    contactRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: tokens.spacing.md,
+    },
+    contactInfo: {
+      flex: 1,
+      gap: 2,
+    },
+    contactSheetBody: {
+      gap: tokens.spacing.md,
     },
     footer: {
       paddingHorizontal: tokens.spacing.screen,

@@ -4,7 +4,6 @@ import {
   LivenessStatus,
   MerchantDocumentStatus,
   MerchantDocumentType,
-  Prisma,
   Role,
   VerificationStatus,
 } from "@prisma/client";
@@ -13,7 +12,6 @@ import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import sharp from "sharp";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
@@ -82,25 +80,6 @@ function documentFormat(
     "DOCUMENT_FORMAT_NOT_SUPPORTED",
     "Upload a valid JPEG, PNG, or PDF document."
   );
-}
-
-async function sanitizeDocumentBuffer(
-  buffer: Buffer,
-  format: "jpg" | "png" | "pdf"
-): Promise<Buffer> {
-  if (format === "pdf") return buffer;
-  try {
-    const image = sharp(buffer, { failOn: "error" }).rotate();
-    return format === "png"
-      ? await image.png({ compressionLevel: 9 }).toBuffer()
-      : await image.jpeg({ quality: 90 }).toBuffer();
-  } catch {
-    throw new ApiError(
-      400,
-      "DOCUMENT_NOT_AN_IMAGE",
-      "Document image could not be decoded safely."
-    );
-  }
 }
 
 function storedDocumentFormat(objectKey: string): "jpg" | "png" | "pdf" {
@@ -206,13 +185,12 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
         "A biometric verification session is required for selfie submissions."
       );
     }
-    const format = documentFormat(document, mimeType);
-    const sanitized = await sanitizeDocumentBuffer(document, format);
-    const filename = `${randomUUID()}.${format}`;
+    const extension = documentFormat(document, mimeType);
+    const filename = `${randomUUID()}.${extension}`;
     const directory = resolve(privateDocumentRoot, driver.id);
     const absolutePath = join(directory, filename);
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    await writeFile(absolutePath, sanitized, { flag: "wx", mode: 0o600 });
+    await writeFile(absolutePath, document, { flag: "wx", mode: 0o600 });
     let persisted = false;
     try {
       const stored = await prisma.$transaction(async (tx) => {
@@ -412,12 +390,6 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
       let type: MerchantDocumentType | undefined;
       let document: Buffer | undefined;
       let mimeType: string | undefined;
-      const registrationFields: {
-        legalEntityType?: string;
-        tin?: string;
-        iban?: string;
-        idramPhone?: string;
-      } = {};
       for await (const part of request.parts()) {
         if (part.type === "file") {
           if (part.fieldname !== "document" || document) {
@@ -445,47 +417,22 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
             }
             throw error;
           }
-        } else if (part.type === "field" && typeof part.value === "string") {
-          if (part.fieldname === "type") {
-            const parsedType = z.enum(MerchantDocumentType).safeParse(part.value);
-            if (
-              !parsedType.success ||
-              !allowedMerchantDocumentTypes.has(parsedType.data)
-            ) {
-              throw new ApiError(
-                400,
-                "INVALID_DOCUMENT_TYPE",
-                "Choose a supported merchant document type."
-              );
-            }
-            type = parsedType.data;
-          } else if (part.fieldname === "legalEntityType") {
-            if (!/^(LLC|IE|SOLE_PROPRIETOR|OTHER)$/.test(part.value)) {
-              throw new ApiError(400, "INVALID_FIELD", "Invalid legal entity type.");
-            }
-            registrationFields.legalEntityType = part.value;
-          } else if (part.fieldname === "tin") {
-            if (!/^\d{8}$/.test(part.value)) {
-              throw new ApiError(400, "INVALID_FIELD", "TIN must be 8 digits.");
-            }
-            registrationFields.tin = part.value;
-          } else if (part.fieldname === "iban") {
-            if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(part.value)) {
-              throw new ApiError(400, "INVALID_FIELD", "Invalid IBAN.");
-            }
-            registrationFields.iban = part.value;
-          } else if (part.fieldname === "idramPhone") {
-            if (!/^\+374\d{8}$/.test(part.value)) {
-              throw new ApiError(400, "INVALID_FIELD", "Idram phone must be +374XXXXXXXX.");
-            }
-            registrationFields.idramPhone = part.value;
-          } else {
+        } else if (
+          part.fieldname === "type" &&
+          typeof part.value === "string"
+        ) {
+          const parsedType = z.enum(MerchantDocumentType).safeParse(part.value);
+          if (
+            !parsedType.success ||
+            !allowedMerchantDocumentTypes.has(parsedType.data)
+          ) {
             throw new ApiError(
               400,
-              "INVALID_DOCUMENT_UPLOAD",
-              "Upload fields are invalid."
+              "INVALID_DOCUMENT_TYPE",
+              "Choose a supported merchant document type."
             );
           }
+          type = parsedType.data;
         } else {
           throw new ApiError(
             400,
@@ -501,13 +448,12 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
           "A document type and file are required."
         );
       }
-      const format = documentFormat(document, mimeType);
-      const sanitized = await sanitizeDocumentBuffer(document, format);
-      const filename = `${randomUUID()}.${format}`;
+      const extension = documentFormat(document, mimeType);
+      const filename = `${randomUUID()}.${extension}`;
       const directory = resolve(privateMerchantDocumentRoot, merchant.id);
       const absolutePath = join(directory, filename);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      await writeFile(absolutePath, sanitized, { flag: "wx", mode: 0o600 });
+      await writeFile(absolutePath, document, { flag: "wx", mode: 0o600 });
       let persisted = false;
       try {
         const stored = await prisma.$transaction(async (tx) => {
@@ -522,42 +468,6 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
           return merchantDocument;
         });
         persisted = true;
-        const profileUpdate: Prisma.MerchantProfileUpdateInput = {};
-        if (registrationFields.tin) {
-          profileUpdate.taxRegistrationNumber = registrationFields.tin;
-        }
-        if (registrationFields.iban) {
-          profileUpdate.bankIban = registrationFields.iban;
-        }
-        if (
-          registrationFields.legalEntityType ||
-          registrationFields.idramPhone
-        ) {
-          const current = await prisma.merchantProfile.findUnique({
-            where: { id: merchant.id },
-            select: { storeSettings: true },
-          });
-          const settings =
-            typeof current?.storeSettings === "object" &&
-            current.storeSettings !== null &&
-            !Array.isArray(current.storeSettings)
-              ? { ...(current.storeSettings as Record<string, unknown>) }
-              : {};
-          if (registrationFields.legalEntityType) {
-            settings.legalEntityType = registrationFields.legalEntityType;
-          }
-          if (registrationFields.idramPhone) {
-            settings.idramPhone = registrationFields.idramPhone;
-          }
-          profileUpdate.storeSettings =
-            settings as Prisma.InputJsonValue;
-        }
-        if (Object.keys(profileUpdate).length > 0) {
-          await prisma.merchantProfile.update({
-            where: { id: merchant.id },
-            data: profileUpdate,
-          });
-        }
         let workflowRuntimeId: string | undefined;
         const currentDocuments = await prisma.merchantDocument.findMany({
           where: { merchantProfileId: merchant.id },

@@ -33,7 +33,7 @@ const CODE_LENGTH = 6;
 
 export default function PhoneAuthScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ phone?: string }>();
+  const params = useLocalSearchParams<{ phone?: string; registrationToken?: string }>();
   const { darkMode } = useAppTheme();
   const { tt: t } = useUiText();
   const tokens = useTokens();
@@ -102,6 +102,13 @@ export default function PhoneAuthScreen() {
     return requireE164Phone(`${country.dialCode}${nationalNumber}`);
   };
 
+  const registrationToken =
+    typeof params.registrationToken === "string" &&
+    params.registrationToken.length >= 16
+      ? params.registrationToken
+      : undefined;
+  const isRegistration = registrationToken !== undefined;
+
   const requestOtp = async (resend = false) => {
     if (actionInFlightRef.current || (resend && countdown > 0)) return;
     actionInFlightRef.current = true;
@@ -109,12 +116,15 @@ export default function PhoneAuthScreen() {
     try {
       const e164 = fullPhone();
       // Don't burn Firebase SMS quota on numbers with no account —
-      // route straight to registration instead.
-      const exists = await checkPhoneExists(e164, "Vonix");
-      if (!exists) {
-        setAccountNotFound(true);
-        showToast(t("auth.accountNotFound"), "danger");
-        return;
+      // route straight to registration instead. During a pending
+      // registration the number legitimately does not exist yet.
+      if (!isRegistration) {
+        const exists = await checkPhoneExists(e164, "Vonix");
+        if (!exists) {
+          setAccountNotFound(true);
+          showToast(t("auth.accountNotFound"), "danger");
+          return;
+        }
       }
       const verificationId = await sendFirebasePhoneOtp(e164);
       setFirebaseVerificationId(verificationId);
@@ -143,7 +153,9 @@ export default function PhoneAuthScreen() {
         firebaseVerificationId,
         value,
         appSource,
-        "signin",
+        isRegistration ? "signup" : "signin",
+        undefined,
+        registrationToken,
       );
       router.replace(
         session.appSource === "business" ? "/driver" : "/(tabs)",

@@ -3,37 +3,20 @@ export type GeographicCoordinate = {
   longitude: number;
 };
 
-/**
- * Republic of Armenia coverage bounds (all 11 marzes):
- * lat 38.84–41.30, lng 43.44–46.63. Yerevan sits inside this box;
- * callers needing city-level precision should use ServiceZone data.
- */
-export const ARMENIA_BOUNDS = {
-  minLatitude: 38.84,
-  maxLatitude: 41.3,
-  minLongitude: 43.44,
-  maxLongitude: 46.63,
-} as const;
+const yerevanBounds = {
+  minLatitude: 40.14,
+  maxLatitude: 40.22,
+  minLongitude: 44.44,
+  maxLongitude: 44.57,
+};
 
-/** @deprecated Use ARMENIA_BOUNDS — kept for backwards compatibility. */
-const yerevanBounds = ARMENIA_BOUNDS;
-
-export function isWithinArmenia(coordinate: GeographicCoordinate): boolean {
-  return (
-    coordinate.latitude >= ARMENIA_BOUNDS.minLatitude &&
-    coordinate.latitude <= ARMENIA_BOUNDS.maxLatitude &&
-    coordinate.longitude >= ARMENIA_BOUNDS.minLongitude &&
-    coordinate.longitude <= ARMENIA_BOUNDS.maxLongitude
-  );
-}
-
-export function randomArmeniaCoordinate(
+export function randomYerevanCoordinate(
   random: () => number = Math.random,
 ): GeographicCoordinate {
   const latitudeRange =
-    ARMENIA_BOUNDS.maxLatitude - ARMENIA_BOUNDS.minLatitude;
+    yerevanBounds.maxLatitude - yerevanBounds.minLatitude;
   const longitudeRange =
-    ARMENIA_BOUNDS.maxLongitude - ARMENIA_BOUNDS.minLongitude;
+    yerevanBounds.maxLongitude - yerevanBounds.minLongitude;
   const latitudeSample = random();
   const longitudeSample = random();
   if (
@@ -48,12 +31,8 @@ export function randomArmeniaCoordinate(
   }
   return {
     latitude:
-      ARMENIA_BOUNDS.minLatitude + latitudeSample * latitudeRange,
+      yerevanBounds.minLatitude + latitudeSample * latitudeRange,
     longitude:
-      ARMENIA_BOUNDS.minLongitude + longitudeSample * longitudeRange,
+      yerevanBounds.minLongitude + longitudeSample * longitudeRange,
   };
 }
-
-/** @deprecated Use randomArmeniaCoordinate. */
-export const randomYerevanCoordinate = randomArmeniaCoordinate;
-void yerevanBounds;

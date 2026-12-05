@@ -1,4 +1,5 @@
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
+import { env } from "./config.js";
 import { ApiError } from "./errors.js";
 
 /**
@@ -10,10 +11,6 @@ import { ApiError } from "./errors.js";
 
 const GOOGLE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
-const GOOGLE_ISSUERS = [
-  "https://securetoken.google.com/",
-  "securetoken.google.com/",
-];
 
 let jwksCache: { keys: JsonWebKey[]; fetchedAt: number } | null = null;
 const JWKS_TTL_MS = 60 * 60 * 1000;
@@ -81,9 +78,21 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<FirebasePh
   if (header.alg !== "RS256" || !header.kid) {
     throw new ApiError(401, "INVALID_FIREBASE_TOKEN", "Sign-in token algorithm is not allowed.");
   }
-  const projectId = process.env.FIREBASE_PROJECT_ID ?? "vonix-armenia";
-  const expectedIss = `https://securetoken.google.com/${projectId}`;
-  if (payload.iss !== expectedIss || payload.aud !== projectId) {
+  // Accept ID tokens issued by any configured Firebase project. The
+  // default allowlist covers vonix-armenia plus the legacy bundled
+  // project (amggroupe-728cb) that shipped iOS configs still reference;
+  // narrow FIREBASE_PROJECT_IDS once clients are re-registered.
+  const projectIds = new Set(
+    (env.FIREBASE_PROJECT_IDS ?? env.FIREBASE_PROJECT_ID)
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
+  if (
+    !payload.aud ||
+    !projectIds.has(payload.aud) ||
+    payload.iss !== `https://securetoken.google.com/${payload.aud}`
+  ) {
     throw new ApiError(401, "INVALID_FIREBASE_TOKEN", "Sign-in token audience mismatch.");
   }
   if (!payload.exp || payload.exp * 1000 <= Date.now()) {

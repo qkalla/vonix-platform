@@ -19,61 +19,6 @@ import { applyWelcomeDiscount } from "../pricing.js";
 import { welcomeDiscountForCustomer } from "../welcomePromotion.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
 
-export type TrafficLevel = "low" | "moderate" | "heavy";
-export type TrafficSegment = {
-  coords: [number, number][];
-  congestion: TrafficLevel;
-};
-
-/**
- * Sample up to `maxSamples` points along the route geometry and classify each
- * by the Redis-cached per-cell zone conditions, then merge consecutive samples
- * with the same level into drawable segments. Returns [] on any failure —
- * traffic overlay is decorative and must never break quoting.
- */
-async function buildTrafficSegments(
-  coordinates: unknown[],
-  maxSamples = 16,
-): Promise<TrafficSegment[]> {
-  const points = coordinates.filter(
-    (p): p is [number, number] =>
-      Array.isArray(p) &&
-      p.length === 2 &&
-      typeof p[0] === "number" &&
-      typeof p[1] === "number",
-  );
-  if (points.length < 2) return [];
-  const step = Math.max(1, Math.floor(points.length / maxSamples));
-  const sampleIndexes = Array.from(
-    { length: Math.min(maxSamples, points.length) },
-    (_, i) => Math.min(points.length - 1, i * step),
-  );
-  const levels = await Promise.all(
-    sampleIndexes.map(async (index) => {
-      const [lng, lat] = points[index]!;
-      const conditions = await getZoneConditions(lat, lng).catch(() => null);
-      const traffic = conditions?.traffic;
-      return traffic === "heavy" || traffic === "moderate" ? traffic : "low";
-    }),
-  );
-  const segments: TrafficSegment[] = [];
-  for (let i = 0; i < sampleIndexes.length; i += 1) {
-    const start = sampleIndexes[i]!;
-    const end =
-      i + 1 < sampleIndexes.length ? sampleIndexes[i + 1]! : points.length - 1;
-    const slice = points.slice(start, end + 1) as [number, number][];
-    if (!slice.length) continue;
-    const congestion = levels[i]!;
-    const last = segments[segments.length - 1];
-    if (last && last.congestion === congestion) {
-      last.coords.push(...slice.slice(1));
-    } else {
-      segments.push({ coords: [...slice], congestion });
-    }
-  }
-  return segments;
-}
-
 type OSRMRouteResponse = {
   code?: unknown;
   routes?: unknown;
@@ -252,31 +197,23 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
         : dispatchCapacity === "car"
           ? "taxi"
           : input.service;
-    // Traffic overlay samples run concurrently with pricing lookups — they
-    // only need the OSRM geometry, not the fare.
-    const trafficSegmentsPromise = buildTrafficSegments(routeCoordinates).catch(
-      () => [] as TrafficSegment[],
-    );
-    // Demand surge, origin zone conditions and surge pricing are independent —
-    // run them concurrently instead of stacking three network/DB round trips.
-    const [demandSurge, zoneConditions, zonePricing] = await Promise.all([
+    const demandSurge =
       fareService === "taxi"
-        ? getRideDemandSurge().catch((cause: unknown) => {
+        ? await getRideDemandSurge().catch((cause: unknown) => {
             request.log.warn(
               { errorName: cause instanceof Error ? cause.name : "UnknownError" },
               "Demand surge lookup failed; falling back to standard pricing.",
             );
             return undefined;
           })
-        : Promise.resolve(undefined),
-      getZoneConditions(input.origin.lat, input.origin.lng).catch(() => null),
-      fareService === "taxi"
-        ? calculateSurgePricing({
-            origin: input.origin,
-            baseFeeAmd: 100,
-          }).catch(() => null)
-        : Promise.resolve(null),
-    ]);
+        : undefined;
+    // Hyper-local conditions for the pickup H3 cell: real TomTom speed ratio
+    // stretches the billed duration so drivers are compensated for actual
+    // congestion time; zone pricing applies the bounded 1.00–1.50x multiplier.
+    const zoneConditions = await getZoneConditions(
+      input.origin.lat,
+      input.origin.lng,
+    ).catch(() => null);
     const speedRatio = zoneConditions?.speedRatio ?? null;
     const trafficDurationFactor =
       speedRatio !== null && speedRatio < 1
@@ -289,6 +226,13 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
     const adjustedDurationSeconds = Math.round(
       candidate.duration * trafficDurationFactor,
     );
+    const zonePricing =
+      fareService === "taxi"
+        ? await calculateSurgePricing({
+            origin: input.origin,
+            baseFeeAmd: 100,
+          }).catch(() => null)
+        : null;
     const rideSurge = zonePricing
       ? { multiplier: zonePricing.totalMultiplier, rushOffsetAmd: 0 }
       : demandSurge;
@@ -349,7 +293,6 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
       welcomeDiscountAmd,
       pricingReceipt,
       routeCoordinates,
-      trafficSegments: await trafficSegmentsPromise,
     };
     await redis.set(
       `route:quote:${quote.id}`,

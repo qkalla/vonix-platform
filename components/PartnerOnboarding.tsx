@@ -24,6 +24,7 @@ import {
   signInPartner,
   PartnerOnboardingApiError,
   verifyPartnerEmail,
+  resendPartnerRegistrationEmail,
   type PartnerSession,
   type OtpChallenge,
   type DemoMerchantCategory,
@@ -662,6 +663,30 @@ export function PartnerOnboarding() {
       setStep("phone");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Email check failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resendRegistrationEmailOtp = async () => {
+    if (resendRemaining > 0 || !registrationId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const nextChallenge = await resendPartnerRegistrationEmail({
+        registrationId,
+      });
+      setChallenge(nextChallenge);
+      setResendRemaining(60);
+      setCode(__DEV__ ? nextChallenge.developmentCode ?? "" : "");
+    } catch (cause) {
+      setError(
+        isNetworkFailure(cause)
+          ? text("networkUnavailable")
+          : cause instanceof Error
+            ? cause.message
+            : "A new verification code could not be sent.",
+      );
     } finally {
       setBusy(false);
     }
@@ -1602,6 +1627,12 @@ export function PartnerOnboarding() {
                 <TextButton
                   label={text("otpResend")}
                   onPress={() => void resendEmailOtpSignIn()}
+                />
+              ) : null}
+              {step === "email" && resendRemaining === 0 ? (
+                <TextButton
+                  label={text("otpResend")}
+                  onPress={() => void resendRegistrationEmailOtp()}
                 />
               ) : null}
             </View>

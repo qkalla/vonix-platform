@@ -13,16 +13,12 @@ import { prisma } from "../db.js";
 
 export const SURGE_EVAL_INTERVAL_MS = 30_000;
 const CELL_DEGREES = 0.0045; // ≈ 500 m
-/** Republic of Armenia coverage (all marzes), not just Yerevan. */
-const ARMENIA_BOUNDS = {
-  minLat: 38.84,
-  maxLat: 41.3,
-  minLng: 43.44,
-  maxLng: 46.63,
+const YEREVAN_BOUNDS = {
+  minLat: 40.14,
+  maxLat: 40.23,
+  minLng: 44.45,
+  maxLng: 44.60,
 };
-/** Hard anti-Yandex cap: surge can never exceed 1.25×, default peak 1.15×. */
-export const HARD_SURGE_CAP = 1.25;
-export const PEAK_SURGE_TARGET = 1.15;
 
 export type HeatLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -59,12 +55,10 @@ async function surgeBounds(): Promise<{ min: number; max: number }> {
       select: { surgeMinMultiplier: true, surgeMaxMultiplier: true },
     });
     const min = cfg?.surgeMinMultiplier ?? 1;
-    const rawMax = cfg?.surgeMaxMultiplier ?? PEAK_SURGE_TARGET;
-    // Never allow configured bounds to exceed the hard anti-Yandex cap.
-    const max = Math.min(Math.max(rawMax, min), HARD_SURGE_CAP);
-    return { min: Math.min(Math.max(min, 1), HARD_SURGE_CAP), max };
+    const max = Math.max(min, cfg?.surgeMaxMultiplier ?? 2.5);
+    return { min: Math.min(Math.max(min, 1), 3), max: Math.min(Math.max(max, min), 3) };
   } catch {
-    return { min: 1, max: PEAK_SURGE_TARGET };
+    return { min: 1, max: 2.5 };
   }
 }
 
@@ -97,8 +91,8 @@ export async function evaluateSurgeZones(now = new Date()): Promise<ZoneSurge[]>
   const next = new Map<string, { drivers: number; demand: number; latSum: number; lngSum: number; n: number }>();
   const bump = (lat: number | null, lng: number | null, kind: "drivers" | "demand") => {
     if (lat === null || lng === null) return;
-    if (lat < ARMENIA_BOUNDS.minLat || lat > ARMENIA_BOUNDS.maxLat ||
-        lng < ARMENIA_BOUNDS.minLng || lng > ARMENIA_BOUNDS.maxLng) return;
+    if (lat < YEREVAN_BOUNDS.minLat || lat > YEREVAN_BOUNDS.maxLat ||
+        lng < YEREVAN_BOUNDS.minLng || lng > YEREVAN_BOUNDS.maxLng) return;
     const key = cellKey(lat, lng);
     let cell = next.get(key);
     if (!cell) {

@@ -167,19 +167,22 @@ export async function consumeOtpRequestLimit(
   ip: string,
   identifier: string,
 ): Promise<void> {
+  // Mobile carriers put many users behind one NAT IP, so the per-IP bucket
+  // must be generous; the per-identifier bucket stays strict (3/15min).
   const keys = [
     `otp:limit:ip:${hashOpaque(ip)}`,
     `otp:limit:identifier:${hashOpaque(identifier)}`,
   ];
   const lua = `
-    for _, key in ipairs(KEYS) do
+    for i, key in ipairs(KEYS) do
       local count = redis.call('INCR', key)
       if count == 1 then redis.call('EXPIRE', key, ARGV[1]) end
-      if count > tonumber(ARGV[2]) then return 0 end
+      local limit = (i == 1) and tonumber(ARGV[2]) or tonumber(ARGV[3])
+      if count > limit then return 0 end
     end
     return 1
   `;
-  const accepted = await redis.eval(lua, keys.length, ...keys, 900, 3);
+  const accepted = await redis.eval(lua, keys.length, ...keys, 900, 30, 3);
   if (accepted !== 1) {
     throw new ApiError(429, "OTP_RATE_LIMITED", "Try again later.");
   }
@@ -191,13 +194,6 @@ export async function deliverOtp(
   code: string,
 ): Promise<string | undefined> {
   if (isDevelopmentOtpBypass()) return DEVELOPMENT_OTP_CODE;
-  if (channel === "phone") {
-    await sendInfobipSms(destination, code);
-    return undefined;
-  }
-
-  const deliveryUrl = env.OTP_DELIVERY_URL;
-  const deliveryToken = env.OTP_DELIVERY_TOKEN;
   if (
     env.NODE_ENV === "test" ||
     isSandboxOtpMode()
@@ -214,25 +210,82 @@ export async function deliverOtp(
     }
     return code;
   }
-  if (!deliveryUrl || !deliveryToken) {
-    throw new ApiError(503, "OTP_DELIVERY_UNAVAILABLE", "Could not deliver verification code.");
+  if (channel === "phone") {
+    // Phone verification runs through Firebase Phone Auth on the client
+    // ($0 Spark tier); the backend only verifies the resulting ID token.
+    // No paid SMS provider is called here.
+    throw new ApiError(
+      503,
+      "OTP_DELIVERY_UNAVAILABLE",
+      "Phone verification must use Firebase phone sign-in.",
+    );
   }
 
+  const deliveryUrl = env.OTP_DELIVERY_URL;
+  const deliveryToken = env.OTP_DELIVERY_TOKEN;
+
+  // Prefer native Brevo when configured; the legacy OTP_DELIVERY_*
+  // webhook is only a fallback for deployments without a Brevo key.
+  if (!env.BREVO_API_KEY && deliveryUrl && deliveryToken) {
+    let legacyResponse: Response;
+    try {
+      legacyResponse = await fetch(deliveryUrl, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${deliveryToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ destination, channel, code }),
+        signal: AbortSignal.timeout(8_000),
+      });
+    } catch {
+      throw new ApiError(503, "OTP_DELIVERY_UNAVAILABLE", "Could not deliver verification code.");
+    }
+    if (!legacyResponse.ok) {
+      throw new ApiError(503, "OTP_DELIVERY_UNAVAILABLE", "Could not deliver verification code.");
+    }
+    return undefined;
+  }
+
+  // Native Brevo transactional email ($0 tier) — used when no legacy
+  // OTP_DELIVERY_* webhook is configured.
+  if (!env.BREVO_API_KEY) {
+    console.error(
+      "Brevo OTP delivery skipped: BREVO_API_KEY is not configured.",
+    );
+    throw new ApiError(503, "OTP_DELIVERY_UNAVAILABLE", "Could not deliver verification code.");
+  }
   let response: Response;
   try {
-    response = await fetch(deliveryUrl, {
+    response = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: {
-      authorization: `Bearer ${env.OTP_DELIVERY_TOKEN}`,
+        "api-key": env.BREVO_API_KEY,
         "content-type": "application/json",
+        accept: "application/json",
       },
-      body: JSON.stringify({ destination, channel, code }),
+      body: JSON.stringify({
+        sender: {
+          name: env.BREVO_SENDER_NAME,
+          email: env.BREVO_SENDER_EMAIL,
+        },
+        to: [{ email: destination }],
+        subject: "Your Vonix verification code",
+        htmlContent:
+          `<p>Your Vonix verification code is: <strong>${code}</strong></p>` +
+          "<p>This code expires in 5 minutes.</p>",
+      }),
       signal: AbortSignal.timeout(8_000),
     });
-  } catch {
+  } catch (cause) {
+    console.error("Brevo OTP delivery request failed.", cause);
     throw new ApiError(503, "OTP_DELIVERY_UNAVAILABLE", "Could not deliver verification code.");
   }
   if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    console.error(
+      `Brevo OTP delivery failed: HTTP ${response.status} ${detail.slice(0, 500)}`,
+    );
     throw new ApiError(503, "OTP_DELIVERY_UNAVAILABLE", "Could not deliver verification code.");
   }
   return undefined;

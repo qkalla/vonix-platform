@@ -54,10 +54,16 @@ export async function loginWithPassword(
   return session;
 }
 
+export type PendingRegistration = {
+  registrationToken: string;
+  challengeId?: string;
+  developmentCode?: string;
+};
+
 export async function registerEmailAccount(
   input: RegisterInput,
-): Promise<void> {
-  await api.post<unknown>(
+): Promise<PendingRegistration> {
+  const value = await api.post<unknown>(
     "/auth/register",
     {
       email: input.email.trim().toLowerCase(),
@@ -69,6 +75,86 @@ export async function registerEmailAccount(
     },
     { authenticated: false, retryOnUnauthorized: false },
   );
+  const response = asRecord(value);
+  if (typeof response.registrationToken !== "string") {
+    throw new Error("Registration returned an invalid response.");
+  }
+  const challenge = response.emailChallenge;
+  const challengeRecord =
+    typeof challenge === "object" && challenge !== null
+      ? (challenge as Record<string, unknown>)
+      : undefined;
+  return {
+    registrationToken: response.registrationToken,
+    challengeId:
+      challengeRecord && typeof challengeRecord.challengeId === "string"
+        ? challengeRecord.challengeId
+        : undefined,
+    developmentCode:
+      challengeRecord && typeof challengeRecord.developmentCode === "string"
+        ? challengeRecord.developmentCode
+        : undefined,
+  };
+}
+
+export async function verifyRegistrationEmail(
+  registrationToken: string,
+  challengeId: string,
+  code: string,
+): Promise<void> {
+  await api.post<unknown>(
+    "/auth/register/email/verify",
+    { token: registrationToken, challengeId, code },
+    { authenticated: false, retryOnUnauthorized: false },
+  );
+}
+
+export async function resendRegistrationEmail(
+  registrationToken: string,
+): Promise<{ challengeId?: string; developmentCode?: string }> {
+  const value = await api.post<unknown>(
+    "/auth/register/resend-email",
+    { registrationToken },
+    { authenticated: false, retryOnUnauthorized: false },
+  );
+  const response = asRecord(value);
+  return {
+    challengeId:
+      typeof response.challengeId === "string" ? response.challengeId : undefined,
+    developmentCode:
+      typeof response.developmentCode === "string"
+        ? response.developmentCode
+        : undefined,
+  };
+}
+
+export async function requestProfileEmailChange(
+  newEmail: string,
+): Promise<void> {
+  await api.post<unknown>(
+    "/auth/profile/email/request-change",
+    { newEmail: newEmail.trim().toLowerCase() },
+  );
+}
+
+export async function confirmProfileEmailChange(code: string): Promise<void> {
+  await api.post<unknown>("/auth/profile/email/confirm-change", { code });
+}
+
+export async function requestProfilePhoneChange(
+  newPhone: string,
+): Promise<void> {
+  await api.post<unknown>("/auth/profile/phone/request-change", {
+    newPhone: newPhone.trim(),
+  });
+}
+
+export async function confirmProfilePhoneChange(
+  firebaseIdToken: string,
+): Promise<void> {
+  await api.post<unknown>("/auth/profile/phone/confirm-change", {
+    firebaseIdToken,
+  });
 }
 
 export async function reactivateAccount(

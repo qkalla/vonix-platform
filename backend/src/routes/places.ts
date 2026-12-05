@@ -2,13 +2,11 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { env } from "../config.js";
 import { ApiError } from "../errors.js";
-import { redis } from "../redis.js";
 
 const reverseQuerySchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90),
   lng: z.coerce.number().finite().min(-180).max(180),
   languageCode: z.enum(["en", "hy", "ru", "fr"]).default("en"),
-  snap: z.enum(["0", "1"]).default("1"),
 });
 const autocompleteBodySchema = z.object({
   input: z.string().trim().min(2).max(200),
@@ -33,14 +31,9 @@ type NominatimAddress = {
 
 type NominatimResult = {
   address?: NominatimAddress;
-  name?: string;
-  display_name?: string;
-  category?: string;
-  type?: string;
 };
 
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const REDIS_TTL_S = 24 * 60 * 60;
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_CACHE_SIZE = 1_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
 const cache = new Map<string, { description: string; expiresAt: number }>();
@@ -51,33 +44,11 @@ const searchCache = new Map<
 let requestQueue: Promise<void> = Promise.resolve();
 let lastProviderRequestAt = 0;
 
-export type PlaceCategory =
-  | "hospital"
-  | "pharmacy"
-  | "school"
-  | "airport"
-  | "mall"
-  | "supermarket"
-  | "restaurant"
-  | "cafe"
-  | "park"
-  | "street"
-  | "saved"
-  | "other";
-
-export type PlaceEntrance = { lat: number; lng: number; label?: string };
-
 type PlaceSearchSuggestion = {
   placeId: string;
   label: string;
   subtitle: string;
   location: { lat: number; lng: number };
-  /** Clean primary title: POI name or "Street, House Number" — never "Near …". */
-  title: string;
-  /** Normalized POI class so clients render the right icon. */
-  category: PlaceCategory;
-  /** Building entrances for curbside pickup snapping, when the provider has them. */
-  entrances?: PlaceEntrance[];
 };
 
 type NominatimSearchResult = {
@@ -88,8 +59,6 @@ type NominatimSearchResult = {
   lon?: string;
   display_name?: string;
   name?: string;
-  category?: string;
-  type?: string;
   address?: NominatimAddress;
 };
 
@@ -135,20 +104,11 @@ function nominatimSuggestion(
     item.osm_type && item.osm_id !== undefined
       ? `${item.osm_type}:${item.osm_id}`
       : `${lon},${lat}`;
-  const category = inferPlaceCategory(
-    item.category,
-    item.type,
-    item.name,
-    road,
-  );
-  const title = label.slice(0, 120);
   return {
     placeId,
-    label: title,
-    subtitle: withCategoryPrefix(subtitle, category).slice(0, 160),
+    label: label.slice(0, 120),
+    subtitle: subtitle.slice(0, 160),
     location: { lng: lon, lat },
-    title,
-    category,
   };
 }
 
@@ -304,18 +264,14 @@ function matchYerevanPois(input: string): PlaceSearchSuggestion[] {
     const key = `${poi.lat},${poi.lng}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const title = name
-      .split(" ")
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(" ");
-    const category = inferPlaceCategory(name, poi.subtitle);
     results.push({
       placeId: `yerevan-poi:${key}`,
-      label: title,
-      subtitle: withCategoryPrefix(poi.subtitle, category),
+      label: name
+        .split(" ")
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(" "),
+      subtitle: poi.subtitle,
       location: { lat: poi.lat, lng: poi.lng },
-      title,
-      category,
     });
     if (results.length >= 4) break;
   }
@@ -337,63 +293,17 @@ function uniqueParts(parts: Array<string | undefined>): string[] {
   });
 }
 
-const CATEGORY_DISPLAY: Record<PlaceCategory, string> = {
-  hospital: "Hospital",
-  pharmacy: "Pharmacy",
-  school: "School",
-  airport: "Airport",
-  mall: "Mall",
-  supermarket: "Supermarket",
-  restaurant: "Restaurant",
-  cafe: "Cafe",
-  park: "Park",
-  street: "Street",
-  saved: "Saved",
-  other: "Place",
-};
-
-/**
- * Infer the normalized POI category from OSM/Nominatim class tokens and name
- * keywords. Order matters: specific classes win over generic ones.
- */
-export function inferPlaceCategory(...sources: Array<string | undefined>): PlaceCategory {
-  const haystack = sources
-    .filter((v): v is string => Boolean(v))
-    .join(" ")
-    .toLocaleLowerCase();
-  if (!haystack) return "other";
-  if (/hospital|clinic|polyclinic|doctor|medical|health_?care|medical_?centre/.test(haystack)) return "hospital";
-  if (/pharmacy|chemist|drug_?store/.test(haystack)) return "pharmacy";
-  if (/school|university|college|kindergarten|academy/.test(haystack)) return "school";
-  if (/airport|aerodrome|aeroway/.test(haystack)) return "airport";
-  if (/mall|shopping_?centre|shopping_?center/.test(haystack)) return "mall";
-  if (/supermarket|grocery|greengrocer|convenience/.test(haystack)) return "supermarket";
-  if (/restaurant|fast_?food|food_?court|cafe|coffee|bakery|bar$|pub$/.test(haystack)) {
-    return /cafe|coffee/.test(haystack) ? "cafe" : "restaurant";
-  }
-  if (/park|garden|playground|recreation|pitch/.test(haystack)) return "park";
-  if (/street|road|avenue|lane|boulevard|highway|square$/.test(haystack)) return "street";
-  return "other";
-}
-
-/** Prefix the subtitle with the category label for non-street POIs. */
-function withCategoryPrefix(subtitle: string, category: PlaceCategory): string {
-  if (category === "street" || category === "other" || category === "saved") {
-    return subtitle;
-  }
-  const prefix = CATEGORY_DISPLAY[category];
-  return subtitle ? `${prefix} · ${subtitle}` : prefix;
-}
-
 function formatDescription(address: NominatimAddress | undefined): string | null {
   if (!address) return null;
   const road = text(address.road) ?? text(address.pedestrian) ?? text(address.footway);
   const houseNumber = text(address.house_number);
-  // OSM often lacks house numbers in Yerevan: fall back to the bare street
-  // name so the primary label stays clean ("Abovyan Ave", never "Near …").
+  // OSM often lacks house numbers in Yerevan: compose "Near <street>" so the
+  // pin still resolves to a real street + district instead of a generic label.
   const street = houseNumber
     ? [houseNumber, road].filter(Boolean).join(" ")
-    : road ?? "";
+    : road
+      ? `Near ${road}`
+      : "";
   const locality =
     text(address.neighbourhood) ??
     text(address.suburb) ??
@@ -413,56 +323,10 @@ function formatDescription(address: NominatimAddress | undefined): string | null
   return description || null;
 }
 
-type OsrmNearestResponse = {
-  code?: unknown;
-  waypoints?: { location?: unknown; name?: unknown; distance?: unknown }[];
-};
-
-/**
- * Snap a coordinate to the nearest drivable road via the self-hosted OSRM
- * /nearest service — the magnetic pin lands on the pickup curb instead of an
- * arbitrary rooftop. ~5-15 ms on the local router; failures return null.
- */
-async function fetchRoadSnap(
-  lat: number,
-  lng: number,
-): Promise<{ lat: number; lng: number; street?: string; distanceM?: number } | null> {
-  try {
-    const url = new URL(
-      `/nearest/v1/driving/${lng},${lat}`,
-      `${env.OSRM_ROUTING_BASE_URL.replace(/\/+$/, "")}/`,
-    );
-    url.searchParams.set("number", "1");
-    url.searchParams.set("radiuses", "75");
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(2_500),
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) return null;
-    const body = (await response.json()) as OsrmNearestResponse;
-    const waypoint = Array.isArray(body.waypoints) ? body.waypoints[0] : null;
-    const location = waypoint?.location;
-    if (
-      body.code !== "Ok" ||
-      !Array.isArray(location) ||
-      location.length < 2 ||
-      typeof location[0] !== "number" ||
-      typeof location[1] !== "number"
-    ) {
-      return null;
-    }
-    return {
-      lng: location[0],
-      lat: location[1],
-      ...(typeof waypoint?.name === "string" && waypoint.name
-        ? { street: waypoint.name }
-        : {}),
-      ...(typeof waypoint?.distance === "number"
-        ? { distanceM: Math.round(waypoint.distance) }
-        : {}),
-    };
-  } catch {
-    return null;
+class GeocoderRateLimitError extends Error {
+  constructor() {
+    super("Geocoder rate limit exceeded.");
+    this.name = "GeocoderRateLimitError";
   }
 }
 
@@ -484,6 +348,9 @@ async function fetchGeocoder(url: URL): Promise<unknown> {
         "User-Agent": env.NOMINATIM_USER_AGENT,
       },
     });
+    if (response.status === 429) {
+      throw new GeocoderRateLimitError();
+    }
     if (!response.ok) {
       throw new Error(`Reverse geocoder returned ${response.status}.`);
     }
@@ -497,29 +364,7 @@ async function fetchGeocoder(url: URL): Promise<unknown> {
   return queuedRequest;
 }
 
-function searchCacheKey(key: string): string {
-  return `places:search:${key}`;
-}
-
-async function searchCacheGet(key: string): Promise<PlaceSearchSuggestion[] | null> {
-  const local = searchCacheGetLocal(key);
-  if (local) return local;
-  try {
-    const raw = await redis.get(searchCacheKey(key));
-    if (raw) {
-      const parsed = JSON.parse(raw) as PlaceSearchSuggestion[];
-      if (Array.isArray(parsed) && parsed.length) {
-        searchCacheSetLocal(key, parsed);
-        return parsed;
-      }
-    }
-  } catch {
-    // Redis unavailable — memory cache still serves
-  }
-  return null;
-}
-
-function searchCacheGetLocal(key: string): PlaceSearchSuggestion[] | null {
+function searchCacheGet(key: string): PlaceSearchSuggestion[] | null {
   const entry = searchCache.get(key);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
@@ -531,7 +376,7 @@ function searchCacheGetLocal(key: string): PlaceSearchSuggestion[] | null {
   return entry.suggestions;
 }
 
-function searchCacheSetLocal(
+function searchCacheSet(
   key: string,
   suggestions: PlaceSearchSuggestion[],
 ): void {
@@ -543,23 +388,6 @@ function searchCacheSetLocal(
   if (searchCache.size > MAX_CACHE_SIZE) {
     const oldest = searchCache.keys().next().value;
     if (oldest !== undefined) searchCache.delete(oldest);
-  }
-}
-
-async function searchCacheSet(
-  key: string,
-  suggestions: PlaceSearchSuggestion[],
-): Promise<void> {
-  searchCacheSetLocal(key, suggestions);
-  try {
-    await redis.set(
-      searchCacheKey(key),
-      JSON.stringify(suggestions),
-      "EX",
-      REDIS_TTL_S,
-    );
-  } catch {
-    // Redis write failure is non-fatal; memory cache still serves
   }
 }
 
@@ -588,7 +416,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
   app.post("/autocomplete", async (request) => {
     const { input, languageCode } = autocompleteBodySchema.parse(request.body);
     const cacheKey = `${languageCode}:${input.toLocaleLowerCase()}`;
-    const cachedSuggestions = await searchCacheGet(cacheKey);
+    const cachedSuggestions = searchCacheGet(cacheKey);
     if (cachedSuggestions) return { suggestions: cachedSuggestions };
 
     // Built-in Yerevan index first: landmark/district hits are instant and
@@ -610,10 +438,16 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
     try {
       result = await fetchGeocoder(url);
     } catch (cause) {
-      request.log.warn(
-        { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-        "Primary address search provider failed; trying Nominatim fallback.",
-      );
+      if (cause instanceof GeocoderRateLimitError) {
+        request.log.info(
+          "Primary address search provider rate-limited; trying Nominatim fallback.",
+        );
+      } else {
+        request.log.warn(
+          { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+          "Primary address search provider failed; trying Nominatim fallback.",
+        );
+      }
       // Photon unreachable (common on flaky cellular): fall back to Nominatim
       // search directly instead of failing the whole autocomplete.
       try {
@@ -642,18 +476,20 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
               merged.push(suggestion);
               if (merged.length >= 6) break;
             }
-            await searchCacheSet(cacheKey, merged);
+            searchCacheSet(cacheKey, merged);
             return { suggestions: merged };
           }
         }
       } catch (fallbackCause) {
-        request.log.warn(
-          { errorName: fallbackCause instanceof Error ? fallbackCause.name : "UnknownError" },
-          "Nominatim fallback also failed.",
-        );
+        if (!(fallbackCause instanceof GeocoderRateLimitError)) {
+          request.log.warn(
+            { errorName: fallbackCause instanceof Error ? fallbackCause.name : "UnknownError" },
+            "Nominatim fallback also failed.",
+          );
+        }
       }
       if (poiSuggestions.length) {
-        await searchCacheSet(cacheKey, poiSuggestions);
+        searchCacheSet(cacheKey, poiSuggestions);
         return { suggestions: poiSuggestions };
       }
       throw new ApiError(
@@ -727,21 +563,11 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       const dedupeKey = placeId.toLowerCase();
       if (seenPhotonIds.has(dedupeKey)) return [];
       seenPhotonIds.add(dedupeKey);
-      const category = inferPlaceCategory(
-        text(properties.osm_key),
-        text(properties.osm_value),
-        text(properties.type),
-        text(properties.name),
-        street,
-      );
-      const title = label.slice(0, 120);
       return [{
         placeId,
-        label: title,
-        subtitle: withCategoryPrefix(subtitle, category).slice(0, 160),
+        label,
+        subtitle,
         location: { lng: coordinates[0], lat: coordinates[1] },
-        title,
-        category,
       }];
     });
 
@@ -785,21 +611,21 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           }
         }
       } catch (cause) {
-        request.log.warn(
-          { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-          "Armenia address fallback request failed; keeping primary results.",
-        );
+        if (!(cause instanceof GeocoderRateLimitError)) {
+          request.log.warn(
+            { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+            "Armenia address fallback request failed; keeping primary results.",
+          );
+        }
       }
     }
 
-    await searchCacheSet(cacheKey, merged);
+    searchCacheSet(cacheKey, merged);
     return { suggestions: merged };
   });
 
   app.get("/reverse", async (request) => {
-    const { lat, lng, languageCode, snap } = reverseQuerySchema.parse(
-      request.query,
-    );
+    const { lat, lng, languageCode } = reverseQuerySchema.parse(request.query);
     const cacheKey = `${lat.toFixed(5)}:${lng.toFixed(5)}:${languageCode}`;
     const cachedDescription = cacheGet(cacheKey);
     if (cachedDescription) {
@@ -821,6 +647,13 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
     try {
       result = await fetchGeocoder(url);
     } catch (cause) {
+      if (cause instanceof GeocoderRateLimitError) {
+        request.log.info("Reverse geocoding provider rate-limited.");
+        return {
+          location: { lat, lng },
+          description: cacheGet(cacheKey) ?? "",
+        };
+      }
       request.log.warn(
         { errorName: cause instanceof Error ? cause.name : "UnknownError" },
         "Reverse geocoding provider request failed.",
@@ -832,11 +665,10 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
-    const geocoded =
-      typeof result === "object" && result !== null
-        ? (result as NominatimResult)
-        : {};
-    const address = geocoded.address;
+    const address =
+      typeof result === "object" && result !== null && "address" in result
+        ? (result as NominatimResult).address
+        : undefined;
     const description = formatDescription(address);
     if (!description) {
       throw new ApiError(
@@ -846,57 +678,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
-    // Structured place card: clean title (never a bare "Near …" string),
-    // category-prefixed subtitle and normalized POI class for client icons.
-    const road =
-      text(address?.road) ??
-      text(address?.pedestrian) ??
-      text(address?.footway);
-    const houseNumber = text(address?.house_number);
-    const streetTitle = houseNumber
-      ? [houseNumber, road].filter(Boolean).join(" ")
-      : road ?? "";
-    const locality =
-      text(address?.neighbourhood) ??
-      text(address?.suburb) ??
-      text(address?.city_district);
-    const city =
-      text(address?.city) ??
-      text(address?.town) ??
-      text(address?.village) ??
-      text(address?.municipality);
-    const poiName = text(geocoded.name);
-    const category = inferPlaceCategory(
-      geocoded.category,
-      geocoded.type,
-      poiName,
-      road,
-    );
-    const title = (poiName ?? streetTitle).slice(0, 120);
-    const subtitle = withCategoryPrefix(
-      uniqueParts([
-        streetTitle && streetTitle !== title ? streetTitle : undefined,
-        locality,
-        city,
-        "Armenia",
-      ]).join(", "),
-      category,
-    ).slice(0, 160);
-    const place = {
-      title: title || description.slice(0, 120),
-      subtitle: subtitle || description.slice(0, 160),
-      category,
-      entrances: [] as PlaceEntrance[],
-    };
-
-    const roadSnap =
-      snap === "1" ? await fetchRoadSnap(lat, lng) : null;
     cacheSet(cacheKey, description);
-    return {
-      location: { lat, lng },
-      description,
-      place,
-      ...(roadSnap ? { roadSnap } : {}),
-    };
+    return { location: { lat, lng }, description };
   });
 }

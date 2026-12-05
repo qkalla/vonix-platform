@@ -1,4 +1,4 @@
-import { OrderStatus, OrderType, Prisma, Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { recordAdminAudit } from "../audit.js";
@@ -7,7 +7,6 @@ import { ApiError } from "../errors.js";
 import { ALL_STAFF_ROLES, assertStaffAccess } from "../staffAccess.js";
 import { generateTotpSecret, totpAuthUri, verifyTotp } from "../totp.js";
 import { adjustVonixCoins } from "../vonixCoins.js";
-import { fleetWalletSummary } from "./fleet.js";
 import {
   PARTICLE_STYLES,
   ensureCelebrationSeeds,
@@ -20,18 +19,23 @@ const HR_WRITE = [
   Role.ADMIN,
   Role.OFFICE_MANAGER,
   Role.OPERATIONS_MANAGER,
+  Role.LIVE_OPS_LEAD,
 ] as const;
 const MARKETING_WRITE = [
   Role.SUPER_ADMIN,
   Role.ADMIN,
   Role.MARKETING_MANAGER,
+  Role.GROWTH_PRICING,
   Role.OPERATIONS_MANAGER,
+  Role.LIVE_OPS_LEAD,
 ] as const;
 const BONUS_WRITE = [
   Role.SUPER_ADMIN,
   Role.ADMIN,
   Role.MARKETING_MANAGER,
+  Role.GROWTH_PRICING,
   Role.FINANCE_MANAGER,
+  Role.FINANCE_OPS,
   Role.FINANCE_ACCOUNTANT,
   Role.SUPPORT_AGENT,
 ] as const;
@@ -126,180 +130,6 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   app.addHook("preHandler", async (request) => {
     await app.authenticate(request);
     await assertStaffAccess(request);
-  });
-
-  /* ================= Orders & Rides directory ================= */
-
-  const ordersQuerySchema = z
-    .object({
-      status: z.string().trim().max(40).optional(),
-      type: z.string().trim().max(40).optional(),
-      q: z.string().trim().max(120).optional(),
-      limit: z.coerce.number().int().min(1).max(200).default(100),
-    })
-    .strict();
-
-  app.get("/orders", async (request) => {
-    requireRoles(request, STAFF_ONLY);
-    const query = ordersQuerySchema.parse(request.query ?? {});
-    const where: Prisma.OrderWhereInput = {};
-    if (query.status) {
-      where.status = query.status as OrderStatus;
-    }
-    if (query.type) {
-      where.type = query.type as OrderType;
-    }
-    if (query.q) {
-      const term = query.q;
-      where.OR = [
-        { pickupLabel: { contains: term, mode: "insensitive" } },
-        { dropoffLabel: { contains: term, mode: "insensitive" } },
-        { customer: { accountId: { contains: term, mode: "insensitive" } } },
-        { customer: { firstName: { contains: term, mode: "insensitive" } } },
-        { customer: { lastName: { contains: term, mode: "insensitive" } } },
-        { merchant: { businessName: { contains: term, mode: "insensitive" } } },
-      ];
-    }
-    const orders = await prisma.order.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: query.limit,
-      select: {
-        id: true,
-        orderNumber: true,
-        type: true,
-        status: true,
-        paymentMethod: true,
-        fareAmd: true,
-        currency: true,
-        pickupLabel: true,
-        dropoffLabel: true,
-        isOnHold: true,
-        createdAt: true,
-        completedAt: true,
-        customer: {
-          select: { accountId: true, firstName: true, lastName: true },
-        },
-        driver: {
-          select: {
-            user: {
-              select: { accountId: true, firstName: true, lastName: true },
-            },
-          },
-        },
-        merchant: { select: { businessName: true } },
-      },
-    });
-    return {
-      orders: orders.map((o) => ({
-        id: o.id,
-        orderNumber: o.orderNumber,
-        type: o.type,
-        status: o.status,
-        paymentMethod: o.paymentMethod,
-        fareAmd: o.fareAmd,
-        currency: o.currency,
-        pickupLabel: o.pickupLabel,
-        dropoffLabel: o.dropoffLabel,
-        isOnHold: o.isOnHold,
-        createdAt: o.createdAt.toISOString(),
-        completedAt: o.completedAt?.toISOString() ?? null,
-        customer: {
-          accountId: o.customer.accountId,
-          name: `${o.customer.firstName} ${o.customer.lastName}`.trim(),
-        },
-        driver: o.driver
-          ? {
-              accountId: o.driver.user.accountId,
-              name: `${o.driver.user.firstName} ${o.driver.user.lastName}`.trim(),
-            }
-          : null,
-        merchant: o.merchant?.businessName ?? null,
-      })),
-    };
-  });
-
-  /* ================= Fleet registry & batch payouts ================= */
-
-  app.get("/fleets", async (request) => {
-    requireRoles(request, STAFF_ONLY);
-    const fleets = await prisma.fleet.findMany({
-      orderBy: { createdAt: "desc" },
-      take: 200,
-      include: {
-        owner: { select: { accountId: true, firstName: true, lastName: true } },
-        _count: { select: { drivers: true } },
-        payouts: {
-          where: { status: "PENDING" },
-          select: { id: true, amountAmd: true, createdAt: true },
-        },
-      },
-    });
-    return {
-      fleets: fleets.map((f) => ({
-        id: f.id,
-        name: f.name,
-        legalEntityType: f.legalEntityType,
-        tin: f.tin,
-        iban: f.iban,
-        idramPhone: f.idramPhone,
-        owner: {
-          accountId: f.owner.accountId,
-          name: `${f.owner.firstName} ${f.owner.lastName}`.trim(),
-        },
-        driverCount: f._count.drivers,
-        pendingPayouts: f.payouts,
-        createdAt: f.createdAt.toISOString(),
-      })),
-    };
-  });
-
-  app.get("/fleets/:fleetId/wallet", async (request) => {
-    requireRoles(request, STAFF_ONLY);
-    const { fleetId } = z
-      .object({ fleetId: z.string().trim().min(4).max(64) })
-      .parse(request.params);
-    const fleet = await prisma.fleet.findUnique({
-      where: { id: fleetId },
-      select: { id: true, name: true },
-    });
-    if (!fleet) throw new ApiError(404, "FLEET_NOT_FOUND", "Fleet not found.");
-    return { fleet, wallet: await fleetWalletSummary(fleetId) };
-  });
-
-  const fleetPayoutActionSchema = z
-    .object({ action: z.enum(["PAID", "FAILED"]), note: z.string().max(300).optional() })
-    .strict();
-
-  app.post("/fleets/payouts/:payoutId/resolve", async (request) => {
-    requireRoles(request, WRITE_ADMIN);
-    const { payoutId } = z
-      .object({ payoutId: z.string().trim().min(4).max(64) })
-      .parse(request.params);
-    const input = fleetPayoutActionSchema.parse(request.body);
-    const payout = await prisma.fleetPayout.findUnique({
-      where: { id: payoutId },
-      select: { id: true, fleetId: true, status: true },
-    });
-    if (!payout) throw new ApiError(404, "PAYOUT_NOT_FOUND", "Payout not found.");
-    if (payout.status !== "PENDING") {
-      throw new ApiError(409, "PAYOUT_RESOLVED", "Payout already resolved.");
-    }
-    const updated = await prisma.fleetPayout.update({
-      where: { id: payoutId },
-      data: {
-        status: input.action,
-        processedAt: new Date(),
-        ...(input.note ? { note: input.note } : {}),
-      },
-    });
-    await recordAdminAudit(request, {
-      action: `fleet_payout.${input.action.toLowerCase()}`,
-      entityType: "FleetPayout",
-      entityId: payoutId,
-      metadata: { fleetId: payout.fleetId, amountAmd: updated.amountAmd },
-    });
-    return { payout: updated };
   });
 
   /* ================= Celebrations & Holiday Engine ================= */
@@ -496,6 +326,13 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
       if (nonStaff.length > 0) {
         throw new ApiError(400, "INVALID_ROLES", "Only staff roles can be assigned here.");
       }
+      // Anti-escalation: only a SUPER_ADMIN may grant the SUPER_ADMIN role.
+      if (
+        input.roles.includes(Role.SUPER_ADMIN) &&
+        !request.user?.roles?.includes(Role.SUPER_ADMIN)
+      ) {
+        throw new ApiError(403, "FORBIDDEN", "Only a SUPER_ADMIN can grant SUPER_ADMIN.");
+      }
       await prisma.user.update({ where: { id: user.id }, data: { roles: input.roles } });
     }
     const staff = await prisma.staffProfile.upsert({
@@ -555,8 +392,9 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   });
 
   app.post("/workers/:userId/2fa/setup", async (request) => {
-    requireRoles(request, HR_WRITE);
     const { userId } = z.object({ userId: z.string().min(4).max(64) }).parse(request.params);
+    const isSelf = userId === request.user?.sub;
+    requireRoles(request, isSelf ? STAFF_ONLY : HR_WRITE);
     const staff = await prisma.staffProfile.findUnique({
       where: { userId },
       include: { user: { select: { email: true } } },
@@ -577,8 +415,9 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   });
 
   app.post("/workers/:userId/2fa/confirm", async (request) => {
-    requireRoles(request, HR_WRITE);
     const { userId } = z.object({ userId: z.string().min(4).max(64) }).parse(request.params);
+    const isSelf = userId === request.user?.sub;
+    requireRoles(request, isSelf ? STAFF_ONLY : HR_WRITE);
     const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(request.body ?? {});
     const staff = await prisma.staffProfile.findUnique({ where: { userId } });
     if (!staff?.totpSecret) {
@@ -597,7 +436,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   });
 
   app.post("/workers/:userId/2fa/disable", async (request) => {
-    requireRoles(request, WRITE_ADMIN);
+    requireRoles(request, [Role.SUPER_ADMIN]);
     const { userId } = z.object({ userId: z.string().min(4).max(64) }).parse(request.params);
     const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(request.body ?? {});
     const staff = await prisma.staffProfile.findUnique({ where: { userId } });

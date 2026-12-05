@@ -21,8 +21,10 @@ import {
   loginWithPassword,
   registerEmailAccount,
   requestEmailOtp,
+  resendRegistrationEmail,
   resetPasswordWithOtp,
   verifyEmailOtp,
+  verifyRegistrationEmail,
 } from "@/services/emailAuth";
 
 type EmailAuthStep =
@@ -67,6 +69,7 @@ export default function EmailAuthScreen() {
   const [phoneError, setPhoneError] = useState("");
 
   const verifyTargetRef = useRef<{ email: string; action: "signIn" | "register" | "reset" } | null>(null);
+  const pendingRegistrationRef = useRef<{ token: string; challengeId?: string } | null>(null);
 
   useEffect(
     () => () => {
@@ -183,19 +186,24 @@ export default function EmailAuthScreen() {
     setLoading(true);
     try {
       const { firstName, lastName } = splitName();
-      await registerEmailAccount({
+      const pending = await registerEmailAccount({
         email,
         password,
         firstName,
         lastName,
         phone: normalizePhoneInput(phone),
       });
-      await requestEmailOtp(email);
+      pendingRegistrationRef.current = {
+        token: pending.registrationToken,
+        challengeId: pending.challengeId,
+      };
       verifyTargetRef.current = { email, action: "register" };
       setStep("verifyCode");
       setCode("");
       setCountdown(60);
-      showToast(t("auth.verificationCodeSent"));
+      if (!pending.challengeId) {
+        showToast(t("auth.verificationCodeSent"));
+      }
     } catch (cause) {
       if (errorCode(cause) === "ACCOUNT_DEACTIVATED" || errorCode(cause) === "ACCOUNT_SUSPENDED") {
         router.replace("/account-deactivated" as never);
@@ -233,7 +241,11 @@ export default function EmailAuthScreen() {
         setPassword("");
         setConfirmPassword("");
       } else if (verifyTargetRef.current.action === "register") {
-        await verifyEmailOtp(verifyTargetRef.current.email, code);
+        const pending = pendingRegistrationRef.current;
+        if (!pending?.challengeId) {
+          throw new Error("Registration pending token missing.");
+        }
+        await verifyRegistrationEmail(pending.token, pending.challengeId, code);
         // Email verified — hand off to Firebase phone verification for the
         // number captured at registration (login requires both verified).
         const e164 = normalizePhoneInput(phone);
@@ -241,9 +253,10 @@ export default function EmailAuthScreen() {
           showToast(t("auth.verifyPhoneToFinish"));
           router.push({
             pathname: "/whatsapp-otp",
-            params: { phone: e164 },
+            params: { phone: e164, registrationToken: pending.token },
           });
         } else {
+          // No phone on the registration — legacy path signs in directly.
           await loginWithPassword(verifyTargetRef.current.email, password);
           router.replace("/(tabs)");
         }
@@ -291,7 +304,22 @@ export default function EmailAuthScreen() {
     if (countdown > 0 || !verifyTargetRef.current) return;
     setLoading(true);
     try {
-      await requestEmailOtp(verifyTargetRef.current.email);
+      if (
+        verifyTargetRef.current?.action === "register" &&
+        pendingRegistrationRef.current
+      ) {
+        const resent = await resendRegistrationEmail(
+          pendingRegistrationRef.current.token,
+        );
+        if (resent.challengeId) {
+          pendingRegistrationRef.current = {
+            token: pendingRegistrationRef.current.token,
+            challengeId: resent.challengeId,
+          };
+        }
+      } else {
+        await requestEmailOtp(verifyTargetRef.current.email);
+      }
       setCountdown(60);
       setCode("");
       showToast(t("auth.verificationCodeSent"));

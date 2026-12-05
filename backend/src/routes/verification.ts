@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import {
   DriverDocumentStatus,
   MerchantDocumentStatus,
@@ -9,19 +9,11 @@ import {
 } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { env } from "../config.js";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
+import { isBallerineConfigured } from "../ballerine.js";
 import { assertStaffAccess } from "../staffAccess.js";
-import {
-  biometricalVerifyConfigured,
-  createVerificationChallenge,
-  submitVerificationAnalysis,
-} from "../biometricalVerify.js";
-import { createKycSignedDownload, createPresignedKycUpload } from "../media/r2.js";
-import {
-  analyzeDocumentBuffer,
-  phashDistance,
-} from "../security/documentForensics.js";
 
 const startSchema = z
   .object({
@@ -46,6 +38,17 @@ const roleMap = {
   grocery_store: [Role.GROCERY_OWNER],
 } as const;
 
+function sumsubSignature(
+  secret: string,
+  timestamp: string,
+  method: string,
+  path: string,
+  body = ""
+): string {
+  return createHmac("sha256", secret)
+    .update(`${timestamp}${method.toUpperCase()}${path}${body}`)
+    .digest("hex");
+}
 
 export async function verificationRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("preHandler", async (request) => {
@@ -190,30 +193,105 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
-    // Self-hosted biometrical-verify engine: all ID scans and liveness
-    // video stay inside our infrastructure. When the engine is not
-    // configured (e.g. Render free tier sleeping), fall back to the
-    // lightweight local forensics path + mandatory office visit.
-    if (biometricalVerifyConfigured()) {
-      const challenge = await createVerificationChallenge();
+    if (isBallerineConfigured()) {
       return {
         accountId: user.accountId,
-        challengeId: challenge.challengeId,
-        nonce: challenge.nonce,
-        videoSeconds: challenge.videoSeconds,
-        expiresAt: challenge.expiresAt,
-        gestures: ["blink"],
-        engine: "biometrical-verify",
+        sessionId: randomUUID(),
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        gestures: ["blink", "smile", "look_left"],
         verificationStatus: VerificationStatus.UNVERIFIED,
       };
     }
 
+    if (
+      !env.SUMSUB_APP_TOKEN ||
+      !env.SUMSUB_SECRET_KEY ||
+      !env.SUMSUB_LEVEL_NAME
+    ) {
+      throw new ApiError(
+        503,
+        "VERIFICATION_PROVIDER_NOT_CONFIGURED",
+        "Automated verification is not configured. You can request in-office verification instead."
+      );
+    }
+
+    const query = new URLSearchParams({
+      userId: user.id,
+      levelName: env.SUMSUB_LEVEL_NAME,
+      ttlInSecs: "600",
+    });
+    const path = `/resources/accessTokens?${query.toString()}`;
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    let response: Response;
+    try {
+      response = await fetch(new URL(path, env.SUMSUB_BASE_URL), {
+        method: "POST",
+        headers: {
+          "X-App-Token": env.SUMSUB_APP_TOKEN,
+          "X-App-Access-Ts": timestamp,
+          "X-App-Access-Sig": sumsubSignature(
+            env.SUMSUB_SECRET_KEY,
+            timestamp,
+            "POST",
+            path
+          ),
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+        signal: AbortSignal.timeout(8_000),
+      });
+    } catch (cause) {
+      request.log.error(
+        { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+        "Sumsub access-token request failed."
+      );
+      throw new ApiError(
+        502,
+        "VERIFICATION_PROVIDER_UNAVAILABLE",
+        "Automated verification is temporarily unavailable."
+      );
+    }
+    if (!response.ok) {
+      request.log.error(
+        { providerStatus: response.status },
+        "Sumsub rejected the access-token request."
+      );
+      throw new ApiError(
+        502,
+        "VERIFICATION_PROVIDER_UNAVAILABLE",
+        "Automated verification is temporarily unavailable."
+      );
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new ApiError(
+        502,
+        "VERIFICATION_PROVIDER_INVALID_RESPONSE",
+        "Automated verification returned an invalid response."
+      );
+    }
+    const token =
+      typeof payload === "object" &&
+      payload !== null &&
+      "token" in payload &&
+      typeof payload.token === "string"
+        ? payload.token
+        : undefined;
+    if (!token) {
+      throw new ApiError(
+        502,
+        "VERIFICATION_PROVIDER_INVALID_RESPONSE",
+        "Automated verification returned an invalid response."
+      );
+    }
+
     return {
       accountId: user.accountId,
-      sessionId: randomUUID(),
-      expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-      gestures: ["blink"],
-      engine: "local-forensics",
+      accessToken: token,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
       verificationStatus: VerificationStatus.UNVERIFIED,
     };
   });
@@ -292,351 +370,6 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
       status: "pending",
     };
   });
-
-  const forensicSchema = z
-    .object({
-      kind: z.enum([
-        "id",
-        "passport",
-        "license",
-        "techpassport",
-        "selfie",
-        "business_doc",
-      ]),
-      imageBase64: z.string().min(64).max(14_000_000).optional(),
-      sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-      phash: z.string().regex(/^[a-f0-9]{16}$/).optional(),
-      tin: z.string().trim().max(20).optional(),
-      plateNumber: z.string().trim().max(20).optional(),
-      challengeId: z.string().trim().max(128).optional(),
-      nonce: z.string().trim().max(256).optional(),
-      selfieVideoBase64: z.string().min(64).max(30_000_000).optional(),
-      r2Key: z.string().regex(/^kyc-vault\/[a-zA-Z0-9/_-]+$/).max(300).optional(),
-      legalEntityType: z.string().trim().max(40).optional(),
-      licenseNumber: z.string().trim().max(60).optional(),
-      iban: z.string().trim().max(40).optional(),
-      idramPhone: z.string().trim().max(20).optional(),
-    })
-    .strict();
-
-  app.post("/documents/analyze", async (request) => {
-    const input = forensicSchema.parse(request.body);
-    const user = await prisma.user.findUnique({
-      where: { id: request.user.sub },
-      select: {
-        driverProfile: { select: { id: true } },
-        merchantProfile: { select: { id: true } },
-      },
-    });
-    let buffer: Buffer | null = null;
-    if (input.imageBase64) {
-      buffer = Buffer.from(input.imageBase64, "base64");
-      if (buffer.length < 32 || buffer.length > 10 * 1024 * 1024) {
-        throw new ApiError(400, "INVALID_DOCUMENT", "Document image is empty or too large.");
-      }
-    }
-    if (!buffer && !input.sha256 && !input.selfieVideoBase64) {
-      throw new ApiError(400, "INVALID_DOCUMENT", "Provide imageBase64, sha256, or selfieVideoBase64.");
-    }
-
-    const sha256 = input.sha256 ?? null;
-    const duplicateSha256 = sha256
-      ? (await prisma.documentForensicReport.count({
-          where: { sha256, userId: { not: request.user.sub } },
-        })) > 0
-      : false;
-    let duplicatePhash = false;
-    if (input.phash) {
-      const prior = await prisma.documentForensicReport.findMany({
-        where: { phash: { not: null }, userId: { not: request.user.sub } },
-        select: { phash: true },
-        take: 500,
-      });
-      duplicatePhash = prior.some(
-        (row) =>
-          row.phash !== null &&
-          (phashDistance(row.phash, input.phash!) ?? 99) <= 10,
-      );
-    }
-
-    const result = buffer
-      ? analyzeDocumentBuffer({
-          buffer,
-          ...(input.tin ? { tin: input.tin } : {}),
-          ...(input.plateNumber ? { plateNumber: input.plateNumber } : {}),
-          duplicateSha256,
-          duplicatePhash,
-        })
-      : {
-          sha256: sha256!,
-          format: "unknown" as const,
-          flags: [
-            ...(duplicateSha256 ? (["DUPLICATE_SHA256"] as const) : []),
-            ...(duplicatePhash ? (["DUPLICATE_PHASH"] as const) : []),
-          ],
-          riskScore: duplicateSha256 ? 60 : duplicatePhash ? 45 : 0,
-          tinValid: input.tin ? null : null,
-          plateValid: input.plateNumber ? null : null,
-        };
-
-    // Self-hosted engine pass: full liveness/deepfake/face-match pipeline.
-    // Runs only when BIOMETRICAL_VERIFY_URL is configured and the client
-    // supplies a challenge nonce; otherwise the 512MB-safe local
-    // forensics result stands and the account proceeds to office review.
-    let engineDecision: "APPROVE" | "REJECT" | "REVIEW" | null = null;
-    let receiptId: string | null = null;
-    if (
-      biometricalVerifyConfigured() &&
-      input.challengeId &&
-      input.nonce &&
-      (buffer || input.selfieVideoBase64)
-    ) {
-      const decision = await submitVerificationAnalysis({
-        challengeId: input.challengeId,
-        nonce: input.nonce,
-        userId: request.user.sub,
-        kind: input.kind,
-        ...(input.imageBase64 ? { imageBase64: input.imageBase64 } : {}),
-        ...(input.selfieVideoBase64
-          ? { selfieVideoBase64: input.selfieVideoBase64 }
-          : {}),
-        ...(input.tin ? { tin: input.tin } : {}),
-        ...(input.plateNumber ? { plateNumber: input.plateNumber } : {}),
-        ...(result.sha256 ? { sha256: result.sha256 } : {}),
-        ...(input.phash ? { phash: input.phash } : {}),
-      });
-      engineDecision = decision.result;
-      receiptId = decision.receiptId ?? null;
-      if (decision.result === "REJECT") {
-        await prisma.$transaction(async (tx) => {
-          await tx.user.update({
-            where: { id: request.user.sub },
-            data: { verificationStatus: VerificationStatus.REJECTED },
-          });
-          if (user?.driverProfile) {
-            await tx.driverProfile.update({
-              where: { id: user.driverProfile.id },
-              data: { verificationStatus: VerificationStatus.REJECTED },
-            });
-          }
-          if (user?.merchantProfile) {
-            await tx.merchantProfile.update({
-              where: { id: user.merchantProfile.id },
-              data: { verificationStatus: VerificationStatus.REJECTED },
-            });
-          }
-        });
-      } else if (decision.result === "APPROVE") {
-        await prisma.$transaction(async (tx) => {
-          await tx.user.update({
-            where: { id: request.user.sub },
-            data: { verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT },
-          });
-          if (user?.driverProfile) {
-            await tx.driverProfile.update({
-              where: { id: user.driverProfile.id },
-              data: { verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT },
-            });
-          }
-          if (user?.merchantProfile) {
-            await tx.merchantProfile.update({
-              where: { id: user.merchantProfile.id },
-              data: { verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT },
-            });
-          }
-        });
-      }
-    }
-
-    const status =
-      engineDecision === "REJECT" || result.riskScore >= 60
-        ? "FLAGGED"
-        : engineDecision === "APPROVE"
-          ? "ENGINE_APPROVED"
-          : result.riskScore >= 25
-            ? "REVIEW"
-            : "CLEAR";
-    const report = await prisma.documentForensicReport.create({
-      data: {
-        userId: request.user.sub,
-        kind: input.kind,
-        sha256: result.sha256,
-        phash: input.phash ?? null,
-        tin: input.tin ?? null,
-        plateNumber: input.plateNumber ?? null,
-        flags: [...result.flags],
-        riskScore: result.riskScore,
-        status,
-        engineDecision,
-        receiptId,
-      },
-    });
-    if (input.r2Key) {
-      await prisma.partnerDocument.create({
-        data: {
-          userId: request.user.sub,
-          kind: input.kind,
-          r2Key: input.r2Key,
-          sha256: result.sha256,
-          phash: input.phash ?? null,
-          tin: input.tin ?? null,
-          plateNumber: input.plateNumber ?? null,
-          legalEntityType: input.legalEntityType ?? null,
-          licenseNumber: input.licenseNumber ?? null,
-          iban: input.iban ?? null,
-          idramPhone: input.idramPhone ?? null,
-          engineDecision,
-          receiptId,
-          status: status === "ENGINE_APPROVED" ? "ENGINE_APPROVED" : status,
-        },
-      });
-    }
-    return { report, verdict: status, engine: engineDecision };
-  });
-
-  const kycUploadSchema = z
-    .object({
-      kind: z.enum(["id", "passport", "license", "techpassport", "selfie", "business_doc"]),
-      contentType: z.enum(["image/jpeg", "image/png", "image/webp", "video/mp4"]),
-      extension: z.string().regex(/^[a-z0-9]{2,5}$/),
-    })
-    .strict();
-
-  app.post("/documents/upload-url", async (request, reply) => {
-    const input = kycUploadSchema.parse(request.body);
-    const presigned = await createPresignedKycUpload({
-      userId: request.user.sub,
-      kind: input.kind,
-      contentType: input.contentType,
-      extension: input.extension,
-    });
-    if (!presigned) {
-      throw new ApiError(503, "VAULT_NOT_CONFIGURED", "Document vault is not configured.");
-    }
-    return reply.code(201).send({ upload: presigned });
-  });
-
-  const officeSlotsQuery = z
-    .object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
-    .strict();
-
-  app.get("/office-slots", async (request) => {
-    const { date } = officeSlotsQuery.parse(request.query);
-    const day = date ? new Date(`${date}T00:00:00Z`) : new Date();
-    if (Number.isNaN(day.getTime())) {
-      throw new ApiError(400, "INVALID_DATE", "Invalid date.");
-    }
-    const slots: { start: string; end: string; available: boolean }[] = [];
-    for (let hour = 10; hour < 18; hour += 1) {
-      for (const minute of [0, 30]) {
-        const start = new Date(day);
-        start.setUTCHours(hour, minute, 0, 0);
-        const end = new Date(start.getTime() + 30 * 60_000);
-        if (start.getTime() <= Date.now()) continue;
-        const booked = await prisma.officeVisitBooking.count({
-          where: {
-            slotStart: start,
-            status: { in: ["BOOKED", "COMPLETED"] },
-          },
-        });
-        slots.push({
-          start: start.toISOString(),
-          end: end.toISOString(),
-          available: booked < 4,
-        });
-      }
-    }
-    return { date: day.toISOString().slice(0, 10), slots };
-  });
-
-  const officeVisitSchema = z
-    .object({
-      slotStart: z.string().datetime(),
-      officeId: z.string().trim().max(64).optional(),
-    })
-    .strict();
-
-  app.post("/office-visit/book", async (request, reply) => {
-    const user = await prisma.user.findUnique({
-      where: { id: request.user.sub },
-      select: {
-        id: true,
-        driverProfile: { select: { id: true } },
-        merchantProfile: { select: { id: true } },
-      },
-    });
-    if (!user || (!user.driverProfile && !user.merchantProfile)) {
-      throw new ApiError(404, "APPLICATION_NOT_FOUND", "No partner application exists.");
-    }
-    const input = officeVisitSchema.parse(request.body);
-    const slotStart = new Date(input.slotStart);
-    if (Number.isNaN(slotStart.getTime()) || slotStart.getTime() <= Date.now()) {
-      throw new ApiError(400, "INVALID_SLOT", "Choose a future time slot.");
-    }
-    const slotEnd = new Date(slotStart.getTime() + 30 * 60_000);
-    const clash = await prisma.officeVisitBooking.count({
-      where: {
-        userId: user.id,
-        status: { in: ["BOOKED", "COMPLETED"] },
-        slotStart: { gte: new Date(slotStart.getTime() - 30 * 60_000), lte: slotEnd },
-      },
-    });
-    if (clash > 0) {
-      throw new ApiError(409, "SLOT_CONFLICT", "You already have a visit booked in this window.");
-    }
-    const capacity = await prisma.officeVisitBooking.count({
-      where: { slotStart, status: { in: ["BOOKED", "COMPLETED"] } },
-    });
-    if (capacity >= 4) {
-      throw new ApiError(409, "SLOT_FULL", "This time slot is fully booked.");
-    }
-    const qrToken = randomUUID();
-    const booking = await prisma.$transaction(async (tx) => {
-      const created = await tx.officeVisitBooking.create({
-        data: {
-          userId: user.id,
-          officeId: input.officeId ?? null,
-          slotStart,
-          slotEnd,
-          qrToken,
-        },
-      });
-      await tx.user.update({
-        where: { id: user.id },
-        data: { verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT },
-      });
-      if (user.driverProfile) {
-        await tx.driverProfile.update({
-          where: { id: user.driverProfile.id },
-          data: { verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT },
-        });
-      }
-      if (user.merchantProfile) {
-        await tx.merchantProfile.update({
-          where: { id: user.merchantProfile.id },
-          data: { verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT },
-        });
-      }
-      await tx.verificationAudit.create({
-        data: {
-          subjectUserId: user.id,
-          reviewerUserId: user.id,
-          method: "OFFICE_VISIT_BOOKED",
-        },
-      });
-      return created;
-    });
-    return reply.code(201).send({
-      booking: {
-        id: booking.id,
-        slotStart: booking.slotStart.toISOString(),
-        slotEnd: booking.slotEnd.toISOString(),
-        qrToken: booking.qrToken,
-        status: booking.status,
-      },
-      verificationStatus: VerificationStatus.PENDING_OFFICE_VISIT,
-    });
-  });
 }
 
 const manualApprovalSchema = z
@@ -666,12 +399,16 @@ const VERIFICATION_STAFF_ROLES = [
   Role.ADMIN,
   Role.SUPER_ADMIN,
   Role.IN_OFFICE_VERIFIER,
+  Role.KYC_OFFICER,
+  Role.KYC_VERIFIER,
 ] as const;
 
 const FINANCE_STAFF_ROLES = [
   Role.ADMIN,
   Role.SUPER_ADMIN,
   Role.FINANCE_MANAGER,
+  Role.FINANCE_ACCOUNTANT,
+  Role.FINANCE_OPS,
 ] as const;
 
 async function requireRole(
@@ -775,171 +512,6 @@ export async function adminVerificationRoutes(
   app.addHook("preHandler", async (request) => {
     await app.authenticate(request);
     await assertStaffAccess(request);
-  });
-
-  app.get("/verification/documents", async (request) => {
-    await requireAdmin(request);
-    const { status, userId } = z
-      .object({
-        status: z.string().trim().max(40).optional(),
-        userId: z.string().trim().max(64).optional(),
-      })
-      .strict()
-      .parse(request.query);
-    const documents = await prisma.partnerDocument.findMany({
-      where: {
-        ...(status ? { status } : {}),
-        ...(userId ? { userId } : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      take: 200,
-    });
-    return { documents };
-  });
-
-  app.get("/verification/documents/:documentId/url", async (request) => {
-    await requireAdmin(request);
-    const { documentId } = z
-      .object({ documentId: z.string().cuid() })
-      .parse(request.params);
-    const doc = await prisma.partnerDocument.findUnique({
-      where: { id: documentId },
-      select: { r2Key: true },
-    });
-    if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.");
-    const url = await createKycSignedDownload(doc.r2Key);
-    if (!url) {
-      throw new ApiError(503, "VAULT_NOT_CONFIGURED", "Document vault is not configured.");
-    }
-    return { url, expiresIn: 300 };
-  });
-
-  app.post("/verification/office-visit/scan", async (request) => {
-    const reviewer = await requireAdmin(request);
-    const { qrToken } = z
-      .object({ qrToken: z.string().uuid() })
-      .strict()
-      .parse(request.body);
-    const booking = await prisma.officeVisitBooking.findUnique({
-      where: { qrToken },
-    });
-    if (!booking || booking.status === "CANCELLED") {
-      throw new ApiError(404, "VISIT_NOT_FOUND", "Office visit pass not found.");
-    }
-    if (booking.status === "COMPLETED") {
-      return { bookingId: booking.id, status: "COMPLETED", alreadyScanned: true };
-    }
-    const result = await prisma.$transaction(async (tx) => {
-      await tx.officeVisitBooking.update({
-        where: { id: booking.id },
-        data: { status: "COMPLETED" },
-      });
-      await tx.user.update({
-        where: { id: booking.userId },
-        data: { verificationStatus: VerificationStatus.VERIFIED },
-      });
-      const driver = await tx.driverProfile.findFirst({
-        where: { userId: booking.userId },
-        select: { id: true },
-      });
-      if (driver) {
-        await tx.driverProfile.update({
-          where: { id: driver.id },
-          data: { verificationStatus: VerificationStatus.VERIFIED, isVerified: true },
-        });
-      }
-      const merchant = await tx.merchantProfile.findFirst({
-        where: { userId: booking.userId },
-        select: { id: true },
-      });
-      if (merchant) {
-        await tx.merchantProfile.update({
-          where: { id: merchant.id },
-          data: { verificationStatus: VerificationStatus.VERIFIED, isVerified: true },
-        });
-      }
-      await tx.auditLog.create({
-        data: {
-          actorId: reviewer.id,
-          actorEmail: reviewer.accountId ?? "staff",
-          action: "verification.office_visit_completed",
-          entityType: "OfficeVisitBooking",
-          entityId: booking.id,
-          metadata: { userId: booking.userId },
-        },
-      });
-      return booking;
-    });
-    return { bookingId: result.id, status: "COMPLETED" };
-  });
-
-  const statusUpdateSchema = z
-    .object({
-      accountId: z.string().trim().min(3).max(40),
-      status: z.enum([
-        "UNVERIFIED",
-        "PENDING_REVIEW",
-        "PENDING_OFFICE_VISIT",
-        "VERIFIED",
-        "REJECTED",
-      ]),
-      reason: z.string().trim().max(300).optional(),
-    })
-    .strict();
-
-  app.post("/verification/status", async (request) => {
-    const reviewer = await requireAdmin(request);
-    const input = statusUpdateSchema.parse(request.body);
-    const target = await prisma.user.findUnique({
-      where: { accountId: input.accountId },
-      select: {
-        id: true,
-        driverProfile: { select: { id: true } },
-        merchantProfile: { select: { id: true } },
-      },
-    });
-    if (!target) {
-      throw new ApiError(404, "USER_NOT_FOUND", "Account not found.");
-    }
-    const status = input.status as VerificationStatus;
-    await prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: target.id },
-        data: {
-          verificationStatus: status,
-          verificationReason: input.reason ?? null,
-        },
-      });
-      if (target.driverProfile) {
-        await tx.driverProfile.update({
-          where: { id: target.driverProfile.id },
-          data: {
-            verificationStatus: status,
-            isVerified: status === VerificationStatus.VERIFIED,
-          },
-        });
-      }
-      if (target.merchantProfile) {
-        await tx.merchantProfile.update({
-          where: { id: target.merchantProfile.id },
-          data: {
-            verificationStatus: status,
-            isVerified: status === VerificationStatus.VERIFIED,
-          },
-        });
-      }
-      await tx.auditLog.create({
-        data: {
-          actorId: reviewer.id,
-          actorEmail: reviewer.accountId ?? "staff",
-          action: "verification.status_set",
-          entityType: "User",
-          entityId: target.id,
-          metadata: { accountId: input.accountId, status, reason: input.reason ?? null },
-        },
-      });
-    });
-    return { accountId: input.accountId, verificationStatus: status };
   });
 
   app.post("/verification/manual-approve", async (request) => {

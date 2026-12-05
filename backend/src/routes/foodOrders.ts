@@ -43,7 +43,6 @@ import {
   redeemVonixCoins,
 } from "../vonixCoins.js";
 import { selectNearestMerchantBranch } from "../merchantBranchRouting.js";
-import { assertNoMerchantSelfOrder } from "../security/antiFraud.js";
 import { calculateMopedDeliveryFare } from "../mopedDeliveryPricing.js";
 import { calculateSurgePricing } from "../surgePricingService.js";
 import {
@@ -509,11 +508,6 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       await tx.$queryRaw`
         SELECT "id" FROM "User" WHERE "id" = ${request.user.sub} FOR UPDATE
       `;
-      await assertNoMerchantSelfOrder(tx, {
-        customerId: request.user.sub,
-        merchantId: quote.merchantId,
-        ip: request.ip,
-      });
       const currentWelcomeDiscount = await welcomeDiscountForCustomer(
         tx,
         request.user.sub,

@@ -19,6 +19,11 @@ export const ALL_STAFF_ROLES: Role[] = [
   Role.FINANCE_ACCOUNTANT,
   Role.KYC_OFFICER,
   Role.MARKETING_MANAGER,
+  Role.LIVE_OPS_LEAD,
+  Role.KYC_VERIFIER,
+  Role.FINANCE_OPS,
+  Role.GROWTH_PRICING,
+  Role.SYSTEM_SRE,
 ];
 
 export function isStaffRole(role: Role | string): boolean {
@@ -40,10 +45,24 @@ export async function assertStaffAccess(request: FastifyRequest): Promise<void> 
     select: {
       employmentStatus: true,
       allowedCidrs: true,
+      totpEnabled: true,
       office: { select: { allowedCidrs: true } },
     },
   });
-  if (!staff) return; // non-staff callers are handled by per-route role checks
+  const hasStaffRole = (user.roles ?? []).some((r) => isStaffRole(r));
+  if (!staff) {
+    // Anti-bypass: a user holding a staff role must have a StaffProfile so
+    // suspension, allowlists, and 2FA can never be skipped. Only applies to
+    // staff-role holders; regular consumers have no profile by design.
+    if (hasStaffRole && !user.roles?.includes(Role.SUPER_ADMIN)) {
+      throw new ApiError(
+        403,
+        "STAFF_PROFILE_REQUIRED",
+        "This staff account has no staff profile. Contact a SUPER_ADMIN.",
+      );
+    }
+    return;
+  }
   if (staff.employmentStatus === "SUSPENDED") {
     throw new ApiError(403, "STAFF_SUSPENDED", "This staff account is suspended.");
   }
@@ -60,4 +79,18 @@ export async function assertStaffAccess(request: FastifyRequest): Promise<void> 
       "Access to the operations portal is restricted to authorized office networks.",
     );
   }
+  // Mandatory 2FA for staff. Exempt only the self-service enrollment endpoints
+  // so a staff member who has not yet enrolled can reach setup/confirm; every
+  // other admin surface stays locked until TOTP is enabled.
+  if (!staff.totpEnabled && !isTotpEnrollmentPath(request.url)) {
+    throw new ApiError(
+      403,
+      "TWO_FACTOR_ENROLLMENT_REQUIRED",
+      "Two-factor authentication enrollment is required for staff accounts.",
+    );
+  }
+}
+
+function isTotpEnrollmentPath(url: string): boolean {
+  return /\/2fa\/(setup|confirm)\b/.test(url);
 }

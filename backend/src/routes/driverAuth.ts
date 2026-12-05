@@ -5,8 +5,9 @@ import { z } from "zod";
 import { createAccountId } from "../accountId.js";
 import { env } from "../config.js";
 import { prisma } from "../db.js";
-import { ApiError } from "../errors.js";
+import { ApiError, accountDeactivatedError } from "../errors.js";
 import { redis } from "../redis.js";
+import { verifyFirebaseIdToken } from "../firebaseAuth.js";
 import {
   assertNotLocked,
   clearFailedAttempts,
@@ -36,10 +37,23 @@ const otpRequestSchema = z
   .object({ phoneNumber: z.string().trim().min(8).max(24) })
   .strict();
 
+const passwordResetPhoneSchema = z
+  .object({
+    phoneNumber: z.string().trim().min(8).max(24),
+    firebaseIdToken: z.string().min(20).max(8192),
+    newPassword:
+      env.NODE_ENV === "development"
+        ? z.string().min(8).max(128)
+        : z.string().min(12).max(128).regex(/[a-z]/).regex(/[A-Z]/).regex(/\d/),
+  })
+  .strict();
+
 const otpVerifySchema = z
   .object({
-    challengeId: z.uuid(),
-    code: z.string().regex(/^\d{6}$/),
+    challengeId: z.uuid().optional(),
+    code: z.string().regex(/^\d{6}$/).optional(),
+    phoneNumber: z.string().trim().min(8).max(24).optional(),
+    firebaseIdToken: z.string().min(20).max(8192).optional(),
   })
   .strict();
 
@@ -130,26 +144,64 @@ export async function driverAuthRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(503, "OTP_UNAVAILABLE", "Could not start phone verification.");
     }
     await redis.set(otpChallengeKey(challenge.id), phoneNumber, "EX", OTP_TTL_SECONDS);
-    try {
-      await deliverOtp(phoneNumber, "phone", code);
-    } catch (cause) {
-      await redis.del(key, otpChallengeKey(challenge.id), otpResendKey(phoneNumber));
-      request.log.error(
-        { code: cause instanceof ApiError ? cause.code : undefined },
-        "Driver OTP delivery failed.",
-      );
-      throw cause;
+    // Production phone verification is Firebase Phone Auth on the client
+    // ($0 Spark tier); only dev/test/sandbox flows deliver a code.
+    if (env.NODE_ENV !== "production" || sandbox) {
+      try {
+        await deliverOtp(phoneNumber, "phone", code);
+      } catch (cause) {
+        await redis.del(key, otpChallengeKey(challenge.id), otpResendKey(phoneNumber));
+        request.log.error(
+          { code: cause instanceof ApiError ? cause.code : undefined },
+          "Driver OTP delivery failed.",
+        );
+        throw cause;
+      }
     }
     return {
       challengeId: challenge.id,
       expiresAt: new Date(Date.now() + OTP_TTL_SECONDS * 1000).toISOString(),
-      provider: "delivery",
+      provider: env.NODE_ENV === "production" && !sandbox ? "firebase" : "delivery",
       ...(sandbox ? { developmentCode: code } : {}),
     };
   });
 
   app.post("/otp/verify", async (request, reply) => {
     const input = otpVerifySchema.parse(request.body);
+    if (input.firebaseIdToken) {
+      // Firebase Phone Auth proof — the verified token must carry the same
+      // E.164 number the client claims.
+      if (!input.phoneNumber) {
+        throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
+      }
+      const identity = await verifyFirebaseIdToken(input.firebaseIdToken);
+      const firebasePhone = normalizePhone(identity.phone);
+      if (firebasePhone !== normalizePhone(input.phoneNumber)) {
+        throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
+      }
+      const firebaseUser = await prisma.user.findFirst({
+        where: { phone: firebasePhone },
+        select: { id: true, roles: true, phoneVerifiedAt: true, suspendedAt: true, deactivatedAt: true },
+      });
+      if (!firebaseUser) {
+        throw new ApiError(401, "INVALID_CREDENTIALS", "Phone or verification code is incorrect.");
+      }
+      await assertNotLocked(firebaseUser.id);
+      if (firebaseUser.deactivatedAt) throw accountDeactivatedError();
+      if (firebaseUser.suspendedAt) {
+        throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+      }
+      if (!firebaseUser.phoneVerifiedAt) {
+        await prisma.user.update({
+          where: { id: firebaseUser.id },
+          data: { phoneVerifiedAt: new Date() },
+        });
+      }
+      return issueDriverSession(reply, firebaseUser);
+    }
+    if (!input.challengeId || !input.code) {
+      throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
+    }
     const phoneNumber = await redis.get(otpChallengeKey(input.challengeId));
     if (!phoneNumber) {
       throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
@@ -184,12 +236,16 @@ export async function driverAuthRoutes(app: FastifyInstance): Promise<void> {
 
     const user = await prisma.user.findFirst({
       where: { phone: phoneNumber },
-      select: { id: true, roles: true, phoneVerifiedAt: true },
+      select: { id: true, roles: true, phoneVerifiedAt: true, suspendedAt: true, deactivatedAt: true },
     });
     if (!user) {
       throw new ApiError(401, "INVALID_CREDENTIALS", "Phone or verification code is incorrect.");
     }
     await assertNotLocked(user.id);
+    if (user.deactivatedAt) throw accountDeactivatedError();
+    if (user.suspendedAt) {
+      throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+    }
     if (!user.phoneVerifiedAt) {
       await prisma.user.update({
         where: { id: user.id },
@@ -198,6 +254,53 @@ export async function driverAuthRoutes(app: FastifyInstance): Promise<void> {
     }
     await redis.del(key, otpChallengeKey(input.challengeId), attemptsKey, otpResendKey(phoneNumber));
     return issueDriverSession(reply, user);
+  });
+
+  /**
+   * Password reset via Firebase Phone Auth — the client proves ownership of
+   * the phone number with a Firebase ID token, then sets a new password.
+   * All existing sessions are revoked.
+   */
+  app.post("/password/reset-phone", async (request) => {
+    const input = passwordResetPhoneSchema.parse(request.body);
+    await consumeOtpRequestLimit(
+      request.ip,
+      `driver:reset:${normalizeIdentifier(input.phoneNumber)}`,
+    );
+    const identity = await verifyFirebaseIdToken(input.firebaseIdToken);
+    const phoneNumber = normalizePhone(identity.phone);
+    if (phoneNumber !== normalizePhone(input.phoneNumber)) {
+      throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
+    }
+    const driverRoles: Role[] = [
+      Role.RIDE_DRIVER,
+      Role.MOPED_COURIER,
+      Role.CARGO_DRIVER,
+    ];
+    const user = await prisma.user.findFirst({
+      where: { phone: phoneNumber },
+      select: { id: true, roles: true },
+    });
+    if (!user || !user.roles.some((role) => driverRoles.includes(role))) {
+      throw new ApiError(
+        404,
+        "ACCOUNT_NOT_FOUND",
+        "No driver account found with this phone number.",
+      );
+    }
+    await assertNotLocked(user.id);
+    const passwordHash = await hashSecret(input.newPassword);
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash },
+      }),
+      prisma.refreshSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    return { success: true };
   });
 }
 

@@ -42,8 +42,6 @@ type StoredQuote = {
   driverEarningsAmd: number;
   surgeMultiplier: number;
   pricingReceipt: PricingReceipt;
-  routeCoordinates?: [number, number][];
-  trafficSegments?: { coords: [number, number][]; congestion: "low" | "moderate" | "heavy" }[];
 };
 
 const requestParams = z.object({ requestId: orderIdSchema }).strict();
@@ -266,12 +264,6 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
           welcomeDiscountAmd: quote.welcomeDiscountAmd ?? 0,
           pricingReceipt: quote.pricingReceipt as Prisma.InputJsonValue,
           routeQuoteId: quote.id,
-          ...(quote.routeCoordinates?.length
-            ? { routeCoordinates: quote.routeCoordinates as Prisma.InputJsonValue }
-            : {}),
-          ...(quote.trafficSegments?.length
-            ? { trafficSegments: quote.trafficSegments as Prisma.InputJsonValue }
-            : {}),
           ...(input.stops?.length
             ? { routeStops: input.stops }
             : {}),

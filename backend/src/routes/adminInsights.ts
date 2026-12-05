@@ -11,10 +11,13 @@ const STAFF_ROLES = [
   Role.SUPER_ADMIN,
   Role.OPERATIONS_AGENT,
   Role.OPERATIONS_MANAGER,
+  Role.LIVE_OPS_LEAD,
   Role.SUPERVISOR,
   Role.IN_OFFICE_VERIFIER,
   Role.FINANCE_MANAGER,
+  Role.FINANCE_OPS,
   Role.SUPPORT_AGENT,
+  Role.GROWTH_PRICING,
 ] as const;
 
 function requireStaff(request: { user?: { roles?: Role[] } }): void {

@@ -115,29 +115,16 @@ export async function settleCompletedOrder(
   const promoDriver = order.driverProfileId
     ? await transaction.driverProfile.findUnique({
         where: { id: order.driverProfileId },
-        select: {
-          promoCommissionFreeUntil: true,
-          promoCommissionRatePercent: true,
-        },
+        select: { promoCommissionFreeUntil: true },
       })
     : null;
-  const promoRate = promoDriver?.promoCommissionRatePercent;
-  const promoRateActive =
-    typeof promoRate === "number" &&
-    promoRate > 0 &&
-    promoRate <= 8 &&
-    (promoDriver?.promoCommissionFreeUntil === null ||
-      promoDriver?.promoCommissionFreeUntil === undefined ||
-      completedAt < promoDriver.promoCommissionFreeUntil);
   const driverPromoActive =
     promoDriver?.promoCommissionFreeUntil !== null &&
     promoDriver?.promoCommissionFreeUntil !== undefined &&
     completedAt < promoDriver.promoCommissionFreeUntil;
-  const driverCommissionRate = promoRateActive
-    ? (promoRate ?? 0) / 100
-    : driverPromoActive
-      ? 0
-      : courierCommissionRate(order);
+  const driverCommissionRate = driverPromoActive
+    ? 0
+    : courierCommissionRate(order);
   const welcomeDiscountAmd = order.welcomeDiscountAmd ?? 0;
   const tripFareAmd =
     order.fareAmd - order.deferredCancellationFeeAmd + welcomeDiscountAmd;

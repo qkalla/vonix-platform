@@ -2,7 +2,6 @@ import { CampaignEventPreset, Role } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { invalidateAppConfigCache } from "../appConfigCache.js";
 import { ApiError } from "../errors.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
 import { assertPromoTripleLock, promoIdentityHashes } from "../security/antiFraud.js";
@@ -110,7 +109,6 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
         createdById: request.user.sub,
       },
     });
-    invalidateAppConfigCache();
     return reply.code(201).send({ banner });
   });
 
@@ -198,7 +196,6 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     if (result.count !== 1) {
       throw new ApiError(404, "CAMPAIGN_NOT_FOUND", "Campaign banner not found.");
     }
-    invalidateAppConfigCache();
     return {
       banner: await prisma.campaignBanner.findUniqueOrThrow({
         where: { id: bannerId },
