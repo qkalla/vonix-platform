@@ -15,6 +15,7 @@ import {
   createOrderWithPendingCancellationFees,
 } from "../deferredCancellationFees.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
+import { redeemPromoForOrder, releasePromoRedemption } from "../promoPricing.js";
 
 type StoredQuote = {
   id: string;
@@ -38,6 +39,9 @@ type StoredQuote = {
   };
   fareAmd: number;
   welcomeDiscountAmd?: number;
+  promoDiscountAmd?: number;
+  promoCodeId?: string | null;
+  promoCode?: string | null;
   platformCommissionAmd: number;
   driverEarningsAmd: number;
   surgeMultiplier: number;
@@ -226,7 +230,27 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
         );
       }
 
-      const order = await createOrderWithPendingCancellationFees(
+      // Consume the promo use before order creation; released on failure.
+      let promoRedemptionId: string | null = null;
+      if (quote.promoCodeId && (quote.promoDiscountAmd ?? 0) > 0) {
+        const promo = await prisma.promoCode.findUnique({
+          where: { id: quote.promoCodeId },
+          select: { maxUses: true },
+        });
+        const redemption = await prisma.$transaction((tx) =>
+          redeemPromoForOrder(tx, {
+            promoId: quote.promoCodeId!,
+            userId: request.user.sub,
+            maxUses: promo?.maxUses ?? null,
+            discountAmd: quote.promoDiscountAmd!,
+            subtotalAmd: quote.fareAmd + (quote.welcomeDiscountAmd ?? 0) + (quote.promoDiscountAmd ?? 0),
+          }),
+        );
+        promoRedemptionId = redemption.redemptionId;
+      }
+      let order;
+      try {
+        order = await createOrderWithPendingCancellationFees(
         request.user.sub,
         {
           customerId: request.user.sub,
@@ -262,6 +286,8 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
                 ? PaymentMethod.WALLET
                 : PaymentMethod.CASH,
           welcomeDiscountAmd: quote.welcomeDiscountAmd ?? 0,
+          promoDiscountAmd: quote.promoDiscountAmd ?? 0,
+          promoCodeId: quote.promoCodeId ?? null,
           pricingReceipt: quote.pricingReceipt as Prisma.InputJsonValue,
           routeQuoteId: quote.id,
           ...(input.stops?.length
@@ -277,9 +303,26 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
             ? { deliveryDetails: input.deliveryDetails }
             : {}),
         },
-        { id: true, status: true, fareAmd: true, welcomeDiscountAmd: true },
+        {
+          id: true,
+          status: true,
+          fareAmd: true,
+          welcomeDiscountAmd: true,
+          promoDiscountAmd: true,
+        },
         { installId: getInstallIdFromRequest(request) },
-      );
+        );
+      } catch (cause) {
+        if (promoRedemptionId) {
+          await releasePromoRedemption(promoRedemptionId).catch(() => undefined);
+        }
+        throw cause;
+      }
+      if (promoRedemptionId) {
+        await prisma.promoRedemption
+          .update({ where: { id: promoRedemptionId }, data: { orderId: order.id } })
+          .catch(() => undefined);
+      }
       created = true;
       await redis.del(quoteKey(input.quoteId));
       try {
@@ -295,6 +338,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
         status: order.status === "REQUESTED" ? "matching" : "failed",
         fareAmd: order.fareAmd,
         welcomeDiscountAmd: order.welcomeDiscountAmd,
+        promoDiscountAmd: order.promoDiscountAmd,
       });
     } finally {
       await redis.del(quoteLockKey(input.quoteId));

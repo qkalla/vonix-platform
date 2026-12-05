@@ -251,6 +251,7 @@ export const routeQuoteSchema = z.object({
     lng: z.number().finite().min(-180).max(180),
   }).strict()).max(6).optional(),
   scheduledPickupAt: z.iso.datetime().optional(),
+  promoCode: z.string().trim().min(2).max(64).optional(),
 }).strict().superRefine((value, context) => {
   const waypoints = [value.origin, ...(value.stops ?? []), value.destination];
   const first = waypoints[0];
@@ -348,6 +349,7 @@ export const rideRequestSchema = z.object({
   vehicleOptionId: z.string().trim().min(1).max(128).optional(),
   deliveryDetails: z.union([mopedDeliverySchema, cargoDeliverySchema]).optional(),
   scheduledPickupAt: z.iso.datetime().optional(),
+  promoCode: z.string().trim().min(2).max(64).optional(),
 }).strict().superRefine((value, context) => {
   const waypoints = [
     value.origin,

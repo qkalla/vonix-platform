@@ -703,6 +703,8 @@ model Order {
   fareAmd                        Int
   coinRedemptionAmd              Int                       @default(0)
   welcomeDiscountAmd             Int                       @default(0)
+  promoDiscountAmd               Int                       @default(0)
+  promoCodeId                    String?
   deferredCancellationFeeAmd     Int                       @default(0)
   currency                       String                    @default("AMD")
   routeQuoteId                   String?                   @unique
@@ -1156,6 +1158,7 @@ model PromoCode {
   description    String?
   discountType   PromoDiscountType
   discountValue  Int
+  minOrderAmd    Int?
   maxUses        Int?
   usedCount      Int                @default(0)
   segment        String?

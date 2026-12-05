@@ -60,6 +60,7 @@ import {
   welcomeDiscountForCustomer,
 } from "../welcomePromotion.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
+import { redeemPromoForOrder, resolvePromoDiscount } from "../promoPricing.js";
 
 const coordinateSchema = z.object({
   lat: z.number().finite().min(-90).max(90),
@@ -79,6 +80,7 @@ const quoteSchema = z.object({
   deliveryAddress: z.string().trim().min(1).max(200),
   languageCode: z.enum(["en", "hy", "ru", "fr"]),
   vonixCoinsToRedeem: z.number().int().min(0).max(10_000_000).default(0),
+  promoCode: z.string().trim().min(2).max(64).optional(),
   items: z.array(cartLineSchema).min(1).max(50),
 }).strict();
 const placeSchema = quoteSchema.extend({
@@ -137,6 +139,9 @@ type StoredFoodQuote = {
   totalMultiplier: number;
   serviceFeeAmd: number;
   totalAmd: number;
+  promoDiscountAmd: number;
+  promoCodeId: string | null;
+  promoCode: string | null;
   coinRedemptionAmd: number;
   welcomeDiscountAmd: number;
   maxCoinRedemptionAmd: number;
@@ -349,8 +354,25 @@ async function buildQuote(
       installId,
     ),
   );
+  const promoResolution = input.promoCode
+    ? await resolvePromoDiscount(prisma, {
+        code: input.promoCode,
+        userId: customerId,
+        subtotalAmd: itemSubtotalAmd,
+        service:
+          merchant.category === "FOOD"
+            ? "food"
+            : merchant.category === "PHARMACY"
+              ? "market"
+              : "market",
+      })
+    : null;
+  const promoDiscountAmd = Math.min(
+    promoResolution?.discountAmd ?? 0,
+    Math.max(0, preDiscountTotalAmd - coinRedemptionAmd - welcomeDiscountAmd),
+  );
   const totalAmd =
-    preDiscountTotalAmd - coinRedemptionAmd - welcomeDiscountAmd;
+    preDiscountTotalAmd - coinRedemptionAmd - welcomeDiscountAmd - promoDiscountAmd;
   const type =
     merchant.category === "FOOD"
       ? OrderType.FOOD_DELIVERY
@@ -380,6 +402,9 @@ async function buildQuote(
     totalMultiplier: surge.totalMultiplier,
     serviceFeeAmd,
     totalAmd,
+    promoDiscountAmd,
+    promoCodeId: promoResolution?.promo.id ?? null,
+    promoCode: promoResolution ? input.promoCode!.trim().toUpperCase() : null,
     coinRedemptionAmd,
     maxCoinRedemptionAmd,
     welcomeDiscountAmd,
@@ -438,6 +463,8 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       },
       serviceFeeAmd: quote.serviceFeeAmd,
       totalAmd: quote.totalAmd,
+      promoDiscountAmd: quote.promoDiscountAmd,
+      ...(quote.promoCode ? { promoCode: quote.promoCode } : {}),
       coinRedemptionAmd: quote.coinRedemptionAmd,
       maxCoinRedemptionAmd: quote.maxCoinRedemptionAmd,
       welcomeDiscountAmd: quote.welcomeDiscountAmd,
@@ -477,6 +504,7 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       deliveryAddress: input.deliveryAddress,
       languageCode: input.languageCode,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem,
+      promoCode: input.promoCode,
       items: input.items,
     };
     if (
@@ -499,6 +527,8 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       freshQuote.serviceFeeAmd !== quote.serviceFeeAmd ||
       freshQuote.coinRedemptionAmd !== quote.coinRedemptionAmd ||
       freshQuote.welcomeDiscountAmd !== quote.welcomeDiscountAmd ||
+      freshQuote.promoDiscountAmd !== quote.promoDiscountAmd ||
+      freshQuote.promoCodeId !== quote.promoCodeId ||
       freshQuote.maxCoinRedemptionAmd < quote.coinRedemptionAmd ||
       freshQuote.merchantBranchId !== quote.merchantBranchId
     ) {
@@ -620,6 +650,8 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
           fareAmd: quote.totalAmd,
           coinRedemptionAmd: quote.coinRedemptionAmd,
           welcomeDiscountAmd: quote.welcomeDiscountAmd,
+          promoDiscountAmd: quote.promoDiscountAmd,
+          promoCodeId: quote.promoCodeId,
           deliveryFeeAmd: quote.deliveryFeeAmd,
           serviceFeeAmd: quote.serviceFeeAmd,
           deliveryDetails: {
@@ -718,6 +750,20 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
         amountAmd: quote.coinRedemptionAmd,
         now: new Date(),
       });
+      if (quote.promoCodeId && quote.promoDiscountAmd > 0) {
+        const promo = await tx.promoCode.findUnique({
+          where: { id: quote.promoCodeId },
+          select: { maxUses: true },
+        });
+        await redeemPromoForOrder(tx, {
+          promoId: quote.promoCodeId,
+          userId: request.user.sub,
+          orderId: createdOrder.id,
+          maxUses: promo?.maxUses ?? null,
+          discountAmd: quote.promoDiscountAmd,
+          subtotalAmd: quote.itemSubtotalAmd,
+        });
+      }
       return createdOrder;
     });
     await publishOrderStatus(order.id, order.status, order.updatedAt, order.storeStatus ?? undefined);
