@@ -134,6 +134,20 @@ const envSchema = z.object({
   BALLERINE_INDIVIDUAL_WORKFLOW_ID: optionalNonEmptyString,
   BALLERINE_WEBHOOK_SECRET: optionalNonEmptyString,
   MERCHANT_BANKING_ENCRYPTION_KEY: optionalNonEmptyString,
+  /** Ed25519 PKCS8 PEM private key for EdDSA access tokens. When unset the
+   *  server falls back to HS256 JWT_ACCESS_SECRET. */
+  JWT_ACCESS_PRIVATE_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.includes("\\n")
+        ? value.replace(/\\n/g, "\n")
+        : value,
+    optionalNonEmptyString,
+  ),
+  /** Cloudflare Access service-token / JWT verification for VONIX OPS. */
+  CF_ACCESS_TEAM_DOMAIN: optionalUrl,
+  CF_ACCESS_AUD: optionalNonEmptyString,
+  /** AES-256-GCM master key (hex or base64, 32 bytes) for PII field encryption. */
+  ENCRYPTION_MASTER_KEY: optionalNonEmptyString,
   DRIVER_CASH_SETTLEMENT_WEBHOOK_SECRET: z.preprocess(
     (value) => typeof value === "string" && !value.trim() ? undefined : value,
     z.string().min(32).optional(),

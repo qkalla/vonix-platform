@@ -9,11 +9,18 @@ import { redis } from "./redis.js";
 const BURST_WINDOW_SECONDS = 10;
 const BLOCK_TTL_SECONDS = 15 * 60;
 const NONCE_TTL_SECONDS = 10 * 60;
-const SIGNATURE_SKEW_SECONDS = 300;
+const SIGNATURE_SKEW_SECONDS = 60;
 
 const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
 
-const SIGNED_PATH = /^\/(?:api\/)?v1\/(?:auth\/(?:login|otp\/|partner\/login)|admin\/staff(?:\/|$)|admin\/support\/tickets\/[^/]+\/resolve|admin\/finance)/;
+/**
+ * Mutating requests on sensitive consumer/merchant API surfaces require an
+ * HMAC-SHA256 signature (X-Vonix-Timestamp / X-Vonix-Nonce / X-Vonix-Signature)
+ * bound to the install id, with Redis-backed single-use nonces. Admin/OPS
+ * cookie sessions are covered by CSRF + Cloudflare Access + staff TOTP instead.
+ */
+const SIGNED_PATH =
+  /^\/(?:api\/)?v1\/(?:orders|food|merchants|media|verification|identity|loyalty|addresses|places|devices|requests|campaigns)(?:\/|$)/;
 const POW_PATH = /^\/(?:api\/)?v1\/(?:auth\/(?:login|otp\/request|otp\/send|partner\/login)|partner\/auth)/;
 
 export function isSignedPath(method: string, url: string): boolean {

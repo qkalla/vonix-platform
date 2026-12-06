@@ -52,6 +52,7 @@ import {
   normalizeAndValidateIban,
 } from "../merchantBanking.js";
 import { merchantIdSchema, orderIdSchema } from "../entityIds.js";
+import { encryptPII } from "../fieldCrypto.js";
 import { dispatchCapacityForOrder } from "../dispatchService.js";
 import { PARTNER_AGREEMENT_VERSION } from "../partnerAgreements.js";
 import {
@@ -893,7 +894,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
               MerchantDocumentType.HEALTH_PERMIT
             )!,
             ownerIdUrl: objectKeys.get(MerchantDocumentType.OWNER_ID)!,
-            taxRegistrationNumber: taxId,
+            taxRegistrationNumber: encryptPII(taxId),
             bankIban: encryptBankIban(iban),
             isVerified: false,
             acceptsOrders: false,

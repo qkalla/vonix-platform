@@ -137,6 +137,10 @@ export function hmacSha256(key: Uint8Array, message: Uint8Array | string): Uint8
   return sha256Bytes(outer);
 }
 
+export function hmacSha256Hex(key: Uint8Array, message: Uint8Array | string): string {
+  return bytesToHex(hmacSha256(key, message));
+}
+
 /* ---------------- Attestation token ---------------- */
 
 function randomNonce(): string {

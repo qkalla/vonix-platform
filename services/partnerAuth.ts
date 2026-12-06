@@ -1,6 +1,10 @@
 import * as SecureStore from "expo-secure-store";
 import { getApiBaseUrl } from "@/config";
 import {
+  getApiInstallId,
+  getRequestSignatureHeaders,
+} from "@/services/api";
+import {
   markServerAvailable,
   markServerUnavailable,
 } from "@/services/connectivity";
@@ -251,6 +255,21 @@ export async function refreshPartnerAuthTokens(
   return refreshInFlight;
 }
 
+/** Extracts the URL path (no origin/query) for request signing. */
+function requestPathname(input: RequestInfo | URL): string {
+  const raw =
+    typeof input === "string"
+      ? input
+      : "url" in input
+        ? input.url
+        : input.href;
+  const withoutQuery = raw.split("?")[0] ?? raw;
+  const schemeEnd = withoutQuery.indexOf("://");
+  if (schemeEnd === -1) return withoutQuery || "/";
+  const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
+  return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
+}
+
 export async function partnerAuthenticatedFetch(
   input: RequestInfo | URL,
   init: RequestInit = {},
@@ -266,9 +285,22 @@ export async function partnerAuthenticatedFetch(
     }
   }
 
-  const request = (accessToken: string) => {
+  const request = async (accessToken: string) => {
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${accessToken}`);
+    const method = (init.method ?? "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD") {
+      const installId = await getApiInstallId();
+      headers.set("X-Vonix-Install-Id", installId);
+      const signature = await getRequestSignatureHeaders(
+        method,
+        requestPathname(input),
+        typeof init.body === "string" ? init.body : "",
+      );
+      for (const [key, value] of Object.entries(signature)) {
+        headers.set(key, value);
+      }
+    }
     return fetch(input, {
       ...init,
       headers,

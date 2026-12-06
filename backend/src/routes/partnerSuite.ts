@@ -9,6 +9,7 @@ import { generateSupportReferenceId } from "./supportChat.js";
 import { DRIVER_ROLES, MERCHANT_ROLES, requireAnyRole } from "../accessControl.js";
 import { hashSecret, verifySecret } from "../security.js";
 import { assertDeletionAllowed } from "../accountLifecycle.js";
+import { decryptPII, encryptPII } from "../fieldCrypto.js";
 
 const PAYOUT_METHODS = ["arca", "visa", "idram", "telcell", "bank"] as const;
 const STORE_STATUSES = ["open", "busy", "paused", "closed"] as const;
@@ -563,7 +564,23 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
     if (!full) {
       throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant profile not found.");
     }
-    return { merchant: full };
+    const settings =
+      full.storeSettings && typeof full.storeSettings === "object" && !Array.isArray(full.storeSettings)
+        ? { ...(full.storeSettings as Record<string, unknown>) }
+        : full.storeSettings;
+    if (settings && typeof settings === "object" && !Array.isArray(settings)) {
+      const record = settings as Record<string, unknown>;
+      if (typeof record.ownerIdNumber === "string") {
+        record.ownerIdNumber = decryptPII(record.ownerIdNumber);
+      }
+    }
+    return {
+      merchant: {
+        ...full,
+        storeSettings: settings,
+        taxRegistrationNumber: decryptPII(full.taxRegistrationNumber),
+      },
+    };
   });
 
   app.patch("/me/store", async (request) => {
@@ -573,7 +590,12 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
       merchant.storeSettings && typeof merchant.storeSettings === "object"
         ? (merchant.storeSettings as Record<string, unknown>)
         : {};
-    const next = { ...current, ...input };
+    const patch = { ...input };
+    // Owner/ID numbers are PII — encrypt at rest (AES-256-GCM).
+    if (typeof patch.ownerIdNumber === "string" && patch.ownerIdNumber) {
+      patch.ownerIdNumber = encryptPII(patch.ownerIdNumber);
+    }
+    const next = { ...current, ...patch };
     await prisma.merchantProfile.update({
       where: { id: merchant.id },
       data: {

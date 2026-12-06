@@ -1,7 +1,11 @@
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_BASE_URL, WS_BASE_URL } from "@/config";
-import { getMobileClientHeaders } from "@/services/api";
+import {
+  getApiInstallId,
+  getMobileClientHeaders,
+  getRequestSignatureHeaders,
+} from "@/services/api";
 import { requireE164Phone } from "@/services/phoneNumber";
 import {
   clearPartnerAuthTokens,
@@ -857,17 +861,29 @@ async function authenticatedFetch(
     await handleExpiredPartnerSession();
     throw new Error("Driver sign-in is required to access this dashboard.");
   }
-  const makeRequest = (accessToken: string) => {
+  const method = (init.method ?? "GET").toUpperCase();
+  const makeRequest = async (accessToken: string) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
+    const headers: Record<string, string> = {
+      ...Object.fromEntries(new Headers(init.headers).entries()),
+      Authorization: `Bearer ${accessToken}`,
+    };
+    if (method !== "GET" && method !== "HEAD") {
+      const installId = await getApiInstallId();
+      headers["X-Vonix-Install-Id"] = installId;
+      const signature = await getRequestSignatureHeaders(
+        method,
+        path.split("?")[0] ?? path,
+        typeof init.body === "string" ? init.body : "",
+      );
+      Object.assign(headers, signature);
+    }
     return fetch(`${baseUrl()}${path}`, {
       ...init,
       signal: controller.signal,
       credentials: "include",
-      headers: {
-        ...Object.fromEntries(new Headers(init.headers).entries()),
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers,
     }).finally(() => clearTimeout(timeout));
   };
   let response = await makeRequest(token);

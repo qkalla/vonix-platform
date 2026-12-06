@@ -2,7 +2,12 @@ import * as SecureStore from "expo-secure-store";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import "react-native-get-random-values";
 import { API_BASE_URL } from "@/config";
-import { createAttestationToken } from "@/services/deviceAttestation";
+import {
+  createAttestationToken,
+  hmacSha256Hex,
+  sha256Bytes,
+  sha256Hex,
+} from "@/services/deviceAttestation";
 import {
   assertServerAvailable,
   markServerAvailable,
@@ -65,6 +70,36 @@ export async function getMobileClientHeaders(): Promise<Record<string, string>> 
     [INSTALL_ID_HEADER]: installId,
     "X-Vonix-Mobile-Client": "vonix-app",
     [attestation.header]: attestation.value,
+  };
+}
+
+/**
+ * HMAC-SHA256 request signature matching backend requestSecurity.ts:
+ *   sig = HMAC_SHA256(sha256("vonix-req-sig:v1:" + installId),
+ *                     "{ts}.{nonce}.{METHOD}.{path}.{sha256(body)}")
+ * `path` must be the exact URL path the server sees (e.g. "/v1/orders/...").
+ */
+export async function getRequestSignatureHeaders(
+  method: string,
+  path: string,
+  body: string,
+): Promise<Record<string, string>> {
+  const installId = await getInstallId();
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const nonceBytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(nonceBytes);
+  const nonce = Array.from(nonceBytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  const bodyHash = sha256Hex(body);
+  const payload = `${timestamp}.${nonce}.${method.toUpperCase()}.${path}.${bodyHash}`;
+  const key = sha256Bytes(
+    new TextEncoder().encode(`vonix-req-sig:v1:${installId}`),
+  );
+  return {
+    "X-Vonix-Timestamp": timestamp,
+    "X-Vonix-Nonce": nonce,
+    "X-Vonix-Signature": hmacSha256Hex(key, payload),
   };
 }
 
@@ -389,15 +424,28 @@ async function requestResponse(
     upstreamSignal?.removeEventListener("abort", onUpstreamAbort);
   };
 
-  const send = (prefix: "/v1" | "/api/v1") =>
-    fetch(endpoint(path, prefix), {
+  const send = async (prefix: "/v1" | "/api/v1") => {
+    const requestHeaders = new Headers(headers);
+    if (!["GET", "HEAD"].includes(method.toUpperCase())) {
+      const signedPath = `${prefix}/${path.replace(/^\/+/, "").split("?")[0] ?? ""}`;
+      const signature = await getRequestSignatureHeaders(
+        method,
+        signedPath,
+        body ?? "",
+      );
+      for (const [key, value] of Object.entries(signature)) {
+        requestHeaders.set(key, value);
+      }
+    }
+    return fetch(endpoint(path, prefix), {
       ...init,
       method,
-      headers,
+      headers: requestHeaders,
       ...(body === undefined ? {} : { body }),
       credentials: "include",
       signal: controller.signal,
     });
+  };
 
   const sendWithReadRetry = async (
     prefix: "/v1" | "/api/v1",
