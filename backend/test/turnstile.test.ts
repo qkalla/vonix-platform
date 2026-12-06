@@ -42,7 +42,7 @@ test("turnstile path matcher covers login, 2fa, otp, orders, requests", () => {
   assert.equal(isTurnstilePath("POST", "/v1/auth/login"), true);
   assert.equal(isTurnstilePath("POST", "/api/v1/auth/login/2fa"), false); // single-use token: /login already gated
   assert.equal(isTurnstilePath("POST", "/v1/auth/otp/request"), true);
-  assert.equal(isTurnstilePath("POST", "/v1/auth/whatsapp/send-otp"), true);
+  assert.equal(isTurnstilePath("POST", "/v1/auth/otp/verify"), true);
   assert.equal(isTurnstilePath("POST", "/v1/orders"), true);
   assert.equal(isTurnstilePath("POST", "/v1/requests"), true);
   assert.equal(isTurnstilePath("POST", "/v1/food/orders"), true);

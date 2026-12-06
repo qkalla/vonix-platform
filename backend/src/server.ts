@@ -219,7 +219,6 @@ import {
   flushTrackingBuffers,
   registerTrackingWebsocket,
 } from "./websocket/tracking.js";
-import { closeWhatsAppProvider } from "./whatsapp.js";
 import { aggregateDailySettlements } from "./dailySettlementAggregation.js";
 import { generateWeeklyDriverSettlements } from "./driverWeeklySettlement.js";
 import { generateWeeklyMerchantSettlements } from "./merchantWeeklySettlement.js";
@@ -251,8 +250,6 @@ const PUBLIC_API_PATTERNS: readonly RegExp[] = [
   /^\/(?:api|api\/v1|v1)\/promotions\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/campaigns\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/partner\/benchmarks\/?$/,
-  /^\/(?:api|api\/v1|v1)\/driver\/onboarding\/?$/,
-  /^\/(?:api|api\/v1|v1)\/driver\/auth\//,
 ];
 
 export function isProtectedApiPath(method: string, url: string): boolean {
@@ -638,9 +635,9 @@ export function buildServer() {
   ]) {
     app.register(partnerAuthRoutes, { prefix });
   }
-  // mercurius can only boot once per process — registering under multiple
-  // prefixes crashed boot with AVV_ERR_ROOT_PLG_BOOTED. Canonical prefix only.
-  app.register(merchantGraphqlRoutes, { prefix: "/v1/merchants" });
+  for (const prefix of ["/api/merchants", "/api/v1/merchants", "/v1/merchants"]) {
+    app.register(merchantGraphqlRoutes, { prefix });
+  }
   for (const prefix of ["/api/v1/admin", "/v1/admin"]) {
     app.register(adminVerificationRoutes, { prefix });
   }
@@ -790,16 +787,12 @@ export function buildServer() {
       });
     } finally {
       try {
-        await closeWhatsAppProvider();
+        await prisma.$disconnect();
       } finally {
-        try {
-          await prisma.$disconnect();
-        } finally {
-          redis.removeListener("error", onRedisError);
-          redisSubscriber.removeListener("error", onRedisError);
-          redisSubscriber.disconnect();
-          redis.disconnect();
-        }
+        redis.removeListener("error", onRedisError);
+        redisSubscriber.removeListener("error", onRedisError);
+        redisSubscriber.disconnect();
+        redis.disconnect();
       }
     }
   });

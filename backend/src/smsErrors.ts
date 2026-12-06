@@ -12,7 +12,8 @@ export class SmsDeliveryError extends ApiError {
       | "SMS_PROVIDER_NOT_CONFIGURED"
       | "SMS_PROVIDER_NETWORK_ERROR"
       | "SMS_PROVIDER_HTTP_ERROR"
-      | "SMS_PROVIDER_INVALID_RESPONSE",
+      | "SMS_PROVIDER_INVALID_RESPONSE"
+      | "SMS_PROVIDER_DISABLED",
     public readonly providerStatus?: number,
     public readonly providerErrors: SafeSmsProviderError[] = [],
     message = "Could not deliver verification code.",

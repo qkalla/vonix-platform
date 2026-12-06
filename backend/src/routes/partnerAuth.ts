@@ -29,6 +29,7 @@ import { redis } from "../redis.js";
 import { verifyFirebaseIdToken } from "../firebaseAuth.js";
 import { loginSchema } from "../schemas.js";
 import { creditSignupVonixCoins } from "../vonixCoins.js";
+import { smsDeliveryEnabled } from "../smsProvider.js";
 import { PARTNER_AGREEMENT_VERSION } from "../partnerAgreements.js";
 
 const partnerLoginSchema = loginSchema.extend({
@@ -101,6 +102,9 @@ const registrationPhoneVerifySchema = z.object({
   phoneNumber: z.string().trim().min(8).max(24),
   code: z.string().regex(/^\d{6}$/).optional(),
   firebaseIdToken: z.string().min(20).max(8192).optional(),
+  // "Skip for now" — only honored while SMS delivery is disabled; the phone
+  // stays saved on the profile and can be verified later.
+  skipPhoneVerification: z.literal(true).optional(),
 }).strict();
 const registrationPhoneResendSchema = z.object({
   registrationId: z.uuid(),
@@ -292,7 +296,6 @@ async function createPhoneChallenge(phoneNumber: string): Promise<{
 async function deliverPartnerPhoneOtp(
   phoneNumber: string,
   code: string,
-  options: { viaWhatsApp?: boolean } = {},
 ): Promise<void> {
   // Production phone verification is Firebase Phone Auth on the client
   // ($0 Spark tier) — the backend only verifies the ID token, so there is
@@ -303,15 +306,6 @@ async function deliverPartnerPhoneOtp(
     isDevelopmentPhoneOtpSandbox(phoneNumber)
   ) {
     await deliverOtp(phoneNumber, "phone", code);
-    return;
-  }
-  // $0 Spark fallback: when the client cannot use Firebase Phone Auth
-  // (billing-not-enabled / quota-exceeded / internal-error), it requests a
-  // backend-issued code which is delivered over WhatsApp (GREEN-API,
-  // Baileys or Meta — whichever is configured).
-  if (options.viaWhatsApp) {
-    const { sendWhatsAppMessage } = await import("../whatsapp.js");
-    await sendWhatsAppMessage(phoneNumber, "business", code);
   }
 }
 
@@ -862,7 +856,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     const nextPending = { ...pending, phoneChallenge: challenge };
     await savePendingRegistration(input.registrationId, nextPending);
     try {
-      await deliverPartnerPhoneOtp(phoneNumber, code, { viaWhatsApp: true });
+      await deliverPartnerPhoneOtp(phoneNumber, code);
     } catch (cause) {
       await savePendingRegistration(input.registrationId, pending);
       await redis.del(registrationResendKey(input.registrationId));
@@ -900,14 +894,22 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (normalizePhone(input.phoneNumber) !== pending.phoneNumber) {
       throw new ApiError(400, "PHONE_NUMBER_MISMATCH", "Verify the phone number used for this registration.");
     }
-    if (input.firebaseIdToken) {
+    const skipPhoneVerification = input.skipPhoneVerification === true;
+    if (skipPhoneVerification && smsDeliveryEnabled()) {
+      throw new ApiError(
+        403,
+        "PHONE_VERIFICATION_REQUIRED",
+        "Phone verification is required while SMS delivery is enabled.",
+      );
+    }
+    if (!skipPhoneVerification && input.firebaseIdToken) {
       // Firebase Phone Auth proof: the verified token must carry the same
       // E.164 number as this registration.
       const identity = await verifyFirebaseIdToken(input.firebaseIdToken);
       if (normalizePhone(identity.phone) !== pending.phoneNumber) {
         throw new ApiError(400, "PHONE_NUMBER_MISMATCH", "Verify the phone number used for this registration.");
       }
-    } else {
+    } else if (!skipPhoneVerification) {
       if (
         !input.challengeId ||
         !input.code ||
@@ -1002,7 +1004,10 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
             birthDate: new Date(`${pending.birthDate}T00:00:00.000Z`),
             roles: [registrationRoleMap[pending.role]],
             emailVerifiedAt: new Date(),
-            phoneVerifiedAt: new Date(),
+            phoneVerifiedAt: skipPhoneVerification ? null : new Date(),
+            ...(skipPhoneVerification
+              ? { phoneVerificationSkippedAt: new Date() }
+              : {}),
             ...(!isMerchant
               ? {
                   driverProfile: {
@@ -1124,7 +1129,13 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const user = await prisma.user.findFirst({
-      where: { phone: phoneNumber, phoneVerifiedAt: { not: null } },
+      where: {
+        phone: phoneNumber,
+        OR: [
+          { phoneVerifiedAt: { not: null } },
+          { phoneVerificationSkippedAt: { not: null } },
+        ],
+      },
       select: { id: true },
     });
     const developmentCode = isDevelopmentPhoneOtpSandbox(phoneNumber)
@@ -1149,7 +1160,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(401, "INVALID_CREDENTIALS", "Phone or verification code is incorrect.");
     }
     try {
-      await deliverPartnerPhoneOtp(phoneNumber, code, { viaWhatsApp: true });
+      await deliverPartnerPhoneOtp(phoneNumber, code);
     } catch (cause) {
       await redis.del(key, phoneOtpResendKey(input.appVariant, phoneNumber));
       request.log.error(
@@ -1183,6 +1194,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
         roles: true,
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
+        phoneVerificationSkippedAt: true,
       },
     });
     const challengeId = randomUUID();
@@ -1190,7 +1202,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (
       user &&
       user.emailVerifiedAt &&
-      user.phoneVerifiedAt &&
+      (user.phoneVerifiedAt || user.phoneVerificationSkippedAt) &&
       roleMap[input.role].some((role) => user.roles.includes(role))
     ) {
       const code = createOtp();
@@ -1268,12 +1280,13 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
         roles: true,
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
+        phoneVerificationSkippedAt: true,
       },
     });
     if (
       !user ||
       !user.emailVerifiedAt ||
-      !user.phoneVerifiedAt ||
+      !(user.phoneVerifiedAt || user.phoneVerificationSkippedAt) ||
       !roleMap[input.role].some((role) => user.roles.includes(role))
     ) {
       await redis.del(key, attemptsKey, emailOtpResendKey(input.appVariant, email));
@@ -1312,8 +1325,21 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
         throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
       }
       const firebaseUser = await prisma.user.findFirst({
-        where: { phone: phoneNumber, phoneVerifiedAt: { not: null } },
-        select: { id: true, roles: true, suspendedAt: true, deactivatedAt: true },
+        where: {
+          phone: phoneNumber,
+          OR: [
+            { phoneVerifiedAt: { not: null } },
+            { phoneVerificationSkippedAt: { not: null } },
+          ],
+        },
+        select: {
+          id: true,
+          roles: true,
+          suspendedAt: true,
+          deactivatedAt: true,
+          phoneVerifiedAt: true,
+          phoneVerificationSkippedAt: true,
+        },
       });
       if (
         !firebaseUser ||
@@ -1325,6 +1351,12 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
       if (firebaseUser.deactivatedAt) throw accountDeactivatedError();
       if (firebaseUser.suspendedAt) {
         throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+      }
+      if (firebaseUser.phoneVerificationSkippedAt && !firebaseUser.phoneVerifiedAt) {
+        await prisma.user.update({
+          where: { id: firebaseUser.id },
+          data: { phoneVerifiedAt: new Date(), phoneVerificationSkippedAt: null },
+        });
       }
       const firebaseApplication = await resolvePartnerApplication(
         firebaseUser.id,
@@ -1380,8 +1412,21 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const user = await prisma.user.findFirst({
-      where: { phone: phoneNumber, phoneVerifiedAt: { not: null } },
-      select: { id: true, roles: true, suspendedAt: true, deactivatedAt: true },
+      where: {
+        phone: phoneNumber,
+        OR: [
+          { phoneVerifiedAt: { not: null } },
+          { phoneVerificationSkippedAt: { not: null } },
+        ],
+      },
+      select: {
+        id: true,
+        roles: true,
+        suspendedAt: true,
+        deactivatedAt: true,
+        phoneVerifiedAt: true,
+        phoneVerificationSkippedAt: true,
+      },
     });
     if (!user || !roleMap[input.role].some((role) => user.roles.includes(role))) {
       await redis.del(key, attemptsKey, phoneOtpResendKey(input.appVariant, phoneNumber));
@@ -1391,6 +1436,12 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (user.deactivatedAt) throw accountDeactivatedError();
     if (user.suspendedAt) {
       throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
+    }
+    if (user.phoneVerificationSkippedAt && !user.phoneVerifiedAt) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { phoneVerifiedAt: new Date(), phoneVerificationSkippedAt: null },
+      });
     }
 
     const partnerApplication = await resolvePartnerApplication(user.id, input.role);
@@ -1469,6 +1520,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
         phone: true,
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
+        phoneVerificationSkippedAt: true,
       },
     });
     if (!user) {
@@ -1481,7 +1533,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     }
     if (
       (user.email && !user.emailVerifiedAt) ||
-      (user.phone && !user.phoneVerifiedAt)
+      (user.phone && !user.phoneVerifiedAt && !user.phoneVerificationSkippedAt)
     ) {
       throw new ApiError(403, "ACCOUNT_NOT_VERIFIED", "Verify your registered email and phone before signing in.");
     }

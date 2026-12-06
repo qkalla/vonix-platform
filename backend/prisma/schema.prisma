@@ -288,10 +288,12 @@ model User {
   fleetPartner             FleetPartner?              @relation(fields: [fleetPartnerId], references: [id])
   emailVerifiedAt          DateTime?
   phoneVerifiedAt          DateTime?
+  phoneVerificationSkippedAt DateTime?
   registeredSource         String                    @default("SELF_APP")
   createdByStaffId         String?
   createdByStaffCode       String?
   createdByStaffName       String?
+  createdByStaffDepartment String?
   verificationStatus       VerificationStatus        @default(UNVERIFIED)
   verificationReason       String?
   isGuest                  Boolean                   @default(false)
@@ -1340,6 +1342,8 @@ model StaffProfile {
   lastLoginAt       DateTime?
   lastLoginIp       String?
   allowedCidrs      String[]  @default([])
+  department        String?
+  permissions       String[]  @default([])
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 

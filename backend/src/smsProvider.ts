@@ -83,7 +83,18 @@ export class NikitaMobileSmsService implements SmsProvider {
   }
 }
 
+export function smsDeliveryEnabled(): boolean {
+  return env.SMS_PROVIDER !== "disabled";
+}
+
 export function createSmsProvider(): SmsProvider {
+  if (env.SMS_PROVIDER === "disabled") {
+    return {
+      async sendOtp() {
+        throw new SmsDeliveryError("SMS_PROVIDER_DISABLED");
+      },
+    };
+  }
   if (env.SMS_PROVIDER === "nikita_mobile") {
     return new NikitaMobileSmsService({
       ...(env.NIKITA_MOBILE_API_URL ? { apiUrl: env.NIKITA_MOBILE_API_URL } : {}),

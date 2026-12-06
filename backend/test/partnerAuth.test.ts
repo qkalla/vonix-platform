@@ -91,34 +91,6 @@ test("registers the partner registration, OTP, and sign-in routes used by Vonix 
     assert.equal(
       app.hasRoute({
         method: "POST",
-        url: "/v1/auth/whatsapp/send-otp",
-      }),
-      true,
-    );
-    assert.equal(
-      app.hasRoute({
-        method: "POST",
-        url: "/v1/auth/whatsapp/verify-otp",
-      }),
-      true,
-    );
-    assert.equal(
-      app.hasRoute({
-        method: "POST",
-        url: "/api/v1/vonix/auth/whatsapp/send-otp",
-      }),
-      true,
-    );
-    assert.equal(
-      app.hasRoute({
-        method: "POST",
-        url: "/api/v1/vonix/auth/whatsapp/verify-otp",
-      }),
-      true,
-    );
-    assert.equal(
-      app.hasRoute({
-        method: "POST",
         url: "/v1/identity/merchant-applications/:applicationId/documents",
       }),
       true,

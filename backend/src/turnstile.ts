@@ -20,7 +20,7 @@ const TURNSTILE_VERIFY_URL =
  * checkouts must prove humanity; native orders carry attestation.
  */
 const TURNSTILE_PATH =
-  /^\/(?:api\/)?v1\/(?:auth\/(?:login|partner\/login)$|auth\/(?:otp\/|whatsapp\/)[^?]*$|partner\/auth\/login$|(?:orders|requests|food\/orders)\/?)$/;
+  /^\/(?:api\/)?v1\/(?:auth\/(?:login|partner\/login)$|auth\/otp\/[^?]*$|partner\/auth\/login$|(?:orders|requests|food\/orders)\/?)$/;
 
 export function turnstileConfigured(): boolean {
   return Boolean(env.CLOUDFLARE_TURNSTILE_SECRET_KEY);
