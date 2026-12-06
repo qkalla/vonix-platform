@@ -4,6 +4,7 @@ import { ActivityIndicator, Animated, Easing, StyleSheet, View } from "react-nat
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
+import { whenDestinationReady } from "@/services/startup";
 
 /* expo-video is an optional native module — dev clients built before it was
  * added must fall back to the static PNG splash instead of crashing. */
@@ -17,13 +18,35 @@ const expoVideo = (() => {
 })();
 
 const SPLASH_VIDEO_SOURCE = {
-  light: require("../assets/video/logo-opening-white.mp4"),
-  dark: require("../assets/video/logo-opening-dark.mp4"),
+  light: require("../assets/video/vonix_ride_loading_light.mp4"),
+  dark: require("../assets/video/vonix_ride_loading_dark.mp4"),
 };
 
-const SPLASH_HOLD_MS = 4_100;
 const SPLASH_FADE_MS = 320;
 const SPLASH_MAX_MS = 12_000;
+
+/**
+ * Tracks whether the resolved destination screen has mounted and finished
+ * its initial load. Bounded by the same hard cap as the readiness gate so a
+ * screen that never reports can never trap the user on the splash.
+ */
+function useDestinationReady(): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void whenDestinationReady().then(() => {
+      if (alive) setReady(true);
+    });
+    const failsafe = setTimeout(() => {
+      if (alive) setReady(true);
+    }, SPLASH_MAX_MS);
+    return () => {
+      alive = false;
+      clearTimeout(failsafe);
+    };
+  }, []);
+  return ready;
+}
 
 /**
  * Gates splash completion on two conditions: the intro animation has run its
@@ -69,10 +92,12 @@ function useSplashGate(
 function CustomerVideoSplash({
   darkMode,
   ready,
+  destinationReady,
   onComplete,
 }: {
   darkMode: boolean;
   ready?: Promise<void>;
+  destinationReady: boolean;
   onComplete: () => void;
 }) {
   const ExpoVideo = expoVideo as NonNullable<typeof expoVideo>;
@@ -80,12 +105,13 @@ function CustomerVideoSplash({
     darkMode ? SPLASH_VIDEO_SOURCE.dark : SPLASH_VIDEO_SOURCE.light,
     (instance) => {
       instance.muted = true;
-      instance.loop = false;
+      instance.loop = true;
       instance.play();
     },
   );
   const [opacityProgress] = useState(() => new Animated.Value(0));
-  const canFinish = useSplashGate(SPLASH_HOLD_MS, ready);
+  const startupDone = useSplashGate(0, ready);
+  const canFinish = startupDone && destinationReady;
 
   useEffect(() => {
     Animated.timing(opacityProgress, {
@@ -146,7 +172,10 @@ export function AnimatedSplash({
   const [scaleProgress] = useState(() => new Animated.Value(0.84));
 
   const isVideoSplash = !IS_BUSINESS_APP && expoVideo !== null;
-  const canFinish = useSplashGate(1_650, ready, !isVideoSplash);
+  const destinationReady = useDestinationReady();
+  const canFinish =
+    useSplashGate(1_650, ready, !isVideoSplash) &&
+    (IS_BUSINESS_APP || destinationReady);
 
   useEffect(() => {
     if (canFinish) onComplete();
@@ -199,6 +228,7 @@ export function AnimatedSplash({
         <CustomerVideoSplash
           darkMode={darkMode}
           ready={ready}
+          destinationReady={destinationReady}
           onComplete={onComplete}
         />
       );

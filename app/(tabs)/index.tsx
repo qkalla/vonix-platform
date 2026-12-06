@@ -44,6 +44,8 @@ import {
 import { useUiText } from "@/components/ui/i18n";
 import { useConnectivity } from "@/services/connectivity";
 import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
+import { markDestinationReady } from "@/services/startup";
+import { IS_BUSINESS_APP } from "@/services/appVariant";
 
 const HomeScreen = () => {
   const { language, t } = useLanguage();
@@ -94,6 +96,26 @@ const HomeScreen = () => {
       }
     }
   }, [language]);
+
+  // Startup readiness: the splash stays up until the home screen's initial
+  // config, promo, and announcement content has settled (bounded internally).
+  useEffect(() => {
+    if (IS_BUSINESS_APP) return undefined;
+    let active = true;
+    void (async () => {
+      await Promise.allSettled([
+        (async () => {
+          await ensureRemoteConfig();
+          await refreshDashboardConfig();
+        })(),
+        loadAnnouncements(),
+      ]);
+      if (active) markDestinationReady();
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadAnnouncements]);
 
   useEffect(() => {
     void Promise.resolve().then(() => loadAnnouncements());

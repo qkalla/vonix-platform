@@ -17,7 +17,7 @@ import { useAppTheme } from "@/services/theme";
 import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
 import { VonixErrorBoundary } from "@/components/VonixErrorBoundary";
 import { CompletedRideRatingHost } from "@/components/CompletedRideRatingHost";
-import { AppState, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
@@ -141,10 +141,27 @@ function StartupFlow() {
 
   if (phase === "done") return <ThemedNavigation />;
   if (phase === "splash") {
-    return <AnimatedSplash ready={readyPromise} onComplete={() => setPhase("done")} />;
+    // Mount the destination navigation underneath the splash so the home or
+    // auth screen can finish its initial load and report readiness — the
+    // splash only fades once both startup tasks and that screen are ready.
+    return (
+      <View style={styles.splashHost}>
+        <ThemedNavigation />
+        <View style={StyleSheet.absoluteFill}>
+          <AnimatedSplash
+            ready={readyPromise}
+            onComplete={() => setPhase("done")}
+          />
+        </View>
+      </View>
+    );
   }
   return null;
 }
+
+const styles = StyleSheet.create({
+  splashHost: { flex: 1 },
+});
 
 function ThemedNavigation() {
   const router = useRouter();

@@ -2,7 +2,7 @@ import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { StyleSheet, StatusBar, TouchableOpacity, View } from "react-native";
+import { InteractionManager, StyleSheet, StatusBar, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MapContent from "@/components/MapContent";
 import NavigateCard from "@/components/NavigateCard";
@@ -25,6 +25,7 @@ import {
 import { useSelector } from "react-redux";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useAppTheme } from "@/services/theme";
+import { markDestinationReady } from "@/services/startup";
 
 export default function MapScreen() {
   const { t } = useLanguage();
@@ -55,6 +56,14 @@ export default function MapScreen() {
   const viewedOrderTerminal =
     booking.terminalRequestId !== null &&
     booking.terminalRequestId === routeOrderId;
+  // Resumed-booking destination: report splash readiness once the map screen
+  // has finished its entrance interactions and initial content is on screen.
+  useEffect(() => {
+    const task = InteractionManager.runAfterInteractions(() => {
+      markDestinationReady();
+    });
+    return () => task.cancel();
+  }, []);
   useEffect(() => {
     if (!routeOrderId || viewedOrderTerminal) return;
     let cancelled = false;

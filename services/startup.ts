@@ -1,8 +1,28 @@
 import { api, getApiAccessToken } from "@/services/api";
 import { hydratePersistedState, syncActiveOrderState } from "@/store/store";
 import { initAuthState, isPersistedSignedOut } from "@/services/authState";
+import { ensureRemoteConfig } from "@/services/promotions";
 
 const SESSION_PROBE_TIMEOUT_MS = 3_500;
+const CONFIG_PREFETCH_TIMEOUT_MS = 4_000;
+
+let resolveDestinationReady: (() => void) | null = null;
+const destinationReadyPromise = new Promise<void>((resolve) => {
+  resolveDestinationReady = resolve;
+});
+
+/**
+ * Called by the resolved destination screen (consumer Home, booking map, or
+ * an auth entry) once its initial content has loaded. The splash stays
+ * visible until this fires, so users never land on a blank screen.
+ */
+export function markDestinationReady(): void {
+  resolveDestinationReady?.();
+}
+
+export function whenDestinationReady(): Promise<void> {
+  return destinationReadyPromise;
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
@@ -54,5 +74,9 @@ export async function whenAppReady(): Promise<void> {
     persisted.then(() => syncActiveOrderState()).catch(() => undefined),
     SESSION_PROBE_TIMEOUT_MS * 2,
   );
-  await Promise.allSettled([persisted, probe, authInit, orderSync]);
+  const configPrefetch = withTimeout(
+    ensureRemoteConfig().catch(() => undefined),
+    CONFIG_PREFETCH_TIMEOUT_MS,
+  );
+  await Promise.allSettled([persisted, probe, authInit, orderSync, configPrefetch]);
 }
