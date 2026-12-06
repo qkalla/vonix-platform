@@ -403,16 +403,25 @@ export default function MarketsScreen() {
       >
         <CommerceOfflineBanner />
 
+        {/* Bold editorial screen title */}
+        <Text
+          variant="screenTitle"
+          weight="bold"
+          style={[styles.heroHeading, { color: tokens.colors.text }]}
+        >
+          {t("food.marketsTitle")}
+        </Text>
+
         <SearchBar
           accessibilityLabel={t("food.searchMarkets")}
           value={searchQuery}
           onChangeText={setSearchQuery}
           placeholder={t("food.searchMarkets")}
           onClear={() => setSearchQuery("")}
-          style={{ marginTop: 12 }}
+          style={{ marginTop: 10 }}
         />
 
-        {/* Top Deals for you strip */}
+        {/* Top vibrant promo story cards */}
         {showCuratedRails ? (
           <MarketplacePromos
             vertical="magasins"
@@ -592,23 +601,22 @@ export default function MarketsScreen() {
               {showCuratedRails && fastMarkets.length > 0 ? (
                 <View style={{ marginBottom: 16 }}>
                   <SectionHeader title={t("home.fastDelivery")} />
-                  <View style={styles.gridStack}>
-                    {chunkPairs(fastMarkets).map((pair, idx) => (
-                      <View key={`fast-row-${idx}`} style={styles.gridRow}>
-                        {pair.map((market) => (
-                          <StoreCard
-                            key={`fast-${market.id}`}
-                            variant="grid"
-                            store={market}
-                            isFavorite={favorites.has(market.id)}
-                            onToggleFavorite={toggleFavorite}
-                            onPress={openMarket}
-                          />
-                        ))}
-                        {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
-                      </View>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.horizontalRail}
+                  >
+                    {fastMarkets.map((market) => (
+                      <StoreCard
+                        key={`fast-${market.id}`}
+                        variant="rail"
+                        store={market}
+                        isFavorite={favorites.has(market.id)}
+                        onToggleFavorite={toggleFavorite}
+                        onPress={openMarket}
+                      />
                     ))}
-                  </View>
+                  </ScrollView>
                 </View>
               ) : null}
 
@@ -669,6 +677,16 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 36,
+  },
+  heroHeading: {
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.6,
+    marginTop: 12,
+  },
+  horizontalRail: {
+    gap: 12,
+    paddingRight: 8,
   },
   categoryRail: {
     paddingTop: 14,

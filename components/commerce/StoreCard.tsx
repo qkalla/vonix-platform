@@ -20,7 +20,7 @@ export type StoreCardProps = {
   onPress: (store: FoodRestaurant) => void;
   isFavorite?: boolean;
   onToggleFavorite?: (storeId: string) => void;
-  variant?: "full" | "grid";
+  variant?: "full" | "grid" | "rail";
 };
 
 export function StoreCard({
@@ -33,6 +33,8 @@ export function StoreCard({
   const tokens = useTokens();
   const { t } = useLanguage();
   const isGrid = variant === "grid";
+  const isRail = variant === "rail";
+  const isCompact = isGrid || isRail;
   const isOpen = store.isOpen !== false;
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMinutes = store.deliveryMinutes > 0 ? store.deliveryMinutes : 25;
@@ -41,17 +43,17 @@ export function StoreCard({
 
   const captionParts: string[] = [];
   if (store.cuisineTags && store.cuisineTags.length > 0) {
-    captionParts.push(store.cuisineTags.slice(0, 3).join(" · "));
+    captionParts.push(store.cuisineTags.slice(0, 2).join(" · "));
   } else if (store.town) {
     captionParts.push(store.town);
   }
 
-  // Build distance string from distanceMeters if available
-  const distanceStr = store.distanceMeters != null && store.distanceMeters > 0
-    ? store.distanceMeters >= 1000
-      ? `${(store.distanceMeters / 1000).toFixed(1)} km`
-      : `${Math.round(store.distanceMeters)} m`
-    : null;
+  const distanceStr =
+    store.distanceMeters != null && store.distanceMeters > 0
+      ? store.distanceMeters >= 1000
+        ? `${(store.distanceMeters / 1000).toFixed(1)} km`
+        : `${Math.round(store.distanceMeters)} m`
+      : null;
 
   return (
     <TapScale
@@ -63,11 +65,8 @@ export function StoreCard({
       }}
       style={[
         styles.card,
-        isGrid ? styles.cardGrid : undefined,
-        {
-          backgroundColor: tokens.colors.surface,
-          borderColor: tokens.colors.border,
-        },
+        isGrid && styles.cardGrid,
+        isRail && styles.cardRail,
       ]}
     >
       <View style={styles.coverContainer}>
@@ -75,22 +74,35 @@ export function StoreCard({
           name={store.name}
           photoUrl={store.photoUrl}
           photoAsset={store.photoAsset}
-          aspectRatio={isGrid ? 16 / 10 : 16 / 9}
-          radius={isGrid ? 14 : 16}
+          aspectRatio={isCompact ? 16 / 10 : 16 / 9}
+          radius={16}
           isOpen={isOpen}
           opensAt={store.opensAt}
         />
 
-        {/* Bottom gradient overlay for Yandex-style legibility */}
         <LinearGradient
-          colors={["transparent", "rgba(0,0,0,0.52)"]}
-          start={{ x: 0, y: 0.5 }}
+          colors={["transparent", "rgba(0,0,0,0.42)"]}
+          start={{ x: 0, y: 0.55 }}
           end={{ x: 0, y: 1 }}
           style={styles.coverGradient}
           pointerEvents="none"
         />
 
-        {/* Top-left heart button */}
+        {/* Top-left discount badge when active */}
+        {store.promoBadge ? (
+          <View
+            style={[
+              styles.promoPill,
+              { backgroundColor: tokens.colors.success },
+            ]}
+          >
+            <Text variant="captionSmall" weight="bold" style={styles.promoText}>
+              {store.promoBadge}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Top-right heart button */}
         {onToggleFavorite ? (
           <TouchableOpacity
             accessibilityRole="button"
@@ -100,70 +112,46 @@ export function StoreCard({
               selectionHaptic();
               onToggleFavorite(store.id);
             }}
-            style={[
-              styles.heartButton,
-              { backgroundColor: "rgba(255, 255, 255, 0.92)" },
-            ]}
+            style={styles.heartButton}
           >
             <Ionicons
               name={isFavorite ? "heart" : "heart-outline"}
-              size={18}
-              color={isFavorite ? "#EF4444" : "#0F172A"}
+              size={17}
+              color={isFavorite ? "#EF4444" : "#FFFFFF"}
             />
           </TouchableOpacity>
         ) : null}
 
-        {/* Top-right white EtaPill */}
-        <View
-          style={[
-            styles.etaPill,
-            { backgroundColor: "#FFFFFF" },
-          ]}
-        >
+        {/* Bottom-right ETA pill */}
+        <View style={styles.etaPill}>
           <Text
             variant="captionSmall"
-            weight="semibold"
+            weight="bold"
             tabular
-            style={{ color: "#0F172A" }}
+            style={{ color: "#0F172A", fontSize: 11 }}
           >
-            {`${etaMinutes} min`}
+            {`${etaMinutes}–${etaMinutes + 10} min`}
           </Text>
         </View>
 
-        {/* Promo badge if present */}
-        {store.promoBadge ? (
-          <View
-            style={[
-              styles.promoPill,
-              { backgroundColor: tokens.colors.success },
-            ]}
-          >
-            <Text
-              variant="captionSmall"
-              weight="bold"
-              style={{ color: "#FFFFFF" }}
-            >
-              {store.promoBadge}
-            </Text>
+        {/* Overlapping circular logo only on full hero cards */}
+        {!isCompact ? (
+          <View style={styles.logoAnchor}>
+            <StoreLogo
+              name={store.name}
+              photoUrl={store.photoUrl}
+              photoAsset={store.photoAsset}
+              size={46}
+            />
           </View>
         ) : null}
-
-        {/* Overlapping circular logo */}
-        <View style={isGrid ? styles.logoAnchorGrid : styles.logoAnchor}>
-          <StoreLogo
-            name={store.name}
-            photoUrl={store.photoUrl}
-            photoAsset={store.photoAsset}
-            size={isGrid ? 38 : 48}
-          />
-        </View>
       </View>
 
-      <View style={isGrid ? styles.bodyGrid : styles.body}>
+      <View style={isCompact ? styles.bodyCompact : styles.body}>
         <View style={styles.titleRow}>
           <Text
-            variant={isGrid ? "label" : "cardTitle"}
-            weight="semibold"
+            variant={isCompact ? "label" : "cardTitle"}
+            weight="bold"
             numberOfLines={1}
             style={{ color: tokens.colors.text, flex: 1 }}
           >
@@ -171,14 +159,14 @@ export function StoreCard({
           </Text>
           {ratingLabel ? (
             <View style={styles.ratingRow}>
-              <Ionicons name="star" size={isGrid ? 12 : 14} color="#F59E0B" />
+              <Ionicons name="star" size={isCompact ? 12 : 14} color="#F59E0B" />
               <Text
-                variant={isGrid ? "captionSmall" : "caption"}
+                variant={isCompact ? "captionSmall" : "caption"}
                 weight="semibold"
                 tabular
                 style={{ color: tokens.colors.text }}
               >
-                {ratingLabel}
+                {ratingLabel.split(" ")[0]}
               </Text>
             </View>
           ) : null}
@@ -186,7 +174,7 @@ export function StoreCard({
 
         {(captionParts.length > 0 || distanceStr) ? (
           <Text
-            variant="caption"
+            variant="captionSmall"
             numberOfLines={1}
             style={{ color: tokens.colors.textMuted, marginTop: 2 }}
           >
@@ -196,30 +184,27 @@ export function StoreCard({
 
         <View style={styles.metaRow}>
           {isFreeDelivery ? (
-            <Text
-              variant="captionSmall"
-              weight="semibold"
-              style={{ color: tokens.colors.success }}
+            <View
+              style={[
+                styles.freeTag,
+                { backgroundColor: tokens.colors.successSoft },
+              ]}
             >
-              {t("food.freeDelivery")}
-            </Text>
+              <Text
+                variant="captionSmall"
+                weight="bold"
+                style={{ color: tokens.colors.success, fontSize: 11 }}
+              >
+                {t("food.freeDelivery")}
+              </Text>
+            </View>
           ) : typeof deliveryFee === "number" && deliveryFee > 0 ? (
             <Text
-              variant="caption"
+              variant="captionSmall"
               tabular
               style={{ color: tokens.colors.textMuted }}
             >
               {`${t("checkout.deliveryFee")} ${formatAmd(deliveryFee)}`}
-            </Text>
-          ) : null}
-
-          {store.minimumOrderAmd > 0 ? (
-            <Text
-              variant="caption"
-              tabular
-              style={{ color: tokens.colors.textMuted }}
-            >
-              {`${isFreeDelivery || (typeof deliveryFee === "number" && deliveryFee > 0) ? " · " : ""}Min ${formatAmd(store.minimumOrderAmd)}`}
             </Text>
           ) : null}
         </View>
@@ -230,15 +215,15 @@ export function StoreCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 16,
-    marginBottom: 16,
+    marginBottom: 18,
   },
   cardGrid: {
     flex: 1,
+    marginBottom: 4,
+  },
+  cardRail: {
+    width: 248,
     marginBottom: 0,
-    borderWidth: 1,
-    padding: 8,
-    borderRadius: 16,
   },
   coverContainer: {
     position: "relative",
@@ -249,81 +234,75 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: "55%",
+    height: "45%",
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
   },
-  heartButton: {
+  promoPill: {
     position: "absolute",
     top: 10,
     left: 10,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  etaPill: {
-    position: "absolute",
-    top: 10,
-    right: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 9999,
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  promoPill: {
-    position: "absolute",
-    bottom: 10,
-    right: 10,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
   },
+  promoText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+  },
+  heartButton: {
+    position: "absolute",
+    top: 10,
+    right: 10,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "rgba(15, 23, 42, 0.36)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  etaPill: {
+    position: "absolute",
+    bottom: 10,
+    right: 10,
+    backgroundColor: "rgba(255, 255, 255, 0.94)",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 9999,
+  },
   logoAnchor: {
     position: "absolute",
     left: 12,
-    bottom: -24,
-  },
-  logoAnchorGrid: {
-    position: "absolute",
-    left: 8,
-    bottom: -18,
+    bottom: -22,
   },
   body: {
-    paddingTop: 30,
-    paddingBottom: 4,
+    paddingTop: 28,
+    paddingHorizontal: 2,
   },
-  bodyGrid: {
-    paddingTop: 22,
-    paddingBottom: 2,
+  bodyCompact: {
+    paddingTop: 8,
     paddingHorizontal: 2,
   },
   titleRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    gap: 6,
   },
   ratingRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingTop: 2,
+    gap: 3,
   },
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
-    marginTop: 4,
+    marginTop: 5,
+  },
+  freeTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
 });

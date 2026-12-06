@@ -434,6 +434,15 @@ export default function RestaurantsScreen() {
       >
         <CommerceOfflineBanner />
 
+        {/* Bold editorial screen title */}
+        <Text
+          variant="screenTitle"
+          weight="bold"
+          style={[styles.heroHeading, { color: tokens.colors.text }]}
+        >
+          {t("mealsHub.restaurants")}
+        </Text>
+
         {/* Search bar */}
         <SearchBar
           accessibilityLabel={t("food.searchRestaurants")}
@@ -441,10 +450,10 @@ export default function RestaurantsScreen() {
           onChangeText={setSearchQuery}
           placeholder={t("food.searchRestaurants")}
           onClear={() => setSearchQuery("")}
-          style={{ marginTop: 12 }}
+          style={{ marginTop: 10 }}
         />
 
-        {/* Top Deals for you strip */}
+        {/* Top vibrant promo story cards */}
         {showCuratedRails ? (
           <MarketplacePromos
             vertical="restaurants"
@@ -712,23 +721,22 @@ export default function RestaurantsScreen() {
             {showCuratedRails && fastStores.length > 0 ? (
               <View style={styles.sectionBlock}>
                 <SectionHeader title={t("home.fastDelivery")} />
-                <View style={styles.gridStack}>
-                  {chunkPairs(fastStores).map((pair, idx) => (
-                    <View key={`fast-row-${idx}`} style={styles.gridRow}>
-                      {pair.map((store) => (
-                        <StoreCard
-                          key={`fast-${store.id}`}
-                          variant="grid"
-                          store={store}
-                          isFavorite={favorites.has(store.id)}
-                          onToggleFavorite={toggleFavorite}
-                          onPress={openStore}
-                        />
-                      ))}
-                      {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
-                    </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.horizontalRail}
+                >
+                  {fastStores.map((store) => (
+                    <StoreCard
+                      key={`fast-${store.id}`}
+                      variant="rail"
+                      store={store}
+                      isFavorite={favorites.has(store.id)}
+                      onToggleFavorite={toggleFavorite}
+                      onPress={openStore}
+                    />
                   ))}
-                </View>
+                </ScrollView>
               </View>
             ) : null}
 
@@ -798,6 +806,16 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 36,
+  },
+  heroHeading: {
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.6,
+    marginTop: 12,
+  },
+  horizontalRail: {
+    gap: 12,
+    paddingRight: 8,
   },
   categoryRail: {
     paddingTop: 14,
