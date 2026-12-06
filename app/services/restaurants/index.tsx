@@ -18,7 +18,6 @@ import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import {
   CATEGORY_VISUAL_CONTAINER_STYLE,
   CATEGORY_VISUAL_IMAGE_STYLE,
-  getCategoryVisual,
 } from "@/services/categoryVisuals";
 import {
   getCuratedRestaurants,
@@ -53,7 +52,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 
-type FoodFilterChip = "open" | "fastest" | "free_delivery" | "rating_4";
+type FoodFilterChip = "open" | "fastest" | "free_delivery" | "offers";
 
 type CuisineCategory = {
   id: string;
@@ -66,64 +65,72 @@ const CUISINE_CATEGORIES: readonly CuisineCategory[] = [
   {
     id: "pizza",
     labelKey: "food.cat.pizza",
-    icon: getCategoryVisual("pizza")!.source!,
-    keywords: ["pizza", "պիցցա"],
+    icon: require("@/assets/categories/food/pizza.png"),
+    keywords: ["pizza", "պիցցա", "italian"],
   },
   {
     id: "burgers",
     labelKey: "food.cat.burgers",
-    icon: getCategoryVisual("burgers")!.source!,
-    keywords: ["burger", "բուրգեր", "angus"],
+    icon: require("@/assets/categories/food/burgers.png"),
+    keywords: ["burger", "բուրգեր", "angus", "fast food"],
   },
   {
     id: "shawarma",
     labelKey: "food.cat.shawarma",
-    icon: getCategoryVisual("shawarma")!.source!,
-    keywords: ["shawarma", "shaurma", "շաուրմա"],
+    icon: require("@/assets/categories/food/shawarma.png"),
+    keywords: ["shawarma", "shaurma", "շաուրմա", "wrap", "lavash"],
   },
   {
     id: "kebab",
     labelKey: "food.cat.kebab",
-    icon: getCategoryVisual("kebab")!.source!,
-    keywords: ["kebab", "khorovats", "kabab", "lavash", "tavern"],
+    icon: require("@/assets/categories/food/kebab.png"),
+    keywords: ["kebab", "khorovats", "kabab", "bbq", "grill", "tavern", "armenian"],
   },
   {
-    id: "khachapuri",
-    labelKey: "food.cat.khachapuri",
-    icon: getCategoryVisual("khachapuri")!.source!,
-    keywords: ["khachapuri", "aregak", "ponchik"],
+    id: "sushi",
+    labelKey: "food.cat.sushi",
+    icon: require("@/assets/categories/food/sushi.png"),
+    keywords: ["sushi", "rolls", "wok", "ramen", "asian", "japanese"],
   },
   {
     id: "chicken",
     labelKey: "food.cat.chicken",
-    icon: getCategoryVisual("chicken")!.source!,
-    keywords: ["chicken"],
+    icon: require("@/assets/categories/food/chicken.png"),
+    keywords: ["chicken", "crispy", "wings", "kfc"],
   },
   {
-    id: "pasta",
-    labelKey: "food.cat.pasta",
-    icon: getCategoryVisual("pasta")!.source!,
-    keywords: ["pasta", "italian"],
+    id: "desserts",
+    labelKey: "food.cat.desserts",
+    icon: require("@/assets/categories/food/desserts.png"),
+    keywords: ["dessert", "cake", "sweet", "bakery", "pastry", "ice cream", "chocolate"],
   },
   {
-    id: "steaks",
-    labelKey: "food.cat.steaks",
-    icon: getCategoryVisual("steaks")!.source!,
-    keywords: ["steak", "sherep", "dolmama", "grill"],
+    id: "drinks",
+    labelKey: "food.cat.drinks",
+    icon: require("@/assets/categories/food/drinks.png"),
+    keywords: ["drink", "coffee", "cafe", "tea", "juice", "smoothie", "bubble"],
   },
   {
-    id: "wok",
-    labelKey: "food.cat.wok",
-    icon: getCategoryVisual("wok")!.source!,
-    keywords: ["wok", "ramen", "sushi", "asian"],
-  },
-  {
-    id: "cafes",
-    labelKey: "food.cat.cafes",
-    icon: getCategoryVisual("coffee_tea")!.source!,
-    keywords: ["cafe", "coffee", "sweet", "bakery", "chocolate", "patisserie"],
+    id: "salads",
+    labelKey: "food.cat.salads",
+    icon: require("@/assets/categories/food/salads.png"),
+    keywords: ["salad", "poke", "bowl", "healthy", "vegan", "fresh"],
   },
 ];
+
+function dedupeAddressLabel(raw: string): string {
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const unique: string[] = [];
+  for (const part of parts) {
+    if (!unique.some((existing) => existing.toLowerCase() === part.toLowerCase())) {
+      unique.push(part);
+    }
+  }
+  return unique.join(", ");
+}
 
 function chunkPairs<T>(items: T[]): T[][] {
   const rows: T[][] = [];
@@ -210,7 +217,6 @@ export default function RestaurantsScreen() {
     void Promise.resolve().then(() => loadCatalog());
   }, [loadCatalog]);
 
-  // Debounced instant dish search across restaurants
   useEffect(() => {
     const trimmed = searchQuery.trim();
     if (trimmed.length < 2) {
@@ -254,15 +260,6 @@ export default function RestaurantsScreen() {
     };
   }, [deliveryPlace?.location, language, searchQuery]);
 
-  // Only show categories that have >= 1 matching store
-  const availableCategories = useMemo(
-    () =>
-      CUISINE_CATEGORIES.filter((cat) =>
-        restaurants.some((r) => storeMatchesCategory(r, cat)),
-      ),
-    [restaurants],
-  );
-
   const toggleChip = useCallback((chip: FoodFilterChip) => {
     selectionHaptic();
     setActiveChips((prev) => {
@@ -304,13 +301,8 @@ export default function RestaurantsScreen() {
     if (activeChips.has("free_delivery")) {
       list = list.filter((r) => r.deliveryFeeAmd === 0);
     }
-    if (activeChips.has("rating_4")) {
-      list = list.filter(
-        (r) =>
-          r.rating >= 4.0 &&
-          typeof r.ratingCount === "number" &&
-          r.ratingCount >= 5,
-      );
+    if (activeChips.has("offers")) {
+      list = list.filter((r) => Boolean(r.promoBadge) || r.deliveryFeeAmd === 0);
     }
     if (activeChips.has("fastest")) {
       list.sort(
@@ -320,30 +312,10 @@ export default function RestaurantsScreen() {
     return list;
   }, [restaurants, searchQuery, cuisineFilter, activeChips]);
 
-  const popularStores = useMemo(
-    () =>
-      visibleRestaurants
-        .filter((r) => r.isOpen !== false && r.rating >= 4.5 && (r.ratingCount ?? 0) >= 5)
-        .slice(0, 6),
-    [visibleRestaurants],
-  );
-
   const fastStores = useMemo(
     () =>
       visibleRestaurants
         .filter((r) => r.isOpen !== false && r.deliveryMinutes > 0 && r.deliveryMinutes <= 20)
-        .slice(0, 6),
-    [visibleRestaurants],
-  );
-
-  const promoStores = useMemo(
-    () =>
-      visibleRestaurants
-        .filter(
-          (r) =>
-            r.isOpen !== false &&
-            (Boolean(r.promoBadge) || r.deliveryFeeAmd === 0),
-        )
         .slice(0, 6),
     [visibleRestaurants],
   );
@@ -355,10 +327,11 @@ export default function RestaurantsScreen() {
     [router],
   );
 
-  const addressLabel =
+  const rawAddress =
     deliveryPlace?.description?.trim() ||
     liveOriginLabel ||
     "Yerevan";
+  const addressLabel = dedupeAddressLabel(rawAddress) || "Yerevan";
 
   const showCuratedRails =
     !cuisineFilter &&
@@ -372,7 +345,7 @@ export default function RestaurantsScreen() {
     >
       <StatusBar style={darkMode ? "light" : "dark"} />
 
-      {/* Floating safe-area header with interactive Yerevan delivery address selector */}
+      {/* Floating safe-area header with interactive delivery address selector */}
       <View
         style={[
           styles.floatingHeader,
@@ -471,12 +444,15 @@ export default function RestaurantsScreen() {
           style={{ marginTop: 12 }}
         />
 
-        {/* Top Deals for you strip + promo claim */}
+        {/* Top Deals for you strip */}
         {showCuratedRails ? (
-          <MarketplacePromos vertical="restaurants" />
+          <MarketplacePromos
+            vertical="restaurants"
+            onQuickFilter={(filter) => toggleChip(filter)}
+          />
         ) : null}
 
-        {/* Borderless 3D category rail */}
+        {/* Full horizontal 3D category rail with single-line labels */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -492,10 +468,19 @@ export default function RestaurantsScreen() {
             style={styles.categoryItem}
             activeOpacity={0.8}
           >
-            <View style={styles.categoryVisualWrap}>
+            <View
+              style={[
+                styles.allCircle,
+                {
+                  backgroundColor: !cuisineFilter
+                    ? tokens.colors.primarySoft
+                    : tokens.colors.surfaceMuted,
+                },
+              ]}
+            >
               <Ionicons
                 name="grid-outline"
-                size={30}
+                size={26}
                 color={!cuisineFilter ? tokens.colors.primary : tokens.colors.textMuted}
               />
             </View>
@@ -503,9 +488,10 @@ export default function RestaurantsScreen() {
               variant="captionSmall"
               weight={!cuisineFilter ? "semibold" : "medium"}
               numberOfLines={1}
+              ellipsizeMode="tail"
               style={{
                 color: !cuisineFilter ? tokens.colors.primary : tokens.colors.text,
-                marginTop: 4,
+                marginTop: 6,
               }}
             >
               {t("food.cat.all")}
@@ -522,7 +508,7 @@ export default function RestaurantsScreen() {
             />
           </TouchableOpacity>
 
-          {availableCategories.map((cat) => {
+          {CUISINE_CATEGORIES.map((cat) => {
             const selected = cuisineFilter === cat.id;
             const label = t(cat.labelKey);
             return (
@@ -548,9 +534,10 @@ export default function RestaurantsScreen() {
                   variant="captionSmall"
                   weight={selected ? "semibold" : "medium"}
                   numberOfLines={1}
+                  ellipsizeMode="tail"
                   style={{
                     color: selected ? tokens.colors.primary : tokens.colors.text,
-                    marginTop: 4,
+                    marginTop: 6,
                   }}
                 >
                   {label}
@@ -592,9 +579,9 @@ export default function RestaurantsScreen() {
             onPress={() => toggleChip("free_delivery")}
           />
           <Chip
-            label={t("food.filterRating4")}
-            selected={activeChips.has("rating_4")}
-            onPress={() => toggleChip("rating_4")}
+            label={t("food.filterOffers")}
+            selected={activeChips.has("offers")}
+            onPress={() => toggleChip("offers")}
           />
         </ScrollView>
 
@@ -698,11 +685,19 @@ export default function RestaurantsScreen() {
           <View style={{ marginTop: 24 }}>
             <EmptyState
               icon="restaurant-outline"
-              title={t("food.noRestaurantsTitle")}
+              title={
+                cuisineFilter
+                  ? t("food.noCategoryStores")
+                  : t("food.noRestaurantsTitle")
+              }
               description={t("food.noRestaurantsHint")}
               action={
                 <SecondaryButton
-                  label={t("food.resetFilters")}
+                  label={
+                    cuisineFilter
+                      ? t("food.showAllStores")
+                      : t("food.resetFilters")
+                  }
                   onPress={() => {
                     setCuisineFilter(null);
                     setActiveChips(new Set());
@@ -714,28 +709,6 @@ export default function RestaurantsScreen() {
           </View>
         ) : (
           <>
-            {showCuratedRails && popularStores.length > 0 ? (
-              <View style={styles.sectionBlock}>
-                <SectionHeader title={t("food.popularNearYou")} />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.horizontalRail}
-                >
-                  {popularStores.map((store) => (
-                    <View key={`pop-${store.id}`} style={styles.railCardWrap}>
-                      <StoreCard
-                        store={store}
-                        isFavorite={favorites.has(store.id)}
-                        onToggleFavorite={toggleFavorite}
-                        onPress={openStore}
-                      />
-                    </View>
-                  ))}
-                </ScrollView>
-              </View>
-            ) : null}
-
             {showCuratedRails && fastStores.length > 0 ? (
               <View style={styles.sectionBlock}>
                 <SectionHeader title={t("home.fastDelivery")} />
@@ -756,28 +729,6 @@ export default function RestaurantsScreen() {
                     </View>
                   ))}
                 </View>
-              </View>
-            ) : null}
-
-            {showCuratedRails && promoStores.length > 0 ? (
-              <View style={styles.sectionBlock}>
-                <SectionHeader title={t("food.promotions")} />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.horizontalRail}
-                >
-                  {promoStores.map((store) => (
-                    <View key={`promo-${store.id}`} style={styles.railCardWrap}>
-                      <StoreCard
-                        store={store}
-                        isFavorite={favorites.has(store.id)}
-                        onToggleFavorite={toggleFavorite}
-                        onPress={openStore}
-                      />
-                    </View>
-                  ))}
-                </ScrollView>
               </View>
             ) : null}
 
@@ -851,15 +802,22 @@ const styles = StyleSheet.create({
   categoryRail: {
     paddingTop: 14,
     paddingBottom: 8,
-    gap: 14,
+    gap: 12,
   },
   categoryItem: {
     alignItems: "center",
-    width: 72,
+    width: 78,
+  },
+  allCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
   },
   categoryVisualWrap: {
-    width: 58,
-    height: 58,
+    width: 56,
+    height: 56,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -875,13 +833,6 @@ const styles = StyleSheet.create({
   },
   sectionBlock: {
     marginTop: 16,
-  },
-  horizontalRail: {
-    gap: 12,
-    paddingRight: 8,
-  },
-  railCardWrap: {
-    width: 286,
   },
   gridStack: {
     gap: 12,

@@ -7,21 +7,18 @@ import {
   SecondaryButton,
   SectionHeader,
 } from "@/components/ui";
-import { TapScale } from "@/components/ui/VonixMotion";
 import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
 import {
   CommerceOfflineBanner,
   StoreListSkeleton,
 } from "@/components/commerce/Skeletons";
 import { StoreCard } from "@/components/commerce/StoreCard";
-import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
 import { sortStoresByArea } from "@/constants/yerevanCatalog";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import {
   CATEGORY_VISUAL_CONTAINER_STYLE,
   CATEGORY_VISUAL_IMAGE_STYLE,
-  getCategoryVisual,
 } from "@/services/categoryVisuals";
 import {
   getCuratedRestaurants,
@@ -44,22 +41,96 @@ import {
   StyleSheet,
   TouchableOpacity,
   View,
+  type ImageSourcePropType,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 
-const MARKET_CATEGORIES = [
-  { id: "dairy", section: "Dairy", fallbackIcon: "egg-outline" as const },
-  { id: "vegetables", section: "Vegetables", fallbackIcon: "leaf-outline" as const },
-  { id: "meat", section: "Meat", fallbackIcon: "flame-outline" as const },
-  { id: "seafood", section: "Seafood", fallbackIcon: "fish-outline" as const },
-  { id: "bakery", section: "Bakery", fallbackIcon: "nutrition-outline" as const },
-  { id: "beverages", section: "Beverages", fallbackIcon: "wine-outline" as const },
-  { id: "snacks", section: "Snacks", fallbackIcon: "sparkles-outline" as const },
-  { id: "sweets", section: "Sweets", fallbackIcon: "ice-cream-outline" as const },
-  { id: "household", section: "Household", fallbackIcon: "home-outline" as const },
-  { id: "baby", section: "Baby", fallbackIcon: "happy-outline" as const },
-] as const;
+type MarketCategory = {
+  id: string;
+  labelKey: string;
+  icon: ImageSourcePropType;
+  keywords: string[];
+};
+
+const MARKET_CATEGORIES: readonly MarketCategory[] = [
+  {
+    id: "dairy",
+    labelKey: "market.cat.dairy",
+    icon: require("@/assets/categories/market/dairy.png"),
+    keywords: ["dairy", "supermarket", "market", "city", "sas", "grocery", "milk", "cheese"],
+  },
+  {
+    id: "vegetables",
+    labelKey: "market.cat.vegetables",
+    icon: require("@/assets/categories/market/vegetables.png"),
+    keywords: ["vegetable", "fruit", "produce", "fresh", "supermarket", "market", "grocery", "organic"],
+  },
+  {
+    id: "meat",
+    labelKey: "market.cat.meat",
+    icon: require("@/assets/categories/market/meat.png"),
+    keywords: ["meat", "poultry", "butcher", "supermarket", "market", "grocery"],
+  },
+  {
+    id: "seafood",
+    labelKey: "market.cat.seafood",
+    icon: require("@/assets/categories/market/seafood.png"),
+    keywords: ["seafood", "fish", "supermarket", "market", "grocery"],
+  },
+  {
+    id: "bakery",
+    labelKey: "market.cat.bakery",
+    icon: require("@/assets/categories/market/bakery.png"),
+    keywords: ["bakery", "bread", "pastry", "supermarket", "market", "grocery"],
+  },
+  {
+    id: "beverages",
+    labelKey: "market.cat.beverages",
+    icon: require("@/assets/categories/market/beverages.png"),
+    keywords: ["beverage", "drink", "water", "juice", "supermarket", "market", "grocery"],
+  },
+  {
+    id: "sweets",
+    labelKey: "market.cat.sweets",
+    icon: require("@/assets/categories/market/sweets.png"),
+    keywords: ["sweet", "snack", "chocolate", "candy", "supermarket", "market", "grocery"],
+  },
+  {
+    id: "household",
+    labelKey: "market.cat.household",
+    icon: require("@/assets/categories/market/household.png"),
+    keywords: ["household", "home", "clean", "supermarket", "market", "grocery"],
+  },
+  {
+    id: "baby",
+    labelKey: "market.cat.baby",
+    icon: require("@/assets/categories/market/baby.png"),
+    keywords: ["baby", "kids", "diaper", "supermarket", "market", "grocery", "pharmacy"],
+  },
+  {
+    id: "pharmacy",
+    labelKey: "market.cat.pharmacy",
+    icon: require("@/assets/categories/market/pharmacy.png"),
+    keywords: ["pharmacy", "pharma", "otc", "rx", "vitamins", "medicine", "health"],
+  },
+];
+
+type MarketFilterChip = "open" | "fastest" | "free_delivery" | "offers";
+
+function dedupeAddressLabel(raw: string): string {
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const unique: string[] = [];
+  for (const part of parts) {
+    if (!unique.some((existing) => existing.toLowerCase() === part.toLowerCase())) {
+      unique.push(part);
+    }
+  }
+  return unique.join(", ");
+}
 
 function chunkPairs<T>(items: T[]): T[][] {
   const rows: T[][] = [];
@@ -67,6 +138,29 @@ function chunkPairs<T>(items: T[]): T[][] {
     rows.push(items.slice(i, i + 2));
   }
   return rows;
+}
+
+function marketMatchesCategory(store: FoodRestaurant, cat: MarketCategory): boolean {
+  if (cat.id === "pharmacy") {
+    return (
+      store.retailCategory === "pharmacy" ||
+      cat.keywords.some((kw) =>
+        [store.name, ...(store.cuisineTags ?? []), store.retailCategory ?? ""]
+          .join(" ")
+          .toLowerCase()
+          .includes(kw),
+      )
+    );
+  }
+  const haystack = [
+    store.name,
+    ...(store.cuisineTags ?? []),
+    store.retailCategory ?? "",
+    store.town,
+  ]
+    .join(" ")
+    .toLowerCase();
+  return cat.keywords.some((kw) => haystack.includes(kw));
 }
 
 export default function MarketsScreen() {
@@ -85,9 +179,10 @@ export default function MarketsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [markets, setMarkets] = useState<FoodRestaurant[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [activeChips, setActiveChips] = useState<Set<MarketFilterChip>>(new Set());
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
-  const [filterMode, setFilterMode] = useState<"all" | "free_delivery" | "open">("all");
 
   const loadMarkets = useCallback(
     async (isRefresh = false) => {
@@ -104,7 +199,9 @@ export default function MarketsScreen() {
         const filtered = catalog.restaurants.filter(
           (r) =>
             r.category === "grocery" &&
-            (!r.retailCategory || r.retailCategory === "grocery"),
+            (!r.retailCategory ||
+              r.retailCategory === "grocery" ||
+              r.retailCategory === "pharmacy"),
         );
         setMarkets(
           sortStoresByArea(
@@ -129,21 +226,51 @@ export default function MarketsScreen() {
     void Promise.resolve().then(() => loadMarkets());
   }, [loadMarkets]);
 
+  const toggleChip = useCallback((chip: MarketFilterChip) => {
+    selectionHaptic();
+    setActiveChips((prev) => {
+      const next = new Set(prev);
+      if (next.has(chip)) next.delete(chip);
+      else next.add(chip);
+      return next;
+    });
+  }, []);
+
   const visibleMarkets = useMemo(() => {
-    let list = markets;
-    if (filterMode === "free_delivery") {
-      list = list.filter((m) => m.deliveryFeeAmd === 0);
-    } else if (filterMode === "open") {
+    let list = [...markets];
+
+    if (selectedCategory) {
+      const cat = MARKET_CATEGORIES.find((c) => c.id === selectedCategory);
+      if (cat) {
+        list = list.filter((m) => marketMatchesCategory(m, cat));
+      }
+    } else {
+      // Default Markets view excludes standalone pharmacies unless Pharmacy category is selected
+      list = list.filter((m) => !m.retailCategory || m.retailCategory === "grocery");
+    }
+
+    if (activeChips.has("open")) {
       list = list.filter((m) => m.isOpen !== false);
     }
-    if (searchQuery.trim().length < 2) return list;
-    const q = searchQuery.trim().toLowerCase();
-    return list.filter(
-      (m) =>
-        m.name.toLowerCase().includes(q) ||
-        (m.cuisineTags ?? []).some((tag) => tag.toLowerCase().includes(q)),
-    );
-  }, [markets, searchQuery, filterMode]);
+    if (activeChips.has("free_delivery")) {
+      list = list.filter((m) => m.deliveryFeeAmd === 0);
+    }
+    if (activeChips.has("offers")) {
+      list = list.filter((m) => Boolean(m.promoBadge) || m.deliveryFeeAmd === 0);
+    }
+    if (searchQuery.trim().length >= 2) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          (m.cuisineTags ?? []).some((tag) => tag.toLowerCase().includes(q)),
+      );
+    }
+    if (activeChips.has("fastest")) {
+      list.sort((a, b) => (a.deliveryMinutes || 30) - (b.deliveryMinutes || 30));
+    }
+    return list;
+  }, [markets, selectedCategory, activeChips, searchQuery]);
 
   const fastMarkets = useMemo(
     () =>
@@ -154,12 +281,8 @@ export default function MarketsScreen() {
   );
 
   const openMarket = useCallback(
-    (market: FoodRestaurant, section?: string) => {
-      router.push(
-        section
-          ? (`/store/${market.id}?section=${encodeURIComponent(section)}` as never)
-          : (`/store/${market.id}` as never),
-      );
+    (market: FoodRestaurant) => {
+      router.push(`/store/${market.id}` as never);
     },
     [router],
   );
@@ -173,10 +296,16 @@ export default function MarketsScreen() {
     });
   }, []);
 
-  const addressLabel =
+  const rawAddress =
     deliveryPlace?.description?.trim() ||
     liveOriginLabel ||
-    "Armenia";
+    "Yerevan";
+  const addressLabel = dedupeAddressLabel(rawAddress) || "Yerevan";
+
+  const showCuratedRails =
+    !selectedCategory &&
+    activeChips.size === 0 &&
+    searchQuery.trim().length < 2;
 
   return (
     <SafeAreaView
@@ -184,7 +313,77 @@ export default function MarketsScreen() {
       style={[styles.screen, { backgroundColor: tokens.colors.background }]}
     >
       <StatusBar style={darkMode ? "light" : "dark"} />
-      <ScreenHeader title={t("food.marketsTitle")} buttonMode="back" />
+
+      {/* Floating safe-area header with interactive delivery address selector */}
+      <View
+        style={[
+          styles.floatingHeader,
+          {
+            backgroundColor: tokens.colors.background,
+            borderBottomColor: tokens.colors.divider,
+          },
+        ]}
+      >
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={t("common.back")}
+          onPress={() => {
+            selectionHaptic();
+            router.back();
+          }}
+          style={[
+            styles.backCircle,
+            { backgroundColor: tokens.colors.surfaceMuted },
+          ]}
+        >
+          <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={`${t("food.deliverTo")} ${addressLabel}`}
+          onPress={() => {
+            selectionHaptic();
+            router.push("/location-picker");
+          }}
+          style={[
+            styles.headerAddressBtn,
+            { backgroundColor: tokens.colors.surfaceMuted },
+          ]}
+        >
+          <Ionicons
+            name={
+              liveOriginResolved || deliveryPlace?.description?.trim()
+                ? "location"
+                : "location-outline"
+            }
+            size={16}
+            color={tokens.colors.primary}
+          />
+          <View style={{ flex: 1 }}>
+            <Text
+              variant="captionSmall"
+              style={{ color: tokens.colors.textMuted }}
+              numberOfLines={1}
+            >
+              {t("food.deliverTo")}
+            </Text>
+            <Text
+              variant="label"
+              weight="semibold"
+              numberOfLines={1}
+              style={{ color: tokens.colors.text }}
+            >
+              {addressLabel}
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-down"
+            size={15}
+            color={tokens.colors.textMuted}
+          />
+        </TouchableOpacity>
+      </View>
 
       <ScrollView
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
@@ -204,42 +403,6 @@ export default function MarketsScreen() {
       >
         <CommerceOfflineBanner />
 
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={addressLabel}
-          onPress={() => {
-            selectionHaptic();
-            router.push("/location-picker");
-          }}
-          style={[
-            styles.addressPill,
-            { backgroundColor: tokens.colors.surfaceMuted },
-          ]}
-        >
-          <Ionicons
-            name={
-              liveOriginResolved || deliveryPlace?.description?.trim()
-                ? "location"
-                : "location-outline"
-            }
-            size={16}
-            color={tokens.colors.primary}
-          />
-          <Text
-            variant="label"
-            weight="medium"
-            numberOfLines={1}
-            style={{ color: tokens.colors.text, flex: 1 }}
-          >
-            {addressLabel}
-          </Text>
-          <Ionicons
-            name="chevron-down"
-            size={15}
-            color={tokens.colors.textMuted}
-          />
-        </TouchableOpacity>
-
         <SearchBar
           accessibilityLabel={t("food.searchMarkets")}
           value={searchQuery}
@@ -249,111 +412,148 @@ export default function MarketsScreen() {
           style={{ marginTop: 12 }}
         />
 
-        {/* Deals for you strip + promo claim */}
-        {!searchQuery.trim() ? (
-          <MarketplacePromos vertical="magasins" />
+        {/* Top Deals for you strip */}
+        {showCuratedRails ? (
+          <MarketplacePromos
+            vertical="magasins"
+            onQuickFilter={(filter) => toggleChip(filter)}
+          />
         ) : null}
 
-        {/* Smooth horizontal category strip with single-line labels */}
-        {!searchQuery.trim() ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.categoryRail}
+        {/* Smooth horizontal 3D category strip with single-line labels */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.categoryRail}
+        >
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t("food.cat.all")}
+            onPress={() => {
+              selectionHaptic();
+              setSelectedCategory(null);
+            }}
+            style={styles.categoryItem}
+            activeOpacity={0.8}
           >
-            {MARKET_CATEGORIES.map((cat) => {
-              const visual = getCategoryVisual(cat.id);
-              return (
-                <TapScale
-                  key={cat.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={t(`market.cat.${cat.id}`)}
-                  onPress={() => {
-                    selectionHaptic();
-                    const realSupermarket =
-                      markets.find((m) =>
-                        /yerevan city|sas|shirak|vanadzor|syunik|supermarket|market/i.test(
-                          m.name,
-                        ),
-                      ) ?? markets[0];
-                    if (realSupermarket) {
-                      openMarket(realSupermarket, cat.section);
-                    }
+            <View
+              style={[
+                styles.allCircle,
+                {
+                  backgroundColor: !selectedCategory
+                    ? tokens.colors.primarySoft
+                    : tokens.colors.surfaceMuted,
+                },
+              ]}
+            >
+              <Ionicons
+                name="grid-outline"
+                size={26}
+                color={!selectedCategory ? tokens.colors.primary : tokens.colors.textMuted}
+              />
+            </View>
+            <Text
+              variant="captionSmall"
+              weight={!selectedCategory ? "semibold" : "medium"}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={{
+                color: !selectedCategory ? tokens.colors.primary : tokens.colors.text,
+                marginTop: 6,
+              }}
+            >
+              {t("food.cat.all")}
+            </Text>
+            <View
+              style={[
+                styles.categoryUnderline,
+                {
+                  backgroundColor: !selectedCategory
+                    ? tokens.colors.primary
+                    : "transparent",
+                },
+              ]}
+            />
+          </TouchableOpacity>
+
+          {MARKET_CATEGORIES.map((cat) => {
+            const selected = selectedCategory === cat.id;
+            const label = t(cat.labelKey);
+            return (
+              <TouchableOpacity
+                key={cat.id}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                onPress={() => {
+                  selectionHaptic();
+                  setSelectedCategory(selected ? null : cat.id);
+                }}
+                style={styles.categoryItem}
+                activeOpacity={0.8}
+              >
+                <View style={[styles.categoryVisualWrap, CATEGORY_VISUAL_CONTAINER_STYLE]}>
+                  <Image
+                    source={cat.icon}
+                    resizeMode="contain"
+                    style={CATEGORY_VISUAL_IMAGE_STYLE}
+                  />
+                </View>
+                <Text
+                  variant="captionSmall"
+                  weight={selected ? "semibold" : "medium"}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={{
+                    color: selected ? tokens.colors.primary : tokens.colors.text,
+                    marginTop: 6,
                   }}
-                  style={styles.categoryItem}
                 >
-                  {visual?.source ? (
-                    <View
-                      style={[
-                        styles.categoryVisualWrap,
-                        CATEGORY_VISUAL_CONTAINER_STYLE,
-                      ]}
-                    >
-                      <Image
-                        source={visual.source}
-                        resizeMode="contain"
-                        style={CATEGORY_VISUAL_IMAGE_STYLE}
-                      />
-                    </View>
-                  ) : (
-                    <View
-                      style={[
-                        styles.categoryFallbackCircle,
-                        { backgroundColor: tokens.colors.surfaceMuted },
-                      ]}
-                    >
-                      <Ionicons
-                        name={visual?.iconName ?? cat.fallbackIcon}
-                        size={26}
-                        color={visual?.accentColor ?? tokens.colors.primary}
-                      />
-                    </View>
-                  )}
-                  <Text
-                    variant="captionSmall"
-                    weight="medium"
-                    numberOfLines={1}
-                    style={{
-                      color: tokens.colors.text,
-                      marginTop: 6,
-                      textAlign: "center",
-                    }}
-                  >
-                    {t(`market.cat.${cat.id}`)}
-                  </Text>
-                </TapScale>
-              );
-            })}
-          </ScrollView>
-        ) : null}
+                  {label}
+                </Text>
+                <View
+                  style={[
+                    styles.categoryUnderline,
+                    {
+                      backgroundColor: selected
+                        ? tokens.colors.primary
+                        : "transparent",
+                    },
+                  ]}
+                />
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {/* Clean filter chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterChipsRow}
+        >
+          <Chip
+            label={t("food.filterOpen")}
+            selected={activeChips.has("open")}
+            onPress={() => toggleChip("open")}
+          />
+          <Chip
+            label={t("food.filterFastest")}
+            selected={activeChips.has("fastest")}
+            onPress={() => toggleChip("fastest")}
+          />
+          <Chip
+            label={t("food.filterFreeDelivery")}
+            selected={activeChips.has("free_delivery")}
+            onPress={() => toggleChip("free_delivery")}
+          />
+          <Chip
+            label={t("food.filterOffers")}
+            selected={activeChips.has("offers")}
+            onPress={() => toggleChip("offers")}
+          />
+        </ScrollView>
 
         <View style={styles.storesSection}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 8, paddingBottom: 12 }}
-          >
-            <Chip
-              label={t("retail.all")}
-              selected={filterMode === "all"}
-              onPress={() => setFilterMode("all")}
-            />
-            <Chip
-              label={t("food.freeDelivery")}
-              selected={filterMode === "free_delivery"}
-              onPress={() =>
-                setFilterMode(filterMode === "free_delivery" ? "all" : "free_delivery")
-              }
-            />
-            <Chip
-              label={t("food.openNow")}
-              selected={filterMode === "open"}
-              onPress={() =>
-                setFilterMode(filterMode === "open" ? "all" : "open")
-              }
-            />
-          </ScrollView>
-
           {loading ? (
             <StoreListSkeleton count={2} />
           ) : error ? (
@@ -366,18 +566,30 @@ export default function MarketsScreen() {
           ) : visibleMarkets.length === 0 ? (
             <EmptyState
               icon="basket-outline"
-              title={t("food.noMarkets")}
+              title={
+                selectedCategory
+                  ? t("food.noCategoryStores")
+                  : t("food.noMarkets")
+              }
               description={t("food.noMarketsHint")}
               action={
                 <SecondaryButton
-                  label={t("common.clearSearch")}
-                  onPress={() => setSearchQuery("")}
+                  label={
+                    selectedCategory
+                      ? t("food.showAllStores")
+                      : t("common.clearSearch")
+                  }
+                  onPress={() => {
+                    setSelectedCategory(null);
+                    setActiveChips(new Set());
+                    setSearchQuery("");
+                  }}
                 />
               }
             />
           ) : (
             <>
-              {fastMarkets.length > 0 && !searchQuery.trim() ? (
+              {showCuratedRails && fastMarkets.length > 0 ? (
                 <View style={{ marginBottom: 16 }}>
                   <SectionHeader title={t("home.fastDelivery")} />
                   <View style={styles.gridStack}>
@@ -390,7 +602,7 @@ export default function MarketsScreen() {
                             store={market}
                             isFavorite={favorites.has(market.id)}
                             onToggleFavorite={toggleFavorite}
-                            onPress={(store) => openMarket(store)}
+                            onPress={openMarket}
                           />
                         ))}
                         {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
@@ -411,7 +623,7 @@ export default function MarketsScreen() {
                         store={market}
                         isFavorite={favorites.has(market.id)}
                         onToggleFavorite={toggleFavorite}
-                        onPress={(store) => openMarket(store)}
+                        onPress={openMarket}
                       />
                     ))}
                     {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
@@ -430,42 +642,68 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 32,
-  },
-  addressPill: {
+  floatingHeader: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  backCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerAddressBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: 9999,
-    maxWidth: "100%",
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 36,
   },
   categoryRail: {
-    paddingTop: 16,
-    paddingBottom: 6,
+    paddingTop: 14,
+    paddingBottom: 8,
     gap: 12,
   },
   categoryItem: {
-    width: 78,
+    width: 82,
     alignItems: "center",
   },
-  categoryVisualWrap: {
-    width: 56,
-    height: 56,
-  },
-  categoryFallbackCircle: {
+  allCircle: {
     width: 56,
     height: 56,
     borderRadius: 28,
     alignItems: "center",
     justifyContent: "center",
   },
+  categoryVisualWrap: {
+    width: 56,
+    height: 56,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  categoryUnderline: {
+    width: 28,
+    height: 2.5,
+    borderRadius: 2,
+    marginTop: 4,
+  },
+  filterChipsRow: {
+    paddingVertical: 10,
+    gap: 8,
+  },
   storesSection: {
-    marginTop: 16,
+    marginTop: 8,
   },
   gridStack: {
     gap: 12,
