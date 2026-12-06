@@ -1429,10 +1429,11 @@ async function renderSystem(root) {
 
 async function renderFinance(root) {
   root.innerHTML = `<div class="empty">Loading finance…</div>`;
-  const [pl, settlements, summary] = await Promise.all([
+  const [pl, settlements, summary, debtAccounts] = await Promise.all([
     api("/admin/finance/pl"),
     api("/admin/finance/settlements"),
     api("/admin/finance/summary"),
+    api("/admin/finance/accounts?take=100").catch(() => ({ accounts: [] })),
   ]);
   const maxDay = Math.max(1, ...(pl.inflow?.daily || []).map((d) => d.inflowAmd));
   const splitRows = Object.entries(pl.commission?.splits || {}).map(([key, v]) => {
@@ -1485,7 +1486,62 @@ async function renderFinance(root) {
         <td>comm. ${fmtAmd(e.commissionAmd)}</td>
         <td>${esc(e.order?.id?.slice(0, 8) || "—")} <span class="muted">${esc(e.order?.type || "")}</span></td></tr>`).join("")
         || `<tr><td colspan="7" class="empty">No ledger entries yet</td></tr>`}
+      </tbody></table></div>
+    <div class="card"><h3 style="margin-bottom:10px">Account debt &amp; deletion status</h3>
+      <table><thead><tr><th>Account</th><th>Outstanding debt</th><th>Credit limit</th><th>Pending payout</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>${(debtAccounts.accounts || []).map((a) => `
+        <tr>
+          <td><strong>${esc(`${a.firstName ?? ""} ${a.lastName ?? ""}`.trim() || a.id)}</strong><br><span class="muted">${esc(a.email || a.phone || a.id)}</span></td>
+          <td>${fmtAmd(a.outstandingDebtAmd)}${a.debtBlocked ? ' <span class="chip chip-warn">DEBT_BLOCKED</span>' : ""}</td>
+          <td>${fmtAmd(a.creditLimitAmd)}</td>
+          <td>${fmtAmd(a.pendingPayoutAmd)}</td>
+          <td>${a.deletionStatus === "PENDING_DELETION" ? '<span class="chip chip-warn">PENDING_DELETION</span>' : '<span class="muted">—</span>'}</td>
+          <td style="white-space:nowrap">
+            ${a.outstandingDebtAmd > 0 ? `<button class="btn btn-sm" data-settle="${esc(a.id)}">Settle debt</button>` : ""}
+            <button class="btn btn-sm btn-ghost" data-ledger="${esc(a.id)}">Ledger</button>
+            <button class="btn btn-sm btn-ghost" data-limit="${esc(a.id)}">Limit</button>
+          </td>
+        </tr>`).join("") || `<tr><td colspan="6" class="empty">No accounts</td></tr>`}
       </tbody></table></div>`;
+
+  root.querySelectorAll("[data-settle]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const amount = prompt("Debt payment amount (AMD):");
+      if (!amount) return;
+      const receipt = prompt("Receipt / transfer reference:");
+      if (!receipt) return;
+      try {
+        await api(`/admin/finance/accounts/${btn.dataset.settle}/settle-debt`, {
+          method: "POST",
+          body: JSON.stringify({ amountAmd: Number(amount), method: "BANK_TRANSFER", receiptReference: receipt }),
+        });
+        renderFinance(root);
+      } catch (e) { alert(e.message); }
+    });
+  });
+  root.querySelectorAll("[data-limit]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const value = prompt("New credit limit (AMD):");
+      if (value === null) return;
+      try {
+        await api(`/admin/finance/accounts/${btn.dataset.limit}/credit-limit`, {
+          method: "PATCH",
+          body: JSON.stringify({ creditLimitAmd: Number(value) || 0 }),
+        });
+        renderFinance(root);
+      } catch (e) { alert(e.message); }
+    });
+  });
+  root.querySelectorAll("[data-ledger]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const { entries } = await api(`/admin/finance/accounts/${btn.dataset.ledger}/ledger`);
+        const lines = (entries || []).slice(0, 30).map((e) =>
+          `${fmtDate(e.createdAt)} · ${e.kind} · ${e.amountAmd} AMD · ${e.reference || ""}`).join("\n");
+        alert(lines || "No ledger entries.");
+      } catch (e) { alert(e.message); }
+    });
+  });
 }
 
 /* ---------- Partners & users directory ---------- */
@@ -2681,6 +2737,10 @@ async function renderStaff(root) {
         <label>Temporary password<input id="st-pass" type="password" minlength="10" maxlength="128" required /></label>
         <label>Role<select id="st-role">${roleOptions.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
         <label>Department<select id="st-dept">${departmentOptions.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+        <label>Max KYC approvals / day<input id="st-lim-kyc" type="number" min="0" placeholder="∞" /></label>
+        <label>Max credit / refund AMD<input id="st-lim-credit" type="number" min="0" placeholder="∞" /></label>
+        <label>Max promo discount %<input id="st-lim-promo" type="number" min="0" max="100" placeholder="∞" /></label>
+        <label>Max account creations / hour<input id="st-lim-acct" type="number" min="0" placeholder="∞" /></label>
         <label style="display:flex;gap:10px;align-items:center;font-size:13px">
           <span>Account-creation grants</span>
           <span style="display:flex;gap:12px">
@@ -2693,7 +2753,7 @@ async function renderStaff(root) {
       <span class="form-note" id="st-msg"></span>
     </div>
     <div class="table-wrap"><table class="table">
-      <thead><tr><th>Employee</th><th>Account</th><th>Role</th><th>Department</th><th>Support rating</th><th>Status</th><th>Created</th><th></th></tr></thead>
+      <thead><tr><th>Employee</th><th>Account</th><th>Role</th><th>Department</th><th>Limits</th><th>Support rating</th><th>Status</th><th>Created</th><th></th></tr></thead>
       <tbody>${staffList.map((s) => {
         const rating = ratingByAgent.get(s.id);
         const dept = s.staffProfile?.department || "";
@@ -2707,12 +2767,19 @@ async function renderStaff(root) {
             ${departmentOptions.map(([v, l]) => `<option value="${v}" ${v === dept ? "selected" : ""}>${l}</option>`).join("")}
           </select>
           ${perms.length ? `<br><span class="muted" style="font-size:11px">${esc(perms.join(", "))}</span>` : ""}</td>
+          <td><div style="display:grid;grid-template-columns:repeat(2,minmax(90px,1fr));gap:4px">
+            <input class="drawer-input" data-lim="maxDailyKycApprovals" data-uid="${esc(s.id)}" type="number" min="0" placeholder="KYC/day" value="${s.staffProfile?.maxDailyKycApprovals ?? ""}" style="padding:3px 6px;font-size:11px" />
+            <input class="drawer-input" data-lim="maxRefundOrCreditAmd" data-uid="${esc(s.id)}" type="number" min="0" placeholder="Credit AMD" value="${s.staffProfile?.maxRefundOrCreditAmd ?? ""}" style="padding:3px 6px;font-size:11px" />
+            <input class="drawer-input" data-lim="maxPromoDiscountPercent" data-uid="${esc(s.id)}" type="number" min="0" max="100" placeholder="Promo %" value="${s.staffProfile?.maxPromoDiscountPercent ?? ""}" style="padding:3px 6px;font-size:11px" />
+            <input class="drawer-input" data-lim="maxHourlyAccountCreations" data-uid="${esc(s.id)}" type="number" min="0" placeholder="Accts/hr" value="${s.staffProfile?.maxHourlyAccountCreations ?? ""}" style="padding:3px 6px;font-size:11px" />
+          </div>
+          <button class="btn btn-sm btn-ghost" data-limsave="${esc(s.id)}" style="margin-top:4px">Save limits</button></td>
           <td>${rating ? `${rating.avgRating}★ · ${rating.resolvedChats} chats${rating.flagged ? ' <span class="chip chip-warn">flagged</span>' : ""}` : '<span class="muted">—</span>'}</td>
           <td>${s.suspendedAt ? '<span class="chip chip-warn">Suspended</span>' : '<span class="chip chip-ok">Active</span>'}</td>
           <td class="muted">${fmtDate(s.createdAt)}</td>
           <td><button class="btn btn-sm btn-ghost" data-susp="${esc(s.id)}" data-state="${s.suspendedAt ? "0" : "1"}">${s.suspendedAt ? "Unsuspend" : "Suspend"}</button></td>
         </tr>`;
-      }).join("") || `<tr><td colspan="8" class="muted">No staff accounts</td></tr>`}
+      }).join("") || `<tr><td colspan="9" class="muted">No staff accounts</td></tr>`}
       </tbody>
     </table></div>`;
 
@@ -2729,6 +2796,10 @@ async function renderStaff(root) {
           password: document.getElementById("st-pass").value,
           role: document.getElementById("st-role").value,
           department: document.getElementById("st-dept").value || undefined,
+          maxDailyKycApprovals: document.getElementById("st-lim-kyc").value === "" ? null : Number(document.getElementById("st-lim-kyc").value),
+          maxRefundOrCreditAmd: document.getElementById("st-lim-credit").value === "" ? null : Number(document.getElementById("st-lim-credit").value),
+          maxPromoDiscountPercent: document.getElementById("st-lim-promo").value === "" ? null : Number(document.getElementById("st-lim-promo").value),
+          maxHourlyAccountCreations: document.getElementById("st-lim-acct").value === "" ? null : Number(document.getElementById("st-lim-acct").value),
           permissions: [
             ...(document.getElementById("st-perm-users").checked ? ["users:create"] : []),
             ...(document.getElementById("st-perm-partners").checked ? ["partners:create"] : []),
@@ -2753,6 +2824,24 @@ async function renderStaff(root) {
             department: sel.value || null,
           }),
         });
+      } catch (e) {
+        alert(e.message);
+        renderStaff(root);
+      }
+    });
+  });
+
+  root.querySelectorAll("[data-limsave]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const uid = btn.dataset.limsave;
+      const fields = ["maxDailyKycApprovals", "maxRefundOrCreditAmd", "maxPromoDiscountPercent", "maxHourlyAccountCreations"];
+      const body = {};
+      root.querySelectorAll(`input[data-lim][data-uid="${uid}"]`).forEach((inp) => {
+        body[inp.dataset.lim] = inp.value === "" ? null : Number(inp.value);
+      });
+      if (fields.some((f) => !(f in body))) return;
+      try {
+        await api(`/admin/staff/${uid}`, { method: "PATCH", body: JSON.stringify(body) });
       } catch (e) {
         alert(e.message);
         renderStaff(root);

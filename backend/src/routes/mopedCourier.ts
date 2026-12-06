@@ -20,6 +20,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { DRIVER_CASH_DEBT_LIMIT_AMD } from "../driverCashDebt.js";
+import { assertDebtAllowsDispatch } from "../accountLifecycle.js";
 import { requireIdempotencyKey } from "../idempotency.js";
 import {
   acquireOrderOfferLock,
@@ -766,6 +767,7 @@ export async function mopedCourierRoutes(app: FastifyInstance): Promise<void> {
     if (online && driver.cashDebtAmd >= DRIVER_CASH_DEBT_LIMIT_AMD) {
       throw new ApiError(409, "CASH_SETTLEMENT_REQUIRED", "Settle cash commission debt before going online.");
     }
+    await assertDebtAllowsDispatch(request.user.sub);
     if (
       online &&
       driver.dispatchBlockedUntil !== null &&
@@ -800,6 +802,7 @@ export async function mopedCourierRoutes(app: FastifyInstance): Promise<void> {
     if (driver.cashDebtAmd >= DRIVER_CASH_DEBT_LIMIT_AMD) {
       throw new ApiError(409, "CASH_SETTLEMENT_REQUIRED", "Settle cash commission debt before accepting deliveries.");
     }
+    await assertDebtAllowsDispatch(request.user.sub);
     if (
       driver.dispatchBlockedUntil !== null &&
       driver.dispatchBlockedUntil.getTime() > Date.now()

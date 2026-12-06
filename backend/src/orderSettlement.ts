@@ -395,6 +395,71 @@ export async function settleCompletedOrder(
       });
     }
   }
+  // Account ledger: cash commissions become real debt; card payouts become
+  // pending payouts. Mirrors the driver wallet cashDebt/escrow bookkeeping.
+  const isCashOrder = (order.paymentMethod ?? PaymentMethod.CASH) === PaymentMethod.CASH;
+  if (receipt.settlements.some((s) => s.party !== "vonix" && (s.commissionAmd > 0 || s.payoutAmd > 0))) {
+    const [driverProfile, merchantProfile] = await Promise.all([
+      order.driverProfileId
+        ? transaction.driverProfile.findUnique({
+            where: { id: order.driverProfileId },
+            select: { userId: true },
+          })
+        : null,
+      order.merchantId
+        ? transaction.merchantProfile.findUnique({
+            where: { id: order.merchantId },
+            select: { userId: true },
+          })
+        : null,
+    ]);
+    for (const share of receipt.settlements) {
+      if (share.party === "vonix") continue;
+      const accountType =
+        share.party === "driver" ? "DRIVER" : share.party === "merchant" ? "MERCHANT" : "USER";
+      const ownerUserId =
+        share.party === "driver" ? driverProfile?.userId : merchantProfile?.userId;
+      const fallbackAccountId =
+        share.party === "driver" ? order.driverProfileId : order.merchantId;
+      const accountId = ownerUserId ?? fallbackAccountId;
+      if (!accountId) continue;
+      if (isCashOrder && share.commissionAmd > 0) {
+        await transaction.accountLedgerEntry.create({
+          data: {
+            accountId,
+            accountType,
+            userId: ownerUserId ?? null,
+            kind: "CASH_ORDER_COMMISSION_OWED",
+            amountAmd: share.commissionAmd,
+            reference: order.id,
+          },
+        });
+        if (ownerUserId) {
+          await transaction.user.update({
+            where: { id: ownerUserId },
+            data: { outstandingDebtAmd: { increment: share.commissionAmd } },
+          });
+        }
+      } else if (!isCashOrder && share.payoutAmd > 0) {
+        await transaction.accountLedgerEntry.create({
+          data: {
+            accountId,
+            accountType,
+            userId: ownerUserId ?? null,
+            kind: "CARD_ORDER_PAYOUT_EARNED",
+            amountAmd: -share.payoutAmd,
+            reference: order.id,
+          },
+        });
+        if (ownerUserId) {
+          await transaction.user.update({
+            where: { id: ownerUserId },
+            data: { pendingPayoutAmd: { increment: share.payoutAmd } },
+          });
+        }
+      }
+    }
+  }
   await creditVonixCoins(transaction, {
     userId: order.customerId,
     orderId: order.id,

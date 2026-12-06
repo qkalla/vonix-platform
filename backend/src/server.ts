@@ -196,6 +196,7 @@ import { adminFleetStreamRoutes, partnerFleetStreamRoutes } from "./routes/fleet
 import { adminInsightsRoutes } from "./routes/adminInsights.js";
 import { adminRemoteConfigRoutes } from "./routes/adminRemoteConfig.js";
 import { adminEnterpriseOpsRoutes } from "./routes/adminEnterpriseOps.js";
+import { adminFinanceRoutes, financeRoutes } from "./routes/finance.js";
 import { edgeSecretOnRequest } from "./security/edgeGuard.js";
 import {
   aiSentinelRoutes,
@@ -605,6 +606,7 @@ export function buildServer() {
     { suffix: "tracking", plugin: trackingRoutes },
     { suffix: "concierge", plugin: aiConciergeRoutes },
     { suffix: "assistant", plugin: aiConciergeRoutes },
+    { suffix: "finance", plugin: financeRoutes },
   ] as const;
   for (const routeGroup of routeGroups) {
     app.register(routeGroup.plugin, { prefix: `/api/${routeGroup.suffix}` });
@@ -659,6 +661,7 @@ export function buildServer() {
     app.register(adminInsightsRoutes, { prefix });
     app.register(adminRemoteConfigRoutes, { prefix });
     app.register(adminEnterpriseOpsRoutes, { prefix });
+    app.register(adminFinanceRoutes, { prefix: `${prefix}/finance` });
     app.register(aiSentinelRoutes, { prefix });
   }
   app.addHook("onRequest", edgeSecretOnRequest as never);

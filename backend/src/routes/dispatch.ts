@@ -543,7 +543,16 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
       const driver = await transaction.driverProfile.findUnique({
         where: { id: input.driverProfileId },
         include: {
-          user: { select: { firstName: true, lastName: true, roles: true } },
+          user: {
+            select: {
+              firstName: true,
+              lastName: true,
+              roles: true,
+              outstandingDebtAmd: true,
+              creditLimitAmd: true,
+              debtBlocked: true,
+            },
+          },
           activeOrders: {
             where: {
               status: { in: activeOrderStatuses },
@@ -560,6 +569,8 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
         !driver.isVerified ||
         driver.verificationStatus !== "VERIFIED" ||
         driver.cashDebtAmd >= DRIVER_CASH_DEBT_LIMIT_AMD ||
+        driver.user.debtBlocked ||
+        driver.user.outstandingDebtAmd >= driver.user.creditLimitAmd ||
         (driver.dispatchBlockedUntil !== null && driver.dispatchBlockedUntil > now) ||
         driver.activeOrders.length > 0 ||
         !canDriverServeOrder(
