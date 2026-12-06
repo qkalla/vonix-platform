@@ -88,6 +88,8 @@ const quoteSchema = z.object({
   languageCode: z.enum(["en", "hy", "ru", "fr"]),
   vonixCoinsToRedeem: z.number().int().min(0).max(10_000_000).default(0),
   promoCode: z.string().trim().min(2).max(64).optional(),
+  fulfillmentMode: z.enum(["delivery", "pickup"]).optional(),
+  includeCutlery: z.boolean().optional(),
   items: z.array(cartLineSchema).min(1).max(50),
 }).strict();
 const placeSchema = quoteSchema.extend({
@@ -164,13 +166,43 @@ type StoredFoodQuote = {
   expiresAt: string;
 };
 
+/**
+ * Deterministic cart fingerprint: item/addon ordering is canonicalized so a
+ * re-ordered (but identical) cart never produces a false QUOTE_MISMATCH.
+ * Non-pricing metadata (special instructions, notes) is intentionally
+ * excluded — it cannot change the quoted price.
+ */
+function canonicalQuoteItems(items: QuoteInput["items"]) {
+  return items
+    .map((line) => ({
+      menuItemId: line.menuItemId,
+      quantity: line.quantity,
+      selectedAddons: line.selectedAddons
+        .map((selection) => ({
+          groupId: selection.groupId,
+          optionIds: [...selection.optionIds].sort(),
+        }))
+        .sort((a, b) => a.groupId.localeCompare(b.groupId)),
+    }))
+    .sort(
+      (a, b) =>
+        a.menuItemId.localeCompare(b.menuItemId) ||
+        JSON.stringify(a.selectedAddons).localeCompare(
+          JSON.stringify(b.selectedAddons),
+        ),
+    );
+}
+
 function fingerprint(input: QuoteInput): string {
   return JSON.stringify({
     restaurantId: input.restaurantId,
     deliveryLocation: input.deliveryLocation,
     deliveryAddress: input.deliveryAddress,
+    fulfillmentMode: input.fulfillmentMode ?? "delivery",
+    includeCutlery: input.includeCutlery ?? false,
     vonixCoinsToRedeem: input.vonixCoinsToRedeem,
-    items: input.items,
+    promoCode: input.promoCode?.trim().toUpperCase() ?? null,
+    items: canonicalQuoteItems(input.items),
   });
 }
 
@@ -534,6 +566,8 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       languageCode: input.languageCode,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem,
       promoCode: input.promoCode,
+      fulfillmentMode: input.fulfillmentMode,
+      includeCutlery: input.includeCutlery,
       items: input.items,
     };
     if (
