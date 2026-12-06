@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { OrderStatus, OrderType, Role } from "@prisma/client";
@@ -7,6 +7,8 @@ import { ApiError } from "../errors.js";
 import { requireIdempotencyKey } from "../idempotency.js";
 import { generateSupportReferenceId } from "./supportChat.js";
 import { DRIVER_ROLES, MERCHANT_ROLES, requireAnyRole } from "../accessControl.js";
+import { hashSecret, verifySecret } from "../security.js";
+import { assertDeletionAllowed } from "../accountLifecycle.js";
 
 const PAYOUT_METHODS = ["arca", "visa", "idram", "telcell", "bank"] as const;
 const STORE_STATUSES = ["open", "busy", "paused", "closed"] as const;
@@ -105,6 +107,10 @@ export const staffSchema = z
     role: z.enum(STAFF_ROLES),
     pin: z.string().regex(/^\d{4}$/).optional(),
   })
+  .strict();
+
+export const deleteAccountSchema = z
+  .object({ password: z.string().min(1).max(200) })
   .strict();
 
 type AuthedUser = { sub: string; roles: Role[] };
@@ -578,6 +584,79 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     return { storeSettings: next };
+  });
+
+  /**
+   * Merchant self-service account deletion. Mirrors the consumer
+   * /auth/delete lifecycle: password re-auth, debt/active-operation
+   * guards, PII anonymization and refresh-session revocation. The
+   * storefront is taken offline immediately.
+   */
+  app.post("/me/delete-account", async (request) => {
+    const merchant = await requireMerchantProfile(request.user);
+    const input = deleteAccountSchema.parse(request.body ?? {});
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: {
+        id: true,
+        passwordHash: true,
+        suspendedAt: true,
+        deactivatedAt: true,
+      },
+    });
+    if (!user) {
+      throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+    }
+    if (user.suspendedAt || user.deactivatedAt) {
+      throw new ApiError(409, "ACCOUNT_ALREADY_DISABLED", "This account is already deactivated.");
+    }
+    if (!(await verifySecret(user.passwordHash, input.password))) {
+      throw new ApiError(403, "REAUTH_FAILED", "The password you entered is incorrect.");
+    }
+    await assertDeletionAllowed(user.id);
+
+    const now = new Date();
+    const current =
+      merchant.storeSettings && typeof merchant.storeSettings === "object"
+        ? (merchant.storeSettings as Record<string, unknown>)
+        : {};
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: {
+          email: `deleted_${user.id}@vonix.invalid`,
+          phone: null,
+          appleSub: null,
+          googleSub: null,
+          appleRefreshToken: null,
+          passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
+          firstName: "Deleted",
+          middleName: null,
+          lastName: "User",
+          birthDate: null,
+          emailVerifiedAt: null,
+          phoneVerifiedAt: null,
+          expoPushToken: null,
+          suspendedAt: now,
+          deactivatedAt: now,
+          suspensionReason: "ACCOUNT_DELETED",
+          deletionStatus: "PENDING_DELETION",
+          deletionRequestedAt: now,
+        },
+      }),
+      prisma.merchantProfile.update({
+        where: { id: merchant.id },
+        data: {
+          acceptsOrders: false,
+          storeSettings: { ...current, status: "closed" },
+        },
+      }),
+      prisma.refreshSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+    ]);
+    return { ok: true };
   });
 
   app.get("/me/staff", async (request) => {
