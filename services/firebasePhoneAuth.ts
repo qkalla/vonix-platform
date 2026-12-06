@@ -32,8 +32,44 @@ export async function sendFirebasePhoneOtp(
   e164Phone: string,
 ): Promise<string> {
   await initializeFirebaseSafely();
-  const confirmation = await signInWithPhoneNumber(getAuth(), e164Phone);
-  return confirmation.verificationId;
+  try {
+    const confirmation = await signInWithPhoneNumber(getAuth(), e164Phone);
+    return confirmation.verificationId;
+  } catch (cause) {
+    throw new Error(friendlyFirebaseAuthError(cause), { cause });
+  }
+}
+
+/**
+ * signInWithPhoneNumber surfaces raw Firebase codes like
+ * auth/internal-error when the reCAPTCHA/Safari verification is
+ * interrupted (flaky cellular, VPN, ad-blocker, or Firebase outage).
+ * Map them to actionable messages; callers show cause.message directly.
+ */
+export function friendlyFirebaseAuthError(cause: unknown): string {
+  const raw =
+    typeof cause === "object" && cause !== null && "code" in cause
+      ? String((cause as { code?: unknown }).code ?? "")
+      : "";
+  const message = cause instanceof Error ? cause.message : String(cause ?? "");
+  const haystack = `${raw} ${message}`.toLowerCase();
+  if (haystack.includes("internal-error") || haystack.includes("internal_error")) {
+    return "SMS verification was interrupted. Check your connection and try again — if it keeps failing, restart the app once.";
+  }
+  if (haystack.includes("too-many-requests") || haystack.includes("quota")) {
+    return "Too many verification attempts. Wait a few minutes and try again.";
+  }
+  if (haystack.includes("invalid-phone-number")) {
+    return "That phone number is not valid. Check the country code and digits.";
+  }
+  if (
+    haystack.includes("network-request-failed") ||
+    haystack.includes("network_error") ||
+    haystack.includes("unavailable")
+  ) {
+    return "Could not reach the verification service. Check your connection and try again.";
+  }
+  return message || "Could not send the verification code. Try again.";
 }
 
 /** Step 2a — confirm the SMS code with Firebase and return the ID token.
@@ -44,7 +80,19 @@ export async function confirmFirebasePhoneCredential(
   code: string,
 ): Promise<string> {
   const credential = PhoneAuthProvider.credential(verificationId, code);
-  const userCredential = await signInWithCredential(getAuth(), credential);
+  let userCredential;
+  try {
+    userCredential = await signInWithCredential(getAuth(), credential);
+  } catch (cause) {
+    const raw =
+      typeof cause === "object" && cause !== null && "code" in cause
+        ? String((cause as { code?: unknown }).code ?? "")
+        : "";
+    if (raw.includes("invalid-verification-code") || raw.includes("session-expired")) {
+      throw new Error("That code is invalid or expired. Request a new code and try again.", { cause });
+    }
+    throw new Error(friendlyFirebaseAuthError(cause), { cause });
+  }
   const idToken = await userCredential.user.getIdToken();
   if (!idToken) {
     throw new Error("Firebase did not return an ID token.");

@@ -614,9 +614,21 @@ export function PartnerOnboarding() {
         setChallenge(result.phoneChallenge);
         setResendRemaining(60);
         setCode("");
-        const verificationId = await sendPartnerPhoneOtpFirebase(phone);
-        setFirebaseVerificationId(verificationId);
+        // Advance to the phone step before Firebase — a send failure must
+        // surface on the phone screen (which has Resend), not bounce the
+        // user back to a registration form whose OTP is already consumed.
         setStep("phone");
+        try {
+          const verificationId = await sendPartnerPhoneOtpFirebase(phone);
+          setFirebaseVerificationId(verificationId);
+        } catch (cause) {
+          console.warn("Partner phone OTP could not be sent.", cause);
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Could not send the SMS code. Use Resend to try again.",
+          );
+        }
       } else if (result.emailChallenge) {
         setChallenge(result.emailChallenge);
         setCode(
@@ -649,20 +661,35 @@ export function PartnerOnboarding() {
     }
     setBusy(true);
     setError("");
+    let phoneChallenge;
     try {
-      const phoneChallenge = await verifyPartnerEmail({
+      phoneChallenge = await verifyPartnerEmail({
         registrationId,
         challengeId: challenge.challengeId,
         code: submittedCode,
       });
-      setChallenge(phoneChallenge);
-      setResendRemaining(60);
-      setCode("");
-      const verificationId = await sendPartnerPhoneOtpFirebase(phone);
-      setFirebaseVerificationId(verificationId);
-      setStep("phone");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Email check failed.");
+      setBusy(false);
+      return;
+    }
+    // Email OTP is consumed — advance to the phone step BEFORE touching
+    // Firebase so an auth/internal-error can never trap the user on a
+    // dead "Check your email" screen.
+    setChallenge(phoneChallenge);
+    setResendRemaining(60);
+    setCode("");
+    setStep("phone");
+    try {
+      const verificationId = await sendPartnerPhoneOtpFirebase(phone);
+      setFirebaseVerificationId(verificationId);
+    } catch (cause) {
+      console.warn("Partner phone OTP could not be sent after email verify.", cause);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not send the SMS code. Use Resend to try again.",
+      );
     } finally {
       setBusy(false);
     }
