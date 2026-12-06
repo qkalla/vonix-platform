@@ -832,6 +832,10 @@ const staffCreateSchema = z
     fleetPartnerId: z.string().trim().min(1).max(64).optional(),
     department: z.enum(STAFF_DEPARTMENTS).optional(),
     permissions: z.array(z.enum(STAFF_ACCOUNT_PERMISSIONS)).max(4).optional(),
+    maxDailyKycApprovals: z.number().int().min(0).max(10_000).nullable().optional(),
+    maxRefundOrCreditAmd: z.number().int().min(0).max(100_000_000).nullable().optional(),
+    maxPromoDiscountPercent: z.number().int().min(0).max(100).nullable().optional(),
+    maxHourlyAccountCreations: z.number().int().min(0).max(10_000).nullable().optional(),
   })
   .strict();
 
@@ -843,6 +847,10 @@ const staffPatchSchema = z
     fleetPartnerId: z.string().trim().min(1).max(64).nullable().optional(),
     department: z.enum(STAFF_DEPARTMENTS).nullable().optional(),
     permissions: z.array(z.enum(STAFF_ACCOUNT_PERMISSIONS)).max(4).optional(),
+    maxDailyKycApprovals: z.number().int().min(0).max(10_000).nullable().optional(),
+    maxRefundOrCreditAmd: z.number().int().min(0).max(100_000_000).nullable().optional(),
+    maxPromoDiscountPercent: z.number().int().min(0).max(100).nullable().optional(),
+    maxHourlyAccountCreations: z.number().int().min(0).max(10_000).nullable().optional(),
   })
   .strict();
 
@@ -868,7 +876,16 @@ export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
         suspensionReason: true,
         createdAt: true,
         staffProfile: {
-          select: { employeeCode: true, department: true, permissions: true },
+          select: {
+            employeeCode: true,
+            department: true,
+            permissions: true,
+            maxDailyKycApprovals: true,
+            maxRefundOrCreditAmd: true,
+            maxPromoDiscountPercent: true,
+            maxHourlyAccountCreations: true,
+            kycApprovalsToday: true,
+          },
         },
       },
       orderBy: { createdAt: "asc" },
@@ -906,6 +923,10 @@ export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
         userId: user.id,
         ...(input.department ? { department: input.department } : {}),
         ...(input.permissions ? { permissions: input.permissions } : {}),
+        maxDailyKycApprovals: input.maxDailyKycApprovals ?? null,
+        maxRefundOrCreditAmd: input.maxRefundOrCreditAmd ?? null,
+        maxPromoDiscountPercent: input.maxPromoDiscountPercent ?? null,
+        maxHourlyAccountCreations: input.maxHourlyAccountCreations ?? null,
       },
     });
     await prisma.dispatchAdminAudit.create({
@@ -950,10 +971,17 @@ export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
         create: { userId },
       });
     }
-    if (input.department !== undefined || input.permissions !== undefined) {
+    const staffLimitFields = {
+      ...(input.maxDailyKycApprovals !== undefined ? { maxDailyKycApprovals: input.maxDailyKycApprovals } : {}),
+      ...(input.maxRefundOrCreditAmd !== undefined ? { maxRefundOrCreditAmd: input.maxRefundOrCreditAmd } : {}),
+      ...(input.maxPromoDiscountPercent !== undefined ? { maxPromoDiscountPercent: input.maxPromoDiscountPercent } : {}),
+      ...(input.maxHourlyAccountCreations !== undefined ? { maxHourlyAccountCreations: input.maxHourlyAccountCreations } : {}),
+    };
+    if (input.department !== undefined || input.permissions !== undefined || Object.keys(staffLimitFields).length > 0) {
       await prisma.staffProfile.upsert({
         where: { userId },
         update: {
+          ...staffLimitFields,
           ...(input.department !== undefined
             ? { department: input.department }
             : {}),
@@ -965,6 +993,7 @@ export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
           userId,
           ...(input.department ? { department: input.department } : {}),
           ...(input.permissions ? { permissions: input.permissions } : {}),
+          ...staffLimitFields,
         },
       });
     }

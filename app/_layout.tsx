@@ -276,7 +276,10 @@ function ThemedNavigation() {
         >
           <Stack.Screen name="index" options={{ headerShown: false }} />
           {!IS_BUSINESS_APP ? (
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="(tabs)"
+              options={{ headerShown: false, gestureEnabled: false }}
+            />
           ) : null}
           {!IS_BUSINESS_APP ? (
             <Stack.Screen name="services" options={{ headerShown: false }} />
@@ -321,10 +324,16 @@ function ThemedNavigation() {
             <Stack.Screen name="verification" options={{ headerShown: false }} />
           ) : null}
           {IS_BUSINESS_APP ? (
-            <Stack.Screen name="driver" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="driver"
+              options={{ headerShown: false, gestureEnabled: false }}
+            />
           ) : null}
           {IS_BUSINESS_APP ? (
-            <Stack.Screen name="restaurant" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="restaurant"
+              options={{ headerShown: false, gestureEnabled: false }}
+            />
           ) : null}
           {IS_BUSINESS_APP ? (
             <Stack.Screen
@@ -333,7 +342,16 @@ function ThemedNavigation() {
             />
           ) : null}
           {IS_BUSINESS_APP ? (
-            <Stack.Screen name="moped" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="moped"
+              options={{ headerShown: false, gestureEnabled: false }}
+            />
+          ) : null}
+          {IS_BUSINESS_APP ? (
+            <Stack.Screen
+              name="dashboard/index"
+              options={{ headerShown: false, gestureEnabled: false }}
+            />
           ) : null}
           <Stack.Screen
             name="+not-found"
@@ -342,7 +360,7 @@ function ThemedNavigation() {
           {IS_BUSINESS_APP ? (
             <Stack.Screen
               name="driver-dashboard"
-              options={{ headerShown: false }}
+              options={{ headerShown: false, gestureEnabled: false }}
             />
           ) : null}
         </Stack>

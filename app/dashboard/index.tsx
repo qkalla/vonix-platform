@@ -276,7 +276,7 @@ function RetailPartnerDashboard() {
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
-      <ScreenHeader title={dashboard?.restaurantName ?? title} />
+      <ScreenHeader title={dashboard?.restaurantName ?? title} buttonMode="none" />
       <BusinessDemoBanner />
       {loading && !dashboard ? (
         <View style={styles.center}>

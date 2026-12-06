@@ -18,7 +18,7 @@ export function ScreenHeader({
   title: string;
   right?: ReactNode;
   closeSide?: "left" | "right";
-  buttonMode?: "back" | "close";
+  buttonMode?: "back" | "close" | "none";
   forceDark?: boolean;
   onClose?: () => void;
 }) {
@@ -37,7 +37,7 @@ export function ScreenHeader({
         ? "arrow-forward"
         : "arrow-back";
 
-  const closeButton = (
+  const closeButton = buttonMode === "none" ? null : (
     <IconButton
       accessibilityLabel={buttonMode === "back" ? "Go back" : t("nav.close")}
       icon={backIcon}

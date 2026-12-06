@@ -123,6 +123,29 @@ model OrderLedgerEntry {
   @@index([merchantId, createdAt])
 }
 
+// Immutable financial event ledger per account (user/driver/merchant/organization).
+// Complements OrderLedgerEntry (per-order settlement) with account-level debt,
+// loan, payout and settlement events. Rows are never updated or deleted.
+model AccountLedgerEntry {
+  id          String   @id @default(cuid())
+  accountId   String
+  accountType String   // USER | DRIVER | MERCHANT | ORGANIZATION
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  kind        String   // CASH_ORDER_COMMISSION_OWED | PLATFORM_LOAN_ISSUED |
+                        // DISPUTE_CHARGEBACK_OWED | CARD_ORDER_PAYOUT_EARNED |
+                        // DEBT_PAYMENT_RECEIVED | PAYOUT_DISBURSED | ADJUSTMENT
+  amountAmd   Int      // positive = debit/owed, negative = credit/received
+  reference   String?
+  metadata    Json?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([accountId, createdAt])
+  @@index([userId, createdAt])
+  @@index([kind, createdAt])
+}
+
 model DailySettlementAggregate {
   id              String         @id @default(cuid())
   settlementDate  DateTime       @db.Date
@@ -309,6 +332,14 @@ model User {
   driverProfile            DriverProfile?
   cancellationDebtAmd      Int                       @default(0)
   consecutiveCancellations Int                       @default(0)
+  // Real ledger-backed financial position (AMD).
+  outstandingDebtAmd       Int                       @default(0)
+  creditLimitAmd           Int                       @default(15000)
+  pendingPayoutAmd         Int                       @default(0)
+  debtBlocked              Boolean                   @default(false)
+  deletionStatus           String?                   // PENDING_DELETION | DELETED_ANONYMIZED
+  deletionRequestedAt      DateTime?
+  accountLedgerEntries     AccountLedgerEntry[]
   cancellationDebtEntries CustomerCancellationDebtEntry[]
   merchantProfile          MerchantProfile?
   customerOrders           Order[]                   @relation("CustomerOrders")
@@ -578,6 +609,11 @@ model MerchantDocument {
   type              MerchantDocumentType
   objectKey         String
   status            MerchantDocumentStatus @default(PENDING)
+  documentNumber    String?
+  issuedAt          DateTime?
+  validUntil        DateTime?
+  reviewNote        String?
+  reviewedByStaffId String?
   submittedAt       DateTime               @default(now())
   reviewedAt        DateTime?
 
@@ -1373,6 +1409,13 @@ model StaffProfile {
   allowedCidrs      String[]  @default([])
   department        String?
   permissions       String[]  @default([])
+  // Quantitative RBAC limits enforced server-side (null = unlimited).
+  maxDailyKycApprovals       Int?
+  maxRefundOrCreditAmd       Int?
+  maxPromoDiscountPercent    Int?
+  maxHourlyAccountCreations  Int?
+  kycApprovalsToday          Int       @default(0)
+  kycApprovalsDay            DateTime? @db.Date
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 

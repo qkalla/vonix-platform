@@ -3010,6 +3010,7 @@ export function DriverDashboardScreen({
       <StatusBar style={darkMode ? "light" : "dark"} />
       <ScreenHeader
         title={t("driver.businessTitle")}
+        buttonMode="none"
       />
       <BusinessDemoBanner />
 

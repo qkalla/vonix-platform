@@ -32,6 +32,7 @@ import { ALL_STAFF_ROLES } from "./staffAccess.js";
 import { effectiveStaffAllowlist, isIpAllowed } from "./ipAllowlist.js";
 import { verifyTotp } from "./totp.js";
 import { verifyFirebaseIdToken } from "./firebaseAuth.js";
+import { assertDeletionAllowed, getDeletionEligibility } from "./accountLifecycle.js";
 
 const passwordResetSchema = z.object({
   email: z.email(),
@@ -1040,6 +1041,11 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(204).send();
   });
 
+  /** Live deletion-eligibility preview (debt, active ops, disputes, payout). */
+  app.get("/deletion-eligibility", { preHandler: [app.authenticate] }, async (request) => {
+    return getDeletionEligibility(request.user.sub);
+  });
+
   app.post("/deactivate", { preHandler: [app.authenticate] }, async (request, reply) => {
     const input = deactivateSchema.parse(request.body ?? {});
     const user = await prisma.user.findUnique({
@@ -1078,6 +1084,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         "Confirm it is you before deactivating your account.",
       );
     }
+    await assertDeletionAllowed(user.id);
 
     const activeOrderCount = await prisma.order.count({
       where: {
@@ -1114,6 +1121,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           suspendedAt: now,
           deactivatedAt: now,
           expoPushToken: null,
+          deletionStatus: "PENDING_DELETION",
+          deletionRequestedAt: now,
         },
       }),
       prisma.refreshSession.updateMany({
@@ -1281,6 +1290,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         "Confirm it is you before deleting your account.",
       );
     }
+    await assertDeletionAllowed(user.id);
 
     const activeOrderCount = await prisma.order.count({
       where: {
@@ -1330,6 +1340,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
           suspendedAt: now,
           deactivatedAt: now,
           suspensionReason: "ACCOUNT_DELETED",
+          deletionStatus: "PENDING_DELETION",
+          deletionRequestedAt: now,
         },
       }),
       prisma.refreshSession.updateMany({

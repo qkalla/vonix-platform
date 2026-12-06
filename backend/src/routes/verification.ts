@@ -522,6 +522,7 @@ export async function adminVerificationRoutes(
       select: {
         id: true,
         accountId: true,
+        createdByStaffId: true,
         driverProfile: { select: { id: true } },
         merchantProfile: { select: { id: true } },
       },
@@ -541,6 +542,43 @@ export async function adminVerificationRoutes(
         404,
         "PARTNER_ACCOUNT_NOT_FOUND",
         "No driver or merchant account was found for this Account ID."
+      );
+    }
+
+    // 4-eyes anti-fraud: the staff member who onboarded this account may not
+    // approve its own KYC.
+    if (target.createdByStaffId === reviewer.id) {
+      throw new ApiError(
+        403,
+        "FOUR_EYES_APPROVAL_REQUIRED",
+        "You created this account and cannot approve its verification. Another KYC officer must review it."
+      );
+    }
+
+    // Per-officer daily approval cap (configurable on StaffProfile).
+    const reviewerStaff = await prisma.staffProfile.findUnique({
+      where: { userId: reviewer.id },
+      select: {
+        id: true,
+        maxDailyKycApprovals: true,
+        kycApprovalsToday: true,
+        kycApprovalsDay: true,
+      },
+    });
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    const approvalsToday =
+      reviewerStaff?.kycApprovalsDay?.getTime() === todayUtc.getTime()
+        ? reviewerStaff.kycApprovalsToday
+        : 0;
+    if (
+      reviewerStaff?.maxDailyKycApprovals != null &&
+      approvalsToday >= reviewerStaff.maxDailyKycApprovals
+    ) {
+      throw new ApiError(
+        403,
+        "KYC_DAILY_APPROVAL_LIMIT",
+        `Daily KYC approval limit reached (${reviewerStaff.maxDailyKycApprovals}).`
       );
     }
 
@@ -593,6 +631,15 @@ export async function adminVerificationRoutes(
           method: "IN_OFFICE_MANUAL",
         },
       });
+      if (reviewerStaff) {
+        await tx.staffProfile.update({
+          where: { id: reviewerStaff.id },
+          data: {
+            kycApprovalsToday: approvalsToday + 1,
+            kycApprovalsDay: todayUtc,
+          },
+        });
+      }
     });
 
     return {

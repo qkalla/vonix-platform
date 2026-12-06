@@ -165,6 +165,7 @@ export function RestaurantDashboard() {
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
       <ScreenHeader
         title={dashboard?.restaurantName ?? "Restaurant portal"}
+        buttonMode="none"
       />
       <BusinessDemoBanner />
       <ScrollView
