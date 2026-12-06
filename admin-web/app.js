@@ -273,6 +273,55 @@ function paintVerification(root, reviewerId) {
   bindVerificationRows(results, reviewerId);
 }
 
+async function openKycScanModal(root) {
+  let overlay = document.getElementById("kyc-scan-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "kyc-scan-overlay";
+    overlay.className = "drawer-overlay";
+    document.body.appendChild(overlay);
+  }
+  overlay.classList.remove("hidden");
+  overlay.innerHTML = `<div class="drawer" style="max-width:420px"><div class="empty">Creating scan session…</div></div>`;
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.add("hidden"); };
+  try {
+    const { token, scanPath, expiresAt } = await api("/admin/kyc/scan-sessions", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const origin = location.origin;
+    const url = `${origin}${scanPath}`;
+    overlay.querySelector(".drawer").innerHTML = `
+      <h3 style="margin-bottom:8px">Scan KYC documents with phone</h3>
+      <p class="muted" style="font-size:13px">Point the phone camera at this QR code, photograph each document, then tap Finish. Files appear here automatically.</p>
+      <div style="text-align:center;margin:12px 0">
+        <img src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(url)}" alt="KYC scan QR" style="border-radius:12px" />
+      </div>
+      <p class="muted" style="font-size:12px;word-break:break-all">${esc(url)}</p>
+      <p class="muted" style="font-size:12px">Expires ${fmtDate(expiresAt)}</p>
+      <div id="kyc-scan-status" class="empty">Waiting for phone upload…</div>`;
+    const poll = setInterval(async () => {
+      try {
+        const s = await api(`/admin/kyc/scan-sessions/${token}`);
+        const box = overlay.querySelector("#kyc-scan-status");
+        if (!box) { clearInterval(poll); return; }
+        const files = s.files || [];
+        if (s.status === "COMPLETED") {
+          clearInterval(poll);
+          box.innerHTML = `<div class="pill ok">Completed — ${files.length} file(s) received</div>
+            ${files.map((f) => `<div class="muted" style="font-size:12px;margin-top:4px">📄 ${esc(f.name)} (${Math.round((f.size || 0) / 1024)} KB)</div>`).join("")}
+            <button class="btn btn-sm" id="kyc-scan-close" style="margin-top:10px">Close</button>`;
+          overlay.querySelector("#kyc-scan-close")?.addEventListener("click", () => overlay.classList.add("hidden"));
+        } else if (files.length) {
+          box.innerHTML = `<div class="pill">${files.length} file(s) uploaded — tap Finish on the phone</div>`;
+        }
+      } catch { /* keep polling */ }
+    }, 3000);
+  } catch (err) {
+    overlay.querySelector(".drawer").innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+
 async function refreshQueue(root) {
   const data = await api("/admin/verification/queue");
   queueItems = data.queue || [];
@@ -291,9 +340,14 @@ async function renderVerification(root) {
     <div class="sector-tabs">${SECTOR_TABS.map((t) =>
       `<button class="sector-tab ${queueSector === t.id ? "active" : ""}" data-sector="${t.id}">${t.label}</button>`).join("")}
     </div>
+    <button class="sector-tab" id="kyc-scan-btn" style="margin-left:auto">📱 Scan with Phone</button>
     <div id="queue-results"></div>`;
   root.innerHTML = "";
   root.appendChild(toolbar);
+
+  toolbar.querySelector("#kyc-scan-btn").addEventListener("click", () => {
+    openKycScanModal(root);
+  });
 
   toolbar.querySelector("#queue-search").addEventListener("input", (e) => {
     queueSearch = e.target.value.trim();
@@ -1771,6 +1825,15 @@ function renderCreateAccountForm(host, onCreated) {
         <input id="ca-lat" class="drawer-input" style="margin-top:4px" placeholder="40.1792" /></label>
       <label class="muted" style="font-size:12px" id="ca-lng-wrap">Longitude
         <input id="ca-lng" class="drawer-input" style="margin-top:4px" placeholder="44.4991" /></label>
+      <label class="muted" style="font-size:12px" id="ca-veh-wrap">Vehicle type
+        <select id="ca-veh" class="drawer-input" style="margin-top:4px">
+          <option value="">—</option>
+          ${VEHICLE_TYPES.map((v) => `<option value="${v}">${v}</option>`).join("")}
+        </select></label>
+      <label class="muted" style="font-size:12px" id="ca-plate-wrap">Plate / registration
+        <input id="ca-plate" class="drawer-input" style="margin-top:4px" placeholder="07 AB 123" /></label>
+      <label class="muted" style="font-size:12px" id="ca-make-wrap">Vehicle make / model
+        <input id="ca-make" class="drawer-input" style="margin-top:4px" placeholder="Yamaha / Toyota…" /></label>
       <label class="muted" style="font-size:12px;grid-column:1/-1">Reason (required, logged to audit)
         <input id="ca-reason" class="drawer-input" style="margin-top:4px" placeholder="e.g. Walk-in merchant onboarding at Yerevan office" /></label>
     </div>
@@ -1785,9 +1848,13 @@ function renderCreateAccountForm(host, onCreated) {
     const role = $("#ca-role").value;
     const isPartner = kind === "partner";
     const isMerchant = isPartner && !DRIVER_ROLES.has(role);
+    const isDriver = isPartner && DRIVER_ROLES.has(role);
     $("#ca-role").closest("label").style.display = isPartner ? "" : "none";
     for (const id of ["ca-biz-wrap", "ca-cat-wrap", "ca-addr-wrap", "ca-lat-wrap", "ca-lng-wrap"]) {
       $(`#${id}`).style.display = isMerchant ? "" : "none";
+    }
+    for (const id of ["ca-veh-wrap", "ca-plate-wrap", "ca-make-wrap"]) {
+      $(`#${id}`).style.display = isDriver ? "" : "none";
     }
   };
   $("#ca-kind").addEventListener("change", syncVisibility);
@@ -1813,6 +1880,18 @@ function renderCreateAccountForm(host, onCreated) {
     if ($("#ca-kind").value === "partner") body.partnerRole = $("#ca-role").value;
     const phone = $("#ca-phone").value.trim();
     if (phone) body.phone = phone;
+    if ($("#ca-kind").value === "partner" && DRIVER_ROLES.has(body.partnerRole)) {
+      const veh = $("#ca-veh").value;
+      if (veh) body.vehicleType = veh;
+      const plate = $("#ca-plate").value.trim();
+      if (plate) body.vehicleRegistration = plate;
+      const make = $("#ca-make").value.trim();
+      if (make) {
+        const [vehicleMake, ...rest] = make.split(" ");
+        body.vehicleMake = vehicleMake;
+        if (rest.length) body.vehicleModel = rest.join(" ");
+      }
+    }
     if ($("#ca-kind").value === "partner" && !DRIVER_ROLES.has(body.partnerRole)) {
       body.businessName = $("#ca-biz").value.trim();
       if ($("#ca-cat").value) body.category = $("#ca-cat").value;

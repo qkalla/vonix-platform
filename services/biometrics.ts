@@ -28,6 +28,9 @@ export type VerificationResult = {
   accountId?: string;
   status: VerificationStatus;
   referenceId: string;
+  declineReason?: string | null;
+  declinedAt?: string | null;
+  activationInProcess?: boolean;
 };
 
 export type IdentityDocument = {
@@ -300,6 +303,7 @@ export async function fetchVerificationStatus(): Promise<VerificationResult> {
     typeof data.referenceId !== "string" ||
     (data.status !== "not_started" &&
       data.status !== "pending" &&
+      data.status !== "activation_in_process" &&
       data.status !== "approved" &&
       data.status !== "rejected")
   ) {
@@ -323,5 +327,10 @@ export async function fetchVerificationStatus(): Promise<VerificationResult> {
     accountId: data.accountId,
     status: data.status,
     referenceId: data.referenceId,
+    ...(typeof data.declineReason === "string"
+      ? { declineReason: data.declineReason }
+      : {}),
+    ...(typeof data.declinedAt === "string" ? { declinedAt: data.declinedAt } : {}),
+    ...(data.activationInProcess === true ? { activationInProcess: true } : {}),
   };
 }

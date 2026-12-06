@@ -37,6 +37,7 @@ export type DemoMerchantCategory = "PHARMACY" | "BEAUTY" | "SHOP";
 export type VerificationStatus =
   | "not_started"
   | "pending"
+  | "activation_in_process"
   | "approved"
   | "rejected";
 

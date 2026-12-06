@@ -16,6 +16,7 @@ import { z } from "zod";
 import { env } from "./config.js";
 import { prisma } from "./db.js";
 import { ApiError } from "./errors.js";
+import { sendUserPush } from "./push.js";
 
 export type BallerineDocument = {
   id: string;
@@ -335,6 +336,20 @@ export async function ballerineWebhookRoutes(
           data: {
             verificationStatus: status,
             verificationReason: reason,
+            ...(status === VerificationStatus.REJECTED
+              ? {
+                  kycDeclineReason:
+                    reason ?? "Automated verification could not confirm your documents.",
+                  kycDeclinedByStaffId: "AUTOMATED_KYC_CHECK",
+                  kycDeclinedAt: new Date(),
+                }
+              : status === VerificationStatus.VERIFIED
+                ? {
+                    kycDeclineReason: null,
+                    kycDeclinedByStaffId: null,
+                    kycDeclinedAt: null,
+                  }
+                : {}),
           },
         });
         if (target.driverProfile) {
@@ -394,6 +409,16 @@ export async function ballerineWebhookRoutes(
       }
       throw cause;
     }
+    void sendUserPush(
+      target.id,
+      status === VerificationStatus.VERIFIED
+        ? "Account Approved!"
+        : "Verification Declined",
+      status === VerificationStatus.VERIFIED
+        ? "Your Vonix Business account is now active and ready to accept orders."
+        : `Verification declined — open Vonix Business to view the reason: ${reason ?? "documents could not be verified"}`,
+      { kind: "kyc_status", status },
+    );
     return reply.code(200).send({
       received: true,
       accountId: target.accountId,

@@ -135,6 +135,10 @@ const createAccountSchema = z
     address: z.string().trim().min(5).max(300).optional(),
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
+    vehicleType: z.enum(VehicleType).optional(),
+    vehicleMake: z.string().trim().min(1).max(40).optional(),
+    vehicleModel: z.string().trim().min(1).max(60).optional(),
+    vehicleRegistration: z.string().trim().min(2).max(32).optional(),
     reason: z.string().trim().min(5).max(500),
   })
   .strict();
@@ -708,6 +712,12 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
               verificationStatus: "VERIFIED",
               partnerAgreementAcceptedAt: verifiedAt,
               partnerAgreementVersion: "OPS_STAFF",
+              ...(input.vehicleType ? { vehicleType: input.vehicleType } : {}),
+              ...(input.vehicleMake ? { vehicleMake: input.vehicleMake } : {}),
+              ...(input.vehicleModel ? { vehicleModel: input.vehicleModel } : {}),
+              ...(input.vehicleRegistration
+                ? { vehicleRegistration: input.vehicleRegistration }
+                : {}),
             },
           },
           ...provenance,

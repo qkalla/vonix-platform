@@ -1056,6 +1056,8 @@ export function IdentityVerification() {
               ? "Identity verified"
               : result?.status === "rejected"
               ? "More information is needed"
+              : result?.status === "activation_in_process"
+              ? "Activation in Process"
               : "Review in progress"}
           </Text>
           <Text style={styles.body}>
@@ -1064,8 +1066,22 @@ export function IdentityVerification() {
               ? "Your identity verification is approved. Store registration, catalog, and order operations must be enabled by Vonix Retail before you can manage a shop here."
               : result?.status === "rejected"
               ? "The verification service could not approve this submission. Start a new review with clear, unaltered documents."
+              : result?.status === "activation_in_process"
+              ? "All required documents were submitted successfully. The KYC Department is reviewing your account — estimated verification time: 24 to 36 hours. Online dispatch stays locked until approval."
               : "Your evidence was submitted to Vonix for review. Dispatch remains locked until the verification service confirms approval."}
           </Text>
+          {result?.status === "rejected" && result.declineReason ? (
+            <View style={[styles.notice, { borderColor: tokens.colors.danger }]}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={18}
+                color={tokens.colors.danger}
+              />
+              <Text style={styles.noticeText}>
+                Decline reason: {result.declineReason}
+              </Text>
+            </View>
+          ) : null}
           {result?.status === "pending" ? (
             <>
               <View style={[styles.notice, styles.restrictionNotice]}>
@@ -1115,14 +1131,37 @@ export function IdentityVerification() {
             label="Refresh status"
             onPress={() => void refreshStatus()}
           />
+          {result?.status === "activation_in_process" ? (
+            <View style={[styles.notice, styles.restrictionNotice]}>
+              <Ionicons
+                name="time-outline"
+                size={18}
+                color={tokens.colors.blue}
+              />
+              <Text style={styles.noticeText}>
+                Estimated verification time: 24 to 36 hours. You will receive a
+                push notification as soon as the KYC Department approves or
+                declines your account.
+              </Text>
+            </View>
+          ) : null}
           {result?.status === "rejected" ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={() => setStage("intro")}
-              style={styles.secondaryButton}
-            >
-              <Text style={styles.secondaryLabel}>Submit new evidence</Text>
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setStage("intro")}
+                style={styles.secondaryButton}
+              >
+                <Text style={styles.secondaryLabel}>Try Again — re-upload documents</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => router.push("/kyc-offices" as never)}
+                style={styles.secondaryButton}
+              >
+                <Text style={styles.secondaryLabel}>Visit Office for In-Person Verification</Text>
+              </TouchableOpacity>
+            </>
           ) : null}
         </ScrollView>
       ) : null}

@@ -36,6 +36,7 @@ export type CourierDeliveryStatus =
 export type CourierReviewStatus =
   | "not_started"
   | "pending"
+  | "activation_in_process"
   | "approved"
   | "rejected";
 
@@ -61,7 +62,7 @@ export type CourierOffer = Omit<CourierDelivery, "status"> & {
 
 export type MopedCourierDashboard = {
   online: boolean;
-  documentsStatus: "not_started" | "pending" | "approved" | "rejected";
+  documentsStatus: CourierReviewStatus;
   courierLocation: Coordinate | null;
   offers: CourierOffer[];
   activeDelivery: CourierDelivery | null;
@@ -137,6 +138,7 @@ function parseStatus(
   if (
     value !== "not_started" &&
     value !== "pending" &&
+    value !== "activation_in_process" &&
     value !== "approved" &&
     value !== "rejected"
   ) {
