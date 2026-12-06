@@ -100,6 +100,16 @@ export function PartnerProfileMenuButton() {
         accessibilityLabel={t("account.profile")}
         accessibilityRole="button"
         onPress={() => {
+          const merchantWorkspace =
+            profile.role === "restaurant"
+              ? "restaurant"
+              : profile.role === "retail_shop" || profile.role === "grocery_store"
+                ? "shop"
+                : null;
+          if (merchantWorkspace) {
+            router.push(`/dashboard/${merchantWorkspace}/profile`);
+            return;
+          }
           setError("");
           setVisible(true);
         }}

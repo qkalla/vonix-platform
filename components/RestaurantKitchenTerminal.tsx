@@ -15,6 +15,7 @@ import type { CameraRef } from "@maplibre/maplibre-react-native";
 import { Marker } from "@maplibre/maplibre-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PartnerAccessGate } from "@/components/PartnerAccessGate";
+import { PartnerDashboardLinks } from "@/components/PartnerDashboardLinks";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { VonixMap } from "@/components/map/VonixMap";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
@@ -388,13 +389,14 @@ export function RestaurantKitchenTerminal() {
                 <Metric label="TODAY'S SALES" value={amd(dashboard.earningsTodayAmd)} />
                 <Metric label="ORDERS TODAY" value={String(dashboard.ordersToday)} />
               </View>
+              <PartnerDashboardLinks role="restaurant" />
               <View style={styles.toolbar}>
                 <Text style={styles.sectionTitle}>Kitchen queue</Text>
                 <View style={styles.toolbarActions}>
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel="Open business details"
-                    onPress={() => router.push("/restaurant/business-onboarding")}
+                    onPress={() => router.push("/dashboard/restaurant/profile")}
                     style={styles.menuButton}
                   >
                     <Ionicons name="document-text-outline" size={16} color={tokens.colors.blue} />

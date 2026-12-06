@@ -150,3 +150,11 @@ export async function updateStoreProfile(patch: StoreProfilePatch): Promise<void
     body: JSON.stringify(patch),
   });
 }
+
+export async function deleteStoreAccount(password: string): Promise<void> {
+  await storeRequest("/v1/merchants/me/delete-account", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+}

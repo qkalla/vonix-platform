@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Image, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { CampaignBanner } from "@/components/CampaignBanner";
@@ -46,6 +46,7 @@ import {
   type RestaurantDashboard,
 } from "@/services/restaurantPortal";
 import {
+  deleteStoreAccount,
   fetchStoreProfile,
   storeOperatingHours,
   updateStoreProfile,
@@ -59,8 +60,12 @@ import { BranchLocationPicker, type PickedBranchLocation } from "@/components/Br
 import { createMerchantBranch } from "@/services/restaurant";
 import {
   getPartnerRole,
+  signOutPartner,
   type PartnerRole,
 } from "@/services/partnerOnboarding";
+import { deactivateBusinessDemo } from "@/services/businessDemo";
+import { useAppTheme } from "@/services/theme";
+import { APP_LANGUAGES, useLanguage } from "@/services/language";
 import type { PartnerDashboardView } from "@/components/PartnerDashboardLinks";
 
 type WorkspaceRole = "driver" | "cargo" | "moped" | "shop" | "restaurant";
@@ -244,11 +249,13 @@ export function PartnerDashboardDetail({
         }
         const kind = dataKind(role);
         const result =
-          kind === "driver"
-            ? await fetchDriverDashboard()
-            : kind === "courier"
-              ? await fetchMopedCourierDashboard()
-              : await fetchRestaurantDashboard();
+          view === "profile"
+            ? null
+            : kind === "driver"
+              ? await fetchDriverDashboard()
+              : kind === "courier"
+                ? await fetchMopedCourierDashboard()
+                : await fetchRestaurantDashboard();
         if (active) {
           setPartnerRole(currentRole);
           setDashboard(result);
@@ -328,7 +335,7 @@ export function PartnerDashboardDetail({
               icon="cloud-offline-outline"
               danger
             />
-          ) : dashboard ? (
+          ) : dashboard || view === "profile" ? (
             <WorkspaceContent role={role} view={view} dashboard={dashboard} />
           ) : null}
           <View style={styles.dataNote}>
@@ -355,10 +362,14 @@ function WorkspaceContent({
 }: {
   role: WorkspaceRole;
   view: PartnerDashboardView;
-  dashboard: DashboardData;
+  dashboard: DashboardData | null;
 }) {
   const { styles } = usePartnerStyles();
   const router = useRouter();
+  if (view === "profile") {
+    return <StoreProfileSection />;
+  }
+  if (!dashboard) return null;
   if (dataKind(role) === "driver" && "driver" in dashboard) {
     const driver = dashboard as DriverDashboardData;
     if (view === "earnings") {
@@ -689,9 +700,6 @@ function WorkspaceContent({
         </>
       );
     }
-    if (view === "profile") {
-      return <StoreProfileSection />;
-    }
     return null;
   }
   return null;
@@ -719,6 +727,9 @@ function storeField(profile: StoreProfile, key: string): string {
 function StoreProfileSection() {
   const { tokens, styles } = usePartnerStyles();
   const local = storeProfileStyles(tokens);
+  const router = useRouter();
+  const { appearance, darkMode, setAppearance } = useAppTheme();
+  const { language, setLanguage } = useLanguage();
   const [profile, setProfile] = useState<StoreProfile | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -750,6 +761,9 @@ function StoreProfileSection() {
   const [branchName, setBranchName] = useState("");
   const [branchPickerOpen, setBranchPickerOpen] = useState(false);
   const [branchPin, setBranchPin] = useState<PickedBranchLocation | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const reload = useCallback(async () => {
     const next = await fetchStoreProfile();
@@ -836,6 +850,40 @@ function StoreProfileSection() {
       setError(cause instanceof Error ? cause.message : "Could not upload store media.");
     } finally {
       setUploading(null);
+    }
+  };
+
+  const leaveApp = async () => {
+    try {
+      await signOutPartner();
+    } catch (cause) {
+      console.error("Partner sign-out failed.", cause);
+    }
+    try {
+      await deactivateBusinessDemo();
+    } catch (cause) {
+      console.error("Could not clear the Business demo marker.", cause);
+    }
+    router.replace("/driver");
+  };
+
+  const confirmDeleteAccount = async () => {
+    if (!deletePassword) {
+      setError("Enter your account password to delete this store account.");
+      return;
+    }
+    setDeleteBusy(true);
+    setError("");
+    try {
+      await deleteStoreAccount(deletePassword);
+      await leaveApp();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not delete the account. Try again.",
+      );
+      setDeleteBusy(false);
     }
   };
 
@@ -1103,6 +1151,104 @@ function StoreProfileSection() {
         <PrimaryAction label="Add branch" onPress={() => void addBranch()} />
       </View>
 
+      <View style={local.card}>
+        <Text style={styles.sectionTitle}>App preferences</Text>
+        <View style={local.toggleRow}>
+          <View style={local.infoCopy}>
+            <Text style={styles.rowTitle}>Dark mode</Text>
+            <Text style={styles.muted}>Switch the Vonix Business theme.</Text>
+          </View>
+          <Switch
+            accessibilityLabel="Dark mode"
+            onValueChange={(enabled) => void setAppearance(enabled ? "dark" : "light")}
+            thumbColor={tokens.colors.onPrimary}
+            trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
+            value={appearance === "dark" || darkMode}
+          />
+        </View>
+        <View style={local.fieldWrap}>
+          <Text style={local.fieldLabel}>LANGUAGE</Text>
+          <View style={local.chipRow}>
+            {APP_LANGUAGES.map((item) => (
+              <TouchableOpacity
+                key={item.code}
+                accessibilityRole="button"
+                accessibilityState={{ selected: language === item.code }}
+                onPress={() => void setLanguage(item.code)}
+                style={[local.chip, language === item.code && local.chipActive]}
+              >
+                <Text style={[local.chipText, language === item.code && local.chipTextActive]}>
+                  {item.nativeLabel}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() => void leaveApp()}
+          style={local.dangerButton}
+        >
+          <Ionicons name="log-out-outline" size={18} color={tokens.colors.danger} />
+          <Text style={local.dangerButtonText}>Sign out</Text>
+        </TouchableOpacity>
+        {!deleteOpen ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={() => {
+              setDeleteOpen(true);
+              setError("");
+            }}
+            style={local.dangerButton}
+          >
+            <Ionicons name="trash-outline" size={18} color={tokens.colors.danger} />
+            <Text style={local.dangerButtonText}>Delete account</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={local.deleteBox}>
+            <Text style={styles.rowTitle}>Delete this store account?</Text>
+            <Text style={styles.muted}>
+              This signs you out, closes the storefront and permanently deletes the
+              account after review. Enter your password to confirm.
+            </Text>
+            <TextInput
+              value={deletePassword}
+              onChangeText={setDeletePassword}
+              placeholder="Account password"
+              placeholderTextColor={tokens.colors.muted}
+              secureTextEntry
+              autoCapitalize="none"
+              style={local.input}
+            />
+            <View style={local.deleteActions}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                disabled={deleteBusy}
+                onPress={() => {
+                  setDeleteOpen(false);
+                  setDeletePassword("");
+                }}
+                style={local.secondaryButton}
+              >
+                <Text style={local.secondaryButtonText}>Keep account</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                disabled={deleteBusy}
+                onPress={() => void confirmDeleteAccount()}
+                style={[local.secondaryButton, local.deleteConfirm]}
+              >
+                {deleteBusy ? (
+                  <ActivityIndicator color={tokens.colors.onPrimary} size="small" />
+                ) : (
+                  <Text style={local.deleteConfirmText}>Delete permanently</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      </View>
+
       {notice ? <InfoCard title="Saved" detail={notice} icon="checkmark-circle-outline" /> : null}
       {error ? <InfoCard title="Could not save" detail={error} icon="alert-circle-outline" danger /> : null}
 
@@ -1256,6 +1402,52 @@ const storeProfileStyles = (tokens: DesignTokens) =>
       backgroundColor: tokens.colors.background,
       color: tokens.colors.text,
       fontSize: tokens.typography.body.fontSize,
+    },
+    dangerButton: {
+      minHeight: 48,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: tokens.spacing.sm,
+      borderRadius: tokens.radii.button,
+      borderWidth: 1,
+      borderColor: tokens.colors.danger,
+      backgroundColor: tokens.colors.background,
+    },
+    dangerButtonText: {
+      color: tokens.colors.danger,
+      fontSize: tokens.typography.body.fontSize,
+      fontWeight: "600",
+    },
+    deleteBox: {
+      gap: tokens.spacing.sm,
+      padding: tokens.spacing.md,
+      borderRadius: tokens.radii.inner,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.danger,
+      backgroundColor: tokens.colors.background,
+    },
+    deleteActions: { flexDirection: "row", gap: tokens.spacing.sm },
+    secondaryButton: {
+      flex: 1,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: tokens.radii.button,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
+    },
+    secondaryButtonText: {
+      color: tokens.colors.text,
+      fontSize: tokens.typography.caption.fontSize,
+      fontWeight: "600",
+    },
+    deleteConfirm: { backgroundColor: tokens.colors.danger, borderColor: tokens.colors.danger },
+    deleteConfirmText: {
+      color: tokens.colors.onPrimary,
+      fontSize: tokens.typography.caption.fontSize,
+      fontWeight: "700",
     },
   });
 
