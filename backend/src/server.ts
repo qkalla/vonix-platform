@@ -219,7 +219,6 @@ import {
   flushTrackingBuffers,
   registerTrackingWebsocket,
 } from "./websocket/tracking.js";
-import { closeWhatsAppProvider } from "./whatsapp.js";
 import { aggregateDailySettlements } from "./dailySettlementAggregation.js";
 import { generateWeeklyDriverSettlements } from "./driverWeeklySettlement.js";
 import { generateWeeklyMerchantSettlements } from "./merchantWeeklySettlement.js";
@@ -788,16 +787,12 @@ export function buildServer() {
       });
     } finally {
       try {
-        await closeWhatsAppProvider();
+        await prisma.$disconnect();
       } finally {
-        try {
-          await prisma.$disconnect();
-        } finally {
-          redis.removeListener("error", onRedisError);
-          redisSubscriber.removeListener("error", onRedisError);
-          redisSubscriber.disconnect();
-          redis.disconnect();
-        }
+        redis.removeListener("error", onRedisError);
+        redisSubscriber.removeListener("error", onRedisError);
+        redisSubscriber.disconnect();
+        redis.disconnect();
       }
     }
   });

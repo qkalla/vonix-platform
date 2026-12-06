@@ -93,7 +93,7 @@ const envSchema = z.object({
   CLOUDFLARE_TURNSTILE_REQUIRED: z.stringbool().default(false),
   DEVICE_ATTEST_MASTER_SECRET: z.string().default(""),
   VONIX_PDF_SIGNING_SECRET: z.string().default(""),
-  SMS_PROVIDER: z.enum(["infobip", "nikita_mobile"]).default("infobip"),
+  SMS_PROVIDER: z.enum(["infobip", "nikita_mobile", "disabled"]).default("infobip"),
   NIKITA_MOBILE_API_URL: z.string().url().optional(),
   NIKITA_MOBILE_API_KEY: z.preprocess(
     (value) => typeof value === "string" && !value.trim() ? undefined : value,
@@ -106,30 +106,6 @@ const envSchema = z.object({
     z.string().min(20).optional(),
   ),
   INFOBIP_SMS_SENDER: z.string().trim().min(1).max(11).default("InfoSMS"),
-  WHATSAPP_BAILEYS_ENABLED: z.stringbool().default(false),
-  WHATSAPP_BAILEYS_AUTH_DIR: z.string().trim().min(1).default(".whatsapp-auth"),
-  WHATSAPP_BAILEYS_PRINT_QR: z.stringbool().default(false),
-  WHATSAPP_META_ACCESS_TOKEN: optionalNonEmptyString,
-  WHATSAPP_META_PHONE_NUMBER_ID: z.preprocess(
-    (value) => typeof value === "string" && !value.trim() ? undefined : value,
-    z.string().regex(/^\d+$/).optional(),
-  ),
-  WHATSAPP_META_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v23.0"),
-  WHATSAPP_META_BUSINESS_TEMPLATE: z.string().regex(/^[a-z0-9_]+$/).default("vonix_business_auth_otp"),
-  WHATSAPP_META_VONIX_TEMPLATE: z.string().regex(/^[a-z0-9_]+$/).default("vonix_auth_otp"),
-  GREEN_API_URL: z.string().url().default("https://7107.api.greenapi.com"),
-  GREEN_API_ID_INSTANCE: z.preprocess(
-    (value) => typeof value === "string" && !value.trim() ? undefined : value,
-    z.string().regex(/^\d+$/).optional(),
-  ),
-  GREEN_API_TOKEN_INSTANCE: z.preprocess(
-    (value) =>
-      typeof value === "string" &&
-      (!value.trim() || value.trim() === "YOUR_ACTUAL_TOKEN_HERE")
-        ? undefined
-        : value,
-    z.string().trim().min(1).optional(),
-  ),
   OTP_SANDBOX_ALLOWLIST: z.string().default(""),
   DEV_OTP_BYPASS: z.stringbool().default(false),
   APPLE_AUDIENCES: z.string().default("com.vonix.app,com.vonix.business"),
@@ -209,52 +185,6 @@ const envSchema = z.object({
       code: "custom",
       path: ["PROMO_IDENTITY_HMAC_KEY"],
       message: "Production promotion identity hashing requires a dedicated 32-character key.",
-    });
-  }
-  if (
-    Boolean(value.WHATSAPP_META_ACCESS_TOKEN) !==
-    Boolean(value.WHATSAPP_META_PHONE_NUMBER_ID)
-  ) {
-    context.addIssue({
-      code: "custom",
-      path: ["WHATSAPP_META_PHONE_NUMBER_ID"],
-      message: "Configure both WhatsApp Meta access token and phone number ID.",
-    });
-  }
-  if (
-    Boolean(value.GREEN_API_ID_INSTANCE) !==
-    Boolean(value.GREEN_API_TOKEN_INSTANCE)
-  ) {
-    context.addIssue({
-      code: "custom",
-      path: ["GREEN_API_TOKEN_INSTANCE"],
-      message: "Configure both GREEN_API_ID_INSTANCE and GREEN_API_TOKEN_INSTANCE.",
-    });
-  }
-  const greenApiUrl = new URL(value.GREEN_API_URL);
-  if (
-    greenApiUrl.protocol !== "https:" ||
-    greenApiUrl.username ||
-    greenApiUrl.password ||
-    greenApiUrl.pathname !== "/" ||
-    greenApiUrl.search ||
-    greenApiUrl.hash
-  ) {
-    context.addIssue({
-      code: "custom",
-      path: ["GREEN_API_URL"],
-      message: "GREEN-API URL must be an HTTPS origin without credentials, path, query, or fragment.",
-    });
-  }
-  if (
-    value.NODE_ENV === "production" &&
-    (value.WHATSAPP_BAILEYS_PRINT_QR ||
-      value.WHATSAPP_BAILEYS_ENABLED)
-  ) {
-    context.addIssue({
-      code: "custom",
-      path: ["WHATSAPP_BAILEYS_ENABLED"],
-      message: "Baileys is an unofficial WhatsApp Web integration and is restricted to development; use Meta Cloud API in production.",
     });
   }
   if (value.NODE_ENV === "production" && !value.COOKIE_SECURE) {

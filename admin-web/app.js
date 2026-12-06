@@ -48,6 +48,8 @@ let sessionActive = false;
 let staffSub = "";
 let staffRoles = [];
 let staffName = "";
+let staffDepartment = null;
+let staffPermissions = [];
 let currentView = null;
 
 function allowedViews() {
@@ -1526,11 +1528,24 @@ async function loadPartners(root) {
   paintPartners(root);
 }
 
+const STAFF_DEPARTMENT_LABELS = {
+  OPERATIONS_MANAGEMENT: "Operations Management",
+  USER_OPERATIONS: "User Operations / Support",
+  PARTNER_ONBOARDING: "Partner Onboarding / Merchant & Fleet Ops",
+  FINANCE: "Finance",
+  MARKETING: "Marketing",
+  ANALYST: "Read-Only Analyst",
+};
+
 function registrationSourceLabel(p) {
   if (p.registeredSource === "OPS_STAFF") {
     const who = p.createdByStaffName || "staff";
+    const dept = p.createdByStaffDepartment
+      ? STAFF_DEPARTMENT_LABELS[p.createdByStaffDepartment] ||
+        String(p.createdByStaffDepartment).replaceAll("_", " ")
+      : "";
     const id = p.createdByStaffCode || "";
-    return `Registered by ${who}${id ? ` (ID: ${id})` : ""}`;
+    return `Registered by ${who}${dept ? ` · ${dept}` : ""}${id ? ` (ID: ${id})` : ""}`;
   }
   if (p.registeredSource === "SELF_WEB") return "Registered via Web";
   return "Registered via App";
@@ -1649,14 +1664,29 @@ const PARTNER_ROLE_OPTIONS = [
 const DRIVER_ROLES = new Set(["ride_driver", "cargo_driver", "moped_courier"]);
 
 function renderCreateAccountForm(host, onCreated) {
+  const isAdmin =
+    staffRoles.includes("SUPER_ADMIN") || staffRoles.includes("ADMIN");
+  const canConsumer =
+    isAdmin ||
+    staffPermissions.includes("users:create") ||
+    staffDepartment === "OPERATIONS_MANAGEMENT" ||
+    staffDepartment === "USER_OPERATIONS";
+  const canPartner =
+    isAdmin ||
+    staffPermissions.includes("partners:create") ||
+    staffDepartment === "OPERATIONS_MANAGEMENT" ||
+    staffDepartment === "PARTNER_ONBOARDING";
   host.innerHTML = `
     <h3 style="margin-bottom:10px">Create verified account</h3>
+    ${!canConsumer || !canPartner
+      ? `<div class="form-note" style="margin-bottom:8px">Your department (${esc(STAFF_DEPARTMENT_LABELS[staffDepartment] || staffDepartment || "none")}) can only create ${canConsumer && !canPartner ? "consumer" : canPartner && !canConsumer ? "partner" : "—"} accounts.</div>`
+      : ""}
     <div id="ca-error" class="empty hidden" style="color:var(--bad,#e5484d);margin-bottom:8px"></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
       <label class="muted" style="font-size:12px">Type
         <select id="ca-kind" class="drawer-input" style="margin-top:4px">
-          <option value="consumer">Consumer</option>
-          <option value="partner">Business / Partner</option>
+          <option value="consumer" ${canConsumer ? "" : "disabled"}>Consumer</option>
+          <option value="partner" ${canPartner ? "" : "disabled"}>Business / Partner</option>
         </select></label>
       <label class="muted" style="font-size:12px">Partner role
         <select id="ca-role" class="drawer-input" style="margin-top:4px">
@@ -1706,6 +1736,8 @@ function renderCreateAccountForm(host, onCreated) {
   };
   $("#ca-kind").addEventListener("change", syncVisibility);
   $("#ca-role").addEventListener("change", syncVisibility);
+  if (!canConsumer && $("#ca-kind").value === "consumer") $("#ca-kind").value = "partner";
+  if (!canPartner && $("#ca-kind").value === "partner") $("#ca-kind").value = "consumer";
   syncVisibility();
   $("#ca-cancel").addEventListener("click", () => {
     host.classList.add("hidden");
@@ -2617,6 +2649,10 @@ async function renderStaff(root) {
     ["IN_OFFICE_VERIFIER", "In-office verifier"], ["FINANCE_MANAGER", "Finance manager"],
     ["SUPPORT_AGENT", "Support agent"],
   ];
+  const departmentOptions = [
+    ["", "— No department —"],
+    ...Object.entries(STAFF_DEPARTMENT_LABELS),
+  ];
   root.innerHTML = `
     <h1>Staff management</h1>
     <p class="subtitle">Individual credentials per employee — no shared accounts. Every action is audited.</p>
@@ -2627,25 +2663,39 @@ async function renderStaff(root) {
         <label>Email<input id="st-email" type="email" maxlength="160" required /></label>
         <label>Temporary password<input id="st-pass" type="password" minlength="10" maxlength="128" required /></label>
         <label>Role<select id="st-role">${roleOptions.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+        <label>Department<select id="st-dept">${departmentOptions.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+        <label style="display:flex;gap:10px;align-items:center;font-size:13px">
+          <span>Account-creation grants</span>
+          <span style="display:flex;gap:12px">
+            <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="st-perm-users" style="width:auto" /> users:create</label>
+            <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="st-perm-partners" style="width:auto" /> partners:create</label>
+          </span>
+        </label>
       </div>
       <button class="btn btn-primary" id="st-create">Provision account</button>
       <span class="form-note" id="st-msg"></span>
     </div>
     <div class="table-wrap"><table class="table">
-      <thead><tr><th>Employee</th><th>Account</th><th>Role</th><th>Support rating</th><th>Status</th><th>Created</th><th></th></tr></thead>
+      <thead><tr><th>Employee</th><th>Account</th><th>Role</th><th>Department</th><th>Support rating</th><th>Status</th><th>Created</th><th></th></tr></thead>
       <tbody>${staffList.map((s) => {
         const rating = ratingByAgent.get(s.id);
+        const dept = s.staffProfile?.department || "";
+        const perms = s.staffProfile?.permissions || [];
         return `
         <tr>
           <td><strong>${esc(s.firstName)} ${esc(s.lastName)}</strong><br><span class="muted">${esc(s.email)}</span></td>
           <td>${esc(s.accountId)}</td>
           <td><span class="chip">${esc(s.roles[0] ?? "—")}</span></td>
+          <td><select class="drawer-input" data-dept="${esc(s.id)}" style="padding:4px 8px;font-size:12px;min-width:150px">
+            ${departmentOptions.map(([v, l]) => `<option value="${v}" ${v === dept ? "selected" : ""}>${l}</option>`).join("")}
+          </select>
+          ${perms.length ? `<br><span class="muted" style="font-size:11px">${esc(perms.join(", "))}</span>` : ""}</td>
           <td>${rating ? `${rating.avgRating}★ · ${rating.resolvedChats} chats${rating.flagged ? ' <span class="chip chip-warn">flagged</span>' : ""}` : '<span class="muted">—</span>'}</td>
           <td>${s.suspendedAt ? '<span class="chip chip-warn">Suspended</span>' : '<span class="chip chip-ok">Active</span>'}</td>
           <td class="muted">${fmtDate(s.createdAt)}</td>
           <td><button class="btn btn-sm btn-ghost" data-susp="${esc(s.id)}" data-state="${s.suspendedAt ? "0" : "1"}">${s.suspendedAt ? "Unsuspend" : "Suspend"}</button></td>
         </tr>`;
-      }).join("") || `<tr><td colspan="7" class="muted">No staff accounts</td></tr>`}
+      }).join("") || `<tr><td colspan="8" class="muted">No staff accounts</td></tr>`}
       </tbody>
     </table></div>`;
 
@@ -2661,6 +2711,11 @@ async function renderStaff(root) {
           email: document.getElementById("st-email").value.trim(),
           password: document.getElementById("st-pass").value,
           role: document.getElementById("st-role").value,
+          department: document.getElementById("st-dept").value || undefined,
+          permissions: [
+            ...(document.getElementById("st-perm-users").checked ? ["users:create"] : []),
+            ...(document.getElementById("st-perm-partners").checked ? ["partners:create"] : []),
+          ],
         }),
       });
       msg.textContent = `Provisioned ${user.accountId}`;
@@ -2670,6 +2725,22 @@ async function renderStaff(root) {
       msg.textContent = e.message;
       msg.className = "form-note error";
     }
+  });
+
+  root.querySelectorAll("[data-dept]").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      try {
+        await api(`/admin/staff/${sel.dataset.dept}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            department: sel.value || null,
+          }),
+        });
+      } catch (e) {
+        alert(e.message);
+        renderStaff(root);
+      }
+    });
   });
 
   root.querySelectorAll("[data-susp]").forEach((btn) => {
@@ -3377,6 +3448,8 @@ async function enterApp() {
   staffSub = me?.id || "";
   staffRoles = me?.roles || [];
   staffName = me?.email || staffSub || "staff";
+  staffDepartment = me?.staffProfile?.department ?? null;
+  staffPermissions = me?.staffProfile?.permissions ?? [];
   document.getElementById("staff-name").textContent = staffName;
   document.getElementById("login-view").classList.add("hidden");
   document.getElementById("app-view").classList.remove("hidden");

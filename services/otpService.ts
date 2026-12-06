@@ -40,7 +40,7 @@ function apiUrl(): string {
 
 async function postJson(
   path: string,
-  payload: Record<string, string>,
+  payload: Record<string, unknown>,
   appVariant: OtpAppVariant,
 ): Promise<unknown> {
   const url = `${apiUrl()}${path}`;
@@ -263,6 +263,50 @@ export async function verifyPartnerPhoneOtpFirebase(input: {
   );
   const session = parsePartnerSession(payload, input.context.role);
   await persistPartnerSession(session, input.context.role);
+  return session;
+}
+
+/** Whether the backend SMS gateway is enabled — drives the "Skip for now"
+ *  button on partner phone verification ($0 email-OTP activation). */
+export async function getPartnerSmsDeliveryEnabled(): Promise<boolean> {
+  const response = await fetch(`${apiUrl()}/v1/app/config`);
+  if (!response.ok) {
+    throw new Error(`The verification service returned ${response.status}.`);
+  }
+  const payload: unknown = await response.json();
+  const root =
+    typeof payload === "object" && payload !== null
+      ? (payload as Record<string, unknown>)
+      : {};
+  const config =
+    typeof root.config === "object" && root.config !== null
+      ? (root.config as Record<string, unknown>)
+      : root;
+  return config.smsDeliveryEnabled !== false;
+}
+
+/** "Skip for now" — completes partner registration without phone
+ *  verification while SMS delivery is disabled server-side. */
+export async function skipPartnerPhoneVerification(input: {
+  registrationId: string;
+  role: PartnerRole;
+  phoneNumber: string;
+  appVariant?: OtpAppVariant;
+}) {
+  const normalizedPhone = requireE164Phone(input.phoneNumber);
+  const appVariant = input.appVariant ?? "Vonix Business";
+  const payload = await postJson(
+    "/v1/partner/auth/registrations/phone/verify",
+    {
+      registrationId: input.registrationId,
+      role: input.role,
+      phoneNumber: normalizedPhone,
+      skipPhoneVerification: true,
+    },
+    appVariant,
+  );
+  const session = parsePartnerSession(payload, input.role);
+  await persistPartnerSession(session, input.role);
   return session;
 }
 

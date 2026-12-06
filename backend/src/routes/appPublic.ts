@@ -7,6 +7,7 @@ import { effectiveSeasonalTheme } from "./adminRemoteConfig.js";
 import { listActiveCampaignBanners } from "./campaigns.js";
 import { resolveActiveCelebration } from "../celebrations.js";
 import { listPublicPromos } from "../promoPricing.js";
+import { smsDeliveryEnabled } from "../smsProvider.js";
 
 const publicQuerySchema = z.object({
   audience: z.enum(["CLIENT", "BUSINESS"]).default("CLIENT"),
@@ -160,6 +161,9 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
         turnstileRequired: Boolean(
           env.CLOUDFLARE_TURNSTILE_SECRET_KEY && env.CLOUDFLARE_TURNSTILE_REQUIRED,
         ),
+        // Lets clients show "Skip for now" on phone verification while the
+        // paid SMS gateway is disabled ($0 email-OTP activation).
+        smsDeliveryEnabled: smsDeliveryEnabled(),
       },
     };
   });

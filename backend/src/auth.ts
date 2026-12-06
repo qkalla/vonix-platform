@@ -17,11 +17,6 @@ import {
   recordFailedAttempt,
   verifySecret,
 } from "./security.js";
-import { WhatsAppDeliveryError } from "./whatsapp.js";
-import {
-  normalizeWhatsAppPhone,
-  whatsAppOtpService,
-} from "./whatsappOtp.js";
 import {
   loginSchema,
   otpRequestSchema,
@@ -38,18 +33,6 @@ import { effectiveStaffAllowlist, isIpAllowed } from "./ipAllowlist.js";
 import { verifyTotp } from "./totp.js";
 import { verifyFirebaseIdToken } from "./firebaseAuth.js";
 
-const whatsappSendOtpSchema = z.object({
-  phoneNumber: z.string().trim().min(7).max(32),
-  appSource: z.enum(["business", "vonix"]).optional(),
-  cfTurnstileResponse: z.string().max(2048).optional(),
-}).strict();
-const whatsappVerifyOtpSchema = z.object({
-  phoneNumber: z.string().trim().min(7).max(32),
-  code: z.string().regex(/^\d{6}$/),
-  appSource: z.enum(["business", "vonix"]).optional(),
-  registrationToken: z.string().min(16).max(128).optional(),
-  cfTurnstileResponse: z.string().max(2048).optional(),
-}).strict();
 const passwordResetSchema = z.object({
   email: z.email(),
   code: z.string().regex(/^\d{6}$/),
@@ -476,33 +459,6 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post("/otp/request", sendOtp);
   app.post("/otp/send", sendOtp);
 
-  app.post("/whatsapp/send-otp", async (request) => {
-    const input = whatsappSendOtpSchema.parse(request.body);
-    const phoneNumber = normalizeWhatsAppPhone(input.phoneNumber);
-    const appSource = input.appSource ?? "vonix";
-    await consumeOtpRequestLimit(request.ip, `whatsapp:${phoneNumber}`);
-
-    try {
-      const delivery = await whatsAppOtpService.send(phoneNumber, appSource);
-      return {
-        success: true,
-        cooldown: 60,
-        message:
-          delivery.provider === "greenapi"
-            ? "OTP sent successfully via GREEN-API"
-            : "OTP sent via WhatsApp",
-      };
-    } catch (error) {
-      if (error instanceof WhatsAppDeliveryError) {
-        request.log.error(
-          { providerFailures: error.providerFailures },
-          "WhatsApp OTP delivery failed.",
-        );
-      }
-      throw error;
-    }
-  });
-
   /**
    * Phone-existence pre-check — lets clients avoid burning Firebase SMS
    * quota for numbers that have no account. Public but rate-limited;
@@ -680,148 +636,6 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       tokenType: "Bearer",
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
       appSource: appSource ?? "vonix",
-      isNewUser,
-    };
-  });
-
-  app.post("/whatsapp/verify-otp", async (request, reply) => {
-    const input = whatsappVerifyOtpSchema.parse(request.body);
-    const phoneNumber = normalizeWhatsAppPhone(input.phoneNumber);
-    const userSelect = {
-      id: true,
-      roles: true,
-      phoneVerifiedAt: true,
-      suspendedAt: true,
-      deactivatedAt: true,
-    } as const;
-    let user = await prisma.user.findUnique({
-      where: { phone: phoneNumber },
-      select: userSelect,
-    });
-    let isNewUser = false;
-    let challenge: Awaited<ReturnType<typeof whatsAppOtpService.verify>> | undefined;
-    if (input.registrationToken) {
-      // Pending-registration completion: the WhatsApp OTP proves ownership
-      // of the phone captured at /register, and the email OTP must already
-      // be verified — same contract as /firebase-phone/verify.
-      const pending = await loadPendingReg(input.registrationToken);
-      if (!pending.emailVerified) {
-        throw new ApiError(403, "EMAIL_NOT_VERIFIED", "Verify your email before verifying your phone.");
-      }
-      if (pending.phone && normalizeIdentifier(pending.phone) !== phoneNumber) {
-        throw new ApiError(400, "PHONE_MISMATCH", "Verify the phone number used for this registration.");
-      }
-      if (!pending.phone) {
-        throw new ApiError(400, "REGISTRATION_STEP_INVALID", "This registration has no phone number to verify.");
-      }
-      challenge = await whatsAppOtpService.verify(phoneNumber, input.code);
-      try {
-        user = await prisma.user.create({
-          data: {
-            accountId: createAccountId(),
-            passwordHash: pending.passwordHash,
-            firstName: pending.firstName,
-            ...(pending.middleName ? { middleName: pending.middleName } : {}),
-            lastName: pending.lastName,
-            ...(pending.birthDate
-              ? { birthDate: new Date(`${pending.birthDate}T00:00:00.000Z`) }
-              : {}),
-            ...(pending.email ? { email: pending.email } : {}),
-            phone: phoneNumber,
-            phoneVerifiedAt: new Date(),
-            ...(pending.email ? { emailVerifiedAt: new Date() } : {}),
-            roles: [Role.CLIENT],
-            clientProfile: { create: {} },
-          },
-          select: userSelect,
-        });
-        isNewUser = true;
-      } catch (error) {
-        if (error instanceof Error && "code" in error && error.code === "P2002") {
-          user = await prisma.user.findUnique({
-            where: { phone: phoneNumber },
-            select: userSelect,
-          });
-        }
-        if (!user) throw error;
-      }
-      await redis.del(pendingRegKey(input.registrationToken));
-    } else if (!user) {
-      // A valid WhatsApp OTP proves ownership of the number, so an unknown
-      // phone registers a fresh CLIENT account on first verification.
-      try {
-        user = await prisma.user.create({
-          data: {
-            accountId: createAccountId(),
-            passwordHash: await hashSecret(randomBytes(32).toString("base64url")),
-            firstName: "Customer",
-            lastName: "Vonix",
-            phone: phoneNumber,
-            roles: [Role.CLIENT],
-            clientProfile: { create: {} },
-          },
-          select: userSelect,
-        });
-        isNewUser = true;
-      } catch (error) {
-        if (error instanceof Error && "code" in error && error.code === "P2002") {
-          throw new ApiError(400, "INVALID_OTP", "The verification code is invalid or expired.");
-        }
-        throw error;
-      }
-    }
-    if (user.deactivatedAt) throw accountDeactivatedError();
-    if (user.suspendedAt) {
-      throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");
-    }
-    await assertNotLocked(user.id);
-
-    if (!challenge) {
-      try {
-        challenge = await whatsAppOtpService.verify(phoneNumber, input.code);
-      } catch (error) {
-        if (
-          error instanceof ApiError &&
-          (error.code === "INVALID_OTP" ||
-            error.code === "WHATSAPP_OTP_ATTEMPTS_EXCEEDED")
-        ) {
-          await recordFailedAttempt(user.id);
-        }
-        throw error;
-      }
-    }
-
-    if (!user.phoneVerifiedAt) {
-      await prisma.$transaction(async (transaction) => {
-        const verifiedAt = new Date();
-        await transaction.user.update({
-          where: { id: user.id },
-          data: { phoneVerifiedAt: verifiedAt },
-        });
-        await creditSignupVonixCoins(transaction, user.id, verifiedAt);
-      });
-    }
-    await clearFailedAttempts(user.id);
-    const otpChallenge = await staffLoginChallenge(request, reply, user);
-    if (otpChallenge) {
-      return {
-        ...otpChallenge,
-        tokenType: "Bearer",
-        expiresIn: 300,
-        appSource: challenge.appSource,
-      };
-    }
-    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
-    const accessToken = await reply.jwtSign(
-      { sub: user.id, sid: session.sessionId, roles: user.roles },
-      { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
-    );
-    return {
-      success: true,
-      accessToken,
-      tokenType: "Bearer",
-      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
-      appSource: challenge.appSource,
       isNewUser,
     };
   });
@@ -1694,6 +1508,9 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         phoneVerifiedAt: true,
         isGuest: true,
         createdAt: true,
+        staffProfile: {
+          select: { department: true, permissions: true },
+        },
       },
     });
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");

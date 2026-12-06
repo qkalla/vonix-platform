@@ -44,6 +44,40 @@ const STAFF_ROLE_VALUES: Role[] = [...ALL_STAFF_ROLES, Role.FLEET_PARTNER_ADMIN]
 
 const STAFF_CREATE_HOURLY_LIMIT = 30;
 
+/**
+ * Department-based RBAC for staff-assisted account creation.
+ * Admin/Super Admin and Operations Management can create both consumer and
+ * partner accounts; User Operations / Support is consumer-only; Partner
+ * Onboarding / Merchant & Fleet Ops is partner-only; every other department
+ * is blocked unless an Admin granted an explicit permission.
+ */
+export const STAFF_DEPARTMENTS = [
+  "OPERATIONS_MANAGEMENT",
+  "USER_OPERATIONS",
+  "PARTNER_ONBOARDING",
+  "FINANCE",
+  "MARKETING",
+  "ANALYST",
+] as const;
+export type StaffDepartment = (typeof STAFF_DEPARTMENTS)[number];
+
+export const STAFF_ACCOUNT_PERMISSIONS = ["users:create", "partners:create"] as const;
+
+function staffCanCreateAccount(
+  roles: readonly Role[],
+  department: string | null,
+  permissions: readonly string[],
+  kind: "consumer" | "partner",
+): boolean {
+  if (roles.includes(Role.SUPER_ADMIN) || roles.includes(Role.ADMIN)) return true;
+  const permission = kind === "consumer" ? "users:create" : "partners:create";
+  if (permissions.includes(permission)) return true;
+  if (department === "OPERATIONS_MANAGEMENT") return true;
+  if (kind === "consumer" && department === "USER_OPERATIONS") return true;
+  if (kind === "partner" && department === "PARTNER_ONBOARDING") return true;
+  return false;
+}
+
 const PARTNER_ROLE_MAP = {
   ride_driver: Role.RIDE_DRIVER,
   cargo_driver: Role.CARGO_DRIVER,
@@ -152,6 +186,7 @@ const userSelect = {
   registeredSource: true,
   createdByStaffCode: true,
   createdByStaffName: true,
+  createdByStaffDepartment: true,
   suspendedAt: true,
   suspensionReason: true,
 } as const;
@@ -294,6 +329,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         registeredSource: d.user.registeredSource,
         createdByStaffName: d.user.createdByStaffName,
         createdByStaffCode: d.user.createdByStaffCode,
+        createdByStaffDepartment: d.user.createdByStaffDepartment,
         createdAt: d.createdAt.toISOString(),
       })),
       ...merchants.map((m) => ({
@@ -316,6 +352,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         registeredSource: m.user.registeredSource,
         createdByStaffName: m.user.createdByStaffName,
         createdByStaffCode: m.user.createdByStaffCode,
+        createdByStaffDepartment: m.user.createdByStaffDepartment,
         createdAt: m.createdAt.toISOString(),
       })),
       ...users.map((u) => ({
@@ -334,6 +371,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         registeredSource: u.registeredSource,
         createdByStaffName: u.createdByStaffName,
         createdByStaffCode: u.createdByStaffCode,
+        createdByStaffDepartment: u.createdByStaffDepartment,
         createdAt: null,
       })),
     ].filter(
@@ -573,9 +611,34 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       select: {
         firstName: true,
         lastName: true,
-        staffProfile: { select: { employeeCode: true } },
+        roles: true,
+        staffProfile: {
+          select: {
+            employeeCode: true,
+            department: true,
+            permissions: true,
+          },
+        },
       },
     });
+    const staffDepartment = staffUser?.staffProfile?.department ?? null;
+    const staffPermissions = staffUser?.staffProfile?.permissions ?? [];
+    if (
+      !staffCanCreateAccount(
+        staffUser?.roles ?? request.user.roles ?? [],
+        staffDepartment,
+        staffPermissions,
+        input.kind,
+      )
+    ) {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        input.kind === "consumer"
+          ? "Your department cannot create consumer accounts."
+          : "Your department cannot create partner accounts.",
+      );
+    }
     const provenance = {
       registeredSource: "OPS_STAFF",
       createdByStaffId: staffUserId,
@@ -583,6 +646,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       createdByStaffName: staffUser
         ? `${staffUser.firstName} ${staffUser.lastName}`.trim()
         : null,
+      createdByStaffDepartment: staffDepartment,
     };
     const verifiedAt = new Date();
 
@@ -612,6 +676,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           kind: "consumer",
           email,
           reason: input.reason,
+          staffDepartment,
           registeredSource: "OPS_STAFF",
         },
       });
@@ -658,6 +723,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           partnerRole,
           email,
           reason: input.reason,
+          staffDepartment,
         },
       });
       return { kind: "driver", account: user };
@@ -724,6 +790,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         category,
         email,
         reason: input.reason,
+        staffDepartment,
       },
     });
     return { kind: "merchant", account: user };
@@ -763,6 +830,8 @@ const staffCreateSchema = z
     lastName: z.string().trim().min(1).max(60),
     role: z.enum(STAFF_ROLE_VALUES as unknown as [Role, ...Role[]]),
     fleetPartnerId: z.string().trim().min(1).max(64).optional(),
+    department: z.enum(STAFF_DEPARTMENTS).optional(),
+    permissions: z.array(z.enum(STAFF_ACCOUNT_PERMISSIONS)).max(4).optional(),
   })
   .strict();
 
@@ -772,6 +841,8 @@ const staffPatchSchema = z
     suspended: z.boolean().optional(),
     suspensionReason: z.string().trim().min(3).max(300).optional(),
     fleetPartnerId: z.string().trim().min(1).max(64).nullable().optional(),
+    department: z.enum(STAFF_DEPARTMENTS).nullable().optional(),
+    permissions: z.array(z.enum(STAFF_ACCOUNT_PERMISSIONS)).max(4).optional(),
   })
   .strict();
 
@@ -796,6 +867,9 @@ export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
         suspendedAt: true,
         suspensionReason: true,
         createdAt: true,
+        staffProfile: {
+          select: { employeeCode: true, department: true, permissions: true },
+        },
       },
       orderBy: { createdAt: "asc" },
     });
@@ -828,7 +902,11 @@ export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     await prisma.staffProfile.create({
-      data: { userId: user.id },
+      data: {
+        userId: user.id,
+        ...(input.department ? { department: input.department } : {}),
+        ...(input.permissions ? { permissions: input.permissions } : {}),
+      },
     });
     await prisma.dispatchAdminAudit.create({
       data: {
@@ -870,6 +948,24 @@ export async function adminStaffRoutes(app: FastifyInstance): Promise<void> {
         where: { userId },
         update: {},
         create: { userId },
+      });
+    }
+    if (input.department !== undefined || input.permissions !== undefined) {
+      await prisma.staffProfile.upsert({
+        where: { userId },
+        update: {
+          ...(input.department !== undefined
+            ? { department: input.department }
+            : {}),
+          ...(input.permissions !== undefined
+            ? { permissions: input.permissions }
+            : {}),
+        },
+        create: {
+          userId,
+          ...(input.department ? { department: input.department } : {}),
+          ...(input.permissions ? { permissions: input.permissions } : {}),
+        },
       });
     }
     await prisma.dispatchAdminAudit.create({

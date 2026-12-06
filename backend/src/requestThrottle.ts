@@ -21,7 +21,6 @@ const policies: ThrottlePolicy[] = [
   { path: /^\/(?:api\/)?v1\/driver\/availability$/, method: "PATCH", limit: 30, windowSeconds: 60, scope: "driver-availability" },
   { path: /^\/(?:api\/)?v1\/auth\/login$/, method: "POST", limit: 5, windowSeconds: 60, scope: "auth-login" },
   { path: /^\/(?:api\/)?v1\/auth\/otp\/(?:request|send|verify)$/, method: "POST", limit: 5, windowSeconds: 60, scope: "auth-otp" },
-  { path: /^\/(?:api\/)?v1\/auth\/whatsapp\/(?:send-otp|verify-otp)$/, method: "POST", limit: 5, windowSeconds: 60, scope: "auth-whatsapp" },
   { path: /^\/(?:api\/)?v1\/auth\/partner\/login$/, method: "POST", limit: 5, windowSeconds: 60, scope: "partner-login" },
   { path: /^\/(?:api\/)?v1\/admin\/staff$/, method: "POST", limit: 10, windowSeconds: 60, scope: "staff-provision" },
 ];

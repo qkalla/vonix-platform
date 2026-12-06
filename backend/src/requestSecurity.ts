@@ -13,7 +13,7 @@ const SIGNATURE_SKEW_SECONDS = 300;
 
 const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
 
-const SIGNED_PATH = /^\/(?:api\/)?v1\/(?:auth\/(?:login|otp\/|whatsapp\/|partner\/login)|admin\/staff(?:\/|$)|admin\/support\/tickets\/[^/]+\/resolve|admin\/finance)/;
+const SIGNED_PATH = /^\/(?:api\/)?v1\/(?:auth\/(?:login|otp\/|partner\/login)|admin\/staff(?:\/|$)|admin\/support\/tickets\/[^/]+\/resolve|admin\/finance)/;
 const POW_PATH = /^\/(?:api\/)?v1\/(?:auth\/(?:login|otp\/request|otp\/send|partner\/login)|partner\/auth)/;
 
 export function isSignedPath(method: string, url: string): boolean {
