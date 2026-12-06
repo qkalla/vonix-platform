@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
+import { sanitizePostgresUrl } from "./dbEnv.js";
 
 dotenv.config({ path: fileURLToPath(new URL("../.env", import.meta.url)) });
 
@@ -53,7 +54,10 @@ const envSchema = z.object({
     .string()
     .min(3)
     .default("VonixRide/1.0 (+https://vonixride.live; ops@vonixride.live)"),
-  DATABASE_URL: z.string().url(),
+  DATABASE_URL: z.preprocess(
+    (value) => (typeof value === "string" ? sanitizePostgresUrl(value) : value),
+    z.string().url(),
+  ),
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
   RIDES_DATABASE_URL: z.string().url().optional(),
   COMMERCE_DATABASE_URL: z.string().url().optional(),

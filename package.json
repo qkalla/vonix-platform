@@ -114,6 +114,9 @@
     "typescript": "~6.0.3"
   },
   "private": true,
+  "engines": {
+    "node": ">=22 <23"
+  },
   "overrides": {
     "react-native-reanimated": "4.5.1"
   }
