@@ -9,7 +9,11 @@ import { getMerchantCatalog } from "../catalogCache.js";
 import { prisma } from "../db.js";
 import { merchantIdSchema } from "../entityIds.js";
 import { ApiError } from "../errors.js";
-import { selectNearestMerchantBranch } from "../merchantBranchRouting.js";
+import {
+  branchItemAvailable,
+  branchOpenNow,
+  selectFulfillmentBranch,
+} from "../branchOperations.js";
 
 const languageQuery = z.object({
   languageCode: z.enum(["en", "hy", "ru", "fr"]).default("en"),
@@ -93,6 +97,10 @@ type MerchantRow = {
     address: string;
     latitude: CoordinateValue;
     longitude: CoordinateValue;
+    district?: string | null;
+    operatingHours?: Prisma.JsonValue | null;
+    openStatus?: string | null;
+    itemAvailability?: Prisma.JsonValue | null;
   }[];
 };
 
@@ -115,6 +123,10 @@ const merchantSelect = {
       address: true,
       latitude: true,
       longitude: true,
+      district: true,
+      operatingHours: true,
+      openStatus: true,
+      itemAvailability: true,
     },
   },
 } as const;
@@ -131,11 +143,19 @@ function toRestaurantPayload(
       address: merchant.address,
       latitude: merchant.latitude,
       longitude: merchant.longitude,
+      district: null,
+      operatingHours: null,
+      openStatus: "open",
+      itemAvailability: null,
     },
     ...merchant.branches,
   ];
-  const { branch: nearestBranch, distanceKm } =
-    selectNearestMerchantBranch(deliveryLocation, candidates);
+  const { branch: nearestBranch, distanceKm, openNow: branchOpenNowFlag, opensAt: branchOpensAt, isFallback } =
+    selectFulfillmentBranch(
+      deliveryLocation,
+      candidates,
+      { acceptsOrders: merchant.acceptsOrders, storeSettings: merchant.storeSettings },
+    );
   const distanceMeters = Math.round(distanceKm * 1_000 * 1.25);
   const isYerevan =
     Number(nearestBranch.latitude) >= 40.05 &&
@@ -169,11 +189,28 @@ function toRestaurantPayload(
       id: nearestBranch.id,
       name: nearestBranch.name,
       address: nearestBranch.address,
+      district: nearestBranch.district ?? null,
+      openNow: branchOpenNowFlag,
+      opensAt: branchOpensAt,
+      isFallback: isFallback,
       location: {
         lat: Number(nearestBranch.latitude),
         lng: Number(nearestBranch.longitude),
       },
     },
+    fulfillingBranches: merchant.branches.map((branch) => {
+      const open = branchOpenNow(branch, {
+        acceptsOrders: merchant.acceptsOrders,
+        storeSettings: merchant.storeSettings,
+      });
+      return {
+        id: branch.id,
+        name: branch.name,
+        district: branch.district ?? null,
+        openNow: open.openNow,
+        opensAt: open.opensAt,
+      };
+    }),
     deliveryMinutes: estimatedDeliveryMinutes(distanceMeters),
     minimumOrderAmd: (() => {
       const settings =
@@ -275,14 +312,42 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
 
     app.get("/restaurants/:merchantId/menu", async (request) => {
       const { merchantId } = merchantParams.parse(request.params);
-      const { languageCode } = languageQuery.parse(request.query);
+      const menuQuery = z.object({
+        languageCode: z.enum(["en", "hy", "ru", "fr"]).default("en"),
+        branchId: z.string().cuid().optional(),
+      }).strict().parse(request.query);
+      const { languageCode, branchId } = menuQuery;
       const catalog = await getMerchantCatalog(merchantId);
       if (!catalog || !catalog.isVerified || !catalog.acceptsOrders) {
         throw new ApiError(404, "STORE_UNAVAILABLE", "This store is not accepting orders.");
       }
+      // Branch-filtered catalog: when a branch is selected, only items that
+      // branch has available today are returned — zero unavailable orders.
+      let branchForFilter: Parameters<typeof branchItemAvailable>[0] | null = null;
+      if (branchId) {
+        const branch = await prisma.merchantBranch.findFirst({
+          where: { id: branchId, merchantId, isActive: true },
+          select: {
+            id: true,
+            itemAvailability: true,
+            operatingHours: true,
+            openStatus: true,
+            isActive: true,
+            latitude: true,
+            longitude: true,
+          },
+        });
+        if (!branch) {
+          throw new ApiError(404, "BRANCH_NOT_FOUND", "Selected branch is not available.");
+        }
+        branchForFilter = branch;
+      }
       const items = catalog.menuSections.flatMap((section) =>
         section.items
           .filter((item) => item.isInStock)
+          .filter((item) =>
+            !branchForFilter || branchItemAvailable(branchForFilter, item.id, item.isInStock),
+          )
           .map((item) => ({
             id: item.id,
             sectionName: localizedCatalogName(

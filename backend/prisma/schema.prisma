@@ -590,6 +590,11 @@ model MerchantBranch {
   latitude        Decimal         @db.Decimal(10, 7)
   longitude       Decimal         @db.Decimal(10, 7)
   isActive        Boolean         @default(true)
+  district        String?
+  resolvedAddress String?
+  operatingHours  Json?
+  openStatus      String          @default("open")
+  itemAvailability Json?
   orders          Order[]
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
