@@ -31,15 +31,13 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { FOOD_FLUENT_CATEGORIES, fluentLabelKey } from "@/constants/fluentCategories";
 
-const HUB_CATEGORIES = [
-  { id: "pizza", labelKey: "food.cat.pizza", icon: require("@/assets/categories/food/pizza.png") },
-  { id: "burgers", labelKey: "food.cat.burgers", icon: require("@/assets/categories/food/burgers.png") },
-  { id: "shawarma", labelKey: "food.cat.shawarma", icon: require("@/assets/categories/food/shawarma.png") },
-  { id: "kebab", labelKey: "food.cat.kebab", icon: require("@/assets/categories/food/kebab.png") },
-  { id: "sushi", labelKey: "food.cat.sushi", icon: require("@/assets/categories/food/sushi.png") },
-  { id: "desserts", labelKey: "food.cat.desserts", icon: require("@/assets/categories/food/desserts.png") },
-] as const;
+const HUB_CATEGORIES = FOOD_FLUENT_CATEGORIES.map((cat) => ({
+  id: cat.id,
+  labelKey: fluentLabelKey("food", cat.id),
+  icon: cat.icon,
+}));
 
 export default function MealsHubScreen() {
   const router = useRouter();

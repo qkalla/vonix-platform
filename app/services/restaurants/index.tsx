@@ -50,6 +50,7 @@ import {
   type ImageSourcePropType,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { FOOD_FLUENT_CATEGORIES, fluentLabelKey } from "@/constants/fluentCategories";
 import { useSelector } from "react-redux";
 
 type FoodFilterChip = "open" | "fastest" | "free_delivery" | "offers";
@@ -61,62 +62,13 @@ type CuisineCategory = {
   keywords: string[];
 };
 
-const CUISINE_CATEGORIES: readonly CuisineCategory[] = [
-  {
-    id: "pizza",
-    labelKey: "food.cat.pizza",
-    icon: require("@/assets/categories/food/pizza.png"),
-    keywords: ["pizza", "պիցցա", "italian"],
-  },
-  {
-    id: "burgers",
-    labelKey: "food.cat.burgers",
-    icon: require("@/assets/categories/food/burgers.png"),
-    keywords: ["burger", "բուրգեր", "angus", "fast food"],
-  },
-  {
-    id: "shawarma",
-    labelKey: "food.cat.shawarma",
-    icon: require("@/assets/categories/food/shawarma.png"),
-    keywords: ["shawarma", "shaurma", "շաուրմա", "wrap", "lavash"],
-  },
-  {
-    id: "kebab",
-    labelKey: "food.cat.kebab",
-    icon: require("@/assets/categories/food/kebab.png"),
-    keywords: ["kebab", "khorovats", "kabab", "bbq", "grill", "tavern", "armenian"],
-  },
-  {
-    id: "sushi",
-    labelKey: "food.cat.sushi",
-    icon: require("@/assets/categories/food/sushi.png"),
-    keywords: ["sushi", "rolls", "wok", "ramen", "asian", "japanese"],
-  },
-  {
-    id: "chicken",
-    labelKey: "food.cat.chicken",
-    icon: require("@/assets/categories/food/chicken.png"),
-    keywords: ["chicken", "crispy", "wings", "kfc"],
-  },
-  {
-    id: "desserts",
-    labelKey: "food.cat.desserts",
-    icon: require("@/assets/categories/food/desserts.png"),
-    keywords: ["dessert", "cake", "sweet", "bakery", "pastry", "ice cream", "chocolate"],
-  },
-  {
-    id: "drinks",
-    labelKey: "food.cat.drinks",
-    icon: require("@/assets/categories/food/drinks.png"),
-    keywords: ["drink", "coffee", "cafe", "tea", "juice", "smoothie", "bubble"],
-  },
-  {
-    id: "salads",
-    labelKey: "food.cat.salads",
-    icon: require("@/assets/categories/food/salads.png"),
-    keywords: ["salad", "poke", "bowl", "healthy", "vegan", "fresh"],
-  },
-];
+const CUISINE_CATEGORIES: readonly CuisineCategory[] =
+  FOOD_FLUENT_CATEGORIES.map((cat) => ({
+    id: cat.id,
+    labelKey: fluentLabelKey("food", cat.id),
+    icon: cat.icon,
+    keywords: cat.keywords,
+  }));
 
 function dedupeAddressLabel(raw: string): string {
   const parts = raw

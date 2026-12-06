@@ -7,8 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { FoodCategoryArtwork } from "@/components/FoodCategoryArtwork";
-import { merchantCatalogCategories } from "@/constants/merchantCatalog";
-import { retailCatalogCategories } from "@/constants/retailCatalog";
+import { FOOD_FLUENT_CATEGORIES, MARKET_FLUENT_CATEGORIES, type FluentCategory } from "@/constants/fluentCategories";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 import { PartnerAccessGate } from "@/components/PartnerAccessGate";
@@ -62,6 +61,10 @@ export function RestaurantMenuManager() {
   const [optionLabels, setOptionLabels] = useState("");
   const [spiceLevel, setSpiceLevel] = useState<0 | 1 | 2 | 3>(0);
   const [requiresPrescription, setRequiresPrescription] = useState(false);
+  const [sku, setSku] = useState("");
+  const [barcode, setBarcode] = useState("");
+  const [weightGrams, setWeightGrams] = useState("");
+  const [inStock, setInStock] = useState(true);
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoPreviewUri, setPhotoPreviewUri] = useState("");
   const [error, setError] = useState("");
@@ -75,9 +78,8 @@ export function RestaurantMenuManager() {
   const isRetail = catalogCategory === "SHOP" ||
     catalogCategory === "PHARMACY" ||
     catalogCategory === "BEAUTY";
-  const quickCategories = isRetail
-    ? retailCatalogCategories[catalogCategory]
-    : merchantCatalogCategories[isGrocery ? "grocery" : "restaurant"];
+  const quickCategories: readonly FluentCategory[] =
+    isGrocery || isRetail ? MARKET_FLUENT_CATEGORIES : FOOD_FLUENT_CATEGORIES;
 
   useEffect(() => {
     let active = true;
@@ -378,6 +380,16 @@ export function RestaurantMenuManager() {
         priceAmd: numericPrice,
         requiresPrescription:
           catalogCategory === "PHARMACY" && requiresPrescription,
+        ...(isGrocery || isRetail
+          ? {
+              ...(sku.trim() ? { sku: sku.trim() } : {}),
+              ...(barcode.trim() ? { barcode: barcode.trim() } : {}),
+              ...(weightGrams.trim()
+                ? { weightGrams: Math.round(Number(weightGrams)) }
+                : {}),
+              isInStock: inStock,
+            }
+          : {}),
         ...(photoUrl ? { photoUrl } : {}),
         spiceLevel,
         optionGroups: [
@@ -413,6 +425,10 @@ export function RestaurantMenuManager() {
       setOptionLabels("");
       setSpiceLevel(0);
       setRequiresPrescription(false);
+      setSku("");
+      setBarcode("");
+      setWeightGrams("");
+      setInStock(true);
       setPhotoUrl("");
       setPhotoPreviewUri("");
     } catch (cause) {
@@ -610,11 +626,12 @@ export function RestaurantMenuManager() {
               >
                 {quickCategories.map((category) => {
                   const existing = sections.find(
-                    (section) => section.name.toLocaleLowerCase() === category.toLocaleLowerCase(),
+                    (section) =>
+                      section.name.toLocaleLowerCase() === category.label.toLocaleLowerCase(),
                   );
                   return (
                     <TouchableOpacity
-                      key={category}
+                      key={category.id}
                       accessibilityRole="button"
                       accessibilityState={{ selected: Boolean(existing && selectedSection === existing.id) }}
                       disabled={saving}
@@ -625,7 +642,7 @@ export function RestaurantMenuManager() {
                         }
                         setSaving(true);
                         setError("");
-                        void createMenuSection(category)
+                        void createMenuSection(category.label)
                           .then((section) => {
                             setSections((current) =>
                               [...current, section].sort((a, b) => a.sortOrder - b.sortOrder),
@@ -643,13 +660,18 @@ export function RestaurantMenuManager() {
                         existing && selectedSection === existing.id && styles.categoryChipActive,
                       ]}
                     >
+                      <Image
+                        source={category.icon}
+                        resizeMode="contain"
+                        style={styles.categoryChipIcon}
+                      />
                       <Text
                         style={[
                           styles.categoryChipText,
                           existing && selectedSection === existing.id && styles.categoryChipTextActive,
                         ]}
                       >
-                        {category}
+                        {category.label}
                       </Text>
                       {existing ? <Text style={styles.categoryCount}>{existing.items.length}</Text> : null}
                     </TouchableOpacity>
@@ -693,7 +715,7 @@ export function RestaurantMenuManager() {
 
           <View style={styles.formCard}>
             <Text style={styles.sectionHeading}>
-              {isGrocery || isRetail ? "Add a product" : "Add a dish or drink"}
+              {isGrocery || isRetail ? "Add Product" : "Add a dish or drink"}
             </Text>
             <TextInput onChangeText={setDishName} placeholder={isGrocery || isRetail ? "Product name" : "Dish name"} placeholderTextColor="#8D98A8" style={styles.input} value={dishName} />
             <TextInput onChangeText={setDescription} placeholder={isGrocery || isRetail ? "Product details" : "Description and ingredients"} placeholderTextColor="#8D98A8" style={[styles.input, styles.multiline]} multiline value={description} />
@@ -705,6 +727,49 @@ export function RestaurantMenuManager() {
               style={styles.input}
               value={price}
             />
+            {isGrocery || isRetail ? (
+              <>
+                <TextInput
+                  onChangeText={setSku}
+                  placeholder="SKU (optional)"
+                  placeholderTextColor="#8D98A8"
+                  autoCapitalize="characters"
+                  style={styles.input}
+                  value={sku}
+                />
+                <TextInput
+                  onChangeText={setBarcode}
+                  placeholder="Barcode (optional)"
+                  placeholderTextColor="#8D98A8"
+                  keyboardType="number-pad"
+                  style={styles.input}
+                  value={barcode}
+                />
+                <TextInput
+                  onChangeText={setWeightGrams}
+                  placeholder="Unit / weight in grams (optional)"
+                  placeholderTextColor="#8D98A8"
+                  keyboardType="number-pad"
+                  style={styles.input}
+                  value={weightGrams}
+                />
+                <View style={styles.prescriptionToggle}>
+                  <View style={styles.prescriptionCopy}>
+                    <Text style={styles.prescriptionTitle}>In stock</Text>
+                    <Text style={styles.muted}>
+                      Turn off to mark this product sold out.
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="In stock"
+                    value={inStock}
+                    onValueChange={setInStock}
+                    trackColor={{ false: "#CBD5E1", true: tokens.colors.blue }}
+                    thumbColor={tokens.colors.onPrimary}
+                  />
+                </View>
+              </>
+            ) : null}
             {catalogCategory === "PHARMACY" ? (
               <View style={styles.prescriptionToggle}>
                 <View style={styles.prescriptionCopy}>
@@ -934,6 +999,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   categoryChipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
   categoryChipText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   categoryChipTextActive: { color: tokens.colors.blue },
+  categoryChipIcon: { width: 22, height: 22 },
   categoryCount: { color: tokens.colors.muted, fontSize: 10, fontWeight: "700" },
   sectionHeading: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
   sectionChoice: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.button, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },

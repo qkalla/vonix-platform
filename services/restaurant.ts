@@ -124,6 +124,9 @@ export type MenuItem = {
   priceAmd: number;
   available: boolean;
   requiresPrescription: boolean;
+  sku?: string | null;
+  barcode?: string | null;
+  weightGrams?: number | null;
   photoUrl: string | null;
   optionGroups: MenuOptionGroup[];
   spiceLevel: 0 | 1 | 2 | 3;
@@ -157,6 +160,10 @@ export type MenuItemInput = {
   description: string;
   priceAmd: number;
   requiresPrescription?: boolean;
+  sku?: string;
+  barcode?: string;
+  weightGrams?: number;
+  isInStock?: boolean;
   photoUrl?: string;
   optionGroups: MenuOptionGroup[];
   spiceLevel: 0 | 1 | 2 | 3;
@@ -265,6 +272,9 @@ function parseMenuItem(value: unknown): MenuItem {
     priceAmd: data.priceAmd,
     available: data.available,
     requiresPrescription: data.requiresPrescription === true,
+    ...(typeof data.sku === "string" && data.sku ? { sku: data.sku } : {}),
+    ...(typeof data.barcode === "string" && data.barcode ? { barcode: data.barcode } : {}),
+    ...(Number.isInteger(data.weightGrams) ? { weightGrams: data.weightGrams as number } : {}),
     photoUrl: imageUrl(data.photoUrl),
     optionGroups: data.optionGroups.map(parseOptionGroup),
     spiceLevel: data.spiceLevel as MenuItem["spiceLevel"],
@@ -826,6 +836,10 @@ export async function saveMenuItem(
           category: input.catalogCategory ?? "FOOD",
           priceAmd: input.priceAmd,
           requiresPrescription: input.requiresPrescription ?? false,
+          ...(input.sku ? { sku: input.sku } : {}),
+          ...(input.barcode ? { barcode: input.barcode } : {}),
+          ...(input.weightGrams ? { weightGrams: input.weightGrams } : {}),
+          ...(input.isInStock === undefined ? {} : { isInStock: input.isInStock }),
           ...(input.photoUrl ? { imageUrl: input.photoUrl } : {}),
           optionGroups: input.optionGroups.map(({ label, required, minSelections, maxSelections, options }) => ({
             label,

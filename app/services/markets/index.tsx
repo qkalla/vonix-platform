@@ -55,6 +55,7 @@ import {
   type ImageSourcePropType,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { MARKET_FLUENT_CATEGORIES, fluentLabelKey } from "@/constants/fluentCategories";
 import { useSelector } from "react-redux";
 
 type MarketCategory = {
@@ -64,74 +65,13 @@ type MarketCategory = {
   keywords: string[];
 };
 
-const MARKET_CATEGORIES: readonly MarketCategory[] = [
-  {
-    id: "flowers",
-    labelKey: "retail.cat.flowers",
-    icon: require("@/assets/categories/market/flowers.png"),
-    keywords: ["flower", "bouquet", "rose", "plant", "floral"],
-  },
-  {
-    id: "pharmacy",
-    labelKey: "market.cat.pharmacy",
-    icon: require("@/assets/categories/market/pharmacy.png"),
-    keywords: ["pharmacy", "pharma", "otc", "rx", "vitamins", "medicine", "health"],
-  },
-  {
-    id: "dairy",
-    labelKey: "market.cat.dairy",
-    icon: require("@/assets/categories/market/dairy.png"),
-    keywords: ["dairy", "supermarket", "market", "city", "sas", "grocery", "milk", "cheese"],
-  },
-  {
-    id: "vegetables",
-    labelKey: "market.cat.vegetables",
-    icon: require("@/assets/categories/market/vegetables.png"),
-    keywords: ["vegetable", "fruit", "produce", "fresh", "supermarket", "market", "grocery", "organic"],
-  },
-  {
-    id: "meat",
-    labelKey: "market.cat.meat",
-    icon: require("@/assets/categories/market/meat.png"),
-    keywords: ["meat", "poultry", "butcher", "supermarket", "market", "grocery"],
-  },
-  {
-    id: "seafood",
-    labelKey: "market.cat.seafood",
-    icon: require("@/assets/categories/market/seafood.png"),
-    keywords: ["seafood", "fish", "supermarket", "market", "grocery"],
-  },
-  {
-    id: "bakery",
-    labelKey: "market.cat.bakery",
-    icon: require("@/assets/categories/market/bakery.png"),
-    keywords: ["bakery", "bread", "pastry", "supermarket", "market", "grocery"],
-  },
-  {
-    id: "beverages",
-    labelKey: "market.cat.beverages",
-    icon: require("@/assets/categories/market/beverages.png"),
-    keywords: ["beverage", "drink", "water", "juice", "supermarket", "market", "grocery"],
-  },
-  {
-    id: "sweets",
-    labelKey: "market.cat.sweets",
-    icon: require("@/assets/categories/market/sweets.png"),
-    keywords: ["sweet", "snack", "chocolate", "candy", "supermarket", "market", "grocery"],
-  },
-  {
-    id: "household",
-    labelKey: "market.cat.household",
-    icon: require("@/assets/categories/market/household.png"),
-    keywords: ["household", "home", "clean", "supermarket", "market", "grocery"],
-  },
-  {
-    id: "baby",
-    labelKey: "market.cat.baby",
-    icon: require("@/assets/categories/market/baby.png"),
-    keywords: ["baby", "kids", "diaper", "supermarket", "market", "grocery", "pharmacy"],
-  },
-];
+const MARKET_CATEGORIES: readonly MarketCategory[] =
+  MARKET_FLUENT_CATEGORIES.map((cat) => ({
+    id: cat.id,
+    labelKey: fluentLabelKey("market", cat.id),
+    icon: cat.icon,
+    keywords: cat.keywords,
+  }));
 
 type MarketFilterChip = "open" | "fastest" | "free_delivery" | "offers";
 
@@ -257,12 +197,7 @@ export default function MarketsScreen() {
           deliveryPlace?.location,
         );
         const filtered = catalog.restaurants.filter(
-          (r) =>
-            r.category === "grocery" &&
-            (!r.retailCategory ||
-              r.retailCategory === "grocery" ||
-              r.retailCategory === "pharmacy" ||
-              r.retailCategory === "flowers"),
+          (r) => r.category === "grocery",
         );
         setMarkets(
           sortStoresByArea(
