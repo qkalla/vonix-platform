@@ -638,9 +638,9 @@ export function buildServer() {
   ]) {
     app.register(partnerAuthRoutes, { prefix });
   }
-  for (const prefix of ["/api/merchants", "/api/v1/merchants", "/v1/merchants"]) {
-    app.register(merchantGraphqlRoutes, { prefix });
-  }
+  // mercurius can only boot once per process — registering under multiple
+  // prefixes crashed boot with AVV_ERR_ROOT_PLG_BOOTED. Canonical prefix only.
+  app.register(merchantGraphqlRoutes, { prefix: "/v1/merchants" });
   for (const prefix of ["/api/v1/admin", "/v1/admin"]) {
     app.register(adminVerificationRoutes, { prefix });
   }
