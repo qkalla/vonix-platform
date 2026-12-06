@@ -38,6 +38,60 @@ function toFeaturedBanner(banner: {
   };
 }
 
+const announcementQuerySchema = z
+  .object({
+    locale: z.enum(["en", "hy", "ru", "fr"]).default("en"),
+    segment: z
+      .enum(["ALL", "NEW_USERS", "INACTIVE_14D", "RIDERS", "FOOD_CUSTOMERS"])
+      .default("ALL"),
+    type: z.enum(["POPUP", "BANNER", "PUSH"]).optional(),
+  })
+  .strict();
+
+export async function listLocalizedActiveAnnouncements(
+  locale: "en" | "hy" | "ru" | "fr",
+  segment: "ALL" | "NEW_USERS" | "INACTIVE_14D" | "RIDERS" | "FOOD_CUSTOMERS" = "ALL",
+  type?: "POPUP" | "BANNER" | "PUSH",
+) {
+  const now = new Date();
+  const rows = await prisma.announcement.findMany({
+    where: {
+      isActive: true,
+      startsAt: { lte: now },
+      OR: [{ endsAt: null }, { endsAt: { gte: now } }],
+      ...(type ? { type } : {}),
+    },
+    orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
+    take: 20,
+  });
+  return rows
+    .filter((row) => row.segment === "ALL" || row.segment === segment)
+    .map((row) => {
+      const pick = (
+        en: string,
+        hy: string | null,
+        ru: string | null,
+        fr: string | null,
+      ) => {
+        const v =
+          locale === "hy" ? hy : locale === "ru" ? ru : locale === "fr" ? fr : en;
+        return v ?? en;
+      };
+      return {
+        id: row.id,
+        type: row.type,
+        title: pick(row.titleEn, row.titleHy, row.titleRu, row.titleFr),
+        body: pick(row.bodyEn, row.bodyHy, row.bodyRu, row.bodyFr),
+        imageUrl: row.imageUrl,
+        ctaLabel: row.ctaLabel,
+        ctaRoute: row.ctaRoute,
+        frequencyCap: row.frequencyCap,
+        startsAt: row.startsAt,
+        endsAt: row.endsAt,
+      };
+    });
+}
+
 /**
  * Public, unauthenticated dashboard-driven config endpoints consumed by the
  * mobile app (services/promotions.ts). Both are intentionally read-only and
@@ -55,6 +109,10 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
     } catch {
       banners = [];
     }
+    const announcements = await listLocalizedActiveAnnouncements(
+      query.locale,
+      "ALL",
+    ).catch(() => []);
     let remote: {
       maintenanceMode: boolean;
       maintenanceServices: string[];
@@ -80,6 +138,7 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
         promos: publicPromos,
         merchantOverrides: [],
         banners,
+        announcements,
         minAppVersion: remote?.minAppVersion ?? null,
         latestAppVersion: remote?.latestAppVersion ?? null,
         iosStoreUrl: remote?.iosStoreUrl ?? null,
@@ -107,52 +166,13 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
 
   /** Active marketing announcements for the requesting locale/segment. */
   app.get("/announcements", async (request) => {
-    const query = z
-      .object({
-        locale: z.enum(["en", "hy", "ru", "fr"]).default("en"),
-        segment: z
-          .enum(["ALL", "NEW_USERS", "INACTIVE_14D", "RIDERS", "FOOD_CUSTOMERS"])
-          .default("ALL"),
-        type: z.enum(["POPUP", "BANNER", "PUSH"]).optional(),
-      })
-      .strict()
-      .parse(request.query ?? {});
-    const now = new Date();
-    const rows = await prisma.announcement.findMany({
-      where: {
-        isActive: true,
-        startsAt: { lte: now },
-        OR: [{ endsAt: null }, { endsAt: { gte: now } }],
-        ...(query.type ? { type: query.type } : {}),
-      },
-      orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
-      take: 20,
-    });
-    const localized = rows
-      .filter((row) => row.segment === "ALL" || row.segment === query.segment)
-      .map((row) => {
-        const pick = (
-          en: string,
-          hy: string | null,
-          ru: string | null,
-          fr: string | null,
-        ) => {
-          const v =
-            query.locale === "hy" ? hy : query.locale === "ru" ? ru : query.locale === "fr" ? fr : en;
-          return v ?? en;
-        };
-        return {
-          id: row.id,
-          type: row.type,
-          title: pick(row.titleEn, row.titleHy, row.titleRu, row.titleFr),
-          body: pick(row.bodyEn, row.bodyHy, row.bodyRu, row.bodyFr),
-          imageUrl: row.imageUrl,
-          ctaLabel: row.ctaLabel,
-          ctaRoute: row.ctaRoute,
-          frequencyCap: row.frequencyCap,
-        };
-      });
-    return { announcements: localized };
+    const query = announcementQuerySchema.parse(request.query ?? {});
+    const announcements = await listLocalizedActiveAnnouncements(
+      query.locale,
+      query.segment,
+      query.type,
+    );
+    return { announcements };
   });
 
   /**
@@ -202,5 +222,39 @@ export const promotionRoutes: FastifyPluginAsync = async (app) => {
     publicQuerySchema.parse(request.query ?? {});
     const promos = await listPublicPromos();
     return { promotions: promos, promos };
+  });
+};
+
+export const announcementPublicRoutes: FastifyPluginAsync = async (app) => {
+  app.post("/:id/impression", async (request) => {
+    const { id } = z
+      .object({ id: z.string().trim().min(1).max(128) })
+      .parse(request.params);
+    try {
+      const updated = await prisma.announcement.update({
+        where: { id },
+        data: { impressions: { increment: 1 } },
+        select: { id: true, impressions: true, clicks: true },
+      });
+      return { ok: true, announcement: updated };
+    } catch {
+      throw new ApiError(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement not found.");
+    }
+  });
+
+  app.post("/:id/click", async (request) => {
+    const { id } = z
+      .object({ id: z.string().trim().min(1).max(128) })
+      .parse(request.params);
+    try {
+      const updated = await prisma.announcement.update({
+        where: { id },
+        data: { clicks: { increment: 1 } },
+        select: { id: true, impressions: true, clicks: true },
+      });
+      return { ok: true, announcement: updated };
+    } catch {
+      throw new ApiError(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement not found.");
+    }
   });
 };

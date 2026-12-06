@@ -1,3 +1,7 @@
+import {
+  formatYerevanTime,
+  storeAvailability,
+} from "../storeHours.js";
 import { CatalogCategory } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
@@ -92,6 +96,8 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
           longitude: true,
           isSponsored: true,
           imageUrl: true,
+          acceptsOrders: true,
+          storeSettings: true,
           branches: {
             where: { isActive: true },
             select: {
@@ -152,6 +158,17 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
             },
             deliveryMinutes: estimatedDeliveryMinutes(distanceMeters),
             minimumOrderAmd: 0,
+            availability: (() => {
+              const a = storeAvailability({
+                acceptsOrders: merchant.acceptsOrders,
+                storeSettings: merchant.storeSettings,
+              });
+              return {
+                openNow: a.openNow,
+                opensAt: a.opensAt,
+                opensAtLabel: formatYerevanTime(a.opensAt),
+              };
+            })(),
             ...publicStoreCategory(merchant.category, merchant.businessName),
           };
         }),

@@ -152,7 +152,7 @@ type PendingPartnerRegistration = Omit<
   emailVerified: boolean;
 };
 
-const registrationTtlSeconds = 10 * 60;
+const registrationTtlSeconds = 15 * 60;
 const phoneOtpTtlSeconds = 5 * 60;
 const registrationKey = (registrationId: string) =>
   `partner:registration:${registrationId}`;
