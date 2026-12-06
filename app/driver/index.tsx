@@ -18,6 +18,7 @@ import {
   type VerificationStatus,
 } from "@/services/partnerOnboarding";
 import { loadDriverActiveTripSnapshot } from "@/services/driverActiveTripStorage";
+import { markDestinationReady } from "@/services/startup";
 
 export default function VonixBusinessHome() {
   if (!IS_BUSINESS_APP) return <Redirect href="/(tabs)" />;
@@ -54,6 +55,7 @@ function PartnerEntry() {
         ]);
         if (!active) return;
         if (!token || !applicationId || !role) {
+          markDestinationReady();
           setState("sign-in");
           return;
         }
@@ -66,6 +68,7 @@ function PartnerEntry() {
           try {
             const activeTrip = await loadDriverActiveTripSnapshot();
             if (activeTrip) {
+              markDestinationReady();
               router.replace("/driver/active-dispatch");
               return;
             }
@@ -79,6 +82,7 @@ function PartnerEntry() {
           role === "retail_shop" ||
           role === "grocery_store"
         ) {
+          markDestinationReady();
           router.replace("/restaurant/business-onboarding");
           return;
         }
@@ -98,6 +102,7 @@ function PartnerEntry() {
           );
         }
         if (!active) return;
+        markDestinationReady();
         if (status === "approved") {
           router.replace(dashboardPath(role));
         } else {
@@ -114,6 +119,7 @@ function PartnerEntry() {
             ? cause.message
             : "Could not restore your partner session.",
         );
+        markDestinationReady();
         setState("unavailable");
       }
     };

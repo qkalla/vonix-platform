@@ -12,6 +12,7 @@ import { ActivityIndicator, Animated, FlatList, Image, KeyboardAvoidingView, Pla
 import { File, Paths } from "expo-file-system";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTokens } from "@/components/ui/useTokens";
+import { useAppTheme } from "@/services/theme";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { CancelRegistrationDialog } from "@/components/CancelRegistrationDialog";
 import { APP_LANGUAGES, useLanguage, type AppLanguage } from "@/services/language";
@@ -237,6 +238,7 @@ function isNetworkFailure(cause: unknown): boolean {
 
 export function PartnerOnboarding() {
   const { tokens, styles } = usePartnerOnboardingTheme();
+  const { darkMode } = useAppTheme();
   const router = useRouter();
   const { state: connectionState } = useConnectivity();
   const serverUnavailable = connectionState === "offline";
@@ -1037,7 +1039,11 @@ export function PartnerOnboarding() {
           <View style={styles.welcomeHeader}>
             <View style={styles.welcomeBrand}>
               <Image
-                source={require("@/assets/images/LOGOBUSSINES.png")}
+                source={
+                  darkMode
+                    ? require("@/assets/images/business-logo-dark.png")
+                    : require("@/assets/images/business-logo-light.png")
+                }
                 accessibilityLabel="Vonix Business logo"
                 resizeMode="contain"
                 style={styles.welcomeLogo}

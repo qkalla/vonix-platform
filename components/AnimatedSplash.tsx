@@ -22,13 +22,25 @@ const SPLASH_VIDEO_SOURCE = {
   dark: require("../assets/video/vonix_ride_loading_dark.mp4"),
 };
 
+const BUSINESS_LOGO_SOURCE = {
+  light: require("../assets/images/business-logo-light.png"),
+  dark: require("../assets/images/business-logo-dark.png"),
+};
+
 const SPLASH_FADE_MS = 320;
 const SPLASH_MAX_MS = 12_000;
 
+/** Matches the first frame of the ride-loading videos and the native
+ * LaunchScreen background so the handoff is seamless. */
+function splashBackground(darkMode: boolean): string {
+  return darkMode ? "#0B0F17" : "#FFFFFF";
+}
+
 /**
- * Tracks whether the resolved destination screen has mounted and finished
- * its initial load. Bounded by the same hard cap as the readiness gate so a
- * screen that never reports can never trap the user on the splash.
+ * Tracks whether the resolved destination screen has mounted, finished its
+ * initial load, and completed a layout pass. Bounded by the same hard cap
+ * as the readiness gate so a screen that never reports can never trap the
+ * user on the splash.
  */
 function useDestinationReady(): boolean {
   const [ready, setReady] = useState(false);
@@ -49,55 +61,58 @@ function useDestinationReady(): boolean {
 }
 
 /**
- * Gates splash completion on two conditions: the intro animation has run its
- * minimum duration AND the app reports ready (persisted state hydrated,
- * session verified). A hard cap guarantees the splash can never trap the app.
+ * Resolves true once the startup readiness promise settles. There is no
+ * artificial minimum duration — the splash lifts the moment real work is
+ * done (or the hard cap failsafe fires).
  */
-function useSplashGate(
-  minDurationMs: number,
-  ready: Promise<void> | undefined,
-  enabled = true,
-): boolean {
-  const [elapsed, setElapsed] = useState(false);
-  const [readyDone, setReadyDone] = useState(!ready);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setElapsed(true), minDurationMs);
-    return () => clearTimeout(timer);
-  }, [minDurationMs]);
-
+function useStartupReady(ready: Promise<void> | undefined): boolean {
+  const [done, setDone] = useState(!ready);
   useEffect(() => {
     if (!ready) return undefined;
     let alive = true;
     void ready.then(
-      () => alive && setReadyDone(true),
-      () => alive && setReadyDone(true),
+      () => alive && setDone(true),
+      () => alive && setDone(true),
     );
     return () => {
       alive = false;
     };
   }, [ready]);
-
   useEffect(() => {
-    const cap = setTimeout(() => {
-      setElapsed(true);
-      setReadyDone(true);
-    }, SPLASH_MAX_MS);
+    const cap = setTimeout(() => setDone(true), SPLASH_MAX_MS);
     return () => clearTimeout(cap);
   }, []);
+  return done;
+}
 
-  return enabled && elapsed && readyDone;
+/** Fades the splash out once `canFinish` is true, then reports completion. */
+function useSplashFade(
+  canFinish: boolean,
+  opacity: Animated.Value,
+  onComplete: () => void,
+): void {
+  useEffect(() => {
+    if (!canFinish) return undefined;
+    const fade = Animated.timing(opacity, {
+      toValue: 0,
+      duration: SPLASH_FADE_MS,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    });
+    fade.start(({ finished }) => {
+      if (finished) onComplete();
+    });
+    return () => fade.stop();
+  }, [canFinish, onComplete, opacity]);
 }
 
 function CustomerVideoSplash({
   darkMode,
-  ready,
-  destinationReady,
+  canFinish,
   onComplete,
 }: {
   darkMode: boolean;
-  ready?: Promise<void>;
-  destinationReady: boolean;
+  canFinish: boolean;
   onComplete: () => void;
 }) {
   const ExpoVideo = expoVideo as NonNullable<typeof expoVideo>;
@@ -110,8 +125,6 @@ function CustomerVideoSplash({
     },
   );
   const [opacityProgress] = useState(() => new Animated.Value(0));
-  const startupDone = useSplashGate(0, ready);
-  const canFinish = startupDone && destinationReady;
 
   useEffect(() => {
     Animated.timing(opacityProgress, {
@@ -122,19 +135,7 @@ function CustomerVideoSplash({
     }).start();
   }, [opacityProgress]);
 
-  useEffect(() => {
-    if (!canFinish) return undefined;
-    const fade = Animated.timing(opacityProgress, {
-      toValue: 0,
-      duration: SPLASH_FADE_MS,
-      easing: Easing.in(Easing.cubic),
-      useNativeDriver: true,
-    });
-    fade.start(({ finished }) => {
-      if (finished) onComplete();
-    });
-    return () => fade.stop();
-  }, [canFinish, onComplete, opacityProgress]);
+  useSplashFade(canFinish, opacityProgress, onComplete);
 
   return (
     <Animated.View
@@ -142,7 +143,7 @@ function CustomerVideoSplash({
         StyleSheet.absoluteFill,
         {
           opacity: opacityProgress,
-          backgroundColor: darkMode ? "#0A0A0C" : "#F8F9FA",
+          backgroundColor: splashBackground(darkMode),
         },
       ]}
       accessibilityRole="progressbar"
@@ -158,32 +159,22 @@ function CustomerVideoSplash({
   );
 }
 
-export function AnimatedSplash({
+function CustomerLogoSplash({
+  darkMode,
+  canFinish,
   onComplete,
-  ready,
+  tokens,
 }: {
+  darkMode: boolean;
+  canFinish: boolean;
   onComplete: () => void;
-  ready?: Promise<void>;
+  tokens: DesignTokens;
 }) {
-  const { darkMode } = useAppTheme();
-  const tokens = useTokens();
-  const styles = createStyles(tokens);
   const [opacityProgress] = useState(() => new Animated.Value(0));
   const [scaleProgress] = useState(() => new Animated.Value(0.82));
-  const [glowProgress] = useState(() => new Animated.Value(0));
-
-  const isVideoSplash = !IS_BUSINESS_APP && expoVideo !== null;
-  const destinationReady = useDestinationReady();
-  const canFinish =
-    useSplashGate(1_650, ready, !isVideoSplash) &&
-    (IS_BUSINESS_APP || destinationReady);
 
   useEffect(() => {
-    if (canFinish) onComplete();
-  }, [canFinish, onComplete]);
-
-  useEffect(() => {
-    const entrance = Animated.parallel([
+    Animated.parallel([
       Animated.timing(opacityProgress, {
         toValue: 1,
         duration: 560,
@@ -196,212 +187,192 @@ export function AnimatedSplash({
         tension: 60,
         useNativeDriver: true,
       }),
-    ]);
-    const animation = Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(scaleProgress, {
-            toValue: 1.03,
-            duration: 700,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(scaleProgress, {
-            toValue: 1,
-            duration: 700,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.timing(glowProgress, {
-            toValue: 1,
-            duration: 900,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(glowProgress, {
-            toValue: 0,
-            duration: 900,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ]),
-      ]),
-    );
-    entrance.start(({ finished }) => {
-      if (finished) animation.start();
-    });
+    ]).start();
+  }, [opacityProgress, scaleProgress]);
 
+  useSplashFade(canFinish, opacityProgress, onComplete);
+
+  return (
+    <Animated.View
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          opacity: opacityProgress,
+          backgroundColor: splashBackground(darkMode),
+          alignItems: "center",
+          justifyContent: "center",
+        },
+      ]}
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading Vonix"
+    >
+      <Animated.Image
+        source={require("../assets/images/LOGOVONIX.jpeg")}
+        resizeMode="contain"
+        style={[
+          { width: 240, height: 254, transform: [{ scale: scaleProgress }] },
+        ]}
+      />
+      <ActivityIndicator
+        color={tokens.colors.blue}
+        size="small"
+        style={{ marginTop: tokens.spacing.lg }}
+      />
+    </Animated.View>
+  );
+}
+
+function BusinessSplash({
+  darkMode,
+  canFinish,
+  onComplete,
+  tokens,
+}: {
+  darkMode: boolean;
+  canFinish: boolean;
+  onComplete: () => void;
+  tokens: DesignTokens;
+}) {
+  const [opacityProgress] = useState(() => new Animated.Value(0));
+  const [scaleProgress] = useState(() => new Animated.Value(0.86));
+
+  useEffect(() => {
+    const entrance = Animated.parallel([
+      Animated.timing(opacityProgress, {
+        toValue: 1,
+        duration: 480,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(scaleProgress, {
+        toValue: 1,
+        friction: 8,
+        tension: 55,
+        useNativeDriver: true,
+      }),
+    ]);
+    let breathe: Animated.CompositeAnimation | null = null;
+    entrance.start(({ finished }) => {
+      if (!finished) return;
+      // Gentle breathing loop on the emblem while startup work runs.
+      breathe = Animated.loop(
+        Animated.sequence([
+          Animated.timing(scaleProgress, {
+            toValue: 1.025,
+            duration: 1100,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(scaleProgress, {
+            toValue: 1,
+            duration: 1100,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+      breathe.start();
+    });
     return () => {
       entrance.stop();
-      animation.stop();
+      breathe?.stop();
     };
-  }, [glowProgress, opacityProgress, scaleProgress]);
+  }, [opacityProgress, scaleProgress]);
+
+  useSplashFade(canFinish, opacityProgress, onComplete);
+
+  return (
+    <Animated.View
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          opacity: opacityProgress,
+          backgroundColor: splashBackground(darkMode),
+          alignItems: "center",
+          justifyContent: "center",
+        },
+      ]}
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading Vonix Business"
+    >
+      <Animated.View
+        style={{
+          alignItems: "center",
+          transform: [{ scale: scaleProgress }],
+        }}
+      >
+        <Animated.Image
+          source={
+            darkMode
+              ? BUSINESS_LOGO_SOURCE.dark
+              : BUSINESS_LOGO_SOURCE.light
+          }
+          resizeMode="contain"
+          style={{ width: 220, height: 175 }}
+          accessibilityLabel="Vonix Business logo"
+        />
+        <ActivityIndicator
+          color={tokens.colors.blue}
+          size="small"
+          style={{ marginTop: tokens.spacing.xl }}
+        />
+        <Text
+          style={{
+            color: tokens.colors.muted,
+            fontSize: tokens.typography.caption.fontSize,
+            fontWeight: "600",
+            letterSpacing: 0.4,
+            marginTop: tokens.spacing.sm,
+          }}
+        >
+          Preparing your workspace
+        </Text>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+export function AnimatedSplash({
+  onComplete,
+  ready,
+}: {
+  onComplete: () => void;
+  ready?: Promise<void>;
+}) {
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const destinationReady = useDestinationReady();
+  const startupDone = useStartupReady(ready);
+  // Pure readiness gate: startup tasks + destination content + first layout.
+  // The only timers are hard failsafes so a dead network can never trap.
+  const canFinish = startupDone && destinationReady;
 
   if (!IS_BUSINESS_APP) {
     if (expoVideo) {
       return (
         <CustomerVideoSplash
           darkMode={darkMode}
-          ready={ready}
-          destinationReady={destinationReady}
+          canFinish={canFinish}
           onComplete={onComplete}
         />
       );
     }
     return (
-      <View
-        style={[
-          styles.screen,
-          {
-            backgroundColor: darkMode
-              ? tokens.colors.background
-              : tokens.colors.background,
-          },
-        ]}
-        accessibilityRole="progressbar"
-        accessibilityLabel="Loading Vonix"
-      >
-        <Animated.Image
-          source={require("../assets/images/LOGOVONIX.jpeg")}
-          resizeMode="contain"
-          style={[
-            styles.logo,
-            {
-              opacity: opacityProgress,
-              transform: [{ scale: scaleProgress }],
-            },
-          ]}
-        />
-        <ActivityIndicator
-          color={tokens.colors.blue}
-          size="small"
-          style={styles.indicator}
-        />
-      </View>
+      <CustomerLogoSplash
+        darkMode={darkMode}
+        canFinish={canFinish}
+        onComplete={onComplete}
+        tokens={tokens}
+      />
     );
   }
 
   return (
-    <View style={styles.businessScreen} accessibilityRole="progressbar">
-      <Animated.View
-        style={[
-          styles.businessBrand,
-          {
-            opacity: opacityProgress,
-            transform: [
-              { scale: scaleProgress },
-              {
-                translateY: opacityProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [12, 0],
-                }),
-              },
-            ],
-          },
-        ]}
-      >
-        <View style={styles.businessLogoWrap}>
-          <Animated.View
-            style={[
-              styles.businessGlow,
-              {
-                opacity: glowProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.35, 0.8],
-                }),
-                transform: [
-                  {
-                    scale: glowProgress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.9, 1.12],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          />
-          <Animated.Image
-            source={require("../assets/images/LOGOBUSSINES.png")}
-            resizeMode="contain"
-            style={styles.businessLogo}
-            accessibilityLabel="Vonix Business logo"
-          />
-        </View>
-        <Text style={styles.businessTitle}>VONIX BUSINESS</Text>
-        <Text style={styles.businessSubtitle}>PARTNER OPERATIONS</Text>
-        <ActivityIndicator
-          color={tokens.colors.blue}
-          size="small"
-          style={styles.businessIndicator}
-        />
-        <Text style={styles.loadingLabel}>Preparing your workspace</Text>
-      </Animated.View>
-    </View>
+    <BusinessSplash
+      darkMode={darkMode}
+      canFinish={canFinish}
+      onComplete={onComplete}
+      tokens={tokens}
+    />
   );
 }
-
-const createStyles = (tokens: DesignTokens) => StyleSheet.create({
-  screen: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#F8F9FA",
-  },
-  logo: {
-    width: 240,
-    height: 254,
-  },
-  businessScreen: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: tokens.colors.background,
-  },
-  businessBrand: {
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-  },
-  businessLogoWrap: {
-    width: 230,
-    height: 230,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  businessGlow: {
-    position: "absolute",
-    width: 210,
-    height: 210,
-    borderRadius: 105,
-    backgroundColor: tokens.colors.primarySoft,
-  },
-  businessLogo: {
-    width: 210,
-    height: 210,
-  },
-  businessTitle: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.cardTitle.fontSize,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-  },
-  businessSubtitle: {
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.caption.fontSize,
-    fontWeight: "700",
-    letterSpacing: 2,
-  },
-  indicator: {
-    marginTop: tokens.spacing.lg,
-  },
-  businessIndicator: {
-    marginTop: tokens.spacing.md,
-  },
-  loadingLabel: {
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.caption.fontSize,
-    fontWeight: "600",
-    letterSpacing: 0.4,
-  },
-});

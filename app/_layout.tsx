@@ -23,7 +23,7 @@ import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
 import { installGlobalErrorHandler } from "@/services/errorHandler";
 import { initializeFirebaseSafely } from "@/services/firebase";
-import { whenAppReady } from "@/services/startup";
+import { markDestinationLayout, whenAppReady } from "@/services/startup";
 import { AuthGateSheet } from "@/components/AuthGateSheet";
 import { AppLifecycleGate } from "@/components/AppLifecycleGate";
 import { CelebrationOverlay } from "@/components/CelebrationOverlay";
@@ -146,7 +146,9 @@ function StartupFlow() {
     // splash only fades once both startup tasks and that screen are ready.
     return (
       <View style={styles.splashHost}>
-        <ThemedNavigation />
+        <View style={styles.navHost} onLayout={markDestinationLayout}>
+          <ThemedNavigation />
+        </View>
         <View style={StyleSheet.absoluteFill}>
           <AnimatedSplash
             ready={readyPromise}
@@ -161,6 +163,7 @@ function StartupFlow() {
 
 const styles = StyleSheet.create({
   splashHost: { flex: 1 },
+  navHost: { flex: 1 },
 });
 
 function ThemedNavigation() {
