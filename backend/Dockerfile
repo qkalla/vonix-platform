@@ -13,7 +13,9 @@ WORKDIR /app/backend
 
 # Install all deps (including devDependencies — the prisma CLI is required for
 # `prisma generate` at build time and `prisma migrate deploy` on boot).
-COPY backend/package.json backend/package-lock.json ./
+COPY backend/package.json backend/package-lock.json backend/.npmrc ./
+# Skip the onnxruntime CUDA EP download (404s upstream); CPU inference only.
+ENV npm_config_onnxruntime_node_install_cuda=skip
 RUN npm ci
 
 COPY backend/prisma ./prisma
