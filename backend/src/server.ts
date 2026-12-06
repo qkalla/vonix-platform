@@ -830,7 +830,10 @@ export function buildServer() {
       }
     }
   });
-  app.addHook("onReady", async () => {
+  // Background workers start AFTER the HTTP port is bound (see entrypoint) so
+  // Render's port probe and /health* endpoints respond on the first second —
+  // a slow Redis/DB connect must never delay listen().
+  const startBackgroundWorkers = async (): Promise<void> => {
     startAiSentinel();
     stopSurgeEvaluator = startSurgeEvaluator();
     // Collusion sweep every 10 minutes alongside the surge evaluator.
@@ -1015,14 +1018,33 @@ export function buildServer() {
     supportExpiryTimer.unref();
 
     startMerchantAcceptanceSweeper();
-  });
+  };
+  (
+    app as unknown as { startBackgroundWorkers: () => Promise<void> }
+  ).startBackgroundWorkers = startBackgroundWorkers;
   return app;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const app = buildServer();
   try {
+    // Bind the port FIRST so Render's "open ports" probe and /health*
+    // endpoints are live immediately; background DB/Redis workers start
+    // afterwards and can never block startup.
     await app.listen({ host: env.HOST, port: env.PORT });
+    const starter = (
+      app as unknown as { startBackgroundWorkers?: () => Promise<void> }
+    ).startBackgroundWorkers;
+    if (starter) {
+      void starter().catch((error: unknown) => {
+        app.log.error(
+          {
+            errorName: error instanceof Error ? error.name : "UnknownError",
+          },
+          "Background workers failed to start; API remains available.",
+        );
+      });
+    }
   } catch (error) {
     app.log.error(
       {
