@@ -27,6 +27,7 @@ import {
   verifyRequestSignature,
 } from "./requestSecurity.js";
 import { isTurnstilePath, verifyTurnstile } from "./turnstile.js";
+import { registerCfAccessGuard } from "./cfAccess.js";
 import { expireStaleSupportTickets } from "./routes/supportChat.js";
 import {
   decryptPayload,
@@ -335,15 +336,32 @@ export function buildServer() {
   redisSubscriber.on("error", onRedisError);
 
   app.register(cookie);
-  app.register(jwt, {
-    secret: env.JWT_ACCESS_SECRET,
-    sign: { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
-    verify: {
-      cache: 1_000,
-      cacheTTL: env.ACCESS_TOKEN_TTL_SECONDS * 1_000,
-    },
-  });
+  // Ed25519 (EdDSA) access tokens when JWT_ACCESS_PRIVATE_KEY is configured;
+  // falls back to HS256 JWT_ACCESS_SECRET otherwise. Tokens live 15 minutes.
+  const jwtAccessKey = env.JWT_ACCESS_PRIVATE_KEY;
+  app.register(jwt, jwtAccessKey
+    ? {
+        secret: jwtAccessKey,
+        sign: {
+          expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+          algorithm: "EdDSA",
+        },
+        verify: {
+          algorithms: ["EdDSA"],
+          cache: 1_000,
+          cacheTTL: env.ACCESS_TOKEN_TTL_SECONDS * 1_000,
+        },
+      }
+    : {
+        secret: env.JWT_ACCESS_SECRET,
+        sign: { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
+        verify: {
+          cache: 1_000,
+          cacheTTL: env.ACCESS_TOKEN_TTL_SECONDS * 1_000,
+        },
+      });
   app.register(websocket, { options: { maxPayload: 16 * 1024 } });
+  registerCfAccessGuard(app);
   app.register(multipart, {
     limits: { fileSize: 10 * 1024 * 1024, files: 4, fields: 8, parts: 12 },
   });

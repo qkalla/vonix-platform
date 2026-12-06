@@ -16,6 +16,7 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "../db.js";
 import { createAccountId } from "../accountId.js";
+import { encryptPII } from "../fieldCrypto.js";
 import { Role, VerificationStatus, type Prisma } from "@prisma/client";
 
 const VALID_ROLES = new Set(Object.values(Role));
@@ -151,7 +152,7 @@ Requires DATABASE_URL. Every mutation writes an AuditLog row.`);
       bankIban?: string;
       storeSettings?: Prisma.InputJsonValue;
     } = {};
-    if (tin) merchantFields.taxRegistrationNumber = tin;
+    if (tin) merchantFields.taxRegistrationNumber = encryptPII(tin);
     if (iban) merchantFields.bankIban = iban;
     if (entity || idram) {
       const current = await prisma.merchantProfile.findUnique({
