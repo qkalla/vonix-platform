@@ -163,6 +163,29 @@ function isStaff(roles: Role[]): boolean {
   return roles.some((r) => (STAFF_ROLES as readonly Role[]).includes(r));
 }
 
+function isAdmin(roles: Role[]): boolean {
+  return roles.includes(Role.ADMIN) || roles.includes(Role.SUPER_ADMIN);
+}
+
+/** StaffProfile-backed identity shown to customers as "Agent Name (ID: code)". */
+async function staffIdentity(userId: string): Promise<{
+  id: string;
+  code: string | null;
+  name: string;
+}> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      firstName: true,
+      lastName: true,
+      staffProfile: { select: { employeeCode: true } },
+    },
+  });
+  const name =
+    `${user?.firstName ?? ""} ${user?.lastName ?? ""}`.trim() || "Support agent";
+  return { id: userId, code: user?.staffProfile?.employeeCode ?? null, name };
+}
+
 async function appendMessage(input: {
   ticketId: string | null;
   userId: string;
@@ -392,6 +415,9 @@ export async function supportChatRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     if (!ticket) return { ticket: null, messages: [] };
+    if (staff && !isAdmin(request.user.roles) && ticket.rating) {
+      ticket.rating = null;
+    }
     const messages = await prisma.supportChatMessage.findMany({
       where: { ticketId: ticket.id },
       orderBy: { createdAt: "asc" },
@@ -418,6 +444,9 @@ export async function supportChatRoutes(app: FastifyInstance): Promise<void> {
   app.get("/chat/:ticketId", async (request) => {
     const { ticketId } = ticketIdParams.parse(request.params);
     const staff = isStaff(request.user.roles);
+    // Ratings + user notes are Admin/Super-Admin only — support agents must
+    // never see feedback about themselves or other agents' tickets.
+    const canViewRatingNotes = !staff || isAdmin(request.user.roles);
     const ticket = await prisma.supportTicket.findUnique({
       where: { id: ticketId },
       include: {
@@ -440,6 +469,10 @@ export async function supportChatRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { createdAt: "asc" },
       take: 500,
     });
+    if (!canViewRatingNotes && ticket.rating) {
+      // Ratings and user notes are Admin/Super-Admin only.
+      ticket.rating = null;
+    }
     return { ticket, messages };
   });
 
@@ -467,15 +500,37 @@ export async function supportChatRoutes(app: FastifyInstance): Promise<void> {
       ticketId, userId: request.user.sub, author, body: input.body,
       attachments: input.attachments,
     });
+    const agentJoined = staff && !ticket.assignedAgentId;
+    const identity = agentJoined ? await staffIdentity(request.user.sub) : null;
     const nextStatus = staff ? "IN_PROGRESS" : ticket.status;
     await prisma.supportTicket.update({
       where: { id: ticketId },
       data: {
         status: nextStatus,
         updatedAt: new Date(),
-        ...(staff && !ticket.assignedAgentId ? { assignedAgentId: request.user.sub } : {}),
+        ...(staff && !ticket.assignedAgentId
+          ? {
+              assignedAgentId: request.user.sub,
+              assignedStaffId: identity?.id ?? null,
+              assignedStaffCode: identity?.code ?? null,
+              assignedStaffName: identity?.name ?? null,
+            }
+          : {}),
       },
     });
+    if (identity) {
+      await appendMessage({
+        ticketId,
+        userId: "system",
+        author: "BOT",
+        body: `Agent ${identity.name}${identity.code ? ` (ID: ${identity.code})` : ""} joined the chat.`,
+        metadata: {
+          systemEvent: "agent_joined",
+          staffId: identity.id,
+          staffCode: identity.code,
+        } as Prisma.InputJsonValue,
+      });
+    }
     void publishSupportEvent({
       type: "support.ticket",
       ticketId,
@@ -528,20 +583,44 @@ export async function supportChatRoutes(app: FastifyInstance): Promise<void> {
     if (ticket.status === "CLOSED" || ticket.status === "RESOLVED") {
       return { ticketId, status: ticket.status };
     }
+    const identity = await staffIdentity(request.user.sub);
+    const closedAt = new Date();
     const updated = await prisma.supportTicket.update({
       where: { id: ticketId },
       data: {
         status: SupportTicketStatus.CLOSED,
-        resolvedAt: new Date(),
-        updatedAt: new Date(),
-        ...(!ticket.assignedAgentId ? { assignedAgentId: request.user.sub } : {}),
+        resolvedAt: closedAt,
+        closedAt,
+        closedByStaffId: identity.id,
+        closedByStaffName: identity.name,
+        updatedAt: closedAt,
+        ...(!ticket.assignedAgentId
+          ? {
+              assignedAgentId: request.user.sub,
+              assignedStaffId: identity.id,
+              assignedStaffCode: identity.code,
+              assignedStaffName: identity.name,
+            }
+          : {}),
       },
+    });
+    await appendMessage({
+      ticketId,
+      userId: "system",
+      author: "BOT",
+      body: `Chat ended by ${identity.name}. You can view this conversation or start a new ticket anytime.`,
+      metadata: {
+        systemEvent: "chat_ended",
+        staffId: identity.id,
+        staffCode: identity.code,
+        closedAt: closedAt.toISOString(),
+      } as Prisma.InputJsonValue,
     });
     void publishSupportEvent({
       type: "support.ticket",
       ticketId,
       status: "CLOSED",
-      at: new Date().toISOString(),
+      at: closedAt.toISOString(),
     });
     return updated;
   });

@@ -8,6 +8,11 @@ import {
   SectionHeader,
 } from "@/components/ui";
 import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
+import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
+import {
+  fetchActiveAnnouncements,
+  type LiveAnnouncement,
+} from "@/services/announcements";
 import {
   CommerceOfflineBanner,
   StoreListSkeleton,
@@ -197,6 +202,27 @@ export default function MarketsScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const auth = useAuthState();
   const [pointsSummary, setPointsSummary] = useState<VonixPointsSummary | null>(null);
+  const [headerBanners, setHeaderBanners] = useState<LiveAnnouncement[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchActiveAnnouncements(language, "MARKET_HEADER")
+      .then((list) => {
+        if (active) {
+          setHeaderBanners(
+            list.filter(
+              (a) =>
+                a.placement === "MARKET_HEADER" ||
+                (a.placement == null && a.type === "BANNER"),
+            ),
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [language]);
 
   useEffect(() => {
     if (
@@ -463,6 +489,8 @@ export default function MarketsScreen() {
           onClear={() => setSearchQuery("")}
           style={{ marginTop: 10 }}
         />
+
+        <AnnouncementBannerStrip announcements={headerBanners} />
 
         {/* Top vibrant promo story cards */}
         {showCuratedRails ? (

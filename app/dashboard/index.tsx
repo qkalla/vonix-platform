@@ -325,6 +325,16 @@ function RetailPartnerDashboard() {
                   value={formatAmd(dashboard.earningsTodayAmd)}
                 />
                 <MetricCard
+                  icon="calendar-outline"
+                  label="This week"
+                  value={formatAmd(dashboard.earningsWeekAmd ?? 0)}
+                />
+                <MetricCard
+                  icon="trophy-outline"
+                  label="All time"
+                  value={formatAmd(dashboard.earningsAllTimeAmd ?? 0)}
+                />
+                <MetricCard
                   icon="receipt-outline"
                   label="Completed orders"
                   value={String(dashboard.ordersToday)}

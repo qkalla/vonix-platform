@@ -10,6 +10,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -56,7 +57,20 @@ type SupportTicketInfo = {
   id: string;
   referenceId?: string | null;
   status: string;
-  rating?: { rating: number } | null;
+  rating?: { rating: number; feedback?: string | null } | null;
+  assignedStaffName?: string | null;
+  assignedStaffCode?: string | null;
+  closedByStaffName?: string | null;
+  closedAt?: string | null;
+};
+
+type HistoryTicket = {
+  id: string;
+  referenceId?: string | null;
+  subject?: string;
+  status: string;
+  createdAt?: string;
+  _count?: { chatMessages?: number };
 };
 
 const TERMINAL_STATUSES = new Set(["RESOLVED", "EXPIRED", "CLOSED"]);
@@ -85,7 +99,14 @@ export default function SupportScreen() {
   const [sessionEnded, setSessionEnded] = useState(false);
   const [rated, setRated] = useState(false);
   const [ratingValue, setRatingValue] = useState(0);
+  const [ratingNote, setRatingNote] = useState("");
   const [ratingBusy, setRatingBusy] = useState(false);
+  const [agentName, setAgentName] = useState<string | null>(null);
+  const [agentCode, setAgentCode] = useState<string | null>(null);
+  const [closedByName, setClosedByName] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyTickets, setHistoryTickets] = useState<HistoryTicket[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [attachmentPickerOpen, setAttachmentPickerOpen] = useState(false);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
@@ -110,6 +131,11 @@ export default function SupportScreen() {
         ticketIdRef.current = t.id;
         setTicketId(t.id);
         if (t.referenceId) setReferenceId(t.referenceId);
+        if (t.assignedStaffName) {
+          setAgentName(t.assignedStaffName);
+          setAgentCode(t.assignedStaffCode ?? null);
+        }
+        if (t.closedByStaffName) setClosedByName(t.closedByStaffName);
         const restored = (data.messages || []).map((m) => ({
           id: m.id,
           author:
@@ -154,6 +180,11 @@ export default function SupportScreen() {
         }>(`/support/chat/${encodeURIComponent(ticketId)}`);
         if (data.ticket) {
           if (data.ticket.referenceId) setReferenceId(data.ticket.referenceId);
+          if (data.ticket.assignedStaffName) {
+            setAgentName(data.ticket.assignedStaffName);
+            setAgentCode(data.ticket.assignedStaffCode ?? null);
+          }
+          if (data.ticket.closedByStaffName) setClosedByName(data.ticket.closedByStaffName);
           if (TERMINAL_STATUSES.has(data.ticket.status)) {
             setSessionEnded(true);
             setRated(Boolean(data.ticket.rating));
@@ -351,14 +382,117 @@ export default function SupportScreen() {
     }
   };
 
-  const rateSession = async (stars: number) => {
-    if (!ticketId || ratingBusy || rated) return;
+  const openHistory = async () => {
     selectionHaptic();
-    setRatingValue(stars);
+    setHistoryOpen(true);
+    setHistoryLoading(true);
+    try {
+      const data = await api.get<{ tickets?: HistoryTicket[] }>(
+        "/support/chat/tickets",
+      );
+      setHistoryTickets(data.tickets ?? []);
+    } catch {
+      setHistoryTickets([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const viewTicket = async (ticket: HistoryTicket) => {
+    selectionHaptic();
+    setHistoryOpen(false);
+    try {
+      const data = await api.get<{
+        ticket?: SupportTicketInfo | null;
+        messages?: {
+          id: string;
+          author: string;
+          body: string;
+          attachments?: Attachment[] | null;
+        }[];
+      }>(`/support/chat/${encodeURIComponent(ticket.id)}`);
+      const t = data.ticket;
+      if (!t) return;
+      ticketIdRef.current = t.id;
+      setTicketId(t.id);
+      setReferenceId(t.referenceId ?? null);
+      setAgentName(t.assignedStaffName ?? null);
+      setAgentCode(t.assignedStaffCode ?? null);
+      setClosedByName(t.closedByStaffName ?? null);
+      const restored = (data.messages || []).map((m) => ({
+        id: m.id,
+        author:
+          m.author === "AGENT"
+            ? ("agent" as const)
+            : m.author === "BOT"
+              ? ("bot" as const)
+              : ("user" as const),
+        body: m.body,
+        ...(Array.isArray(m.attachments) && m.attachments.length
+          ? { attachments: m.attachments }
+          : {}),
+      }));
+      setMessages(
+        restored.length
+          ? restored
+          : [
+              {
+                id: `e-${Date.now()}`,
+                author: "bot",
+                body: "This conversation has no messages.",
+              },
+            ],
+      );
+      knownIds.current = new Set(restored.map((m) => m.id));
+      setSessionEnded(TERMINAL_STATUSES.has(t.status));
+      setRated(Boolean(t.rating));
+      setRatingNote("");
+      setRatingValue(0);
+      requestAnimationFrame(() =>
+        scrollRef.current?.scrollToEnd({ animated: false }),
+      );
+    } catch {
+      setMessages((m) => [
+        ...m,
+        {
+          id: `e-${Date.now()}`,
+          author: "bot",
+          body: "Could not load that conversation.",
+        },
+      ]);
+    }
+  };
+
+  const startNewTicket = () => {
+    selectionHaptic();
+    ticketIdRef.current = null;
+    setTicketId(null);
+    setReferenceId(null);
+    setAgentName(null);
+    setAgentCode(null);
+    setClosedByName(null);
+    setSessionEnded(false);
+    setRated(false);
+    setRatingNote("");
+    setRatingValue(0);
+    setMessages([
+      {
+        id: `w-${Date.now()}`,
+        author: "bot",
+        body: "Starting a new conversation. How can I help?",
+      },
+    ]);
+    knownIds.current = new Set();
+  };
+
+  const submitRating = async () => {
+    if (!ticketId || ratingBusy || rated || ratingValue < 1) return;
+    selectionHaptic();
     setRatingBusy(true);
     try {
       await api.post(`/support/chat/${encodeURIComponent(ticketId)}/rate`, {
-        rating: stars,
+        rating: ratingValue,
+        ...(ratingNote.trim() ? { feedback: ratingNote.trim().slice(0, 500) } : {}),
       });
       setRated(true);
     } catch {
@@ -443,7 +577,25 @@ export default function SupportScreen() {
       <TopBar
         title={referenceId ? `Support · ${referenceId}` : "Support"}
         fallbackRoute="/(tabs)/account"
+        right={
+          <IconButton
+            accessibilityLabel="Support history"
+            icon="time-outline"
+            tone="ghost"
+            iconSize={22}
+            iconColor={tokens.colors.text}
+            onPress={() => void openHistory()}
+          />
+        }
       />
+      {agentName ? (
+        <View style={styles.agentBadge}>
+          <Ionicons name="person-circle-outline" size={14} color={tokens.colors.primary} />
+          <AppText variant="captionSmall" style={{ color: tokens.colors.textMuted }}>
+            {`Agent ${agentName}${agentCode ? ` · ID: ${agentCode}` : ""}`}
+          </AppText>
+        </View>
+      ) : null}
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -513,21 +665,39 @@ export default function SupportScreen() {
           {sessionEnded && !rated ? (
             <View style={styles.ratingBlock}>
               <AppText variant="label" weight="semibold">
-                How was your support experience?
+                Rate your support experience
               </AppText>
               <RatingStars
                 rating={ratingValue}
                 accessibilityLabel="Support rating"
-                onChange={(stars) => void rateSession(stars)}
+                onChange={setRatingValue}
+              />
+              <TextInput
+                style={styles.ratingNoteInput}
+                value={ratingNote}
+                onChangeText={setRatingNote}
+                placeholder="Optional note for the team (visible to admins only)"
+                placeholderTextColor={tokens.colors.textMuted}
+                multiline
+                maxLength={500}
               />
               {ratingBusy ? (
                 <ActivityIndicator size="small" color={tokens.colors.primary} />
-              ) : null}
+              ) : (
+                <SecondaryButton
+                  label="Submit rating"
+                  fullWidth
+                  disabled={ratingValue < 1}
+                  onPress={() => void submitRating()}
+                />
+              )}
             </View>
           ) : null}
           {sessionEnded && rated ? (
             <AppText variant="caption" tone="muted" style={styles.ratingThanks}>
-              Thanks for your feedback. This conversation has ended.
+              {closedByName
+                ? `Chat ended by ${closedByName}. Thanks for your feedback.`
+                : "Thanks for your feedback. This conversation has ended."}
             </AppText>
           ) : null}
         </ScrollView>
@@ -564,21 +734,7 @@ export default function SupportScreen() {
             <SecondaryButton
               label="Start a new conversation"
               fullWidth
-              onPress={() => {
-                selectionHaptic();
-                ticketIdRef.current = null;
-                setTicketId(null);
-                setReferenceId(null);
-                setSessionEnded(false);
-                setRated(false);
-                setMessages([
-                  {
-                    id: `w-${Date.now()}`,
-                    author: "bot",
-                    body: "Starting a new conversation. How can I help?",
-                  },
-                ]);
-              }}
+              onPress={startNewTicket}
             />
           </View>
         ) : (
@@ -651,6 +807,59 @@ export default function SupportScreen() {
           />
         </View>
       </BottomSheet>
+
+      <BottomSheet
+        visible={historyOpen}
+        title="Support history"
+        onClose={() => setHistoryOpen(false)}
+      >
+        {historyLoading ? (
+          <ActivityIndicator size="small" color={tokens.colors.primary} />
+        ) : historyTickets.length === 0 ? (
+          <AppText variant="bodyCompact" tone="muted">
+            No past conversations yet.
+          </AppText>
+        ) : (
+          <ScrollView style={{ maxHeight: 420 }}>
+            {historyTickets.map((t) => (
+              <TouchableOpacity
+                key={t.id}
+                accessibilityRole="button"
+                onPress={() => void viewTicket(t)}
+                style={styles.historyRow}
+              >
+                <View style={{ flex: 1 }}>
+                  <AppText variant="label" weight="semibold" numberOfLines={1}>
+                    {t.referenceId ?? t.subject ?? "Conversation"}
+                  </AppText>
+                  <AppText variant="captionSmall" tone="muted" numberOfLines={1}>
+                    {t.subject ?? ""}
+                    {t.createdAt
+                      ? ` · ${new Date(t.createdAt).toLocaleDateString()}`
+                      : ""}
+                  </AppText>
+                </View>
+                <AppText
+                  variant="captionSmall"
+                  style={{
+                    color:
+                      t.status === "CLOSED" || t.status === "RESOLVED"
+                        ? tokens.colors.textMuted
+                        : tokens.colors.primary,
+                  }}
+                >
+                  {t.status}
+                </AppText>
+                <Ionicons
+                  name="chevron-forward"
+                  size={16}
+                  color={tokens.colors.textMuted}
+                />
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -719,6 +928,33 @@ const createStyles = (tokens: DesignTokens) =>
     ratingThanks: {
       alignSelf: "center",
       marginVertical: tokens.spacing.xs,
+    },
+    ratingNoteInput: {
+      alignSelf: "stretch",
+      minHeight: 56,
+      borderRadius: tokens.radii.card,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surfaceMuted,
+      color: tokens.colors.text,
+      paddingHorizontal: tokens.spacing.md,
+      paddingVertical: tokens.spacing.sm,
+      fontSize: 14,
+    },
+    agentBadge: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.xxs,
+      paddingHorizontal: tokens.spacing.lg,
+      paddingVertical: tokens.spacing.xs,
+    },
+    historyRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+      paddingVertical: tokens.spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: tokens.colors.divider,
     },
     pendingRow: {
       flexDirection: "row",

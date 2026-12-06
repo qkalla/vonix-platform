@@ -4,10 +4,14 @@ import { useTokens } from "@/components/ui/useTokens";
 import type { FoodRestaurant } from "@/services/foodOrders";
 import { formatAmd } from "@/services/orderTotals";
 import { selectionHaptic } from "@/services/haptics";
+import {
+  trackAnnouncementClick,
+  trackAnnouncementImpression,
+} from "@/services/announcements";
 import { useLanguage } from "@/services/language";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import {
   formatRatingDisplay,
@@ -40,6 +44,14 @@ export function StoreCard({
   const etaMinutes = store.deliveryMinutes > 0 ? store.deliveryMinutes : 25;
   const deliveryFee = store.deliveryFeeAmd;
   const isFreeDelivery = deliveryFee === 0;
+  const sponsoredCampaignId = store.sponsoredCampaignId ?? null;
+  const impressionTracked = useRef(false);
+  useEffect(() => {
+    if (sponsoredCampaignId && !impressionTracked.current) {
+      impressionTracked.current = true;
+      trackAnnouncementImpression(sponsoredCampaignId);
+    }
+  }, [sponsoredCampaignId]);
 
   const captionParts: string[] = [];
   if (store.cuisineTags && store.cuisineTags.length > 0) {
@@ -61,6 +73,7 @@ export function StoreCard({
       accessibilityLabel={store.name}
       onPress={() => {
         selectionHaptic();
+        if (sponsoredCampaignId) trackAnnouncementClick(sponsoredCampaignId);
         onPress(store);
       }}
       style={[
@@ -98,6 +111,15 @@ export function StoreCard({
           >
             <Text variant="captionSmall" weight="bold" style={styles.promoText}>
               {store.promoBadge}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Sponsored pill for campaign-pinned #1 results */}
+        {sponsoredCampaignId ? (
+          <View style={[styles.promoPill, { backgroundColor: "rgba(15,23,42,0.55)", top: store.promoBadge ? 34 : 10 }]}>
+            <Text variant="captionSmall" weight="bold" style={styles.promoText}>
+              {t("food.sponsored")}
             </Text>
           </View>
         ) : null}

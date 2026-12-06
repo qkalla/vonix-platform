@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "@/config";
 import * as FileSystem from "expo-file-system/legacy";
 import { api } from "@/services/api";
+import { getLastCampaignClick } from "@/services/announcements";
 import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
 import { assertServiceAvailable } from "@/services/promotions";
 import type { AppLanguage } from "@/services/language";
@@ -36,6 +37,8 @@ export type FoodRestaurant = {
   photoUrl?: string;
   photoAsset?: number;
   isSponsored?: boolean;
+  /** Active SPONSORED_TOP_RESULT campaign driving the #1 pin, if any. */
+  sponsoredCampaignId?: string;
   /** Dashboard-controlled sponsored ordering (lower = shown earlier). */
   sponsoredRank?: number;
   /** Emerald promo badge (e.g. "-20%") shown on cards; only set when the
@@ -662,6 +665,9 @@ function parseRestaurant(value: unknown): FoodRestaurant {
     ...(typeof item.isSponsored === "boolean"
       ? { isSponsored: item.isSponsored }
       : {}),
+    ...(text(item.sponsoredCampaignId)
+      ? { sponsoredCampaignId: item.sponsoredCampaignId }
+      : {}),
     ...(typeof item.sponsoredRank === "number" &&
     Number.isFinite(item.sponsoredRank) &&
     item.sponsoredRank >= 0
@@ -1210,6 +1216,10 @@ export async function placeFoodOrder(input: {
         // 409 DUPLICATE_REQUEST / IDEMPOTENCY_KEY_REUSED instead of replaying,
         // so each distinct submit must carry a unique key.
         "X-Idempotency-Key": `food-order-${input.quoteId}-${createOrderAttemptId()}`,
+        // Last-clicked campaign banner → server-side attributedOrdersCount.
+        ...(await getLastCampaignClick()
+          ? { "x-vonix-campaign-id": (await getLastCampaignClick())! }
+          : {}),
       },
     }),
   );

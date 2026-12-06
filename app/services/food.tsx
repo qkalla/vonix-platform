@@ -15,6 +15,11 @@ import { CartScreen as FoodCartScreen } from "@/components/CartScreen";
 import { CheckoutScreen as FoodCheckoutScreen } from "@/components/CheckoutScreen";
 
 import { OrderRatingScreen } from "@/components/OrderRatingScreen";
+import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
+import {
+  fetchActiveAnnouncements,
+  type LiveAnnouncement,
+} from "@/services/announcements";
 import { useLockedPress } from "@/components/useLockedPress";
 import { useTokens } from "@/components/ui/useTokens";
 import {
@@ -422,6 +427,7 @@ export default function FoodScreen() {
   const [unifiedSearching, setUnifiedSearching] = useState(false);
   const [addedSearchItem, setAddedSearchItem] = useState<string | null>(null);
   const [restaurants, setRestaurants] = useState<FoodRestaurant[]>([]);
+  const [headerBanners, setHeaderBanners] = useState<LiveAnnouncement[]>([]);
   const catalogLoadedRef = useRef(false);
   const [foodDataSource, setFoodDataSource] =
     useState<FoodDataSource>("network");
@@ -539,6 +545,26 @@ export default function FoodScreen() {
     language,
     t,
   ]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchActiveAnnouncements(language, "FOOD_HEADER")
+      .then((list) => {
+        if (active) {
+          setHeaderBanners(
+            list.filter(
+              (a) =>
+                a.placement === "FOOD_HEADER" ||
+                (a.placement == null && a.type === "BANNER"),
+            ),
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [language]);
 
   const normalizedSearch = searchQuery.trim();
   const updateSearchQuery = (query: string) => {
@@ -1380,6 +1406,7 @@ export default function FoodScreen() {
             onClear={() => updateSearchQuery("")}
             style={styles.listingSearchBar}
           />
+          <AnnouncementBannerStrip announcements={headerBanners} />
           {deals.length > 0 ? (
             <ScrollView
               horizontal

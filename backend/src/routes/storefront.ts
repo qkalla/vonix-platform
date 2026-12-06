@@ -2,7 +2,7 @@ import {
   formatYerevanTime,
   storeAvailability,
 } from "../storeHours.js";
-import { CatalogCategory } from "@prisma/client";
+import { CatalogCategory, Prisma } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { getMerchantCatalog } from "../catalogCache.js";
@@ -74,6 +74,111 @@ function publicStoreCategory(category: CatalogCategory, businessName: string) {
   return { category: "grocery" as const, retailCategory };
 }
 
+type CoordinateValue = number | string | { toNumber(): number };
+
+type MerchantRow = {
+  id: string;
+  businessName: string;
+  category: CatalogCategory;
+  address: string;
+  latitude: CoordinateValue;
+  longitude: CoordinateValue;
+  isSponsored: boolean;
+  imageUrl: string | null;
+  acceptsOrders: boolean;
+  storeSettings: Prisma.JsonValue;
+  branches: {
+    id: string | null;
+    name: string;
+    address: string;
+    latitude: CoordinateValue;
+    longitude: CoordinateValue;
+  }[];
+};
+
+const merchantSelect = {
+  id: true,
+  businessName: true,
+  category: true,
+  address: true,
+  latitude: true,
+  longitude: true,
+  isSponsored: true,
+  imageUrl: true,
+  acceptsOrders: true,
+  storeSettings: true,
+  branches: {
+    where: { isActive: true },
+    select: {
+      id: true,
+      name: true,
+      address: true,
+      latitude: true,
+      longitude: true,
+    },
+  },
+} as const;
+
+function toRestaurantPayload(
+  merchant: MerchantRow,
+  deliveryLocation: { lat: number; lng: number },
+  sponsoredCampaignId: string | null,
+) {
+  const candidates = [
+    {
+      id: null,
+      name: merchant.businessName,
+      address: merchant.address,
+      latitude: merchant.latitude,
+      longitude: merchant.longitude,
+    },
+    ...merchant.branches,
+  ];
+  const { branch: nearestBranch, distanceKm } =
+    selectNearestMerchantBranch(deliveryLocation, candidates);
+  const distanceMeters = Math.round(distanceKm * 1_000 * 1.25);
+  const isYerevan =
+    Number(nearestBranch.latitude) >= 40.05 &&
+    Number(nearestBranch.latitude) <= 40.30 &&
+    Number(nearestBranch.longitude) >= 44.30 &&
+    Number(nearestBranch.longitude) <= 44.70;
+  return {
+    id: merchant.id,
+    name: merchant.businessName,
+    town: isYerevan ? "Yerevan" : "Armenia",
+    region: isYerevan ? "Yerevan" : "Regional Armenia",
+    address: nearestBranch.address,
+    photoUrl: merchant.imageUrl ?? undefined,
+    isSponsored: merchant.isSponsored || sponsoredCampaignId !== null,
+    ...(sponsoredCampaignId ? { sponsoredCampaignId } : {}),
+    rating: 0,
+    distanceMeters,
+    nearestBranch: {
+      id: nearestBranch.id,
+      name: nearestBranch.name,
+      address: nearestBranch.address,
+      location: {
+        lat: Number(nearestBranch.latitude),
+        lng: Number(nearestBranch.longitude),
+      },
+    },
+    deliveryMinutes: estimatedDeliveryMinutes(distanceMeters),
+    minimumOrderAmd: 0,
+    availability: (() => {
+      const a = storeAvailability({
+        acceptsOrders: merchant.acceptsOrders,
+        storeSettings: merchant.storeSettings,
+      });
+      return {
+        openNow: a.openNow,
+        opensAt: a.opensAt,
+        opensAtLabel: formatYerevanTime(a.opensAt),
+      };
+    })(),
+    ...publicStoreCategory(merchant.category, merchant.businessName),
+  };
+}
+
 export function createStorefrontRoutes(): FastifyPluginAsync {
   return async (app) => {
     app.get("/restaurants", async (request) => {
@@ -82,97 +187,67 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
         lat !== undefined && lng !== undefined
           ? { lat, lng }
           : DEFAULT_DELIVERY_LOCATION;
-      const merchants = await prisma.merchantProfile.findMany({
-        where: {
-          isVerified: true,
-          acceptsOrders: true,
-        },
-        select: {
-          id: true,
-          businessName: true,
-          category: true,
-          address: true,
-          latitude: true,
-          longitude: true,
-          isSponsored: true,
-          imageUrl: true,
-          acceptsOrders: true,
-          storeSettings: true,
-          branches: {
-            where: { isActive: true },
-            select: {
-              id: true,
-              name: true,
-              address: true,
-              latitude: true,
-              longitude: true,
-            },
+      const now = new Date();
+      const [merchants, sponsoredCampaigns] = await Promise.all([
+        prisma.merchantProfile.findMany({
+          where: {
+            isVerified: true,
+            acceptsOrders: true,
           },
-        },
-        orderBy: [
-          { isSponsored: "desc" },
-          { featuredRank: { sort: "asc", nulls: "last" } },
-          { businessName: "asc" },
-          { id: "asc" },
-        ],
-        take: 100,
-      });
-      return {
-        restaurants: merchants.map((merchant) => {
-          const candidates = [
-            {
-              id: null,
-              name: merchant.businessName,
-              address: merchant.address,
-              latitude: merchant.latitude,
-              longitude: merchant.longitude,
-            },
-            ...merchant.branches,
-          ];
-          const { branch: nearestBranch, distanceKm } =
-            selectNearestMerchantBranch(deliveryLocation, candidates);
-          const distanceMeters = Math.round(distanceKm * 1_000 * 1.25);
-          const isYerevan =
-            Number(nearestBranch.latitude) >= 40.05 &&
-            Number(nearestBranch.latitude) <= 40.30 &&
-            Number(nearestBranch.longitude) >= 44.30 &&
-            Number(nearestBranch.longitude) <= 44.70;
-          return {
-            id: merchant.id,
-            name: merchant.businessName,
-            town: isYerevan ? "Yerevan" : "Armenia",
-            region: isYerevan ? "Yerevan" : "Regional Armenia",
-            address: nearestBranch.address,
-            photoUrl: merchant.imageUrl ?? undefined,
-            isSponsored: merchant.isSponsored,
-            rating: 0,
-            distanceMeters,
-            nearestBranch: {
-              id: nearestBranch.id,
-              name: nearestBranch.name,
-              address: nearestBranch.address,
-              location: {
-                lat: Number(nearestBranch.latitude),
-                lng: Number(nearestBranch.longitude),
-              },
-            },
-            deliveryMinutes: estimatedDeliveryMinutes(distanceMeters),
-            minimumOrderAmd: 0,
-            availability: (() => {
-              const a = storeAvailability({
-                acceptsOrders: merchant.acceptsOrders,
-                storeSettings: merchant.storeSettings,
-              });
-              return {
-                openNow: a.openNow,
-                opensAt: a.opensAt,
-                opensAtLabel: formatYerevanTime(a.opensAt),
-              };
-            })(),
-            ...publicStoreCategory(merchant.category, merchant.businessName),
-          };
+          select: merchantSelect,
+          orderBy: [
+            { isSponsored: "desc" },
+            { featuredRank: { sort: "asc", nulls: "last" } },
+            { businessName: "asc" },
+            { id: "asc" },
+          ],
+          take: 100,
         }),
-      };
+        // Active SPONSORED_TOP_RESULT campaigns pin their merchant to #1.
+        prisma.announcement.findMany({
+          where: {
+            isActive: true,
+            placement: "SPONSORED_TOP_RESULT",
+            merchantId: { not: null },
+            startsAt: { lte: now },
+            OR: [{ endsAt: null }, { endsAt: { gte: now } }],
+          },
+          orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
+          take: 10,
+          select: { id: true, merchantId: true },
+        }),
+      ]);
+      const campaignByMerchant = new Map<string, string>();
+      for (const campaign of sponsoredCampaigns) {
+        if (campaign.merchantId && !campaignByMerchant.has(campaign.merchantId)) {
+          campaignByMerchant.set(campaign.merchantId, campaign.id);
+        }
+      }
+      const byId = new Map(merchants.map((m) => [m.id, m]));
+      // Fetch sponsored merchants missing from the main page so the #1 slot
+      // is guaranteed even when they rank beyond the default take.
+      const missingIds = [...campaignByMerchant.keys()].filter((id) => !byId.has(id));
+      if (missingIds.length) {
+        const extra = await prisma.merchantProfile.findMany({
+          where: { id: { in: missingIds }, isVerified: true, acceptsOrders: true },
+          select: merchantSelect,
+        });
+        for (const m of extra) byId.set(m.id, m);
+      }
+      const payloads = [...byId.values()].map((merchant) =>
+        toRestaurantPayload(
+          merchant as MerchantRow,
+          deliveryLocation,
+          campaignByMerchant.get(merchant.id) ?? null,
+        ),
+      );
+      payloads.sort((a, b) => {
+        const sa = a.sponsoredCampaignId ? 0 : 1;
+        const sb = b.sponsoredCampaignId ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+        return 0;
+      });
+      return { restaurants: payloads.slice(0, 100) };
     });
 
     app.get("/restaurants/:merchantId/menu", async (request) => {

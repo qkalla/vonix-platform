@@ -79,6 +79,8 @@ export type KitchenDashboard = {
     healthPermit: "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
   };
   earningsTodayAmd: number;
+  earningsWeekAmd?: number;
+  earningsAllTimeAmd?: number;
   ordersToday: number;
   orders: KitchenOrder[];
 };
@@ -526,6 +528,12 @@ export async function fetchKitchenDashboard(): Promise<KitchenDashboard> {
         verificationBadges.healthPermit as KitchenDashboard["verificationBadges"]["healthPermit"],
     },
     earningsTodayAmd: data.earningsTodayAmd,
+    ...(nonNegative(data.earningsWeekAmd)
+      ? { earningsWeekAmd: data.earningsWeekAmd }
+      : {}),
+    ...(nonNegative(data.earningsAllTimeAmd)
+      ? { earningsAllTimeAmd: data.earningsAllTimeAmd }
+      : {}),
     ordersToday: data.ordersToday as number,
     orders: data.orders.map(parseOrder),
   };

@@ -74,8 +74,16 @@ const HomeScreen = () => {
 
   const loadAnnouncements = useCallback(async () => {
     const list = await fetchActiveAnnouncements(language);
-    setBannerAnnouncements(list.filter((a) => a.type === "BANNER"));
-    const popups = list.filter((a) => a.type === "POPUP");
+    setBannerAnnouncements(
+      list.filter(
+        (a) =>
+          a.placement === "HOME_HEADER" ||
+          (a.placement == null && a.type === "BANNER"),
+      ),
+    );
+    const popups = list.filter(
+      (a) => a.placement === "POPUP" || (a.placement == null && a.type === "POPUP"),
+    );
     if (popups.length > 0) {
       const counts = await getAnnouncementViewCounts();
       const eligible = popups.find((p) => (counts[p.id] ?? 0) < p.frequencyCap);

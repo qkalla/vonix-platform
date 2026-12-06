@@ -1,8 +1,9 @@
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { env } from "../config.js";
+import { getInstallIdFromRequest } from "../installIdentity.js";
 import { effectiveSeasonalTheme } from "./adminRemoteConfig.js";
 import { listActiveCampaignBanners } from "./campaigns.js";
 import { resolveActiveCelebration } from "../celebrations.js";
@@ -39,6 +40,14 @@ function toFeaturedBanner(banner: {
   };
 }
 
+const ANNOUNCEMENT_PLACEMENTS = [
+  "POPUP",
+  "HOME_HEADER",
+  "FOOD_HEADER",
+  "MARKET_HEADER",
+  "SPONSORED_TOP_RESULT",
+] as const;
+
 const announcementQuerySchema = z
   .object({
     locale: z.enum(["en", "hy", "ru", "fr"]).default("en"),
@@ -46,13 +55,41 @@ const announcementQuerySchema = z
       .enum(["ALL", "NEW_USERS", "INACTIVE_14D", "RIDERS", "FOOD_CUSTOMERS"])
       .default("ALL"),
     type: z.enum(["POPUP", "BANNER", "PUSH"]).optional(),
+    placement: z.enum(ANNOUNCEMENT_PLACEMENTS).optional(),
   })
   .strict();
+
+/** Optional Bearer auth for public endpoints — returns user id or null. */
+async function optionalUserId(request: FastifyRequest): Promise<string | null> {
+  const header = request.headers.authorization;
+  if (!header?.startsWith("Bearer ")) return null;
+  try {
+    await request.jwtVerify();
+    return request.user?.sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function requestDeviceId(request: FastifyRequest): string | null {
+  try {
+    return getInstallIdFromRequest(request);
+  } catch {
+    return null;
+  }
+}
+
+const FREQUENCY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export async function listLocalizedActiveAnnouncements(
   locale: "en" | "hy" | "ru" | "fr",
   segment: "ALL" | "NEW_USERS" | "INACTIVE_14D" | "RIDERS" | "FOOD_CUSTOMERS" = "ALL",
   type?: "POPUP" | "BANNER" | "PUSH",
+  options?: {
+    placement?: string | undefined;
+    userId?: string | null | undefined;
+    deviceId?: string | null | undefined;
+  },
 ) {
   const now = new Date();
   const rows = await prisma.announcement.findMany({
@@ -61,11 +98,38 @@ export async function listLocalizedActiveAnnouncements(
       startsAt: { lte: now },
       OR: [{ endsAt: null }, { endsAt: { gte: now } }],
       ...(type ? { type } : {}),
+      ...(options?.placement ? { placement: options.placement } : {}),
     },
     orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
-    take: 20,
+    take: 50,
+    include: {
+      merchant: {
+        select: { id: true, businessName: true, slug: true, imageUrl: true, category: true },
+      },
+    },
   });
-  return rows
+  // Server-side frequency cap: at most `frequencyCap` impressions per
+  // user/device inside a rolling 24h window.
+  const windowStart = new Date(now.getTime() - FREQUENCY_WINDOW_MS);
+  const hasIdentity = Boolean(options?.userId || options?.deviceId);
+  const capped = await Promise.all(
+    rows.map(async (row) => {
+      if (row.frequencyCap <= 0 || !hasIdentity) return row;
+      const hits = await prisma.announcementFrequencyHit.count({
+        where: {
+          announcementId: row.id,
+          shownAt: { gte: windowStart },
+          OR: [
+            ...(options?.userId ? [{ userId: options.userId }] : []),
+            ...(options?.deviceId ? [{ deviceId: options.deviceId }] : []),
+          ],
+        },
+      });
+      return hits < row.frequencyCap ? row : null;
+    }),
+  );
+  return capped
+    .filter((row): row is NonNullable<typeof row> => row !== null)
     .filter((row) => row.segment === "ALL" || row.segment === segment)
     .map((row) => {
       const pick = (
@@ -81,12 +145,23 @@ export async function listLocalizedActiveAnnouncements(
       return {
         id: row.id,
         type: row.type,
+        placement: row.placement,
         title: pick(row.titleEn, row.titleHy, row.titleRu, row.titleFr),
         body: pick(row.bodyEn, row.bodyHy, row.bodyRu, row.bodyFr),
-        imageUrl: row.imageUrl,
+        imageUrl: row.bannerImageUrl ?? row.imageUrl,
         ctaLabel: row.ctaLabel,
         ctaRoute: row.ctaRoute,
         frequencyCap: row.frequencyCap,
+        themeStyle: row.themeStyle,
+        merchant: row.merchant
+          ? {
+              id: row.merchant.id,
+              businessName: row.merchant.businessName,
+              slug: row.merchant.slug,
+              imageUrl: row.merchant.imageUrl,
+              category: row.merchant.category,
+            }
+          : null,
         startsAt: row.startsAt,
         endsAt: row.endsAt,
       };
@@ -171,10 +246,15 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
   /** Active marketing announcements for the requesting locale/segment. */
   app.get("/announcements", async (request) => {
     const query = announcementQuerySchema.parse(request.query ?? {});
+    const [userId, deviceId] = await Promise.all([
+      optionalUserId(request),
+      Promise.resolve(requestDeviceId(request)),
+    ]);
     const announcements = await listLocalizedActiveAnnouncements(
       query.locale,
       query.segment,
       query.type,
+      { placement: query.placement, userId, deviceId },
     );
     return { announcements };
   });
@@ -234,12 +314,25 @@ export const announcementPublicRoutes: FastifyPluginAsync = async (app) => {
     const { id } = z
       .object({ id: z.string().trim().min(1).max(128) })
       .parse(request.params);
+    const [userId, deviceId] = await Promise.all([
+      optionalUserId(request),
+      Promise.resolve(requestDeviceId(request)),
+    ]);
     try {
-      const updated = await prisma.announcement.update({
-        where: { id },
-        data: { impressions: { increment: 1 } },
-        select: { id: true, impressions: true, clicks: true },
-      });
+      const [updated] = await prisma.$transaction([
+        prisma.announcement.update({
+          where: { id },
+          data: { impressions: { increment: 1 } },
+          select: { id: true, impressions: true, clicks: true },
+        }),
+        prisma.announcementFrequencyHit.create({
+          data: {
+            announcementId: id,
+            ...(userId ? { userId } : {}),
+            ...(deviceId ? { deviceId } : {}),
+          },
+        }),
+      ]);
       return { ok: true, announcement: updated };
     } catch {
       throw new ApiError(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement not found.");

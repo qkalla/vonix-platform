@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db.js";
 import { ApiError } from "./errors.js";
+import { promoClaimIdentityHashes } from "./installIdentity.js";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -120,10 +121,73 @@ export async function redeemPromoForOrder(
     userId: string;
     orderId?: string | null;
     maxUses: number | null;
+    maxUsesPerUser?: number | null;
+    /** Raw x-vonix-install-id UUID — hashed into the anti-abuse ledger. */
+    installId?: string | null;
     discountAmd: number;
     subtotalAmd: number;
   },
 ): Promise<{ redemptionId: string }> {
+  // Anti delete-and-recreate abuse: the claim ledger stores HMAC-hashed
+  // phone + install ids that survive account deletion and reinstalls.
+  // Enforced whenever the promo carries a per-user cap.
+  const maxUsesPerUser = input.maxUsesPerUser ?? null;
+  let claimIdentity: { phoneHash: string | null; deviceHash: string | null } = {
+    phoneHash: null,
+    deviceHash: null,
+  };
+  if (maxUsesPerUser !== null) {
+    const user = await tx.user.findUnique({
+      where: { id: input.userId },
+      select: { phone: true },
+    });
+    claimIdentity = promoClaimIdentityHashes(user?.phone, input.installId ?? null);
+    const identityOr: Prisma.PromoClaimLedgerWhereInput[] = [
+      { userId: input.userId },
+    ];
+    if (claimIdentity.phoneHash) identityOr.push({ phoneHash: claimIdentity.phoneHash });
+    if (claimIdentity.deviceHash) identityOr.push({ deviceHash: claimIdentity.deviceHash });
+    const priorClaims = await tx.promoClaimLedger.count({
+      where: { promoCodeId: input.promoId, OR: identityOr },
+    });
+    const phoneOrDeviceClaimed = await tx.promoClaimLedger.findFirst({
+      where: {
+        promoCodeId: input.promoId,
+        OR: [
+          ...(claimIdentity.phoneHash ? [{ phoneHash: claimIdentity.phoneHash }] : []),
+          ...(claimIdentity.deviceHash ? [{ deviceHash: claimIdentity.deviceHash }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (phoneOrDeviceClaimed) {
+      await tx.antiFraudFlag.create({
+        data: {
+          kind: "PROMO_ABUSE_ATTEMPT",
+          subjectType: "promoCode",
+          subjectId: input.promoId,
+          userId: input.userId,
+          metadata: {
+            reason: "phone_or_device_reclaim",
+            phoneHash: claimIdentity.phoneHash,
+            deviceHash: claimIdentity.deviceHash,
+          } as Prisma.InputJsonValue,
+        },
+      });
+      throw new ApiError(
+        409,
+        "PROMO_ALREADY_CLAIMED_ON_DEVICE_OR_PHONE",
+        "This promo was already claimed with this phone number or device.",
+      );
+    }
+    if (priorClaims >= maxUsesPerUser) {
+      throw new ApiError(
+        409,
+        "PROMO_USER_LIMIT",
+        "You have already used this promo code the maximum number of times.",
+      );
+    }
+  }
   if (input.maxUses !== null) {
     const bumped = await tx.promoCode.updateMany({
       where: { id: input.promoId, usedCount: { lt: input.maxUses } },
@@ -144,9 +208,23 @@ export async function redeemPromoForOrder(
       userId: input.userId,
       orderId: input.orderId ?? null,
       amountAmd: input.discountAmd,
+      ...(claimIdentity.deviceHash
+        ? { deviceFingerprint: claimIdentity.deviceHash }
+        : {}),
     },
     select: { id: true },
   });
+  if (maxUsesPerUser !== null) {
+    await tx.promoClaimLedger.create({
+      data: {
+        promoCodeId: input.promoId,
+        promoRedemptionId: redemption.id,
+        userId: input.userId,
+        phoneHash: claimIdentity.phoneHash,
+        deviceHash: claimIdentity.deviceHash,
+      },
+    });
+  }
   return { redemptionId: redemption.id };
 }
 
@@ -208,6 +286,9 @@ export async function releasePromoRedemption(
     });
     if (!redemption) return;
     await tx.promoRedemption.delete({ where: { id: redemptionId } });
+    await tx.promoClaimLedger.deleteMany({
+      where: { promoRedemptionId: redemptionId },
+    });
     await tx.promoCode.update({
       where: { id: redemption.promoCodeId },
       data: { usedCount: { decrement: 1 } },

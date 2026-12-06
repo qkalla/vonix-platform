@@ -46,6 +46,8 @@ export type RestaurantDashboard = {
     ownerId: "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
   };
   earningsTodayAmd: number;
+  earningsWeekAmd?: number;
+  earningsAllTimeAmd?: number;
   ordersToday: number;
   orders: RestaurantOrder[];
 };
@@ -219,6 +221,14 @@ export async function fetchRestaurantDashboard(): Promise<RestaurantDashboard> {
         verificationBadges.ownerId as RestaurantDashboard["verificationBadges"]["ownerId"],
     },
     earningsTodayAmd: data.earningsTodayAmd,
+    ...(typeof data.earningsWeekAmd === "number" &&
+    Number.isFinite(data.earningsWeekAmd)
+      ? { earningsWeekAmd: data.earningsWeekAmd }
+      : {}),
+    ...(typeof data.earningsAllTimeAmd === "number" &&
+    Number.isFinite(data.earningsAllTimeAmd)
+      ? { earningsAllTimeAmd: data.earningsAllTimeAmd }
+      : {}),
     ordersToday: data.ordersToday,
     orders: data.orders.map(parseOrder),
   };

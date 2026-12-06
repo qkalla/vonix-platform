@@ -397,6 +397,30 @@ function DriverProfileContent() {
               }).format(dashboard.earningsTodayAmd)}
             </Text>
           </View>
+          {dashboard.earningsWeekAmd != null ? (
+            <View style={styles.statCard}>
+              <Text style={styles.statLabel}>This week</Text>
+              <Text style={styles.statValue}>
+                {new Intl.NumberFormat("hy-AM", {
+                  style: "currency",
+                  currency: "AMD",
+                  maximumFractionDigits: 0,
+                }).format(dashboard.earningsWeekAmd)}
+              </Text>
+            </View>
+          ) : null}
+          {dashboard.earningsAllTimeAmd != null ? (
+            <View style={styles.statCard}>
+              <Text style={styles.statLabel}>All time</Text>
+              <Text style={styles.statValue}>
+                {new Intl.NumberFormat("hy-AM", {
+                  style: "currency",
+                  currency: "AMD",
+                  maximumFractionDigits: 0,
+                }).format(dashboard.earningsAllTimeAmd)}
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>{t("driver.recentTrips")}</Text>
             <Text style={styles.statValue}>{dashboard.completedTripsToday}</Text>

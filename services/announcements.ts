@@ -5,18 +5,53 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 const VIEWS_KEY = "vonix.announcementViews.v1";
 const DISMISSED_SPONSOR_KEY = "vonix.dismissedSponsorBanner.v1";
 
+export type AnnouncementPlacement =
+  | "POPUP"
+  | "HOME_HEADER"
+  | "FOOD_HEADER"
+  | "MARKET_HEADER"
+  | "SPONSORED_TOP_RESULT";
+
 export type LiveAnnouncement = {
   id: string;
   type: "POPUP" | "BANNER" | "PUSH";
+  placement: AnnouncementPlacement | null;
   title: string;
   body: string;
   imageUrl: string | null;
   ctaLabel: string | null;
   ctaRoute: string | null;
   frequencyCap: number;
+  themeStyle: Record<string, unknown> | null;
+  merchant: {
+    id: string;
+    businessName: string;
+    slug: string | null;
+    imageUrl: string | null;
+    category: string | null;
+  } | null;
   startsAt?: string;
   endsAt?: string | null;
 };
+
+/** Last-clicked campaign id — echoed on order placement for attribution. */
+const LAST_CAMPAIGN_KEY = "vonix.lastCampaignClick.v1";
+
+export async function rememberCampaignClick(id: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(LAST_CAMPAIGN_KEY, id);
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function getLastCampaignClick(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(LAST_CAMPAIGN_KEY);
+  } catch {
+    return null;
+  }
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -36,9 +71,33 @@ function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
     raw.type === "POPUP" || raw.type === "BANNER" || raw.type === "PUSH"
       ? raw.type
       : "BANNER";
+  const placement =
+    raw.placement === "POPUP" ||
+    raw.placement === "HOME_HEADER" ||
+    raw.placement === "FOOD_HEADER" ||
+    raw.placement === "MARKET_HEADER" ||
+    raw.placement === "SPONSORED_TOP_RESULT"
+      ? raw.placement
+      : null;
+  const merchant =
+    isRecord(raw.merchant) && typeof raw.merchant.id === "string"
+      ? {
+          id: raw.merchant.id,
+          businessName:
+            typeof raw.merchant.businessName === "string"
+              ? raw.merchant.businessName
+              : "",
+          slug: typeof raw.merchant.slug === "string" ? raw.merchant.slug : null,
+          imageUrl:
+            typeof raw.merchant.imageUrl === "string" ? raw.merchant.imageUrl : null,
+          category:
+            typeof raw.merchant.category === "string" ? raw.merchant.category : null,
+        }
+      : null;
   return {
     id: raw.id,
     type,
+    placement,
     title: raw.title,
     body: raw.body,
     imageUrl: typeof raw.imageUrl === "string" && raw.imageUrl.trim() ? raw.imageUrl.trim() : null,
@@ -48,6 +107,8 @@ function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
       typeof raw.frequencyCap === "number" && Number.isFinite(raw.frequencyCap)
         ? Math.max(1, Math.round(raw.frequencyCap))
         : 3,
+    themeStyle: isRecord(raw.themeStyle) ? raw.themeStyle : null,
+    merchant,
     startsAt: typeof raw.startsAt === "string" ? raw.startsAt : undefined,
     endsAt: typeof raw.endsAt === "string" ? raw.endsAt : null,
   };
@@ -55,10 +116,13 @@ function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
 
 export async function fetchActiveAnnouncements(
   locale: AppLanguage,
+  placement?: AnnouncementPlacement,
 ): Promise<LiveAnnouncement[]> {
   try {
+    const params = new URLSearchParams({ locale });
+    if (placement) params.set("placement", placement);
     const res = await api.get<{ announcements?: unknown[] }>(
-      `/app/announcements?locale=${encodeURIComponent(locale)}`,
+      `/app/announcements?${params.toString()}`,
       { authenticated: false, retryOnUnauthorized: false },
     );
     const list = Array.isArray(res.announcements) ? res.announcements : [];
@@ -114,6 +178,7 @@ export function trackAnnouncementImpression(id: string): void {
 }
 
 export function trackAnnouncementClick(id: string): void {
+  void rememberCampaignClick(id);
   void api
     .post(`/announcements/${encodeURIComponent(id)}/click`, {}, {
       authenticated: false,

@@ -32,3 +32,15 @@ export function welcomePromotionIdentityHashes(
     installHash: hashIdentity("install", installId),
   };
 }
+
+/** Promo-claim ledger hashes: phone always, install only when the client
+ *  sent a valid x-vonix-install-id header. */
+export function promoClaimIdentityHashes(
+  phone: string | null | undefined,
+  installId: string | null,
+): { phoneHash: string | null; deviceHash: string | null } {
+  return {
+    phoneHash: phone ? hashIdentity("phone", phone) : null,
+    deviceHash: installId ? hashIdentity("install", installId) : null,
+  };
+}

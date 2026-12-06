@@ -479,6 +479,18 @@ function yerevanDayStart(now = new Date()): Date {
   return new Date(`${date}T00:00:00+04:00`);
 }
 
+function yerevanWeekStart(now = new Date()): Date {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Yerevan",
+    weekday: "short",
+  }).formatToParts(now);
+  const weekday = parts.find((item) => item.type === "weekday")?.value ?? "Mon";
+  const index = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(weekday);
+  const dayStart = yerevanDayStart(now);
+  const mondayOffset = index === 0 ? 6 : index - 1;
+  return new Date(dayStart.getTime() - mondayOffset * 86_400_000);
+}
+
 function validPaymentSignature(
   body: unknown,
   signature: string | undefined,
@@ -890,15 +902,28 @@ async function getOffers(driver: DriverAccount, logger?: FastifyBaseLogger) {
 
 async function getDashboard(driver: DriverAccount, logger?: FastifyBaseLogger) {
   const dayStart = yerevanDayStart();
+  const weekStart = yerevanWeekStart();
   const completedOrderWhere = {
     status: { in: [OrderStatus.DELIVERED, OrderStatus.COMPLETED] },
     completedAt: { gte: dayStart },
+  };
+  const weekOrderWhere = {
+    status: { in: [OrderStatus.DELIVERED, OrderStatus.COMPLETED] },
+    completedAt: { gte: weekStart },
+  };
+  const allTimeOrderWhere = {
+    status: { in: [OrderStatus.DELIVERED, OrderStatus.COMPLETED] },
+    completedAt: { not: null },
   };
   const completedWhere = {
     driverProfileId: driver.id,
     ...completedOrderWhere,
   };
-  const [activeOrder, queuedOrder, driverPayouts, dailyTips, completedTripsToday, recentOrders, offers] =
+  const weekWhere = {
+    driverProfileId: driver.id,
+    ...weekOrderWhere,
+  };
+  const [activeOrder, queuedOrder, driverPayouts, dailyTips, weekPayouts, weekTips, allTimePayouts, allTimeTips, completedTripsToday, recentOrders, offers] =
     await Promise.all([
       getActiveOrder(driver.id),
       getQueuedOrder(driver.id),
@@ -912,6 +937,30 @@ async function getDashboard(driver: DriverAccount, logger?: FastifyBaseLogger) {
       }),
       prisma.order.aggregate({
         where: completedWhere,
+        _sum: { driverTipAmd: true },
+      }),
+      prisma.orderLedgerEntry.aggregate({
+        where: {
+          driverProfileId: driver.id,
+          party: "DRIVER",
+          order: { is: weekOrderWhere },
+        },
+        _sum: { payoutAmd: true },
+      }),
+      prisma.order.aggregate({
+        where: weekWhere,
+        _sum: { driverTipAmd: true },
+      }),
+      prisma.orderLedgerEntry.aggregate({
+        where: {
+          driverProfileId: driver.id,
+          party: "DRIVER",
+          order: { is: allTimeOrderWhere },
+        },
+        _sum: { payoutAmd: true },
+      }),
+      prisma.order.aggregate({
+        where: { driverProfileId: driver.id, ...allTimeOrderWhere },
         _sum: { driverTipAmd: true },
       }),
       prisma.order.count({ where: completedWhere }),
@@ -947,6 +996,11 @@ async function getDashboard(driver: DriverAccount, logger?: FastifyBaseLogger) {
     earningsTodayAmd:
       (driverPayouts._sum.payoutAmd ?? 0) +
       (dailyTips._sum.driverTipAmd ?? 0),
+    earningsWeekAmd:
+      (weekPayouts._sum.payoutAmd ?? 0) + (weekTips._sum.driverTipAmd ?? 0),
+    earningsAllTimeAmd:
+      (allTimePayouts._sum.payoutAmd ?? 0) +
+      (allTimeTips._sum.driverTipAmd ?? 0),
     completedTripsToday,
     recentTrips: recentOrders.map(toTrip),
     activeJob: activeOrder ? await toJob(activeOrder, driver) : null,

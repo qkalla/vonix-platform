@@ -119,6 +119,8 @@ export type DriverDashboardData = {
     livenessStatus: "NOT_STARTED" | "PENDING" | "PASSED" | "FAILED";
   };
   earningsTodayAmd: number;
+  earningsWeekAmd?: number;
+  earningsAllTimeAmd?: number;
   completedTripsToday: number;
   recentTrips: RecentDriverTrip[];
   activeJob: DriverJob | null;
@@ -587,6 +589,12 @@ function parseDashboard(value: unknown): DriverDashboardData {
       ...(driver.rating === undefined ? {} : { rating: driver.rating as number | null }),
     },
     earningsTodayAmd: data.earningsTodayAmd,
+    ...(finiteNonNegative(data.earningsWeekAmd)
+      ? { earningsWeekAmd: data.earningsWeekAmd }
+      : {}),
+    ...(finiteNonNegative(data.earningsAllTimeAmd)
+      ? { earningsAllTimeAmd: data.earningsAllTimeAmd }
+      : {}),
     completedTripsToday: data.completedTripsToday as number,
     recentTrips: data.recentTrips.map(parseTrip),
     activeJob: data.activeJob === null ? null : parseJob(data.activeJob),

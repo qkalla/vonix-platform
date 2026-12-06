@@ -1234,7 +1234,9 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
     }
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const [orders, completed, merchantPayouts] = await Promise.all([
+    const weekStart = new Date(today);
+    weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+    const [orders, completed, merchantPayouts, merchantPayoutsWeek, merchantPayoutsAllTime] = await Promise.all([
       prisma.order.findMany({
         where: {
           merchantId: merchant.id,
@@ -1311,6 +1313,29 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         },
         _sum: { payoutAmd: true },
       }),
+      prisma.orderLedgerEntry.aggregate({
+        where: {
+          merchantId: merchant.id,
+          party: "MERCHANT",
+          order: {
+            is: {
+              status: { in: ["COMPLETED", "DELIVERED"] },
+              completedAt: { gte: weekStart },
+            },
+          },
+        },
+        _sum: { payoutAmd: true },
+      }),
+      prisma.orderLedgerEntry.aggregate({
+        where: {
+          merchantId: merchant.id,
+          party: "MERCHANT",
+          order: {
+            is: { status: { in: ["COMPLETED", "DELIVERED"] } },
+          },
+        },
+        _sum: { payoutAmd: true },
+      }),
     ]);
     return {
       restaurantName: merchant.businessName,
@@ -1337,6 +1362,8 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
           )?.status ?? "NOT_SUBMITTED",
       },
       earningsTodayAmd: merchantPayouts._sum.payoutAmd ?? 0,
+      earningsWeekAmd: merchantPayoutsWeek._sum.payoutAmd ?? 0,
+      earningsAllTimeAmd: merchantPayoutsAllTime._sum.payoutAmd ?? 0,
       ordersToday: completed._count.id,
       orders: orders.map(restaurantOrderPayload),
     };
