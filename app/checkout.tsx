@@ -41,7 +41,7 @@ import {
 import { useAppTheme } from "@/services/theme";
 import { selectDestination } from "@/store/vonixSlices";
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -61,6 +61,15 @@ import { ApiError } from "@/services/api";
 type HandoffOption = "leave_at_door" | "meet_outside" | "call_on_arrival";
 type UnavailableAction = "remove" | "call";
 
+/** Server error codes that mean "the quote is stale — re-quote and retry". */
+const QUOTE_RETRY_CODES = new Set([
+  "QUOTE_EXPIRED",
+  "QUOTE_MISMATCH",
+  "QUOTE_CHANGED",
+  "QUOTE_INVALID",
+  "WELCOME_PROMO_CHANGED",
+]);
+
 export default function CheckoutScreen() {
   const { language, t } = useLanguage();
   const { tt } = useUiText();
@@ -77,6 +86,7 @@ export default function CheckoutScreen() {
   const [basket, setBasket] = useState<DraftBasket | null>(null);
   const [loading, setLoading] = useState(true);
   const [quote, setQuote] = useState<FoodCheckoutQuote | null>(null);
+  const [requote, setRequote] = useState(false);
   const [placing, setPlacing] = useState(false);
 
   const [deliveryMode, setDeliveryMode] = useState<"delivery" | "pickup">(
@@ -104,38 +114,127 @@ export default function CheckoutScreen() {
     selectedPlace?.description?.trim() || liveOriginLabel || "Armenia";
   const deliveryCoords = selectedPlace?.location ?? { lat: 40.157, lng: 44.527 };
 
+  const reloadBasket = useCallback(async () => {
+    const baskets = await loadDraftBaskets();
+    setBasket(baskets[0] ?? null);
+  }, []);
+
   useEffect(() => {
     void (async () => {
       try {
         setLoading(true);
-        const baskets = await loadDraftBaskets();
-        const active = baskets[0] ?? null;
-        setBasket(active);
-        if (active && active.items.length > 0) {
-          try {
-            const liveQuote = await getFoodCheckoutQuote({
-              restaurantId: active.merchantId,
-              deliveryLocation: deliveryCoords,
-              deliveryAddress,
-              items: active.items.map((l) => ({
-                menuItemId: l.menuItemId,
-                quantity: l.quantity,
-                selectedAddons: l.selectedAddons,
-              })),
-              language,
-              ...(appliedPromo?.code ? { promoCode: appliedPromo.code } : {}),
-            });
-            setQuote(liveQuote);
-          } catch {
-            // Keep local breakdown when offline or bundled merchant
-            setQuote(null);
-          }
-        }
+        await reloadBasket();
       } finally {
         setLoading(false);
       }
     })();
-  }, [language, appliedPromo?.code]);
+  }, [reloadBasket]);
+
+  // Quantity/address edits made on the store or basket screens while this
+  // screen sits in the stack must invalidate the quote on return.
+  useFocusEffect(
+    useCallback(() => {
+      void reloadBasket().catch(() => undefined);
+    }, [reloadBasket]),
+  );
+
+  const quoteItems = useMemo(
+    () =>
+      basket?.items.map((l) => ({
+        menuItemId: l.menuItemId,
+        quantity: l.quantity,
+        selectedAddons: l.selectedAddons,
+      })) ?? [],
+    [basket],
+  );
+
+  /**
+   * Every input that can change the server quote. Any change invalidates the
+   * cached quoteId and triggers a debounced re-quote so Place order is never
+   * bound to stale cart state.
+   */
+  const quoteSignature = useMemo(() => {
+    if (!basket || basket.items.length === 0) return "";
+    return JSON.stringify({
+      merchantId: basket.merchantId,
+      lat: deliveryCoords.lat,
+      lng: deliveryCoords.lng,
+      address: deliveryAddress,
+      mode: deliveryMode,
+      cutlery: includeCutlery,
+      promo: appliedPromo?.code ?? null,
+      notes: notes.trim(),
+      items: quoteItems,
+    });
+  }, [
+    basket,
+    deliveryCoords.lat,
+    deliveryCoords.lng,
+    deliveryAddress,
+    deliveryMode,
+    includeCutlery,
+    appliedPromo?.code,
+    notes,
+    quoteItems,
+  ]);
+
+  const deliveryLat = deliveryCoords.lat;
+  const deliveryLng = deliveryCoords.lng;
+  const fetchQuote = useCallback(
+    () =>
+      basket && basket.items.length > 0
+        ? getFoodCheckoutQuote({
+            restaurantId: basket.merchantId,
+            deliveryLocation: { lat: deliveryLat, lng: deliveryLng },
+            deliveryAddress,
+            items: quoteItems,
+            language,
+            fulfillmentMode: deliveryMode,
+            includeCutlery,
+            ...(appliedPromo?.code ? { promoCode: appliedPromo.code } : {}),
+          })
+        : Promise.reject(new Error("Cart is empty.")),
+    [
+      basket,
+      deliveryLat,
+      deliveryLng,
+      deliveryAddress,
+      quoteItems,
+      language,
+      deliveryMode,
+      includeCutlery,
+      appliedPromo?.code,
+    ],
+  );
+
+  useEffect(() => {
+    if (!quoteSignature) {
+      setQuote(null);
+      setRequote(false);
+      return undefined;
+    }
+    let alive = true;
+    // Invalidate immediately: the old quoteId must never be used for the
+    // new cart state while the fresh quote is in flight.
+    setQuote(null);
+    setRequote(true);
+    const timer = setTimeout(() => {
+      void fetchQuote()
+        .then((liveQuote) => {
+          if (!alive) return;
+          setQuote(liveQuote);
+          setRequote(false);
+        })
+        .catch(() => {
+          // Offline / bundled merchant: ordering still re-quotes on submit.
+          if (alive) setRequote(false);
+        });
+    }, 400);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [quoteSignature, fetchQuote]);
 
   const storeMeta = useMemo(
     () => (basket ? getBundledStoreMeta(basket.merchantId) : undefined),
@@ -143,11 +242,13 @@ export default function CheckoutScreen() {
   );
 
   const itemsSubtotalAmd = quote?.itemSubtotalAmd ?? basket?.totalAmd ?? 0;
+  // The server quote is the single source of truth for pricing — never
+  // override it with a local estimate (e.g. zeroing the fee for pickup).
   const baseDeliveryFee =
-    deliveryMode === "pickup"
+    quote?.deliveryFeeAmd ??
+    (deliveryMode === "pickup"
       ? 0
-      : (quote?.deliveryFeeAmd ??
-        (typeof storeMeta?.freeDeliveryThresholdAmd === "number" &&
+      : (typeof storeMeta?.freeDeliveryThresholdAmd === "number" &&
         itemsSubtotalAmd >= storeMeta.freeDeliveryThresholdAmd
           ? 0
           : (storeMeta?.deliveryFeeAmd ?? 500)));
@@ -240,39 +341,25 @@ export default function CheckoutScreen() {
       notes.trim(),
     ].filter(Boolean);
 
-    try {
-      // Never send a placeholder quoteId: when the cached quote is missing
-      // or expired, fetch a fresh server quote first so place-order always
-      // carries a valid, unexpired quoteId.
-      let activeQuote = quote;
-      if (!activeQuote || isFoodCheckoutQuoteExpired(activeQuote)) {
-        activeQuote = await getFoodCheckoutQuote({
-          restaurantId: basket.merchantId,
-          deliveryLocation: deliveryCoords,
-          deliveryAddress,
-          items: basket.items.map((l) => ({
-            menuItemId: l.menuItemId,
-            quantity: l.quantity,
-            selectedAddons: l.selectedAddons,
-          })),
-          language,
-          ...(appliedPromo?.code ? { promoCode: appliedPromo.code } : {}),
-        });
-        setQuote(activeQuote);
-      }
-      const order = await placeFoodOrder({
-        restaurantId: basket.merchantId,
-        quoteId: activeQuote.quoteId,
-        deliveryLocation: deliveryCoords,
-        deliveryAddress,
-        items: basket.items.map((l) => ({
-          menuItemId: l.menuItemId,
-          quantity: l.quantity,
-          selectedAddons: l.selectedAddons,
-        })),
-        language,
-        promoCode: appliedPromo?.code,
-        ...(scheduledFor ? { scheduledFor } : {}),
+    const quoteParams = () => ({
+      restaurantId: basket.merchantId,
+      deliveryLocation: { lat: deliveryCoords.lat, lng: deliveryCoords.lng },
+      deliveryAddress,
+      items: basket.items.map((l) => ({
+        menuItemId: l.menuItemId,
+        quantity: l.quantity,
+        selectedAddons: l.selectedAddons,
+      })),
+      language,
+      fulfillmentMode: deliveryMode,
+      includeCutlery,
+      ...(appliedPromo?.code ? { promoCode: appliedPromo.code } : {}),
+    });
+    const submitWithQuote = (quoteId: string) =>
+      placeFoodOrder({
+        ...quoteParams(),
+        quoteId,
+        scheduledFor: scheduledFor ?? undefined,
         paymentMethod: effectivePaymentMethod,
         specialInstructions: detailParts.join(" · "),
         merchantName: basket.merchantName,
@@ -280,6 +367,34 @@ export default function CheckoutScreen() {
           basket.storeCategory,
         ),
       });
+
+    try {
+      // Never send a placeholder quoteId: when the cached quote is missing
+      // or expired, fetch a fresh server quote first so place-order always
+      // carries a valid, unexpired quoteId.
+      let activeQuote = quote;
+      if (!activeQuote || isFoodCheckoutQuoteExpired(activeQuote)) {
+        activeQuote = await fetchQuote();
+        setQuote(activeQuote);
+      }
+      let order;
+      try {
+        order = await submitWithQuote(activeQuote.quoteId);
+      } catch (cause) {
+        // A quote can expire or go stale between display and submit (cart
+        // edited elsewhere, TTL raced, promo state changed). Re-quote once
+        // transparently and retry instead of surfacing a hard failure.
+        if (
+          cause instanceof ApiError &&
+          QUOTE_RETRY_CODES.has(cause.code ?? "")
+        ) {
+          const freshQuote = await fetchQuote();
+          setQuote(freshQuote);
+          order = await submitWithQuote(freshQuote.quoteId);
+        } else {
+          throw cause;
+        }
+      }
       await recordHabitOrder({
         vertical: isGroceryOrRetail ? "magasins" : "restaurants",
         merchantId: basket.merchantId,
@@ -320,8 +435,11 @@ export default function CheckoutScreen() {
     appliedPromo,
     notes,
     quote,
+    fetchQuote,
     deliveryCoords,
     deliveryAddress,
+    scheduledFor,
+    effectivePaymentMethod,
     language,
     router,
     t,
@@ -804,7 +922,18 @@ export default function CheckoutScreen() {
           },
         ]}
       >
-        {disabledReason ? (
+        {requote ? (
+          <Text
+            variant="captionSmall"
+            style={{
+              color: tokens.colors.textMuted,
+              textAlign: "center",
+              marginBottom: 4,
+            }}
+          >
+            {t("checkout.recalculating")}
+          </Text>
+        ) : disabledReason ? (
           <Text
             variant="captionSmall"
             style={{
@@ -833,8 +962,8 @@ export default function CheckoutScreen() {
           <View style={{ flex: 1 }}>
             <PrimaryButton
               label={t("checkout.placeOrder")}
-              loading={placing}
-              disabled={Boolean(disabledReason) || placing}
+              loading={placing || requote}
+              disabled={Boolean(disabledReason) || placing || requote}
               onPress={() => void handlePlaceOrder()}
             />
           </View>

@@ -1183,6 +1183,8 @@ export async function placeFoodOrder(input: {
   scheduledFor?: string;
   paymentMethod?: "CASH" | "CARD" | "WALLET";
   specialInstructions?: string;
+  fulfillmentMode?: "delivery" | "pickup";
+  includeCutlery?: boolean;
   merchantName?: string;
   /** Commerce vertical for dashboard maintenance gating. */
   commerceService?: "food" | "market" | "shop";
@@ -1211,6 +1213,10 @@ export async function placeFoodOrder(input: {
       ...(input.promoCode ? { promoCode: input.promoCode } : {}),
       ...(input.scheduledFor ? { scheduledFor: input.scheduledFor } : {}),
       ...(input.paymentMethod ? { paymentMethod: input.paymentMethod } : {}),
+      ...(input.fulfillmentMode ? { fulfillmentMode: input.fulfillmentMode } : {}),
+      ...(input.includeCutlery !== undefined
+        ? { includeCutlery: input.includeCutlery }
+        : {}),
       items: input.items,
       ...(input.specialInstructions
         ? { specialInstructions: input.specialInstructions.slice(0, 500) }
@@ -1248,6 +1254,8 @@ export async function getFoodCheckoutQuote(input: {
   language: AppLanguage;
   vonixCoinsToRedeem?: number;
   promoCode?: string;
+  fulfillmentMode?: "delivery" | "pickup";
+  includeCutlery?: boolean;
   signal?: AbortSignal;
 }): Promise<FoodCheckoutQuote> {
   if (!input.items.length || !text(input.deliveryAddress)) {
@@ -1270,6 +1278,10 @@ export async function getFoodCheckoutQuote(input: {
       languageCode: input.language,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
       ...(input.promoCode ? { promoCode: input.promoCode } : {}),
+      ...(input.fulfillmentMode ? { fulfillmentMode: input.fulfillmentMode } : {}),
+      ...(input.includeCutlery !== undefined
+        ? { includeCutlery: input.includeCutlery }
+        : {}),
       items: input.items,
     }, { signal: controller.signal });
   } finally {
