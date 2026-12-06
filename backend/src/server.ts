@@ -197,6 +197,12 @@ import { adminInsightsRoutes } from "./routes/adminInsights.js";
 import { adminRemoteConfigRoutes } from "./routes/adminRemoteConfig.js";
 import { adminEnterpriseOpsRoutes } from "./routes/adminEnterpriseOps.js";
 import { adminFinanceRoutes, financeRoutes } from "./routes/finance.js";
+import {
+  deviceRoutes,
+  kycScanAdminRoutes,
+  kycScanPublicRoutes,
+  publicDirectoryRoutes,
+} from "./routes/kycBridge.js";
 import { edgeSecretOnRequest } from "./security/edgeGuard.js";
 import {
   aiSentinelRoutes,
@@ -249,6 +255,7 @@ const PUBLIC_API_PATTERNS: readonly RegExp[] = [
   /^\/(?:api|api\/v1|v1)\/app\/announcements\/?$/,
   /^\/(?:api|api\/v1|v1)\/announcements\/[^/]+\/(?:impression|click)\/?$/,
   /^\/(?:api|api\/v1|v1)\/promotions\/active\/?$/,
+  /^\/(?:api|api\/v1|v1)\/public\//,
   /^\/(?:api|api\/v1|v1)\/campaigns\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/partner\/benchmarks\/?$/,
 ];
@@ -607,6 +614,8 @@ export function buildServer() {
     { suffix: "concierge", plugin: aiConciergeRoutes },
     { suffix: "assistant", plugin: aiConciergeRoutes },
     { suffix: "finance", plugin: financeRoutes },
+    { suffix: "devices", plugin: deviceRoutes },
+    { suffix: "public", plugin: publicDirectoryRoutes },
   ] as const;
   for (const routeGroup of routeGroups) {
     app.register(routeGroup.plugin, { prefix: `/api/${routeGroup.suffix}` });
@@ -662,8 +671,10 @@ export function buildServer() {
     app.register(adminRemoteConfigRoutes, { prefix });
     app.register(adminEnterpriseOpsRoutes, { prefix });
     app.register(adminFinanceRoutes, { prefix: `${prefix}/finance` });
+    app.register(kycScanAdminRoutes, { prefix });
     app.register(aiSentinelRoutes, { prefix });
   }
+  app.register(kycScanPublicRoutes);
   app.addHook("onRequest", edgeSecretOnRequest as never);
   app.addHook("onResponse", sentinelMetricsHook as never);
   for (const prefix of ["/api/v1/verification", "/v1/verification"]) {

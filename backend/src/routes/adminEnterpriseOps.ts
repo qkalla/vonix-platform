@@ -83,6 +83,9 @@ const officeSchema = z.object({
   district: z.string().max(120).nullable().optional(),
   address: z.string().max(300).nullable().optional(),
   workingHours: z.string().max(200).nullable().optional(),
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
+  phone: z.string().trim().max(40).nullable().optional(),
   allowedCidrs: z.array(z.string().trim().min(1).max(64)).max(100).optional(),
   isActive: z.boolean().optional(),
 }).strict();
@@ -255,6 +258,9 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
         district: input.district ?? null,
         address: input.address ?? null,
         workingHours: input.workingHours ?? null,
+        latitude: input.latitude ?? null,
+        longitude: input.longitude ?? null,
+        phone: input.phone ?? null,
         allowedCidrs: input.allowedCidrs ?? [],
         isActive: input.isActive ?? true,
       },
@@ -281,6 +287,9 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     if (patch.district !== undefined) data.district = patch.district;
     if (patch.address !== undefined) data.address = patch.address;
     if (patch.workingHours !== undefined) data.workingHours = patch.workingHours;
+    if (patch.latitude !== undefined) data.latitude = patch.latitude;
+    if (patch.longitude !== undefined) data.longitude = patch.longitude;
+    if (patch.phone !== undefined) data.phone = patch.phone;
     if (patch.allowedCidrs !== undefined) data.allowedCidrs = patch.allowedCidrs;
     if (patch.isActive !== undefined) data.isActive = patch.isActive;
     const office = await prisma.office.update({ where: { id }, data });

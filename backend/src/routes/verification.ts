@@ -14,6 +14,7 @@ import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { isBallerineConfigured } from "../ballerine.js";
 import { assertStaffAccess } from "../staffAccess.js";
+import { sendUserPush } from "../push.js";
 
 const startSchema = z
   .object({
@@ -62,6 +63,8 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
         id: true,
         accountId: true,
         verificationStatus: true,
+        kycDeclineReason: true,
+        kycDeclinedAt: true,
         driverProfile: {
           select: {
             id: true,
@@ -118,21 +121,61 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
     const rejected =
       verificationStatus === VerificationStatus.REJECTED ||
       documents.some((document) => document.status === "REJECTED");
+    // All required documents submitted → 24–36h activation lifecycle.
+    let activationInProcess = false;
+    if (
+      submissionComplete &&
+      !isVerified &&
+      !rejected &&
+      verificationStatus !== VerificationStatus.ACTIVATION_IN_PROCESS &&
+      verificationStatus !== VerificationStatus.VERIFIED
+    ) {
+      activationInProcess = true;
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { verificationStatus: VerificationStatus.ACTIVATION_IN_PROCESS },
+        });
+        if (driver) {
+          await tx.driverProfile.update({
+            where: { id: driver.id },
+            data: { verificationStatus: VerificationStatus.ACTIVATION_IN_PROCESS },
+          });
+        }
+        if (merchant) {
+          await tx.merchantProfile.update({
+            where: { id: merchant.id },
+            data: { verificationStatus: VerificationStatus.ACTIVATION_IN_PROCESS },
+          });
+        }
+      });
+    } else if (
+      verificationStatus === VerificationStatus.ACTIVATION_IN_PROCESS
+    ) {
+      activationInProcess = true;
+    }
     const status = isVerified
       ? "approved"
       : rejected
         ? "rejected"
-        : verificationStatus === VerificationStatus.PENDING_REVIEW &&
-            submissionComplete
-          ? "pending"
-          : "not_started";
+        : activationInProcess
+          ? "activation_in_process"
+          : verificationStatus === VerificationStatus.PENDING_REVIEW &&
+              submissionComplete
+            ? "pending"
+            : "not_started";
 
     return {
       applicationId,
       accountId: user.accountId,
       referenceId: applicationId,
       status,
-      verificationStatus,
+      verificationStatus: activationInProcess
+        ? VerificationStatus.ACTIVATION_IN_PROCESS
+        : verificationStatus,
+      activationInProcess,
+      declineReason: user.kycDeclineReason,
+      declinedAt: user.kycDeclinedAt?.toISOString() ?? null,
       livenessStatus: driver?.livenessStatus ?? "NOT_STARTED",
       checks: {
         livenessPassed: driver?.livenessStatus === "PASSED",
@@ -588,6 +631,9 @@ export async function adminVerificationRoutes(
         data: {
           verificationStatus: VerificationStatus.VERIFIED,
           verificationReason: null,
+          kycDeclineReason: null,
+          kycDeclinedByStaffId: null,
+          kycDeclinedAt: null,
         },
       });
       if (target.driverProfile) {
@@ -642,6 +688,12 @@ export async function adminVerificationRoutes(
       }
     });
 
+    void sendUserPush(
+      target.id,
+      "Account Approved!",
+      "Your Vonix Business account is now active and ready to accept orders.",
+      { kind: "kyc_status", status: "VERIFIED" },
+    );
     return {
       accountId: target.accountId,
       verificationStatus: VerificationStatus.VERIFIED,
@@ -820,6 +872,9 @@ export async function adminVerificationRoutes(
         data: {
           verificationStatus: VerificationStatus.REJECTED,
           verificationReason: input.reason,
+          kycDeclineReason: input.reason,
+          kycDeclinedByStaffId: reviewer.id,
+          kycDeclinedAt: new Date(),
         },
       });
       if (target.driverProfile) {
@@ -850,6 +905,12 @@ export async function adminVerificationRoutes(
         },
       });
     });
+    void sendUserPush(
+      target.id,
+      "Verification Declined",
+      "Verification declined — open Vonix Business to view the reason and complete verification.",
+      { kind: "kyc_status", status: "REJECTED" },
+    );
     return {
       accountId: target.accountId,
       verificationStatus: VerificationStatus.REJECTED,
