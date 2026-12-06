@@ -149,6 +149,18 @@ function toRestaurantPayload(
     region: isYerevan ? "Yerevan" : "Regional Armenia",
     address: nearestBranch.address,
     photoUrl: merchant.imageUrl ?? undefined,
+    coverImageUrl: (() => {
+      const settings =
+        merchant.storeSettings &&
+        typeof merchant.storeSettings === "object" &&
+        !Array.isArray(merchant.storeSettings)
+          ? (merchant.storeSettings as Record<string, unknown>)
+          : {};
+      const value = settings.coverImageUrl;
+      return typeof value === "string" && value.startsWith("http")
+        ? value
+        : undefined;
+    })(),
     isSponsored: merchant.isSponsored || sponsoredCampaignId !== null,
     ...(sponsoredCampaignId ? { sponsoredCampaignId } : {}),
     rating: 0,
@@ -163,7 +175,18 @@ function toRestaurantPayload(
       },
     },
     deliveryMinutes: estimatedDeliveryMinutes(distanceMeters),
-    minimumOrderAmd: 0,
+    minimumOrderAmd: (() => {
+      const settings =
+        merchant.storeSettings &&
+        typeof merchant.storeSettings === "object" &&
+        !Array.isArray(merchant.storeSettings)
+          ? (merchant.storeSettings as Record<string, unknown>)
+          : {};
+      const value = settings.minOrderAmd;
+      return typeof value === "number" && Number.isFinite(value) && value > 0
+        ? Math.round(value)
+        : 0;
+    })(),
     availability: (() => {
       const a = storeAvailability({
         acceptsOrders: merchant.acceptsOrders,

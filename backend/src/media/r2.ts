@@ -11,10 +11,12 @@ import { PutObjectCommand } from "@aws-sdk/client-s3";
 
 export type MediaKind = "logo" | "banner" | "menu" | "document";
 
+const MEDIA_CONTENT_TYPES = ["image/webp", "image/jpeg", "image/png"];
+
 export const MEDIA_KINDS: Record<MediaKind, { prefix: string; contentTypes: string[]; maxBytes: number }> = {
-  logo: { prefix: "merchants/logos", contentTypes: ["image/webp"], maxBytes: 2 * 1024 * 1024 },
-  banner: { prefix: "merchants/banners", contentTypes: ["image/webp"], maxBytes: 4 * 1024 * 1024 },
-  menu: { prefix: "merchants/menu", contentTypes: ["image/webp"], maxBytes: 3 * 1024 * 1024 },
+  logo: { prefix: "merchants/logos", contentTypes: MEDIA_CONTENT_TYPES, maxBytes: 2 * 1024 * 1024 },
+  banner: { prefix: "merchants/banners", contentTypes: MEDIA_CONTENT_TYPES, maxBytes: 4 * 1024 * 1024 },
+  menu: { prefix: "merchants/menu", contentTypes: MEDIA_CONTENT_TYPES, maxBytes: 3 * 1024 * 1024 },
   document: { prefix: "merchants/docs", contentTypes: ["application/pdf", "image/webp", "image/jpeg", "image/png"], maxBytes: 8 * 1024 * 1024 },
 };
 
@@ -86,6 +88,37 @@ export async function createPresignedUpload(input: {
   const publicUrl = mediaPublicUrl(key);
   if (!publicUrl) return null;
   return { uploadUrl, publicUrl, key, expiresIn: 300 };
+}
+
+/**
+ * Server-side write for media the API itself produces (e.g. studio-photo
+ * background removal). Returns the permanent public URL.
+ */
+export async function putMediaObject(input: {
+  kind: MediaKind;
+  merchantId: string;
+  buffer: Buffer;
+  contentType: string;
+  extension: string;
+}): Promise<{ key: string; publicUrl: string } | null> {
+  const s3 = getClient();
+  const cfg = r2Config();
+  if (!s3 || !cfg) return null;
+  const spec = MEDIA_KINDS[input.kind];
+  if (!spec.contentTypes.includes(input.contentType)) return null;
+  const safeExt = input.extension.replace(/[^a-z0-9]/g, "").slice(0, 5) || "bin";
+  const key = `${spec.prefix}/${input.merchantId}/${Date.now()}-${randomUUID()}.${safeExt}`;
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: cfg.bucket,
+      Key: key,
+      Body: input.buffer,
+      ContentType: input.contentType,
+    }),
+  );
+  const publicUrl = mediaPublicUrl(key);
+  if (!publicUrl) return null;
+  return { key, publicUrl };
 }
 
 /**
