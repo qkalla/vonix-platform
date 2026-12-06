@@ -2150,13 +2150,28 @@ async function renderSupport(root) {
     const q = root.querySelector("#ticket-q").value.trim();
     if (q) params.set("q", q);
     if (status) params.set("status", status);
-    const [data, statsData] = await Promise.all([
+    const [data, statsData, perfData] = await Promise.all([
       api(`/admin/support/tickets?${params}`),
       api("/admin/support/agent-stats").catch(() => ({ agents: [] })),
+      (staffRoles.some((r) => ["SUPER_ADMIN", "ADMIN"].includes(r))
+        ? api("/admin/support/ratings").catch(() => ({ agents: [] }))
+        : Promise.resolve({ agents: [] })),
     ]);
     const tickets = data.tickets || [];
     const flagged = (statsData.agents || []).filter((a) => a.flagged);
+    const perfAgents = perfData.agents || [];
     results.innerHTML = `
+      ${perfAgents.length ? `<div class="card"><h3 style="margin-bottom:10px">Support agent performance (admin only)</h3>
+        <table><thead><tr><th>Agent</th><th>Staff ID</th><th>Closed</th><th>Avg rating</th><th>Avg first reply</th><th>User notes</th></tr></thead><tbody>
+        ${perfAgents.map((a) => `<tr>
+          <td><strong>${esc(a.name)}</strong></td>
+          <td class="muted">${esc(a.staffCode || "—")}</td>
+          <td>${a.closedTickets ?? 0}</td>
+          <td>${a.avgRating != null ? "★".repeat(Math.round(a.avgRating)) + " " + a.avgRating : "—"} <span class="muted">(${a.ratedTickets} rated)</span></td>
+          <td>${a.avgResponseMinutes != null ? a.avgResponseMinutes + " min" : "—"}</td>
+          <td class="muted" style="font-size:11px;max-width:280px">${(a.notes || []).map((n) => `#${esc(n.ticketId.slice(0, 8))} ${"★".repeat(n.rating)}${n.feedback ? " — " + esc(n.feedback) : ""}`).join("<br/>") || "—"}</td>
+        </tr>`).join("")}
+        </tbody></table></div>` : ""}
       ${flagged.length ? `<div class="card" style="border-color:#7f1d1d"><strong style="color:#fca5a5">⚠ Agent quality alerts</strong>
         <div class="muted" style="margin-top:4px;font-size:12px">${flagged.map((a) => `${esc(a.name)} — avg ${a.avgRating}★ across ${a.totalRatings} ratings (${a.lowRatings} low)`).join(" · ")}</div></div>` : ""}
       ${tickets.length ? `<div class="card"><table>
@@ -2479,6 +2494,7 @@ async function renderPromos(root) {
         </div>
         <div style="display:flex;gap:8px">
           <input id="promo-max" class="drawer-input" placeholder="Max uses (blank = ∞)" inputmode="numeric" />
+          <input id="promo-max-user" class="drawer-input" placeholder="Max uses / user" inputmode="numeric" />
           <input id="promo-segment" class="drawer-input" placeholder="Segment (e.g. CLIENT)" />
         </div>
         <div style="display:flex;gap:8px">
@@ -2497,7 +2513,7 @@ async function renderPromos(root) {
       <tbody>${promos.map((p) => `
         <tr><td><strong>${esc(p.code)}</strong><br/><span class="muted">${esc(p.description || p.segment || "")}</span></td>
         <td>${p.discountType === "PERCENT" ? `${p.discountValue}%` : fmtAmd(p.discountValue)}</td>
-        <td>${p.usedCount}${p.maxUses != null ? ` / ${p.maxUses}` : ""}</td>
+        <td>${p.usedCount}${p.maxUses != null ? ` / ${p.maxUses}` : ""}${p.maxUsesPerUser != null ? ` · ≤${p.maxUsesPerUser}/user` : ""}</td>
         <td>${fmtDate(p.startsAt)} → ${fmtDate(p.endsAt)}</td>
         <td><span class="pill ${p.isActive ? "ok" : ""}">${p.isActive ? "active" : "off"}</span></td>
         <td><button class="btn small ghost" data-promo-toggle="${esc(p.id)}|${p.isActive ? 0 : 1}">${p.isActive ? "Disable" : "Enable"}</button></td></tr>`).join("")}
@@ -2520,6 +2536,7 @@ async function renderPromos(root) {
           discountType: val("#promo-type"),
           discountValue: parseInt(val("#promo-value"), 10),
           maxUses: val("#promo-max") ? parseInt(val("#promo-max"), 10) : null,
+          maxUsesPerUser: val("#promo-max-user") ? parseInt(val("#promo-max-user"), 10) : null,
           segment: val("#promo-segment") || undefined,
           startsAt: new Date(val("#promo-start")).toISOString(),
           endsAt: new Date(val("#promo-end")).toISOString(),
@@ -3056,25 +3073,55 @@ async function renderWorkers(root) {
 }
 
 /* ================= Announcements ================= */
+const ANN_PLACEMENTS = ["POPUP","HOME_HEADER","FOOD_HEADER","MARKET_HEADER","SPONSORED_TOP_RESULT"];
+const ANN_PLACEMENT_LABELS = { POPUP: "Popup", HOME_HEADER: "Main Home Header", FOOD_HEADER: "Food Header", MARKET_HEADER: "Market Header", SPONSORED_TOP_RESULT: "Sponsored #1 Merchant" };
+
+async function loadMerchantOptions() {
+  try {
+    const { partners } = await api("/admin/partners?kind=merchant");
+    return (partners || partners?.items || []).filter((p) => p.id);
+  } catch { return []; }
+}
+
 async function renderAnnouncements(root) {
   root.innerHTML = `<div class="empty">Loading announcements…</div>`;
   const canWrite = staffRoles.some((r) => ["SUPER_ADMIN","ADMIN","MARKETING_MANAGER","OPERATIONS_MANAGER"].includes(r));
   try {
-    const { announcements } = await api("/admin/announcements");
+    const [{ announcements }, merchants] = await Promise.all([api("/admin/announcements"), loadMerchantOptions()]);
+    const merchantOpts = `<option value="">— none —</option>${merchants.map((m) => `<option value="${esc(m.id)}">${esc(m.businessName || m.name || m.id)}</option>`).join("")}`;
     root.innerHTML = `
-      <div class="card"><table><thead><tr><th>Campaign</th><th>Type</th><th>Segment</th><th>Schedule</th><th>Metrics</th><th>Status</th><th></th></tr></thead><tbody>
-      ${announcements.map((a) => `
-        <tr><td><strong>${esc(a.titleEn)}</strong><br/><span class="muted" style="font-size:11px">${esc((a.bodyEn||"").slice(0,80))}</span></td>
-        <td><span class="tag">${esc(a.type)}</span></td>
-        <td>${esc(a.segment)}</td>
+      ${canWrite ? `<div class="card"><h3 style="margin-bottom:10px">✨ AI Design &amp; Copy Generator ($0)</h3>
+        <div class="form-grid">
+          <label style="grid-column:1/-1">Promo idea <input id="ai-prompt" placeholder="e.g. 20% off first food order this weekend"/></label>
+          <label>Placement <select id="ai-placement">${ANN_PLACEMENTS.map((p)=>`<option value="${p}">${ANN_PLACEMENT_LABELS[p]}</option>`).join("")}</select></label>
+          <label>Merchant <select id="ai-merchant">${merchantOpts}</select></label>
+          <label>Discount hint <input id="ai-discount" placeholder="20% off, free delivery…"/></label>
+        </div>
+        <button class="btn primary" id="ai-generate" style="margin-top:10px">Generate</button>
+        <div id="ai-result" style="margin-top:12px"></div>
+      </div>` : ""}
+      <div class="card"><table><thead><tr><th>Campaign</th><th>Placement</th><th>Merchant</th><th>Schedule</th><th>Impressions</th><th>Clicks</th><th>CTR</th><th>Orders</th><th>Status</th><th></th></tr></thead><tbody>
+      ${announcements.map((a) => {
+        const ctr = a.impressions > 0 ? ((a.clicks / a.impressions) * 100).toFixed(1) + "%" : "—";
+        const placement = a.placement || (a.type === "POPUP" ? "POPUP" : a.type === "BANNER" ? "HOME_HEADER" : null);
+        return `<tr><td><strong>${esc(a.titleEn)}</strong><br/><span class="muted" style="font-size:11px">${esc((a.bodyEn||"").slice(0,80))}</span></td>
+        <td><span class="tag">${esc(ANN_PLACEMENT_LABELS[placement] || placement || a.type)}</span></td>
+        <td class="muted">${esc(a.merchant?.businessName || "—")}</td>
         <td class="muted">${esc(String(a.startsAt).slice(0,10))}${a.endsAt ? " → "+esc(String(a.endsAt).slice(0,10)) : " → open"}</td>
-        <td class="muted">👁 ${a.impressions} · ⤴ ${a.clicks}</td>
-        <td><span class="pill ${a.isActive ? "ok" : "bad"}">${a.isActive ? "live" : "off"}</span></td>
-        <td class="row-actions">${canWrite ? `<button class="btn small ghost an-toggle" data-id="${a.id}" data-active="${a.isActive?0:1}">${a.isActive ? "Disable" : "Enable"}</button>` : ""}</td></tr>`).join("")}
+        <td>👁 ${a.impressions ?? 0}</td>
+        <td>⤴ ${a.clicks ?? 0}</td>
+        <td>${ctr}</td>
+        <td>${a.attributedOrdersCount ?? 0}</td>
+        <td><span class="pill ${a.isActive ? "ok" : "bad"}">${a.isActive ? "live" : "paused"}</span></td>
+        <td class="row-actions">${canWrite ? `<button class="btn small ghost an-toggle" data-id="${a.id}" data-active="${a.isActive?0:1}">${a.isActive ? "Pause" : "Enable"}</button>` : ""}</td></tr>`;
+      }).join("")}
       </tbody></table></div>
-      ${canWrite ? `<div class="card"><h3 style="margin-bottom:10px">New announcement</h3>
+      ${canWrite ? `<div class="card"><h3 style="margin-bottom:10px">New campaign</h3>
         <div class="form-grid">
           <label>Type <select id="an-type"><option>POPUP</option><option>BANNER</option><option>PUSH</option></select></label>
+          <label>Placement <select id="an-placement-field">${ANN_PLACEMENTS.map((p)=>`<option value="${p}">${ANN_PLACEMENT_LABELS[p]}</option>`).join("")}</select></label>
+          <label>Priority <input id="an-priority" type="number" value="10"/></label>
+          <label>Merchant <select id="an-merchant">${merchantOpts}</select></label>
           <label>Segment <select id="an-segment">${["ALL","NEW_USERS","INACTIVE_14D","RIDERS","FOOD_CUSTOMERS"].map((s)=>`<option>${s}</option>`).join("")}</select></label>
           <label>Title (EN) <input id="an-title"/></label>
           <label>Title (RU) <input id="an-title-ru"/></label>
@@ -3084,13 +3131,54 @@ async function renderAnnouncements(root) {
           <label>Body (RU) <input id="an-body-ru"/></label>
           <label>Body (HY) <input id="an-body-hy"/></label>
           <label>Body (FR) <input id="an-body-fr"/></label>
+          <label>Banner image URL <input id="an-banner" placeholder="https://… or data:image/svg+xml,…"/></label>
           <label>Starts <input id="an-start" type="datetime-local"/></label>
           <label>Ends <input id="an-end" type="datetime-local"/></label>
           <label>Frequency cap <input id="an-cap" type="number" value="3" min="1" max="100"/></label>
-          <label>CTA route <input id="an-route" placeholder="/(tabs)"/></label>
+          <label>CTA route <input id="an-route" placeholder="/(tabs) or /merchant/slug"/></label>
         </div>
         <button class="btn primary" id="an-create" style="margin-top:12px;max-width:220px">Publish</button>
         <span id="an-note" class="muted" style="margin-left:10px"></span></div>` : ""}`;
+    const gen = document.getElementById("ai-generate");
+    if (gen) gen.addEventListener("click", async () => {
+      const box = document.getElementById("ai-result");
+      box.innerHTML = `<span class="muted">Generating…</span>`;
+      try {
+        const data = await api("/admin/announcements/ai-generate", { method: "POST", body: JSON.stringify({
+          prompt: document.getElementById("ai-prompt").value,
+          placement: document.getElementById("ai-placement").value,
+          merchantId: document.getElementById("ai-merchant").value || undefined,
+          discountHint: document.getElementById("ai-discount").value || undefined,
+        }) });
+        const c = data.creative;
+        box.innerHTML = `<div class="card" style="background:#141414">
+          ${c.bannerImageUrl ? `<img src="${esc(c.bannerImageUrl)}" alt="banner" style="max-width:100%;border-radius:8px;margin-bottom:10px"/>` : ""}
+          <table><tbody>
+            <tr><td class="muted">EN</td><td><strong>${esc(c.titleEn)}</strong> — ${esc(c.bodyEn)}</td></tr>
+            <tr><td class="muted">RU</td><td><strong>${esc(c.titleRu)}</strong> — ${esc(c.bodyRu)}</td></tr>
+            <tr><td class="muted">HY</td><td><strong>${esc(c.titleHy)}</strong> — ${esc(c.bodyHy)}</td></tr>
+            <tr><td class="muted">FR</td><td><strong>${esc(c.titleFr)}</strong> — ${esc(c.bodyFr)}</td></tr>
+            <tr><td class="muted">CTA</td><td>${esc(c.ctaRoute || "")} · ${esc(c.ctaLabel || "")}</td></tr>
+          </tbody></table>
+          <button class="btn small primary" id="ai-use" style="margin-top:10px">Use this creative</button></div>`;
+        box.querySelector("#ai-use").addEventListener("click", () => {
+          document.getElementById("an-title").value = c.titleEn;
+          document.getElementById("an-title-ru").value = c.titleRu;
+          document.getElementById("an-title-hy").value = c.titleHy;
+          document.getElementById("an-title-fr").value = c.titleFr;
+          document.getElementById("an-body").value = c.bodyEn;
+          document.getElementById("an-body-ru").value = c.bodyRu;
+          document.getElementById("an-body-hy").value = c.bodyHy;
+          document.getElementById("an-body-fr").value = c.bodyFr;
+          document.getElementById("an-banner").value = c.bannerImageUrl || "";
+          document.getElementById("an-route").value = c.ctaRoute || "";
+          document.getElementById("an-placement-field").value = document.getElementById("ai-placement").value;
+          const mid = document.getElementById("ai-merchant").value;
+          if (mid) document.getElementById("an-merchant").value = mid;
+          document.getElementById("an-note")?.scrollIntoView({ behavior: "smooth" });
+        });
+      } catch (e) { box.innerHTML = `<span class="error">${esc(e.message)}</span>`; }
+    });
     const create = document.getElementById("an-create");
     if (create) create.addEventListener("click", async () => {
       const note = document.getElementById("an-note");
@@ -3098,6 +3186,10 @@ async function renderAnnouncements(root) {
       try {
         await api("/admin/announcements", { method: "POST", body: JSON.stringify({
           type: document.getElementById("an-type").value,
+          placement: document.getElementById("an-placement-field").value,
+          priority: Number(document.getElementById("an-priority").value) || 10,
+          merchantId: val("an-merchant"),
+          bannerImageUrl: val("an-banner"),
           segment: document.getElementById("an-segment").value,
           titleEn: val("an-title"), titleRu: val("an-title-ru"), titleHy: val("an-title-hy"), titleFr: val("an-title-fr"),
           bodyEn: val("an-body"), bodyRu: val("an-body-ru"), bodyHy: val("an-body-hy"), bodyFr: val("an-body-fr"),

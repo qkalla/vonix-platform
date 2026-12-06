@@ -537,6 +537,7 @@ model MerchantProfile {
   weeklySettlements          MerchantWeeklySettlement[]
   promotions                 MerchantPromotion[]
   staff                      MerchantStaff[]
+  announcements              Announcement[]
   createdAt                  DateTime                             @default(now())
   updatedAt                  DateTime                             @updatedAt
 
@@ -967,6 +968,12 @@ model SupportTicket {
   customer        User                @relation(fields: [customerId], references: [id], onDelete: Restrict)
   assignedAgentId String?
   assignedAgent   User?               @relation("SupportTicketAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  assignedStaffId   String?
+  assignedStaffCode String?
+  assignedStaffName String?
+  closedByStaffId   String?
+  closedByStaffName String?
+  closedAt          DateTime?
   orderId         String?
   order           Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull)
   subject         String
@@ -1169,6 +1176,7 @@ model PromoCode {
   discountValue  Int
   minOrderAmd    Int?
   maxUses        Int?
+  maxUsesPerUser Int?
   usedCount      Int                @default(0)
   segment        String?
   startsAt       DateTime
@@ -1176,6 +1184,7 @@ model PromoCode {
   isActive       Boolean            @default(true)
   createdAt      DateTime           @default(now())
   redemptions    PromoRedemption[]
+  claimLedger    PromoClaimLedger[]
 
   @@index([isActive, startsAt, endsAt])
 }
@@ -1195,6 +1204,26 @@ model PromoRedemption {
   @@index([userId])
   @@index([deviceFingerprint])
   @@index([cardHash])
+}
+
+/** Immutable promo-claim ledger keyed by hashed phone + install id.
+ *  Survives account deletion and app reinstalls so delete-and-recreate
+ *  promo abuse is still detected. */
+model PromoClaimLedger {
+  id                String          @id @default(cuid())
+  promoCodeId       String
+  promoCode         PromoCode       @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  promoRedemptionId String?
+  userId            String?
+  phoneHash         String?
+  deviceHash        String?
+  createdAt         DateTime        @default(now())
+
+  @@index([promoCodeId, createdAt])
+  @@index([promoCodeId, phoneHash])
+  @@index([promoCodeId, deviceHash])
+  @@index([promoCodeId, userId])
+  @@index([promoRedemptionId])
 }
 
 model AntiFraudFlag {
@@ -1354,6 +1383,13 @@ model StaffProfile {
 model Announcement {
   id             String   @id @default(cuid())
   type           String   // POPUP | BANNER | PUSH
+  // Campaign placement: POPUP | HOME_HEADER | FOOD_HEADER | MARKET_HEADER |
+  // SPONSORED_TOP_RESULT. Null falls back to legacy `type` behaviour.
+  placement      String?
+  merchantId     String?
+  merchant       MerchantProfile? @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+  bannerImageUrl String?
+  themeStyle     Json?
   titleEn        String
   titleHy        String?
   titleRu        String?
@@ -1369,15 +1405,33 @@ model Announcement {
   startsAt       DateTime
   endsAt         DateTime?
   frequencyCap   Int      @default(3)
-  priority       Int      @default(0)
+  priority       Int      @default(10)
   isActive       Boolean  @default(true)
   impressions    Int      @default(0)
   clicks         Int      @default(0)
+  attributedOrdersCount Int @default(0)
   createdById    String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+  frequencyHits  AnnouncementFrequencyHit[]
 
   @@index([type, isActive, startsAt])
+  @@index([placement, isActive, startsAt])
+  @@index([merchantId])
+}
+
+/** Server-side frequency-cap ledger: one row per banner shown to a
+ *  user/device so POPUP/HOME_HEADER caps survive reinstalls of local state. */
+model AnnouncementFrequencyHit {
+  id             String       @id @default(cuid())
+  announcementId String
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  userId         String?
+  deviceId       String?
+  shownAt        DateTime     @default(now())
+
+  @@index([announcementId, userId, shownAt])
+  @@index([announcementId, deviceId, shownAt])
 }
 
 model LegalDocument {

@@ -863,19 +863,32 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       if (quote.promoCodeId && quote.promoDiscountAmd > 0) {
         const promo = await tx.promoCode.findUnique({
           where: { id: quote.promoCodeId },
-          select: { maxUses: true },
+          select: { maxUses: true, maxUsesPerUser: true },
         });
         await redeemPromoForOrder(tx, {
           promoId: quote.promoCodeId,
           userId: request.user.sub,
           orderId: createdOrder.id,
           maxUses: promo?.maxUses ?? null,
+          maxUsesPerUser: promo?.maxUsesPerUser ?? null,
+          installId,
           discountAmd: quote.promoDiscountAmd,
           subtotalAmd: quote.itemSubtotalAmd,
         });
       }
       return createdOrder;
     });
+    // Campaign attribution: the app echoes the last-clicked campaign id so
+    // SPONSORED/HEADER placements get real attributed-order counters.
+    const campaignId = request.headers["x-vonix-campaign-id"];
+    if (typeof campaignId === "string" && campaignId.length >= 4 && campaignId.length <= 128) {
+      await prisma.announcement
+        .update({
+          where: { id: campaignId },
+          data: { attributedOrdersCount: { increment: 1 } },
+        })
+        .catch(() => undefined);
+    }
     await publishOrderStatus(order.id, order.status, order.updatedAt, order.storeStatus ?? undefined);
     return reply.code(201).send({
       id: order.id,

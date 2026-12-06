@@ -11,6 +11,11 @@ import {
   PARTICLE_STYLES,
   ensureCelebrationSeeds,
 } from "../celebrations.js";
+import {
+  aiGenerateSchema,
+  CAMPAIGN_PLACEMENTS,
+  generateCampaignCreative,
+} from "../campaignAi.js";
 
 const STAFF_ONLY = ALL_STAFF_ROLES;
 const WRITE_ADMIN = [Role.SUPER_ADMIN, Role.ADMIN] as const;
@@ -92,6 +97,10 @@ const workerUpdateSchema = z.object({
 
 const announcementSchema = z.object({
   type: z.enum(["POPUP", "BANNER", "PUSH"]),
+  placement: z.enum(CAMPAIGN_PLACEMENTS).nullable().optional(),
+  merchantId: z.string().trim().min(4).max(64).nullable().optional(),
+  bannerImageUrl: z.string().trim().min(8).max(400_000).nullable().optional(),
+  themeStyle: z.record(z.string(), z.unknown()).nullable().optional(),
   titleEn: z.string().trim().min(2).max(200),
   titleHy: z.string().max(200).nullable().optional(),
   titleRu: z.string().max(200).nullable().optional(),
@@ -465,16 +474,53 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     const rows = await prisma.announcement.findMany({
       orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
       take: 200,
+      include: {
+        merchant: { select: { id: true, businessName: true, slug: true, category: true } },
+      },
     });
     return { announcements: rows };
+  });
+
+  /** $0 AI campaign generator — localized copy + SVG banner creative. */
+  app.post("/announcements/ai-generate", async (request) => {
+    requireRoles(request, MARKETING_WRITE);
+    const input = aiGenerateSchema.parse(request.body ?? {});
+    let merchantName: string | null = input.merchantName ?? null;
+    if (input.merchantId) {
+      const merchant = await prisma.merchantProfile.findUnique({
+        where: { id: input.merchantId },
+        select: { businessName: true },
+      });
+      if (!merchant) {
+        throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant not found.");
+      }
+      merchantName = merchant.businessName;
+    }
+    const creative = await generateCampaignCreative(input, merchantName);
+    return { creative };
   });
 
   app.post("/announcements", async (request) => {
     requireRoles(request, MARKETING_WRITE);
     const input = announcementSchema.parse(request.body ?? {});
+    if (input.merchantId) {
+      const merchant = await prisma.merchantProfile.findUnique({
+        where: { id: input.merchantId },
+        select: { id: true },
+      });
+      if (!merchant) {
+        throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant not found.");
+      }
+    }
     const row = await prisma.announcement.create({
       data: {
         type: input.type,
+        placement: input.placement ?? null,
+        merchantId: input.merchantId ?? null,
+        bannerImageUrl: input.bannerImageUrl ?? null,
+        ...(input.themeStyle != null
+          ? { themeStyle: input.themeStyle as Prisma.InputJsonValue }
+          : {}),
         titleEn: input.titleEn,
         titleHy: input.titleHy ?? null,
         titleRu: input.titleRu ?? null,
@@ -510,6 +556,25 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     const patch = announcementSchema.partial().parse(request.body ?? {});
     const data: Prisma.AnnouncementUpdateInput = {};
     if (patch.type !== undefined) data.type = patch.type;
+    if (patch.placement !== undefined) data.placement = patch.placement;
+    if (patch.merchantId !== undefined) {
+      if (patch.merchantId) {
+        const merchant = await prisma.merchantProfile.findUnique({
+          where: { id: patch.merchantId },
+          select: { id: true },
+        });
+        if (!merchant) {
+          throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant not found.");
+        }
+      }
+      data.merchant = patch.merchantId
+        ? { connect: { id: patch.merchantId } }
+        : { disconnect: true };
+    }
+    if (patch.bannerImageUrl !== undefined) data.bannerImageUrl = patch.bannerImageUrl;
+    if (patch.themeStyle !== undefined) {
+      data.themeStyle = patch.themeStyle as Prisma.InputJsonValue;
+    }
     if (patch.titleEn !== undefined) data.titleEn = patch.titleEn;
     if (patch.titleHy !== undefined) data.titleHy = patch.titleHy;
     if (patch.titleRu !== undefined) data.titleRu = patch.titleRu;
@@ -537,6 +602,108 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
       metadata: { changed: Object.keys(patch) },
     });
     return { announcement: row };
+  });
+
+  /* ================= Support agent performance (Admin/Super Admin only) ================= */
+
+  app.get("/support/ratings", async (request) => {
+    requireRoles(request, WRITE_ADMIN);
+    const [ratedTickets, closedCounts] = await Promise.all([
+      prisma.supportTicket.findMany({
+        where: { rating: { isNot: null } },
+        select: {
+          id: true,
+          createdAt: true,
+          status: true,
+          assignedAgentId: true,
+          assignedStaffId: true,
+          assignedStaffCode: true,
+          assignedStaffName: true,
+          rating: { select: { rating: true, feedback: true, createdAt: true } },
+          chatMessages: {
+            where: { author: "AGENT" },
+            orderBy: { createdAt: "asc" },
+            take: 1,
+            select: { createdAt: true },
+          },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 2000,
+      }),
+      prisma.supportTicket.groupBy({
+        by: ["assignedAgentId"],
+        where: {
+          assignedAgentId: { not: null },
+          status: { in: ["CLOSED", "RESOLVED"] },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+    const closedByAgent = new Map(
+      closedCounts.map((row) => [row.assignedAgentId, row._count._all]),
+    );
+    const agents = new Map<
+      string,
+      {
+        agentId: string;
+        staffCode: string | null;
+        name: string;
+        closedTickets: number;
+        ratedTickets: number;
+        ratingSum: number;
+        responseMinutesSum: number;
+        responseSamples: number;
+        notes: { ticketId: string; rating: number; feedback: string | null; at: string }[];
+      }
+    >();
+    for (const ticket of ratedTickets) {
+      const agentKey = ticket.assignedAgentId ?? ticket.assignedStaffId;
+      if (!agentKey || !ticket.rating) continue;
+      const entry = agents.get(agentKey) ?? {
+        agentId: agentKey,
+        staffCode: ticket.assignedStaffCode,
+        name: ticket.assignedStaffName ?? "Support agent",
+        closedTickets: closedByAgent.get(ticket.assignedAgentId ?? "") ?? 0,
+        ratedTickets: 0,
+        ratingSum: 0,
+        responseMinutesSum: 0,
+        responseSamples: 0,
+        notes: [],
+      };
+      entry.ratedTickets += 1;
+      entry.ratingSum += ticket.rating.rating;
+      const firstAgentReply = ticket.chatMessages[0]?.createdAt;
+      if (firstAgentReply) {
+        entry.responseMinutesSum += Math.max(
+          0,
+          (firstAgentReply.getTime() - ticket.createdAt.getTime()) / 60_000,
+        );
+        entry.responseSamples += 1;
+      }
+      if (ticket.rating.feedback) {
+        entry.notes.push({
+          ticketId: ticket.id,
+          rating: ticket.rating.rating,
+          feedback: ticket.rating.feedback,
+          at: ticket.rating.createdAt.toISOString(),
+        });
+      }
+      agents.set(agentKey, entry);
+    }
+    const leaderboard = [...agents.values()]
+      .map((agent) => ({
+        ...agent,
+        avgRating:
+          agent.ratedTickets > 0
+            ? Math.round((agent.ratingSum / agent.ratedTickets) * 100) / 100
+            : null,
+        avgResponseMinutes:
+          agent.responseSamples > 0
+            ? Math.round(agent.responseMinutesSum / agent.responseSamples)
+            : null,
+      }))
+      .sort((a, b) => (b.avgRating ?? 0) - (a.avgRating ?? 0));
+    return { agents: leaderboard };
   });
 
   /* ================= Legal documents ================= */

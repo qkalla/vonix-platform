@@ -169,7 +169,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       } else {
         await tx.promoCode.update({ where: { id: promo.id }, data: { usedCount: { increment: 1 } } });
       }
-      return tx.promoRedemption.create({
+      const created = await tx.promoRedemption.create({
         data: {
           promoCodeId: promo.id,
           userId: user.id,
@@ -179,6 +179,18 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           cardHash: hashes.cardHash ?? null,
         },
       });
+      if (promo.maxUsesPerUser !== null) {
+        await tx.promoClaimLedger.create({
+          data: {
+            promoCodeId: promo.id,
+            promoRedemptionId: created.id,
+            userId: user.id,
+            phoneHash: hashes.phoneHash ?? null,
+            deviceHash: hashes.installHash ?? null,
+          },
+        });
+      }
+      return created;
     });
     return { redemption };
   });

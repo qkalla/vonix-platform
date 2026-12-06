@@ -235,13 +235,15 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
       if (quote.promoCodeId && (quote.promoDiscountAmd ?? 0) > 0) {
         const promo = await prisma.promoCode.findUnique({
           where: { id: quote.promoCodeId },
-          select: { maxUses: true },
+          select: { maxUses: true, maxUsesPerUser: true },
         });
         const redemption = await prisma.$transaction((tx) =>
           redeemPromoForOrder(tx, {
             promoId: quote.promoCodeId!,
             userId: request.user.sub,
             maxUses: promo?.maxUses ?? null,
+            maxUsesPerUser: promo?.maxUsesPerUser ?? null,
+            installId: getInstallIdFromRequest(request),
             discountAmd: quote.promoDiscountAmd!,
             subtotalAmd: quote.fareAmd + (quote.welcomeDiscountAmd ?? 0) + (quote.promoDiscountAmd ?? 0),
           }),
