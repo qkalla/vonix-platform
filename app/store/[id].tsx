@@ -485,7 +485,7 @@ export default function StoreScreen() {
             <Animated.View style={coverParallaxStyle}>
               <StoreCover
                 name={store.name}
-                photoUrl={store.photoUrl}
+                photoUrl={store.coverImageUrl ?? store.photoUrl}
                 photoAsset={store.photoAsset}
                 aspectRatio={16 / 9}
                 radius={0}

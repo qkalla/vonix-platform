@@ -38,10 +38,16 @@ const DASHBOARD_POLL_INTERVAL_MS = 10_000;
 const orderFilters = [
   ["all", "All"],
   ["incoming", "New"],
-  ["preparing", "Preparing"],
-  ["ready", "Ready"],
+  ["preparing", "Packing"],
+  ["ready", "Ready for courier"],
   ["picked_up", "Completed"],
 ] as const;
+const orderStatusLabels: Record<string, string> = {
+  incoming: "New",
+  preparing: "Packing",
+  ready: "Ready for courier",
+  picked_up: "Completed",
+};
 const formatAmd = (amount: number) =>
   `${new Intl.NumberFormat("hy-AM", { maximumFractionDigits: 0 }).format(amount)} ֏`;
 
@@ -642,7 +648,7 @@ function RetailOrderCard({
             Order {order.id.slice(-6).toUpperCase()}
           </Text>
           <Text style={styles.muted}>
-            {order.status.replaceAll("_", " ")} ·{" "}
+            {orderStatusLabels[order.status] ?? order.status.replaceAll("_", " ")} ·{" "}
             {new Date(order.createdAt).toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",
@@ -866,7 +872,7 @@ function RetailOrderCard({
             <ActivityIndicator color={tokens.colors.onPrimary} />
           ) : (
             <Text style={styles.orderActionLabel}>
-              {action === "accept" ? "Accept order" : "Mark ready for pickup"}
+              {action === "accept" ? "Accept order" : "Mark ready for courier"}
             </Text>
           )}
         </TouchableOpacity>

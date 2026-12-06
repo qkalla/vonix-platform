@@ -36,6 +36,8 @@ export type FoodRestaurant = {
   address?: string;
   photoUrl?: string;
   photoAsset?: number;
+  /** Merchant-uploaded 16:9 cover banner from the store profile. */
+  coverImageUrl?: string;
   isSponsored?: boolean;
   /** Active SPONSORED_TOP_RESULT campaign driving the #1 pin, if any. */
   sponsoredCampaignId?: string;
@@ -662,6 +664,9 @@ function parseRestaurant(value: unknown): FoodRestaurant {
     ...(item.photoUrl === undefined || item.photoUrl === null
       ? {}
       : { photoUrl: imageUrl(item.photoUrl) }),
+    ...(item.coverImageUrl === undefined || item.coverImageUrl === null
+      ? {}
+      : { coverImageUrl: imageUrl(item.coverImageUrl) }),
     ...(typeof item.isSponsored === "boolean"
       ? { isSponsored: item.isSponsored }
       : {}),

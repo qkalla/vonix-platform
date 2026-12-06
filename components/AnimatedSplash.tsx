@@ -17,10 +17,15 @@ const expoVideo = (() => {
   }
 })();
 
-const SPLASH_VIDEO_SOURCE = {
-  light: require("../assets/video/vonix_ride_loading_light.mp4"),
-  dark: require("../assets/video/vonix_ride_loading_dark.mp4"),
-};
+const SPLASH_VIDEO_SOURCE = IS_BUSINESS_APP
+  ? {
+      light: require("../assets/video/vonix_business_loading_light.mp4"),
+      dark: require("../assets/video/vonix_business_loading_dark.mp4"),
+    }
+  : {
+      light: require("../assets/video/vonix_ride_loading_light.mp4"),
+      dark: require("../assets/video/vonix_ride_loading_dark.mp4"),
+    };
 
 const BUSINESS_LOGO_SOURCE = {
   light: require("../assets/images/business-logo-light.png"),
@@ -30,9 +35,10 @@ const BUSINESS_LOGO_SOURCE = {
 const SPLASH_FADE_MS = 320;
 const SPLASH_MAX_MS = 12_000;
 
-/** Matches the first frame of the ride-loading videos and the native
+/** Matches the first frame of each app's loading video and the native
  * LaunchScreen background so the handoff is seamless. */
 function splashBackground(darkMode: boolean): string {
+  if (IS_BUSINESS_APP) return darkMode ? "#0C305C" : "#DEEDFA";
   return darkMode ? "#0B0F17" : "#FFFFFF";
 }
 
@@ -106,7 +112,7 @@ function useSplashFade(
   }, [canFinish, onComplete, opacity]);
 }
 
-function CustomerVideoSplash({
+function VideoSplash({
   darkMode,
   canFinish,
   onComplete,
@@ -147,7 +153,7 @@ function CustomerVideoSplash({
         },
       ]}
       accessibilityRole="progressbar"
-      accessibilityLabel="Loading Vonix"
+      accessibilityLabel={IS_BUSINESS_APP ? "Loading Vonix Business" : "Loading Vonix"}
     >
       <ExpoVideo.VideoView
         player={player}
@@ -347,16 +353,17 @@ export function AnimatedSplash({
   // The only timers are hard failsafes so a dead network can never trap.
   const canFinish = startupDone && destinationReady;
 
+  if (expoVideo) {
+    return (
+      <VideoSplash
+        darkMode={darkMode}
+        canFinish={canFinish}
+        onComplete={onComplete}
+      />
+    );
+  }
+
   if (!IS_BUSINESS_APP) {
-    if (expoVideo) {
-      return (
-        <CustomerVideoSplash
-          darkMode={darkMode}
-          canFinish={canFinish}
-          onComplete={onComplete}
-        />
-      );
-    }
     return (
       <CustomerLogoSplash
         darkMode={darkMode}

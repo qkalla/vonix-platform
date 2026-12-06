@@ -13,6 +13,7 @@ import { useAppTheme } from "@/services/theme";
 import { PartnerAccessGate } from "@/components/PartnerAccessGate";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { enhanceMenuPhoto } from "@/services/photoEnhancer";
+import { BranchLocationPicker, type PickedBranchLocation } from "@/components/BranchLocationPicker";
 import {
   createMenuSection,
   fetchCatalogTemplates,
@@ -50,9 +51,8 @@ export function RestaurantMenuManager() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [sectionName, setSectionName] = useState("");
   const [branchName, setBranchName] = useState("");
-  const [branchAddress, setBranchAddress] = useState("");
-  const [branchLatitude, setBranchLatitude] = useState("");
-  const [branchLongitude, setBranchLongitude] = useState("");
+  const [pickedLocation, setPickedLocation] = useState<PickedBranchLocation | null>(null);
+  const [branchPickerOpen, setBranchPickerOpen] = useState(false);
   const [selectedSection, setSelectedSection] = useState("");
   const [dishName, setDishName] = useState("");
   const [description, setDescription] = useState("");
@@ -67,6 +67,7 @@ export function RestaurantMenuManager() {
   const [inStock, setInStock] = useState(true);
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoPreviewUri, setPhotoPreviewUri] = useState("");
+  const [enhancedPreviewUrl, setEnhancedPreviewUrl] = useState("");
   const [error, setError] = useState("");
   const [partnerRole, setPartnerRole] = useState<PartnerRole | null>(null);
   const [catalogCategory, setCatalogCategory] = useState<
@@ -226,19 +227,12 @@ export function RestaurantMenuManager() {
   };
 
   const addBranch = async () => {
-    const latitude = Number(branchLatitude);
-    const longitude = Number(branchLongitude);
     if (
       branchName.trim().length < 2 ||
-      branchAddress.trim().length < 2 ||
-      !Number.isFinite(latitude) ||
-      latitude < -90 ||
-      latitude > 90 ||
-      !Number.isFinite(longitude) ||
-      longitude < -180 ||
-      longitude > 180
+      !pickedLocation ||
+      pickedLocation.address.trim().length < 2
     ) {
-      setError("Enter a branch name, address, and valid latitude/longitude.");
+      setError("Enter a branch name and pick its location on the map.");
       return;
     }
     setSaving(true);
@@ -246,15 +240,13 @@ export function RestaurantMenuManager() {
     try {
       const branch = await createMerchantBranch({
         name: branchName.trim(),
-        address: branchAddress.trim(),
-        latitude,
-        longitude,
+        address: pickedLocation.address.trim(),
+        latitude: pickedLocation.latitude,
+        longitude: pickedLocation.longitude,
       });
       setBranches((current) => [...current, branch]);
       setBranchName("");
-      setBranchAddress("");
-      setBranchLatitude("");
-      setBranchLongitude("");
+      setPickedLocation(null);
     } catch (cause) {
       console.error("Could not add merchant branch.", cause);
       setError(cause instanceof Error ? cause.message : "Could not add store branch.");
@@ -317,6 +309,7 @@ export function RestaurantMenuManager() {
       setCameraOpen(false);
       const enhanced = await enhanceMenuPhoto(image.uri);
       setPhotoUrl(enhanced.imageUrl);
+      setEnhancedPreviewUrl(enhanced.imageUrl);
     } catch (cause) {
       console.error("Could not capture or enhance restaurant menu photo.", cause);
       setError(cause instanceof Error ? cause.message : "Could not process menu photo.");
@@ -431,6 +424,7 @@ export function RestaurantMenuManager() {
       setInStock(true);
       setPhotoUrl("");
       setPhotoPreviewUri("");
+      setEnhancedPreviewUrl("");
     } catch (cause) {
       console.error("Could not save restaurant menu item.", cause);
       setError(cause instanceof Error ? cause.message : "Could not save this dish.");
@@ -509,7 +503,7 @@ export function RestaurantMenuManager() {
     <PartnerAccessGate allowedRoles={CATALOG_ROLES}>
       <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
         <ScreenHeader
-          title="Menu manager"
+          title={isRetail || isGrocery ? "Catalog manager" : "Menu manager"}
           buttonMode="back"
           onClose={() => router.replace(isRetail ? "/dashboard" : "/restaurant")}
         />
@@ -541,31 +535,27 @@ export function RestaurantMenuManager() {
               style={styles.input}
               value={branchName}
             />
-            <TextInput
-              onChangeText={setBranchAddress}
-              placeholder="Branch address"
-              placeholderTextColor="#8D98A8"
-              style={styles.input}
-              value={branchAddress}
-            />
-            <View style={styles.inlineForm}>
-              <TextInput
-                keyboardType="decimal-pad"
-                onChangeText={setBranchLatitude}
-                placeholder="Latitude"
-                placeholderTextColor="#8D98A8"
-                style={styles.input}
-                value={branchLatitude}
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => setBranchPickerOpen(true)}
+              style={styles.mapPickButton}
+            >
+              <Ionicons
+                name={pickedLocation ? "location" : "map-outline"}
+                size={18}
+                color={tokens.colors.blue}
               />
-              <TextInput
-                keyboardType="decimal-pad"
-                onChangeText={setBranchLongitude}
-                placeholder="Longitude"
-                placeholderTextColor="#8D98A8"
-                style={styles.input}
-                value={branchLongitude}
-              />
-            </View>
+              <View style={styles.mapPickCopy}>
+                <Text style={styles.mapPickTitle}>
+                  {pickedLocation ? "Location pinned" : "Pick location on map"}
+                </Text>
+                <Text numberOfLines={2} style={styles.muted}>
+                  {pickedLocation?.address ??
+                    "Search Yerevan, drop a pin, or use your GPS location."}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={tokens.colors.muted} />
+            </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
               disabled={saving}
@@ -825,13 +815,17 @@ export function RestaurantMenuManager() {
             <View style={styles.photoRow}>
               {photoPreviewUri ? (
                 <Image source={{ uri: photoPreviewUri }} style={styles.photoPreview} />
+              ) : enhancedPreviewUrl ? (
+                <Image source={{ uri: enhancedPreviewUrl }} style={styles.photoPreview} />
               ) : (
                 <View style={styles.photoPlaceholder}>
                   <FoodCategoryArtwork category="nearby" style={styles.artwork} />
                 </View>
               )}
               <View style={styles.photoCopy}>
-                <Text style={styles.itemName}>Studio dish photo</Text>
+                <Text style={styles.itemName}>
+                  {isGrocery || isRetail ? "Studio product photo" : "Studio dish photo"}
+                </Text>
                 <Text style={styles.muted}>
                   Capture, then send to Vonix image processing for background removal and menu-ready lighting.
                 </Text>
@@ -846,9 +840,22 @@ export function RestaurantMenuManager() {
                 </TouchableOpacity>
               </View>
             </View>
+            {photoUrl && enhancedPreviewUrl ? (
+              <View style={styles.compareRow}>
+                <View style={styles.compareCell}>
+                  <Text style={styles.compareLabel}>Before</Text>
+                  <Image source={{ uri: photoPreviewUri }} style={styles.compareImage} />
+                </View>
+                <View style={styles.compareCell}>
+                  <Text style={[styles.compareLabel, styles.accentText]}>After</Text>
+                  <Image source={{ uri: enhancedPreviewUrl }} style={styles.compareImage} />
+                </View>
+              </View>
+            ) : null}
             {photoUrl ? <Text style={styles.success}>Enhanced image ready for menu</Text> : null}
             <AnimatedAddButton
               busy={saving || !catalogCategoryReady}
+              retail={isGrocery || isRetail}
               onPress={() => void addDish()}
             />
           </View>
@@ -873,7 +880,7 @@ export function RestaurantMenuManager() {
               />
             )))}
             {!loading && sections.every((section) => section.items.length === 0) ? (
-              <Text style={styles.muted}>Your menu is empty. Add your first dish above.</Text>
+              <Text style={styles.muted}>{isGrocery || isRetail ? "Your catalog is empty. Add your first product above." : "Your menu is empty. Add your first dish above."}</Text>
             ) : null}
           </View>
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -891,6 +898,14 @@ export function RestaurantMenuManager() {
             </View>
           </View>
         ) : null}
+        <BranchLocationPicker
+          visible={branchPickerOpen}
+          onCancel={() => setBranchPickerOpen(false)}
+          onConfirm={(location) => {
+            setPickedLocation(location);
+            setBranchPickerOpen(false);
+          }}
+        />
       </SafeAreaView>
     </PartnerAccessGate>
   );
@@ -920,7 +935,10 @@ function MenuItemRow({
       {item.photoUrl ? <Image source={{ uri: item.photoUrl }} style={styles.itemPhoto} /> : null}
       <View style={styles.itemCopy}>
         <Text style={styles.itemName}>{item.name}</Text>
-        <Text style={styles.muted}>{new Intl.NumberFormat("hy-AM").format(item.priceAmd)} ֏ · spice {item.spiceLevel}/3</Text>
+        <Text style={styles.muted}>
+          {new Intl.NumberFormat("hy-AM").format(item.priceAmd)} ֏
+          {item.spiceLevel > 0 ? ` · spice ${item.spiceLevel}/3` : ""}
+        </Text>
         <Text style={[styles.stock, item.available ? styles.available : styles.soldOut]}>
           {item.available ? "In stock" : "Sold out"}
         </Text>
@@ -943,7 +961,7 @@ function MenuItemRow({
   );
 }
 
-function AnimatedAddButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
+function AnimatedAddButton({ busy, retail, onPress }: { busy: boolean; retail?: boolean; onPress: () => void }) {
   const { themeColors, tokens, styles } = useMenuManagerTheme();
   const scale = useSharedValue(1);
   const [pulse, setPulse] = useState(0);
@@ -965,7 +983,7 @@ function AnimatedAddButton({ busy, onPress }: { busy: boolean; onPress: () => vo
         }}
         style={styles.primaryAction}
       >
-        {busy ? <ActivityIndicator color={tokens.colors.onPrimary} /> : <Text style={styles.primaryText}>Add dish to menu</Text>}
+        {busy ? <ActivityIndicator color={tokens.colors.onPrimary} /> : <Text style={styles.primaryText}>{retail ? "Add product" : "Add dish to menu"}</Text>}
       </TouchableOpacity>
     </Animated.View>
   );
@@ -1022,6 +1040,13 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   artwork: { width: 86, height: 86 },
   photoCopy: { flex: 1, gap: 6 },
   secondaryAction: { minHeight: 34, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, borderRadius: 12, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.primarySoft },
+  mapPickButton: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, padding: tokens.spacing.md, borderRadius: tokens.radii.button, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.primarySoft },
+  mapPickCopy: { flex: 1, gap: 3 },
+  mapPickTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  compareRow: { flexDirection: "row", gap: tokens.spacing.sm },
+  compareCell: { flex: 1, gap: 6, alignItems: "center" },
+  compareLabel: { color: tokens.colors.muted, fontSize: 10, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase" },
+  compareImage: { width: "100%", aspectRatio: 1, borderRadius: 14, backgroundColor: tokens.colors.primarySoft },
   success: { color: "#39D98A", fontSize: 11, fontWeight: "700" },
   primaryAction: { minHeight: 52, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.button, backgroundColor: tokens.colors.blue },
   primaryText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },

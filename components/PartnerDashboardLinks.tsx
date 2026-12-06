@@ -19,7 +19,8 @@ export type PartnerDashboardView =
   | "payouts"
   | "staff"
   | "promotions"
-  | "reviews";
+  | "reviews"
+  | "profile";
 
 type LinkItem = {
   label: string;
@@ -50,6 +51,7 @@ const merchantLinks: readonly LinkItem[] = [
   { label: "Reviews", icon: "star-half-outline", view: "reviews" },
   { label: "Payouts", icon: "card-outline", view: "payouts" },
   { label: "Staff", icon: "people-outline", view: "staff" },
+  { label: "Store profile", icon: "storefront-outline", view: "profile" },
 ];
 
 export function PartnerDashboardLinks({

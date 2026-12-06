@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Image, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { CampaignBanner } from "@/components/CampaignBanner";
@@ -46,6 +46,18 @@ import {
   type RestaurantDashboard,
 } from "@/services/restaurantPortal";
 import {
+  fetchStoreProfile,
+  storeOperatingHours,
+  updateStoreProfile,
+  type StoreDayKey,
+  type StoreHoursWindow,
+  type StoreProfile,
+  type StoreProfilePatch,
+} from "@/services/storeProfile";
+import { uploadMerchantImage } from "@/services/media";
+import { BranchLocationPicker, type PickedBranchLocation } from "@/components/BranchLocationPicker";
+import { createMerchantBranch } from "@/services/restaurant";
+import {
   getPartnerRole,
   type PartnerRole,
 } from "@/services/partnerOnboarding";
@@ -72,14 +84,15 @@ const titles: Record<PartnerDashboardView, string> = {
   staff: "Staff management",
   promotions: "Promotions",
   reviews: "Customer reviews",
+  profile: "Store profile",
 };
 
 const viewsByRole: Record<WorkspaceRole, readonly PartnerDashboardView[]> = {
   driver: ["earnings", "history", "payouts", "rating", "performance", "documents"],
   cargo: ["earnings", "history", "batches", "equipment"],
   moped: ["earnings", "history", "batches", "equipment"],
-  shop: ["analytics", "catalog", "promotions", "reviews", "payouts", "staff"],
-  restaurant: ["analytics", "catalog", "promotions", "reviews", "payouts", "staff"],
+  shop: ["analytics", "catalog", "promotions", "reviews", "payouts", "staff", "profile"],
+  restaurant: ["analytics", "catalog", "promotions", "reviews", "payouts", "staff", "profile"],
 };
 
 const roleForWorkspace: Record<WorkspaceRole, readonly PartnerRole[]> = {
@@ -676,10 +689,575 @@ function WorkspaceContent({
         </>
       );
     }
+    if (view === "profile") {
+      return <StoreProfileSection />;
+    }
     return null;
   }
   return null;
 }
+
+const STORE_DAYS: readonly { key: StoreDayKey; label: string }[] = [
+  { key: "mon", label: "Monday" },
+  { key: "tue", label: "Tuesday" },
+  { key: "wed", label: "Wednesday" },
+  { key: "thu", label: "Thursday" },
+  { key: "fri", label: "Friday" },
+  { key: "sat", label: "Saturday" },
+  { key: "sun", label: "Sunday" },
+];
+
+const STORE_STATUSES = ["open", "busy", "paused", "closed"] as const;
+
+function storeField(profile: StoreProfile, key: string): string {
+  const value = profile.storeSettings[key];
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return "";
+}
+
+function StoreProfileSection() {
+  const { tokens, styles } = usePartnerStyles();
+  const local = storeProfileStyles(tokens);
+  const [profile, setProfile] = useState<StoreProfile | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState<"logo" | "banner" | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  const [ownerFullName, setOwnerFullName] = useState("");
+  const [ownerIdNumber, setOwnerIdNumber] = useState("");
+  const [legalName, setLegalName] = useState("");
+  const [storePhone, setStorePhone] = useState("");
+  const [managerPhone, setManagerPhone] = useState("");
+  const [businessEmail, setBusinessEmail] = useState("");
+  const [status, setStatus] = useState<(typeof STORE_STATUSES)[number]>("open");
+  const [prepMinutes, setPrepMinutes] = useState("");
+  const [minOrderAmd, setMinOrderAmd] = useState("");
+  const [holidayClosed, setHolidayClosed] = useState(false);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [hours, setHours] = useState<Record<StoreDayKey, StoreHoursWindow>>({
+    mon: { open: "09:00", close: "23:00" },
+    tue: { open: "09:00", close: "23:00" },
+    wed: { open: "09:00", close: "23:00" },
+    thu: { open: "09:00", close: "23:00" },
+    fri: { open: "09:00", close: "23:00" },
+    sat: { open: "09:00", close: "23:00" },
+    sun: { open: "09:00", close: "23:00" },
+  });
+  const [branchName, setBranchName] = useState("");
+  const [branchPickerOpen, setBranchPickerOpen] = useState(false);
+  const [branchPin, setBranchPin] = useState<PickedBranchLocation | null>(null);
+
+  const reload = useCallback(async () => {
+    const next = await fetchStoreProfile();
+    setProfile(next);
+    setOwnerFullName(storeField(next, "ownerFullName"));
+    setOwnerIdNumber(storeField(next, "ownerIdNumber"));
+    setLegalName(storeField(next, "legalName"));
+    setStorePhone(storeField(next, "storePhone"));
+    setManagerPhone(storeField(next, "managerPhone"));
+    setBusinessEmail(storeField(next, "businessEmail"));
+    const savedStatus = storeField(next, "status");
+    setStatus(
+      (STORE_STATUSES as readonly string[]).includes(savedStatus)
+        ? (savedStatus as (typeof STORE_STATUSES)[number])
+        : "open",
+    );
+    setPrepMinutes(String(storeField(next, "averagePrepMinutes") || ""));
+    setMinOrderAmd(String(storeField(next, "minOrderAmd") || ""));
+    setHolidayClosed(storeField(next, "holidayClosed") === "true" || next.storeSettings.holidayClosed === true);
+    setLogoUrl(storeField(next, "logoUrl") || next.imageUrl);
+    setCoverUrl(storeField(next, "coverImageUrl"));
+    const savedHours = storeOperatingHours(next);
+    setHours((current) => {
+      const merged = { ...current };
+      for (const day of STORE_DAYS) {
+        const window = savedHours[day.key];
+        if (window) merged[day.key] = window;
+      }
+      return merged;
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    reload()
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reload]);
+
+  const save = async (patch: StoreProfilePatch, successText: string) => {
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await updateStoreProfile(patch);
+      await reload();
+      setNotice(successText);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the store profile.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const pickMedia = async (kind: "logo" | "banner") => {
+    setUploading(kind);
+    setError("");
+    setNotice("");
+    try {
+      const ImagePicker = await import("expo-image-picker");
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) throw new Error("Photo library access is needed to update store media.");
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        quality: 0.9,
+        allowsEditing: kind === "logo",
+        aspect: kind === "logo" ? [1, 1] : [16, 9],
+      });
+      const asset = result.canceled ? null : result.assets?.[0];
+      if (!asset?.uri) return;
+      const url = await uploadMerchantImage({ kind, fileUri: asset.uri });
+      if (kind === "logo") {
+        setLogoUrl(url);
+        await save({ logoUrl: url }, "Store logo updated.");
+      } else {
+        setCoverUrl(url);
+        await save({ coverImageUrl: url }, "Cover banner updated.");
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not upload store media.");
+    } finally {
+      setUploading(null);
+    }
+  };
+
+  const addBranch = async () => {
+    if (branchName.trim().length < 2 || !branchPin) {
+      setError("Enter a branch name and pick its location on the map.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await createMerchantBranch({
+        name: branchName.trim(),
+        address: branchPin.address,
+        latitude: branchPin.latitude,
+        longitude: branchPin.longitude,
+      });
+      setBranchName("");
+      setBranchPin(null);
+      await reload();
+      setNotice("Branch added.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not add the branch.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (failed) {
+    return (
+      <InfoCard
+        title="Store profile unavailable"
+        detail="Your storefront profile could not be loaded. Check your connection and try again."
+        icon="cloud-offline-outline"
+        danger
+      />
+    );
+  }
+  if (!profile) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator color={tokens.colors.blue} />
+      </View>
+    );
+  }
+
+  const field = (label: string, value: string, onChange: (v: string) => void, opts?: { keyboard?: "default" | "phone-pad" | "email-address" | "number-pad"; placeholder?: string }) => (
+    <View style={local.fieldWrap} key={label}>
+      <Text style={local.fieldLabel}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={opts?.placeholder ?? label}
+        placeholderTextColor={tokens.colors.muted}
+        keyboardType={opts?.keyboard ?? "default"}
+        autoCapitalize="none"
+        style={local.input}
+      />
+    </View>
+  );
+
+  return (
+    <>
+      <InfoCard
+        title={profile.businessName || "Your store"}
+        detail={`${profile.category} · ${profile.address || "Location pending"}`}
+        icon="storefront-outline"
+      />
+
+      <View style={local.card}>
+        <Text style={styles.sectionTitle}>Branding</Text>
+        <View style={local.mediaRow}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            disabled={uploading !== null || saving}
+            onPress={() => void pickMedia("logo")}
+            style={local.logoBox}
+          >
+            {logoUrl ? (
+              <Image source={{ uri: logoUrl }} style={local.logoImage} resizeMode="contain" />
+            ) : (
+              <Ionicons name="image-outline" size={26} color={tokens.colors.muted} />
+            )}
+            {uploading === "logo" ? <ActivityIndicator color={tokens.colors.blue} style={local.mediaSpinner} /> : null}
+          </TouchableOpacity>
+          <View style={local.mediaCopy}>
+            <Text style={styles.rowTitle}>Store logo</Text>
+            <Text style={styles.muted}>Square image, shown in the Vonix consumer app.</Text>
+            <PrimaryAction label={logoUrl ? "Replace logo" : "Upload logo"} onPress={() => void pickMedia("logo")} />
+          </View>
+        </View>
+        <View style={local.bannerBox}>
+          {coverUrl ? (
+            <Image source={{ uri: coverUrl }} style={local.bannerImage} resizeMode="cover" />
+          ) : (
+            <View style={[local.bannerImage, local.bannerPlaceholder]}>
+              <Ionicons name="image-outline" size={26} color={tokens.colors.muted} />
+            </View>
+          )}
+          {uploading === "banner" ? <ActivityIndicator color={tokens.colors.blue} style={local.mediaSpinner} /> : null}
+        </View>
+        <PrimaryAction label={coverUrl ? "Replace cover banner" : "Upload cover banner"} onPress={() => void pickMedia("banner")} />
+      </View>
+
+      <View style={local.card}>
+        <Text style={styles.sectionTitle}>Owner & legal</Text>
+        {field("Owner full name", ownerFullName, setOwnerFullName)}
+        {field("Owner ID", ownerIdNumber, setOwnerIdNumber)}
+        {field("Business legal name", legalName, setLegalName)}
+        <View style={local.infoRow}>
+          <View style={local.infoCopy}>
+            <Text style={local.fieldLabel}>Tax ID / TIN (ՀՎՀԿ)</Text>
+            <Text style={styles.rowTitle}>{profile.taxRegistrationNumber || "Not provided"}</Text>
+          </View>
+          <View style={[local.badge, profile.isVerified ? local.badgeOk : local.badgeWarn]}>
+            <Text style={[local.badgeText, profile.isVerified ? local.badgeOkText : local.badgeWarnText]}>
+              {profile.isVerified ? "KYC verified" : profile.verificationStatus}
+            </Text>
+          </View>
+        </View>
+        <PrimaryAction
+          label="Save owner & legal info"
+          onPress={() => void save({
+            ownerFullName: ownerFullName.trim() || null,
+            ownerIdNumber: ownerIdNumber.trim() || null,
+            legalName: legalName.trim() || null,
+          }, "Owner & legal info saved.")}
+        />
+      </View>
+
+      <View style={local.card}>
+        <Text style={styles.sectionTitle}>Contacts</Text>
+        {field("Public store phone", storePhone, setStorePhone, { keyboard: "phone-pad" })}
+        {field("Manager phone", managerPhone, setManagerPhone, { keyboard: "phone-pad" })}
+        {field("Business email", businessEmail, setBusinessEmail, { keyboard: "email-address" })}
+        <PrimaryAction
+          label="Save contacts"
+          onPress={() => void save({
+            storePhone: storePhone.trim() || null,
+            managerPhone: managerPhone.trim() || null,
+            businessEmail: businessEmail.trim() || null,
+          }, "Contacts saved.")}
+        />
+      </View>
+
+      <View style={local.card}>
+        <Text style={styles.sectionTitle}>Operations</Text>
+        <Text style={local.fieldLabel}>STORE STATUS</Text>
+        <View style={local.chipRow}>
+          {STORE_STATUSES.map((entry) => (
+            <TouchableOpacity
+              key={entry}
+              accessibilityRole="button"
+              onPress={() => setStatus(entry)}
+              style={[local.chip, status === entry && local.chipActive]}
+            >
+              <Text style={[local.chipText, status === entry && local.chipTextActive]}>
+                {entry === "open" ? "Store is open" : entry === "busy" ? "Busy" : entry === "paused" ? "Paused" : "Closed"}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={local.twoCol}>
+          {field("Avg prep / packing (min)", prepMinutes, setPrepMinutes, { keyboard: "number-pad", placeholder: "e.g. 25" })}
+          {field("Minimum order (AMD)", minOrderAmd, setMinOrderAmd, { keyboard: "number-pad", placeholder: "e.g. 1000" })}
+        </View>
+        <View style={local.toggleRow}>
+          <View style={local.infoCopy}>
+            <Text style={styles.rowTitle}>Holiday closed</Text>
+            <Text style={styles.muted}>Pause all ordering for holidays.</Text>
+          </View>
+          <TouchableOpacity
+            accessibilityRole="switch"
+            accessibilityState={{ checked: holidayClosed }}
+            onPress={() => setHolidayClosed((v) => !v)}
+            style={[local.toggle, holidayClosed && local.toggleOn]}
+          >
+            <View style={[local.toggleKnob, holidayClosed && local.toggleKnobOn]} />
+          </TouchableOpacity>
+        </View>
+        <PrimaryAction
+          label="Save operations"
+          onPress={() => {
+            const prep = Number(prepMinutes);
+            const minOrder = Number(minOrderAmd);
+            if (
+              (prepMinutes.trim() && !Number.isFinite(prep)) ||
+              (minOrderAmd.trim() && !Number.isFinite(minOrder))
+            ) {
+              setError("Prep time and minimum order must be whole numbers.");
+              return;
+            }
+            const patch: StoreProfilePatch = { status, holidayClosed };
+            if (prepMinutes.trim()) {
+              patch.averagePrepMinutes = Math.min(180, Math.max(5, Math.round(prep)));
+            }
+            if (minOrderAmd.trim()) {
+              patch.minOrderAmd = Math.min(100000, Math.max(0, Math.round(minOrder)));
+            }
+            void save(patch, "Operations saved.");
+          }}
+        />
+      </View>
+
+      <View style={local.card}>
+        <Text style={styles.sectionTitle}>Opening hours</Text>
+        {STORE_DAYS.map((day) => (
+          <View key={day.key} style={local.dayRow}>
+            <Text style={local.dayLabel}>{day.label}</Text>
+            <TextInput
+              value={hours[day.key].open}
+              onChangeText={(v) => setHours((c) => ({ ...c, [day.key]: { ...c[day.key], open: v } }))}
+              placeholder="09:00"
+              placeholderTextColor={tokens.colors.muted}
+              style={local.timeInput}
+            />
+            <Text style={styles.muted}>–</Text>
+            <TextInput
+              value={hours[day.key].close}
+              onChangeText={(v) => setHours((c) => ({ ...c, [day.key]: { ...c[day.key], close: v } }))}
+              placeholder="23:00"
+              placeholderTextColor={tokens.colors.muted}
+              style={local.timeInput}
+            />
+          </View>
+        ))}
+        <PrimaryAction
+          label="Save opening hours"
+          onPress={() => {
+            const valid = STORE_DAYS.every(
+              (day) =>
+                /^\d{2}:\d{2}$/.test(hours[day.key].open) &&
+                /^\d{2}:\d{2}$/.test(hours[day.key].close),
+            );
+            if (!valid) {
+              setError("Use HH:MM format for every opening and closing time.");
+              return;
+            }
+            void save({ operatingHours: hours }, "Opening hours saved.");
+          }}
+        />
+      </View>
+
+      <View style={local.card}>
+        <Text style={styles.sectionTitle}>Branches</Text>
+        {profile.branches.map((branch) => (
+          <DataRow
+            key={branch.id}
+            title={branch.name}
+            detail={branch.address}
+            value={branch.isActive ? "Active" : "Paused"}
+            icon="location-outline"
+          />
+        ))}
+        {field("New branch name", branchName, setBranchName, { placeholder: "e.g. Yerevan Center" })}
+        <View style={local.infoRow}>
+          <View style={local.infoCopy}>
+            <Text style={styles.rowTitle}>{branchPin ? "Location pinned" : "Branch location"}</Text>
+            <Text numberOfLines={2} style={styles.muted}>
+              {branchPin?.address ?? "Pick the exact spot on the map."}
+            </Text>
+          </View>
+          <PrimaryAction label={branchPin ? "Repin" : "Pick on map"} onPress={() => setBranchPickerOpen(true)} />
+        </View>
+        <PrimaryAction label="Add branch" onPress={() => void addBranch()} />
+      </View>
+
+      {notice ? <InfoCard title="Saved" detail={notice} icon="checkmark-circle-outline" /> : null}
+      {error ? <InfoCard title="Could not save" detail={error} icon="alert-circle-outline" danger /> : null}
+
+      <BranchLocationPicker
+        visible={branchPickerOpen}
+        onCancel={() => setBranchPickerOpen(false)}
+        onConfirm={(location) => {
+          setBranchPin(location);
+          setBranchPickerOpen(false);
+        }}
+      />
+    </>
+  );
+}
+
+const storeProfileStyles = (tokens: DesignTokens) =>
+  StyleSheet.create({
+    card: {
+      gap: tokens.spacing.md,
+      padding: tokens.spacing.lg,
+      borderRadius: tokens.radii.card,
+      borderCurve: "continuous",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
+      ...tokens.shadows.floating,
+    },
+    fieldWrap: { gap: 6 },
+    fieldLabel: {
+      color: tokens.colors.muted,
+      fontSize: tokens.typography.captionSmall.fontSize,
+      fontWeight: "600",
+      letterSpacing: 0.4,
+    },
+    input: {
+      minHeight: 48,
+      paddingHorizontal: tokens.spacing.md,
+      borderRadius: tokens.radii.button,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.background,
+      color: tokens.colors.text,
+      fontSize: tokens.typography.body.fontSize,
+    },
+    mediaRow: { flexDirection: "row", gap: tokens.spacing.md, alignItems: "center" },
+    logoBox: {
+      width: 88,
+      height: 88,
+      borderRadius: 18,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.primarySoft,
+      alignItems: "center",
+      justifyContent: "center",
+      overflow: "hidden",
+    },
+    logoImage: { width: "100%", height: "100%" },
+    mediaCopy: { flex: 1, gap: 6 },
+    mediaSpinner: { position: "absolute" },
+    bannerBox: {
+      width: "100%",
+      aspectRatio: 16 / 9,
+      borderRadius: tokens.radii.inner,
+      overflow: "hidden",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+    },
+    bannerImage: { width: "100%", height: "100%" },
+    bannerPlaceholder: {
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: tokens.colors.primarySoft,
+    },
+    infoRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.md,
+      padding: tokens.spacing.md,
+      borderRadius: tokens.radii.inner,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.primarySoft,
+    },
+    infoCopy: { flex: 1, gap: 3 },
+    badge: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: tokens.radii.pill,
+    },
+    badgeOk: { backgroundColor: "rgba(57,217,138,0.15)" },
+    badgeWarn: { backgroundColor: "rgba(242,124,124,0.15)" },
+    badgeText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "700" },
+    badgeOkText: { color: "#39D98A" },
+    badgeWarnText: { color: "#F27C7C" },
+    chipRow: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.xs },
+    chip: {
+      paddingHorizontal: tokens.spacing.md,
+      paddingVertical: 8,
+      borderRadius: tokens.radii.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.background,
+    },
+    chipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
+    chipText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+    chipTextActive: { color: tokens.colors.blue },
+    twoCol: { flexDirection: "row", gap: tokens.spacing.sm },
+    toggleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      padding: tokens.spacing.md,
+      borderRadius: tokens.radii.inner,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+    },
+    toggle: {
+      width: 46,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: tokens.colors.border,
+      padding: 3,
+      justifyContent: "center",
+    },
+    toggleOn: { backgroundColor: tokens.colors.blue },
+    toggleKnob: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      backgroundColor: tokens.colors.onPrimary,
+    },
+    toggleKnobOn: { alignSelf: "flex-end" },
+    dayRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+    },
+    dayLabel: {
+      width: 92,
+      color: tokens.colors.text,
+      fontSize: tokens.typography.caption.fontSize,
+      fontWeight: "600",
+    },
+    timeInput: {
+      flex: 1,
+      minHeight: 42,
+      paddingHorizontal: tokens.spacing.sm,
+      borderRadius: tokens.radii.button,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.background,
+      color: tokens.colors.text,
+      fontSize: tokens.typography.body.fontSize,
+    },
+  });
 
 function DriverPayoutsSection() {
   const { tokens, styles } = usePartnerStyles();

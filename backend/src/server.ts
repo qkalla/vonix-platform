@@ -197,6 +197,7 @@ import { adminInsightsRoutes } from "./routes/adminInsights.js";
 import { adminRemoteConfigRoutes } from "./routes/adminRemoteConfig.js";
 import { adminEnterpriseOpsRoutes } from "./routes/adminEnterpriseOps.js";
 import { adminFinanceRoutes, financeRoutes } from "./routes/finance.js";
+import { mediaRoutes } from "./routes/media.js";
 import {
   deviceRoutes,
   kycScanAdminRoutes,
@@ -614,6 +615,7 @@ export function buildServer() {
     { suffix: "concierge", plugin: aiConciergeRoutes },
     { suffix: "assistant", plugin: aiConciergeRoutes },
     { suffix: "finance", plugin: financeRoutes },
+    { suffix: "media", plugin: mediaRoutes },
     { suffix: "devices", plugin: deviceRoutes },
     { suffix: "public", plugin: publicDirectoryRoutes },
   ] as const;

@@ -86,6 +86,16 @@ export const storeSettingsSchema = z
       )
       .optional(),
     holidayClosed: z.boolean().optional(),
+    // Merchant profile (Uber Eats / Yandex Eats standard storefront data).
+    ownerFullName: z.string().trim().min(2).max(120).nullable().optional(),
+    ownerIdNumber: z.string().trim().min(3).max(40).nullable().optional(),
+    legalName: z.string().trim().min(2).max(160).nullable().optional(),
+    storePhone: z.string().trim().min(5).max(32).nullable().optional(),
+    managerPhone: z.string().trim().min(5).max(32).nullable().optional(),
+    businessEmail: z.string().trim().email().max(160).nullable().optional(),
+    logoUrl: z.string().trim().url().max(1000).nullable().optional(),
+    coverImageUrl: z.string().trim().url().max(1000).nullable().optional(),
+    averagePrepMinutes: z.number().int().min(5).max(180).nullable().optional(),
   })
   .strict();
 
@@ -513,6 +523,43 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
+  app.get("/me/store", async (request) => {
+    const merchant = await requireMerchantProfile(request.user);
+    const full = await prisma.merchantProfile.findUnique({
+      where: { id: merchant.id },
+      select: {
+        id: true,
+        businessName: true,
+        category: true,
+        address: true,
+        latitude: true,
+        longitude: true,
+        imageUrl: true,
+        taxRegistrationNumber: true,
+        verificationStatus: true,
+        isVerified: true,
+        acceptsOrders: true,
+        storeSettings: true,
+        branches: {
+          where: { isActive: true },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            name: true,
+            address: true,
+            latitude: true,
+            longitude: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+    if (!full) {
+      throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant profile not found.");
+    }
+    return { merchant: full };
+  });
+
   app.patch("/me/store", async (request) => {
     const merchant = await requireMerchantProfile(request.user);
     const input = storeSettingsSchema.parse(request.body);
@@ -523,7 +570,12 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
     const next = { ...current, ...input };
     await prisma.merchantProfile.update({
       where: { id: merchant.id },
-      data: { storeSettings: next },
+      data: {
+        storeSettings: next,
+        // Keep the consumer-facing storefront photo in sync with the
+        // merchant-managed logo so both apps always show the same brand.
+        ...(input.logoUrl !== undefined ? { imageUrl: input.logoUrl } : {}),
+      },
     });
     return { storeSettings: next };
   });

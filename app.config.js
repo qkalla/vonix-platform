@@ -47,10 +47,10 @@ const plugins = (baseConfig.plugins ?? []).filter((plugin) => {
   );
 });
 const splashImage = isBusiness
-  ? "./assets/images/business-logo-light.png"
+  ? "./assets/images/business-splash-light.png"
   : "./assets/images/vonix-splash-light.png";
 const darkSplashImage = isBusiness
-  ? "./assets/images/business-logo-dark.png"
+  ? "./assets/images/business-splash-dark.png"
   : "./assets/images/vonix-splash-dark.png";
 
 // EAS projects are per-app: the customer and business apps have different
@@ -77,11 +77,11 @@ module.exports = {
   splash: {
     ...baseConfig.splash,
     image: splashImage,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: isBusiness ? "#DEEDFA" : "#FFFFFF",
     dark: {
       ...baseConfig.splash.dark,
       image: darkSplashImage,
-      backgroundColor: "#0B0F17",
+      backgroundColor: isBusiness ? "#0C305C" : "#0B0F17",
     },
   },
   scheme: isBusiness ? "vonix-business" : "vonix",
@@ -107,10 +107,10 @@ module.exports = {
         image: splashImage,
         imageWidth: 240,
         resizeMode: "contain",
-        backgroundColor: "#FFFFFF",
+        backgroundColor: isBusiness ? "#DEEDFA" : "#FFFFFF",
         dark: {
           image: darkSplashImage,
-          backgroundColor: "#0B0F17",
+          backgroundColor: isBusiness ? "#0C305C" : "#0B0F17",
         },
       },
     ],
