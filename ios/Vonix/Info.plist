@@ -28,19 +28,8 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>vonix</string>
-				<string>com.vonix.app</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleURLSchemes</key>
-			<array>
+				<string>app-1-1078314741132-ios-9aa1dd3dbcac015f797aa9</string>
 				<string>exp+vonix</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>app-1-300115796197-ios-e05792a2bfdfaff8deb40c</string>
 			</array>
 		</dict>
 	</array>
@@ -102,6 +91,10 @@
 			</array>
 		</dict>
 	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>SplashScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>
@@ -128,9 +121,5 @@
 	<string>Automatic</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
-    <key>UIBackgroundModes</key>
-    <array>
-        <string>remote-notification</string>
-    </array>
 </dict>
 </plist>

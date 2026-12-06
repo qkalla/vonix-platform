@@ -9,7 +9,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>live.vonixride.business</string>
+	<string>live.vonixride.app</string>
 	<key>PROJECT_ID</key>
 	<string>vonix-armenia</string>
 	<key>STORAGE_BUCKET</key>
@@ -25,6 +25,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:1078314741132:ios:7edf01a56c36eaa0797aa9</string>
+	<string>1:1078314741132:ios:9aa1dd3dbcac015f797aa9</string>
 </dict>
 </plist>

@@ -579,7 +579,7 @@
 					"-lc++",
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vonix.app;
+				PRODUCT_BUNDLE_IDENTIFIER = live.vonixride.app;
 				PRODUCT_NAME = Vonix;
 				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
 				SWIFT_INCLUDE_PATHS = "$(inherited) ${SYMROOT}/${CONFIGURATION}${EFFECTIVE_PLATFORM_NAME}/";
@@ -615,7 +615,7 @@
 					"-lc++",
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vonix.app;
+				PRODUCT_BUNDLE_IDENTIFIER = live.vonixride.app;
 				PRODUCT_NAME = Vonix;
 				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
 				SWIFT_INCLUDE_PATHS = "$(inherited) ${SYMROOT}/${CONFIGURATION}${EFFECTIVE_PLATFORM_NAME}/";
@@ -653,7 +653,7 @@
 					"-ObjC",
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vonix.app.liveactivity;
+				PRODUCT_BUNDLE_IDENTIFIER = live.vonixride.app.liveactivity;
 				PRODUCT_NAME = VonixLiveActivityWidget;
 				SKIP_INSTALL = YES;
 				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
@@ -851,7 +851,7 @@
 					"-ObjC",
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vonix.app.liveactivity;
+				PRODUCT_BUNDLE_IDENTIFIER = live.vonixride.app.liveactivity;
 				PRODUCT_NAME = VonixLiveActivityWidget;
 				SKIP_INSTALL = YES;
 				SWIFT_ENABLE_EXPLICIT_MODULES = NO;

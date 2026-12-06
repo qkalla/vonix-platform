@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
 	<key>API_KEY</key>
-	<string>AIzaSyD3c96Khn3iZ2qZ7Gn7_-WAk0hRvyR0usM</string>
+	<string>AIzaSyCnWIee1IldWI0d-hGR78McHoqDu61C9Yk</string>
 	<key>GCM_SENDER_ID</key>
-	<string>300115796197</string>
+	<string>1078314741132</string>
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.vonix.app</string>
+	<string>live.vonixride.app</string>
 	<key>PROJECT_ID</key>
-	<string>amggroupe-728cb</string>
+	<string>vonix-armenia</string>
 	<key>STORAGE_BUCKET</key>
-	<string>amggroupe-728cb.firebasestorage.app</string>
+	<string>vonix-armenia.firebasestorage.app</string>
 	<key>IS_ADS_ENABLED</key>
 	<false></false>
 	<key>IS_ANALYTICS_ENABLED</key>
@@ -25,8 +25,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:300115796197:ios:e05792a2bfdfaff8deb40c</string>
-	<key>DATABASE_URL</key>
-	<string>https://amggroupe-728cb-default-rtdb.europe-west1.firebasedatabase.app</string>
+	<string>1:1078314741132:ios:9aa1dd3dbcac015f797aa9</string>
 </dict>
 </plist>
