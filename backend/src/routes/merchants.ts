@@ -2184,6 +2184,9 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
           priceAmd: item.priceAmd,
           available: item.isInStock,
           requiresPrescription: item.requiresPrescription,
+          sku: item.sku,
+          barcode: item.barcode,
+          weightGrams: item.weightGrams,
           photoUrl: item.imageUrl,
           optionGroups: item.optionGroups.map((group) => ({
             id: group.id,
@@ -2426,6 +2429,9 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         priceAmd: true,
         imageUrl: true,
         isInStock: true,
+        sku: true,
+        barcode: true,
+        weightGrams: true,
         requiresPrescription: true,
         updatedAt: true,
         optionGroups: {
@@ -2455,6 +2461,9 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       photoUrl: product.imageUrl,
       available: product.isInStock,
       requiresPrescription: product.requiresPrescription,
+      sku: product.sku,
+      barcode: product.barcode,
+      weightGrams: product.weightGrams,
       optionGroups: product.optionGroups.map((group) => ({
         ...group,
         options: group.options.map((option) => ({
