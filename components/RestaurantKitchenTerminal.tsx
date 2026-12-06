@@ -348,6 +348,7 @@ export function RestaurantKitchenTerminal() {
       <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
         <ScreenHeader
           title={dashboard?.restaurantName ?? "Kitchen terminal"}
+          buttonMode="none"
           right={
             <TouchableOpacity
               accessibilityRole="button"

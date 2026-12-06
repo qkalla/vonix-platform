@@ -732,6 +732,7 @@ function StoreProfileSection() {
   const { language, setLanguage } = useLanguage();
   const [profile, setProfile] = useState<StoreProfile | null>(null);
   const [failed, setFailed] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<"logo" | "banner" | null>(null);
   const [notice, setNotice] = useState("");
@@ -798,14 +799,32 @@ function StoreProfileSection() {
 
   useEffect(() => {
     let active = true;
+    setFailed(false);
+    setLoadError("");
     reload()
-      .catch(() => {
-        if (active) setFailed(true);
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setLoadError(
+          cause instanceof Error ? cause.message : "Unknown error",
+        );
+        setFailed(true);
       });
     return () => {
       active = false;
     };
   }, [reload]);
+
+  const retryLoad = () => {
+    setProfile(null);
+    setFailed(false);
+    setLoadError("");
+    reload().catch((cause: unknown) => {
+      setLoadError(
+        cause instanceof Error ? cause.message : "Unknown error",
+      );
+      setFailed(true);
+    });
+  };
 
   const save = async (patch: StoreProfilePatch, successText: string) => {
     setSaving(true);
@@ -914,12 +933,15 @@ function StoreProfileSection() {
 
   if (failed) {
     return (
-      <InfoCard
-        title="Store profile unavailable"
-        detail="Your storefront profile could not be loaded. Check your connection and try again."
-        icon="cloud-offline-outline"
-        danger
-      />
+      <View>
+        <InfoCard
+          title="Store profile unavailable"
+          detail={`Your storefront profile could not be loaded.${loadError ? ` ${loadError}` : ""} Check your connection and try again.`}
+          icon="cloud-offline-outline"
+          danger
+        />
+        <PrimaryAction label="Retry" onPress={retryLoad} />
+      </View>
     );
   }
   if (!profile) {
