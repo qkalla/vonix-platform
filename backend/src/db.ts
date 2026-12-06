@@ -1,10 +1,24 @@
+import { existsSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
 import { env } from "./config.js";
 import { sanitizeDatabaseEnv, sanitizePostgresUrl } from "./dbEnv.js";
 
 // Ensure implicit PrismaClient instances (scripts, tooling) also receive a
 // TLS-compatible URL before any client is constructed.
 sanitizeDatabaseEnv();
+
+// Prisma's Rust query engine fails Neon TLS handshakes with
+// "OpenSSL error" on some Linux/OpenSSL combos. Route every query through
+// node-postgres (Node's own TLS stack) via the official driver adapter.
+// pg reads SSL_CERT_FILE for CA bundle resolution when present.
+if (
+  !process.env.SSL_CERT_FILE &&
+  existsSync("/etc/ssl/certs/ca-certificates.crt")
+) {
+  process.env.SSL_CERT_FILE = "/etc/ssl/certs/ca-certificates.crt";
+}
 
 export type DatabaseScope = "rides" | "commerce" | "core-ledger";
 
@@ -44,7 +58,17 @@ export function scopedDatabaseUrl(
   return url.toString();
 }
 
+function isLoopbackHost(connectionString: string): boolean {
+  try {
+    const host = new URL(connectionString).hostname;
+    return ["localhost", "127.0.0.1", "::1"].includes(host);
+  } catch {
+    return false;
+  }
+}
+
 const clients = new Map<string, PrismaClient>();
+const pools = new Map<string, Pool>();
 
 export function prismaFor(
   scope: DatabaseScope,
@@ -53,13 +77,31 @@ export function prismaFor(
   const key = `${scope}:${options.replica ? "read" : "write"}`;
   const existing = clients.get(key);
   if (existing) return existing;
+  const connectionString = scopedDatabaseUrl(scope, options.replica);
+  const pool = new Pool({
+    connectionString,
+    max: env.DATABASE_POOL_SIZE,
+    // Neon requires TLS; loopback dev/test databases usually do not offer it.
+    ssl: isLoopbackHost(connectionString)
+      ? false
+      : { rejectUnauthorized: false },
+  });
+  pools.set(key, pool);
   const client = new PrismaClient({
-    datasources: { db: { url: scopedDatabaseUrl(scope, options.replica) } },
+    adapter: new PrismaPg(pool),
     log:
       process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   });
   clients.set(key, client);
   return client;
+}
+
+/** Ends every pg Pool backing the scoped clients (shutdown path). */
+export async function disconnectAllPools(): Promise<void> {
+  const ending = [...pools.values()].map((pool) => pool.end().catch(() => undefined));
+  pools.clear();
+  clients.clear();
+  await Promise.allSettled(ending);
 }
 
 export const prisma = prismaFor("core-ledger");

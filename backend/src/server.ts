@@ -6,7 +6,7 @@ import multipart from "@fastify/multipart";
 import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
 import { env } from "./config.js";
-import { prisma } from "./db.js";
+import { disconnectAllPools, prisma } from "./db.js";
 import { dispatchDueMerchantOrders } from "./courierDispatchScheduler.js";
 import { recoverStalePickupDrivers } from "./driverRecoveryScheduler.js";
 import { expireUnacceptedRideRequests } from "./rideSearchTimeout.js";
@@ -822,6 +822,7 @@ export function buildServer() {
     } finally {
       try {
         await prisma.$disconnect();
+        await disconnectAllPools();
       } finally {
         redis.removeListener("error", onRedisError);
         redisSubscriber.removeListener("error", onRedisError);

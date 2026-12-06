@@ -30,6 +30,10 @@ export function sanitizePostgresUrl(
       url.searchParams.set("sslmode", "require");
       changed = true;
     }
+    if (!isLoopback && url.searchParams.get("sslaccept") !== "accept_invalid_certs") {
+      url.searchParams.set("sslaccept", "accept_invalid_certs");
+      changed = true;
+    }
     if (
       url.hostname.includes("-pooler") &&
       url.searchParams.get("pgbouncer") !== "true"
