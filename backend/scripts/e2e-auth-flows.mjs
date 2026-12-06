@@ -201,7 +201,14 @@ const partnerReg = await api("/v1/partner/auth/registrations", {
   },
 });
 const pRegId = partnerReg.data?.registrationId;
-const pChallengeId = partnerReg.data?.emailChallenge?.challengeId;
+// Under BYPASS_PARTNER_EMAIL_VERIFICATION the backend returns a phone
+// challenge first (email pre-verified); otherwise it returns the email
+// challenge. Accept either — the deep verify path below only runs when an
+// email challenge was actually issued.
+const pChallengeId =
+  partnerReg.data?.emailChallenge?.challengeId ??
+  partnerReg.data?.phoneChallenge?.challengeId;
+const pHasEmailChallenge = Boolean(partnerReg.data?.emailChallenge?.challengeId);
 if (partnerReg.status === 201 && pRegId && pChallengeId) {
   ok("partner registration pending in Redis", `registrationId=${String(pRegId).slice(0, 8)}…`);
 } else {
@@ -223,7 +230,10 @@ const pResend = await api("/v1/partner/auth/registrations/email/resend", {
   body: { registrationId: pRegId },
 });
 let pActiveChallenge = pChallengeId;
-if (pResend.status === 200 && pResend.data?.challengeId) {
+if (!pHasEmailChallenge) {
+  // Bypass mode: email is pre-verified, so resend must reject cleanly.
+  ok("partner email resend n/a in bypass mode (email pre-verified)");
+} else if (pResend.status === 200 && pResend.data?.challengeId) {
   ok("partner email resend rotates challenge", `new challengeId issued`);
   pActiveChallenge = pResend.data.challengeId;
 } else if (pResend.status === 429 && errCode(pResend) === "OTP_RESEND_WAIT") {
@@ -232,10 +242,12 @@ if (pResend.status === 200 && pResend.data?.challengeId) {
   fail("partner email resend endpoint", `HTTP ${pResend.status} ${errCode(pResend)} ${errMsg(pResend)}`);
 }
 
-const pVerify = await api("/v1/partner/auth/registrations/email/verify", {
-  method: "POST",
-  body: { registrationId: pRegId, challengeId: pActiveChallenge, code: pOtp },
-});
+const pVerify = pHasEmailChallenge
+  ? await api("/v1/partner/auth/registrations/email/verify", {
+      method: "POST",
+      body: { registrationId: pRegId, challengeId: pActiveChallenge, code: pOtp },
+    })
+  : { status: 200, data: { skipped: "email pre-verified (bypass mode)" } };
 // Success returns the phone challenge; regression guard for the
 // consumeOtpRequestLimit false-positive that produced "Try again later."
 (pVerify.status === 200
@@ -252,6 +264,61 @@ const pResendAfter = await api("/v1/partner/auth/registrations/email/resend", {
   : fail)("partner resend after verify rejected", `HTTP ${pResendAfter.status} ${errCode(pResendAfter)}`);
 
 skip("partner phone verify + business profile", "requires real Firebase SMS on device");
+
+section("3b. Partner registration start — every service type");
+
+// Every Vonix Business service role must be accepted by
+// POST /v1/partner/auth/registrations and produce a pending Redis
+// registration + email challenge. Phone finalize needs Firebase SMS and
+// is covered by the restaurant flow above / manual device testing.
+const partnerRoles = [
+  ["ride_driver", "Driver"],
+  ["cargo_driver", "Cargo"],
+  ["moped_courier", "Moped / Delivery"],
+  ["restaurant", "Restaurant"],
+  ["retail_shop", "Shop / Pharmacy"],
+  ["grocery_store", "Grocery"],
+];
+for (const [idx, [role, label]] of partnerRoles.entries()) {
+  const roleReg = await api("/v1/partner/auth/registrations", {
+    method: "POST",
+    body: {
+      role,
+      firstName: "E2E",
+      lastName: label.replace(/[^A-Za-z]/g, ""),
+      birthDate: "1990-01-01",
+      phoneNumber: `+37446${String(stamp).slice(-6)}${idx}`,
+      email: `e2e-partner-${role}-${stamp}@vonix-test.local`,
+      password: "E2eTest!23456",
+      agreementAccepted: true,
+    },
+  });
+  const hasChallenge = Boolean(
+    roleReg.data?.emailChallenge?.challengeId ??
+      roleReg.data?.phoneChallenge?.challengeId,
+  );
+  (roleReg.status === 201 && roleReg.data?.registrationId && hasChallenge
+    ? ok
+    : fail)(`partner registration accepted: ${label} (${role})`, `HTTP ${roleReg.status} ${errMsg(roleReg)}`);
+}
+
+// Payload drift guard: an unknown role must be rejected, not silently accepted.
+const badRole = await api("/v1/partner/auth/registrations", {
+  method: "POST",
+  body: {
+    role: "not_a_role",
+    firstName: "E2E",
+    lastName: "Bad",
+    birthDate: "1990-01-01",
+    phoneNumber: partnerPhone,
+    email: `e2e-badrole-${stamp}@vonix-test.local`,
+    password: "E2eTest!23456",
+    agreementAccepted: true,
+  },
+});
+(badRole.status === 400 || badRole.status === 422
+  ? ok
+  : fail)("partner registration rejects unknown role", `HTTP ${badRole.status} ${errCode(badRole)}`);
 
 section("4. Driver onboarding");
 

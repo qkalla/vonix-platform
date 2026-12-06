@@ -488,15 +488,12 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           );
         }
       }
-      if (poiSuggestions.length) {
-        searchCacheSet(cacheKey, poiSuggestions);
-        return { suggestions: poiSuggestions };
-      }
-      throw new ApiError(
-        503,
-        "GEOCODING_PROVIDER_UNAVAILABLE",
-        "Address search is temporarily unavailable.",
-      );
+      // Both providers unreachable: degrade to the built-in Yerevan POI
+      // index (possibly empty) instead of failing the whole search — an
+      // empty result list is a better UX than a hard error on flaky
+      // cellular during registration and booking.
+      searchCacheSet(cacheKey, poiSuggestions);
+      return { suggestions: poiSuggestions };
     }
 
     const features =
@@ -656,13 +653,14 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       }
       request.log.warn(
         { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-        "Reverse geocoding provider request failed.",
+        "Reverse geocoding provider request failed; returning uncached coordinates.",
       );
-      throw new ApiError(
-        503,
-        "GEOCODING_PROVIDER_UNAVAILABLE",
-        "Address lookup is temporarily unavailable.",
-      );
+      // Graceful degradation: callers get a 200 with an empty description
+      // and fall back to a coordinate label instead of a hard failure.
+      return {
+        location: { lat, lng },
+        description: "",
+      };
     }
 
     const address =
