@@ -292,6 +292,7 @@ async function createPhoneChallenge(phoneNumber: string): Promise<{
 async function deliverPartnerPhoneOtp(
   phoneNumber: string,
   code: string,
+  options: { viaWhatsApp?: boolean } = {},
 ): Promise<void> {
   // Production phone verification is Firebase Phone Auth on the client
   // ($0 Spark tier) — the backend only verifies the ID token, so there is
@@ -302,6 +303,15 @@ async function deliverPartnerPhoneOtp(
     isDevelopmentPhoneOtpSandbox(phoneNumber)
   ) {
     await deliverOtp(phoneNumber, "phone", code);
+    return;
+  }
+  // $0 Spark fallback: when the client cannot use Firebase Phone Auth
+  // (billing-not-enabled / quota-exceeded / internal-error), it requests a
+  // backend-issued code which is delivered over WhatsApp (GREEN-API,
+  // Baileys or Meta — whichever is configured).
+  if (options.viaWhatsApp) {
+    const { sendWhatsAppMessage } = await import("../whatsapp.js");
+    await sendWhatsAppMessage(phoneNumber, "business", code);
   }
 }
 
@@ -852,7 +862,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     const nextPending = { ...pending, phoneChallenge: challenge };
     await savePendingRegistration(input.registrationId, nextPending);
     try {
-      await deliverPartnerPhoneOtp(phoneNumber, code);
+      await deliverPartnerPhoneOtp(phoneNumber, code, { viaWhatsApp: true });
     } catch (cause) {
       await savePendingRegistration(input.registrationId, pending);
       await redis.del(registrationResendKey(input.registrationId));
@@ -1139,7 +1149,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(401, "INVALID_CREDENTIALS", "Phone or verification code is incorrect.");
     }
     try {
-      await deliverPartnerPhoneOtp(phoneNumber, code);
+      await deliverPartnerPhoneOtp(phoneNumber, code, { viaWhatsApp: true });
     } catch (cause) {
       await redis.del(key, phoneOtpResendKey(input.appVariant, phoneNumber));
       request.log.error(

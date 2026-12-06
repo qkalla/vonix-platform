@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { usePreventRemove } from "expo-router/build/react-navigation/core/usePreventRemove";
 import {
   AppText as Text,
   OTPInput,
@@ -13,6 +14,7 @@ import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleS
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
+import { CancelRegistrationDialog } from "@/components/CancelRegistrationDialog";
 import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
 import { ApiError } from "@/services/api";
@@ -68,8 +70,32 @@ export default function EmailAuthScreen() {
   const [nameError, setNameError] = useState("");
   const [phoneError, setPhoneError] = useState("");
 
+  const [cancelDialogVisible, setCancelDialogVisible] = useState(false);
+
   const verifyTargetRef = useRef<{ email: string; action: "signIn" | "register" | "reset" } | null>(null);
   const pendingRegistrationRef = useRef<{ token: string; challengeId?: string } | null>(null);
+
+  const hasRegistrationData =
+    step === "register"
+      ? Boolean(name.trim() || email.trim() || phone.trim() || password || confirmPassword)
+      : step === "verifyCode" && verifyTargetRef.current?.action === "register";
+
+  const confirmCancelRegistration = useCallback(() => {
+    setCancelDialogVisible(false);
+    setName("");
+    setEmail("");
+    setPhone("");
+    setPassword("");
+    setConfirmPassword("");
+    setCode("");
+    setStep("signIn");
+    verifyTargetRef.current = null;
+    pendingRegistrationRef.current = null;
+    setTimeout(() => {
+      if (router.canGoBack()) router.back();
+      else router.replace("/(tabs)");
+    }, 0);
+  }, [router]);
 
   useEffect(
     () => () => {
@@ -148,6 +174,17 @@ export default function EmailAuthScreen() {
         break;
     }
   }, [router, step]);
+
+  const requestExit = useCallback(() => {
+    if (hasRegistrationData) {
+      selectionHaptic();
+      setCancelDialogVisible(true);
+      return;
+    }
+    goBack();
+  }, [goBack, hasRegistrationData]);
+
+  usePreventRemove(hasRegistrationData, requestExit);
 
   const splitName = () => {
     const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -352,7 +389,7 @@ export default function EmailAuthScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScreenHeader title={getStepTitle()} onClose={goBack} />
+      <ScreenHeader title={getStepTitle()} onClose={requestExit} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -630,6 +667,16 @@ export default function EmailAuthScreen() {
           <Toast message={toast.message} tone={toast.tone} />
         </View>
       ) : null}
+
+      <CancelRegistrationDialog
+        visible={cancelDialogVisible}
+        onKeepEditing={() => setCancelDialogVisible(false)}
+        onConfirm={confirmCancelRegistration}
+        title={t("ui.registration.cancelTitle")}
+        message={t("ui.registration.cancelBody")}
+        keepLabel={t("ui.registration.keepEditing")}
+        confirmLabel={t("ui.registration.yesCancel")}
+      />
     </SafeAreaView>
   );
 }

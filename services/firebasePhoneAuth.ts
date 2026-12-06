@@ -72,6 +72,38 @@ export function friendlyFirebaseAuthError(cause: unknown): string {
   return message || "Could not send the verification code. Try again.";
 }
 
+/**
+ * True when Firebase Phone Auth cannot complete on the free Spark plan —
+ * billing not enabled, quota exhausted, or the reCAPTCHA/internal flow
+ * failing. Callers should fall back to the backend-issued OTP channel.
+ */
+export function isFirebasePhoneUnavailable(cause: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = cause;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const code =
+      "code" in current && typeof current.code === "string"
+        ? current.code.toLowerCase()
+        : "";
+    const message =
+      current instanceof Error ? current.message.toLowerCase() : "";
+    const haystack = `${code} ${message}`;
+    if (
+      haystack.includes("billing-not-enabled") ||
+      haystack.includes("billing_not_enabled") ||
+      haystack.includes("quota-exceeded") ||
+      haystack.includes("quota_exceeded") ||
+      haystack.includes("internal-error") ||
+      haystack.includes("internal_error")
+    ) {
+      return true;
+    }
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return false;
+}
+
 /** Step 2a — confirm the SMS code with Firebase and return the ID token.
  *  Callers that need a Vonix partner/driver session post this token to
  *  the matching backend endpoint themselves. */

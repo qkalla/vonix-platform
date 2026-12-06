@@ -24,6 +24,7 @@ import {
 } from "@/services/draftBaskets";
 import {
   getFoodCheckoutQuote,
+  isFoodCheckoutQuoteExpired,
   placeFoodOrder,
   type FoodCheckoutQuote,
 } from "@/services/foodOrders";
@@ -240,9 +241,28 @@ export default function CheckoutScreen() {
     ].filter(Boolean);
 
     try {
+      // Never send a placeholder quoteId: when the cached quote is missing
+      // or expired, fetch a fresh server quote first so place-order always
+      // carries a valid, unexpired quoteId.
+      let activeQuote = quote;
+      if (!activeQuote || isFoodCheckoutQuoteExpired(activeQuote)) {
+        activeQuote = await getFoodCheckoutQuote({
+          restaurantId: basket.merchantId,
+          deliveryLocation: deliveryCoords,
+          deliveryAddress,
+          items: basket.items.map((l) => ({
+            menuItemId: l.menuItemId,
+            quantity: l.quantity,
+            selectedAddons: l.selectedAddons,
+          })),
+          language,
+          ...(appliedPromo?.code ? { promoCode: appliedPromo.code } : {}),
+        });
+        setQuote(activeQuote);
+      }
       const order = await placeFoodOrder({
         restaurantId: basket.merchantId,
-        quoteId: quote?.quoteId ?? `local-${Date.now()}`,
+        quoteId: activeQuote.quoteId,
         deliveryLocation: deliveryCoords,
         deliveryAddress,
         items: basket.items.map((l) => ({

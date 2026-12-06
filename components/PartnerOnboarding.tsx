@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import { usePreventRemove } from "expo-router/build/react-navigation/core/usePreventRemove";
 import {
   AppText as Text,
   BottomSheet,
@@ -6,12 +7,13 @@ import {
   PrimaryButton,
 } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Animated, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { File, Paths } from "expo-file-system";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTokens } from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
+import { CancelRegistrationDialog } from "@/components/CancelRegistrationDialog";
 import { APP_LANGUAGES, useLanguage, type AppLanguage } from "@/services/language";
 import {
   getBusinessMessage,
@@ -36,10 +38,13 @@ import {
   confirmPartnerPhoneCredential,
   resetPartnerPasswordPhone,
   sendEmailOTP,
+  sendOTP,
   sendPartnerPhoneOtpFirebase,
   verifyEmailOTP,
+  verifyOTP,
   verifyPartnerPhoneOtpFirebase,
 } from "@/services/otpService";
+import { isFirebasePhoneUnavailable } from "@/services/firebasePhoneAuth";
 import { NativeDatePickerField } from "@/components/NativeDatePickerField";
 import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import {
@@ -288,6 +293,7 @@ export function PartnerOnboarding() {
   const [resetFirebaseToken, setResetFirebaseToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [phoneOtpViaBackend, setPhoneOtpViaBackend] = useState(false);
   const introPager = React.useRef<ScrollView>(null);
 
   useEffect(() => {
@@ -461,6 +467,41 @@ export function PartnerOnboarding() {
     }
   };
 
+  const registrationOtpContext = () =>
+    role && registrationId
+      ? {
+          flow: "registration" as const,
+          registrationId,
+          role,
+          ...(challenge?.challengeId
+            ? { challengeId: challenge.challengeId }
+            : {}),
+        }
+      : undefined;
+
+  const sendBackendPhoneOtp = async (phoneNumber: string) => {
+    const next = await sendOTP(
+      phoneNumber,
+      "Vonix Business",
+      registrationOtpContext(),
+    );
+    setChallenge(next);
+    setFirebaseVerificationId("");
+    setPhoneOtpViaBackend(true);
+    setCode("");
+  };
+
+  const sendPhoneOtpWithFallback = async (phoneNumber: string) => {
+    try {
+      const verificationId = await sendPartnerPhoneOtpFirebase(phoneNumber);
+      setFirebaseVerificationId(verificationId);
+      setPhoneOtpViaBackend(false);
+    } catch (cause) {
+      if (!isFirebasePhoneUnavailable(cause)) throw cause;
+      await sendBackendPhoneOtp(phoneNumber);
+    }
+  };
+
   const startOtpSignIn = async () => {
     if (!role || !isValidE164Phone(otpLoginPhone)) {
       setError(text("invalidContact"));
@@ -473,9 +514,15 @@ export function PartnerOnboarding() {
         setError(text("phoneNotRegistered"));
         return;
       }
-      const verificationId = await sendPartnerPhoneOtpFirebase(otpLoginPhone);
-      setFirebaseVerificationId(verificationId);
-      setChallenge(null);
+      setPhoneOtpViaBackend(false);
+      try {
+        const verificationId = await sendPartnerPhoneOtpFirebase(otpLoginPhone);
+        setFirebaseVerificationId(verificationId);
+        setChallenge(null);
+      } catch (cause) {
+        if (!isFirebasePhoneUnavailable(cause)) throw cause;
+        await sendBackendPhoneOtp(otpLoginPhone);
+      }
       setResendRemaining(60);
       setCode("");
       setStep("signInPhoneOtp");
@@ -487,19 +534,34 @@ export function PartnerOnboarding() {
   };
 
   const verifyOtpSignIn = async (submittedCode = code) => {
-    if (!role || !firebaseVerificationId || !/^\d{6}$/.test(submittedCode)) {
+    const viaBackend =
+      phoneOtpViaBackend || (!firebaseVerificationId && Boolean(challenge));
+    if (!role || !/^\d{6}$/.test(submittedCode) || (!viaBackend && !firebaseVerificationId)) {
       setError(text("phoneOtpRequired"));
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const session = await verifyPartnerPhoneOtpFirebase({
-        phoneNumber: otpLoginPhone,
-        verificationId: firebaseVerificationId,
-        code: submittedCode,
-        context: { flow: "sign-in", role },
-      });
+      const session = viaBackend
+        ? await verifyOTP(
+            otpLoginPhone,
+            submittedCode,
+            {
+              flow: "sign-in",
+              role,
+              ...(challenge?.challengeId
+                ? { challengeId: challenge.challengeId }
+                : {}),
+            },
+            "Vonix Business",
+          )
+        : await verifyPartnerPhoneOtpFirebase({
+            phoneNumber: otpLoginPhone,
+            verificationId: firebaseVerificationId ?? "",
+            code: submittedCode,
+            context: { flow: "sign-in", role },
+          });
       persistIntroCompletion();
       setPassword("");
       continueToPartnerApp(session);
@@ -619,8 +681,7 @@ export function PartnerOnboarding() {
         // user back to a registration form whose OTP is already consumed.
         setStep("phone");
         try {
-          const verificationId = await sendPartnerPhoneOtpFirebase(phone);
-          setFirebaseVerificationId(verificationId);
+          await sendPhoneOtpWithFallback(phone);
         } catch (cause) {
           console.warn("Partner phone OTP could not be sent.", cause);
           setError(
@@ -681,8 +742,7 @@ export function PartnerOnboarding() {
     setCode("");
     setStep("phone");
     try {
-      const verificationId = await sendPartnerPhoneOtpFirebase(phone);
-      setFirebaseVerificationId(verificationId);
+      await sendPhoneOtpWithFallback(phone);
     } catch (cause) {
       console.warn("Partner phone OTP could not be sent after email verify.", cause);
       setError(
@@ -720,14 +780,25 @@ export function PartnerOnboarding() {
   };
 
   const resendPhoneOtp = async () => {
-    if (resendRemaining > 0) return;
+    if (resendRemaining > 0 || !role) return;
     setBusy(true);
     setError("");
     try {
-      const verificationId = await sendPartnerPhoneOtpFirebase(
-        step === "signInPhoneOtp" ? otpLoginPhone : phone,
-      );
-      setFirebaseVerificationId(verificationId);
+      const target = step === "signInPhoneOtp" ? otpLoginPhone : phone;
+      const useBackend =
+        phoneOtpViaBackend || (!firebaseVerificationId && Boolean(challenge));
+      if (useBackend) {
+        await sendBackendPhoneOtp(target);
+      } else {
+        try {
+          const verificationId = await sendPartnerPhoneOtpFirebase(target);
+          setFirebaseVerificationId(verificationId);
+          setPhoneOtpViaBackend(false);
+        } catch (cause) {
+          if (!isFirebasePhoneUnavailable(cause)) throw cause;
+          await sendBackendPhoneOtp(target);
+        }
+      }
       setResendRemaining(60);
       setCode("");
     } catch (cause) {
@@ -743,23 +814,43 @@ export function PartnerOnboarding() {
   };
 
   const verifyPhone = async (submittedCode = code) => {
-    if (!role || !firebaseVerificationId || !/^\d{6}$/.test(submittedCode)) {
+    const viaBackend =
+      phoneOtpViaBackend || (!firebaseVerificationId && Boolean(challenge));
+    if (
+      !role ||
+      !/^\d{6}$/.test(submittedCode) ||
+      (!viaBackend && !firebaseVerificationId)
+    ) {
       setError(text("phoneOtpRequired"));
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const session = await verifyPartnerPhoneOtpFirebase({
-        phoneNumber: phone,
-        verificationId: firebaseVerificationId,
-        code: submittedCode,
-        context: {
-          flow: "registration",
-          role,
-          registrationId,
-        },
-      });
+      const session = viaBackend
+        ? await verifyOTP(
+            phone,
+            submittedCode,
+            {
+              flow: "registration",
+              registrationId,
+              role,
+              ...(challenge?.challengeId
+                ? { challengeId: challenge.challengeId }
+                : {}),
+            },
+            "Vonix Business",
+          )
+        : await verifyPartnerPhoneOtpFirebase({
+            phoneNumber: phone,
+            verificationId: firebaseVerificationId ?? "",
+            code: submittedCode,
+            context: {
+              flow: "registration",
+              role,
+              registrationId,
+            },
+          });
       persistIntroCompletion();
       setPassword("");
       toVerification(session.applicationId);
@@ -877,6 +968,55 @@ export function PartnerOnboarding() {
     }
   };
 
+  const [cancelDialogVisible, setCancelDialogVisible] = useState(false);
+
+  const hasRegistrationData =
+    (step === "register" || step === "email" || step === "phone") &&
+    Boolean(
+      firstName.trim() ||
+        middleName.trim() ||
+        lastName.trim() ||
+        email.trim() ||
+        password ||
+        (phone && phone !== "+374") ||
+        code ||
+        registrationId ||
+        challenge ||
+        firebaseVerificationId,
+    );
+
+  const confirmCancelRegistration = useCallback(() => {
+    setCancelDialogVisible(false);
+    setFirstName("");
+    setMiddleName("");
+    setLastName("");
+    setBirthDate("");
+    setPhone("+374");
+    setEmail("");
+    setPassword("");
+    setRegistrationId("");
+    setChallenge(null);
+    setFirebaseVerificationId("");
+    setCode("");
+    setPartnerAgreementAccepted(false);
+    setRegistrationAttempted(false);
+    setPhoneOtpViaBackend(false);
+    setError("");
+    setStep("roles");
+  }, []);
+
+  const requestExit = useCallback(() => {
+    if (hasRegistrationData) {
+      selectionHaptic();
+      setCancelDialogVisible(true);
+      return;
+    }
+    goBack();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasRegistrationData, step]);
+
+  usePreventRemove(hasRegistrationData, requestExit);
+
   const goBack = () => {
     setError("");
     if (step === "intro" || step === "roles") return;
@@ -960,7 +1100,7 @@ export function PartnerOnboarding() {
           <ScreenHeader
             title={title}
             buttonMode="back"
-            onClose={goBack}
+            onClose={requestExit}
           />
         )}
         <ScrollView
@@ -1882,6 +2022,15 @@ export function PartnerOnboarding() {
           }}
         />
       </Dialog>
+      <CancelRegistrationDialog
+        visible={cancelDialogVisible}
+        onKeepEditing={() => setCancelDialogVisible(false)}
+        onConfirm={confirmCancelRegistration}
+        title={text("cancelRegistrationTitle")}
+        message={text("cancelRegistrationBody")}
+        keepLabel={text("keepEditing")}
+        confirmLabel={text("yesCancel")}
+      />
     </SafeAreaView>
   );
 }

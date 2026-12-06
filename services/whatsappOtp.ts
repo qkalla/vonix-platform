@@ -60,6 +60,7 @@ export async function verifyWhatsAppOtp(
   phoneNumber: string,
   code: string,
   appSource?: WhatsAppOtpAppSource,
+  registrationToken?: string,
 ): Promise<WhatsAppOtpSession> {
   const normalizedPhone = requireE164Phone(phoneNumber);
   if (!/^\d{6}$/.test(code)) {
@@ -71,6 +72,7 @@ export async function verifyWhatsAppOtp(
       phoneNumber: normalizedPhone,
       code,
       ...(appSource ? { appSource } : {}),
+      ...(registrationToken ? { registrationToken } : {}),
     },
     { authenticated: false },
   );

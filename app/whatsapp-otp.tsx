@@ -10,9 +10,11 @@ import { ApiError } from "@/services/api";
 import { requireE164Phone } from "@/services/phoneNumber";
 import {
   confirmFirebasePhoneOtp,
+  isFirebasePhoneUnavailable,
   sendFirebasePhoneOtp,
 } from "@/services/firebasePhoneAuth";
 import { checkPhoneExists } from "@/services/otpService";
+import { sendWhatsAppOtp, verifyWhatsAppOtp } from "@/services/whatsappOtp";
 import { useAppTheme } from "@/services/theme";
 import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
@@ -47,6 +49,7 @@ export default function PhoneAuthScreen() {
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [accountNotFound, setAccountNotFound] = useState(false);
   const [firebaseVerificationId, setFirebaseVerificationId] = useState<string | null>(null);
+  const [otpChannel, setOtpChannel] = useState<"firebase" | "whatsapp">("firebase");
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [toast, setToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
@@ -126,8 +129,21 @@ export default function PhoneAuthScreen() {
           return;
         }
       }
-      const verificationId = await sendFirebasePhoneOtp(e164);
-      setFirebaseVerificationId(verificationId);
+      if (otpChannel === "whatsapp") {
+        await sendWhatsAppOtp(e164, appSource);
+      } else {
+        try {
+          const verificationId = await sendFirebasePhoneOtp(e164);
+          setFirebaseVerificationId(verificationId);
+          setOtpChannel("firebase");
+        } catch (cause) {
+          if (!isFirebasePhoneUnavailable(cause)) throw cause;
+          // $0 Spark fallback — backend-issued code delivered over WhatsApp.
+          await sendWhatsAppOtp(e164, appSource);
+          setFirebaseVerificationId(null);
+          setOtpChannel("whatsapp");
+        }
+      }
       setAccountNotFound(false);
       setStep("code");
       setCode("");
@@ -144,19 +160,24 @@ export default function PhoneAuthScreen() {
   };
 
   const submitCode = async (value: string) => {
-    if (actionInFlightRef.current || value.length !== CODE_LENGTH || !firebaseVerificationId) return;
+    if (actionInFlightRef.current || value.length !== CODE_LENGTH) return;
+    if (otpChannel === "firebase" && !firebaseVerificationId) return;
     actionInFlightRef.current = true;
     Keyboard.dismiss();
     setLoading(true);
     try {
-      const session = await confirmFirebasePhoneOtp(
-        firebaseVerificationId,
-        value,
-        appSource,
-        isRegistration ? "signup" : "signin",
-        undefined,
-        registrationToken,
-      );
+      const e164 = fullPhone();
+      const session =
+        otpChannel === "whatsapp"
+          ? await verifyWhatsAppOtp(e164, value, appSource, registrationToken)
+          : await confirmFirebasePhoneOtp(
+              firebaseVerificationId as string,
+              value,
+              appSource,
+              isRegistration ? "signup" : "signin",
+              undefined,
+              registrationToken,
+            );
       router.replace(
         session.appSource === "business" ? "/driver" : "/(tabs)",
       );
@@ -186,6 +207,8 @@ export default function PhoneAuthScreen() {
     setStep("phone");
     setCode("");
     setCountdown(0);
+    setOtpChannel("firebase");
+    setFirebaseVerificationId(null);
   };
 
   return (

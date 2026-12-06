@@ -118,6 +118,10 @@ const messages = {
     otpResend: "Resend code",
     otpResendCountdown: "You can request another code in {seconds}s.",
     otpResendReady: "You can request a new code now.",
+    cancelRegistrationTitle: "Cancel registration?",
+    cancelRegistrationBody: "Your entered details will be lost if you go back now.",
+    keepEditing: "Keep editing",
+    yesCancel: "Yes, cancel",
   },
   ru: {
     language: "Язык",
@@ -236,6 +240,10 @@ const messages = {
     otpResend: "Отправить код повторно",
     otpResendCountdown: "Новый код можно запросить через {seconds} сек.",
     otpResendReady: "Теперь можно запросить новый код.",
+    cancelRegistrationTitle: "Отменить регистрацию?",
+    cancelRegistrationBody: "Введённые данные будут потеряны, если вы вернётесь назад.",
+    keepEditing: "Продолжить заполнение",
+    yesCancel: "Да, отменить",
   },
   hy: {
     language: "Լեզու",
@@ -354,6 +362,10 @@ const messages = {
     otpResend: "Կրկին ուղարկել կոդը",
     otpResendCountdown: "Նոր կոդը կարող եք պահանջել {seconds} վայրկյանից։",
     otpResendReady: "Այժմ կարող եք պահանջել նոր կոդ։",
+    cancelRegistrationTitle: "Չեղարկել գրանցումը?",
+    cancelRegistrationBody: "Ձեր մուտքագրած տվյալները կկորչեն։",
+    keepEditing: "Շարունակել",
+    yesCancel: "Այո, չեղարկել",
   },
   fr: {
     language: "Langue",
@@ -472,6 +484,10 @@ const messages = {
     otpResend: "Renvoyer le code",
     otpResendCountdown: "Vous pourrez demander un nouveau code dans {seconds} s.",
     otpResendReady: "Vous pouvez demander un nouveau code.",
+    cancelRegistrationTitle: "Annuler l'inscription ?",
+    cancelRegistrationBody: "Les informations saisies seront perdues si vous revenez en arrière.",
+    keepEditing: "Continuer",
+    yesCancel: "Oui, annuler",
   },
 } satisfies Record<AppLanguage, Record<string, string>>;
 

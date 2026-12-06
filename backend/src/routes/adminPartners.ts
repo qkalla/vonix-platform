@@ -12,6 +12,7 @@ import { prisma } from "../db.js";
 import { recordAdminAudit } from "../audit.js";
 import { ApiError } from "../errors.js";
 import { ALL_STAFF_ROLES, assertStaffAccess, isStaffRole } from "../staffAccess.js";
+import { redis } from "../redis.js";
 
 const READ_ROLES = [
   Role.ADMIN,
@@ -40,6 +41,69 @@ const WRITE_ROLES = [
 const SUPER_ADMIN_ONLY = [Role.SUPER_ADMIN] as const;
 
 const STAFF_ROLE_VALUES: Role[] = [...ALL_STAFF_ROLES, Role.FLEET_PARTNER_ADMIN];
+
+const STAFF_CREATE_HOURLY_LIMIT = 30;
+
+const PARTNER_ROLE_MAP = {
+  ride_driver: Role.RIDE_DRIVER,
+  cargo_driver: Role.CARGO_DRIVER,
+  moped_courier: Role.MOPED_COURIER,
+  restaurant: Role.RESTAURANT_OWNER,
+  retail_shop: Role.PHARMA_BEAUTY_OWNER,
+  grocery_store: Role.GROCERY_OWNER,
+} as const;
+
+const DRIVER_PARTNER_ROLES = new Set([
+  "ride_driver",
+  "cargo_driver",
+  "moped_courier",
+]);
+
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  "mailinator.com", "tempmail.com", "temp-mail.org", "10minutemail.com",
+  "10minutemail.net", "guerrillamail.com", "guerrillamail.net",
+  "yopmail.com", "trashmail.com", "trashmail.net", "getnada.com",
+  "maildrop.cc", "throwawaymail.com", "sharklasers.com", "guerrillamail.org",
+  "dispostable.com", "fakeinbox.com", "mintemail.com", "moakt.com",
+  "emailondeck.com", "tempmailo.com", "burnermail.io", "inboxbear.com",
+]);
+
+const createAccountSchema = z
+  .object({
+    kind: z.enum(["consumer", "partner"]),
+    partnerRole: z
+      .enum([
+        "ride_driver",
+        "cargo_driver",
+        "moped_courier",
+        "restaurant",
+        "retail_shop",
+        "grocery_store",
+      ])
+      .optional(),
+    email: z.string().trim().email().max(160),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\+[1-9]\d{7,14}$/, "Phone must be in E.164 format (e.g. +37499123456).")
+      .optional(),
+    password: z
+      .string()
+      .min(12)
+      .max(128)
+      .regex(/[a-z]/)
+      .regex(/[A-Z]/)
+      .regex(/\d/),
+    firstName: z.string().trim().min(2).max(60),
+    lastName: z.string().trim().min(2).max(60),
+    businessName: z.string().trim().min(2).max(120).optional(),
+    category: z.enum(CatalogCategory).optional(),
+    address: z.string().trim().min(5).max(300).optional(),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
 
 function requireStaff(request: FastifyRequest, roles: readonly Role[]): void {
   if (!request.user?.roles.some((role) => roles.includes(role))) {
@@ -85,6 +149,9 @@ const userSelect = {
   phone: true,
   roles: true,
   verificationStatus: true,
+  registeredSource: true,
+  createdByStaffCode: true,
+  createdByStaffName: true,
   suspendedAt: true,
   suspensionReason: true,
 } as const;
@@ -224,6 +291,9 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         suspended: d.user.suspendedAt !== null,
         suspendedAt: d.user.suspendedAt?.toISOString() ?? null,
         suspensionReason: d.user.suspensionReason,
+        registeredSource: d.user.registeredSource,
+        createdByStaffName: d.user.createdByStaffName,
+        createdByStaffCode: d.user.createdByStaffCode,
         createdAt: d.createdAt.toISOString(),
       })),
       ...merchants.map((m) => ({
@@ -243,6 +313,9 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         suspended: m.user.suspendedAt !== null,
         suspendedAt: m.user.suspendedAt?.toISOString() ?? null,
         suspensionReason: m.user.suspensionReason,
+        registeredSource: m.user.registeredSource,
+        createdByStaffName: m.user.createdByStaffName,
+        createdByStaffCode: m.user.createdByStaffCode,
         createdAt: m.createdAt.toISOString(),
       })),
       ...users.map((u) => ({
@@ -258,6 +331,9 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         suspended: u.suspendedAt !== null,
         suspendedAt: u.suspendedAt?.toISOString() ?? null,
         suspensionReason: u.suspensionReason,
+        registeredSource: u.registeredSource,
+        createdByStaffName: u.createdByStaffName,
+        createdByStaffCode: u.createdByStaffCode,
         createdAt: null,
       })),
     ].filter(
@@ -446,6 +522,211 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       entityId: id,
     });
     return { suspended: false };
+  });
+
+  app.post("/partners/create-account", async (request) => {
+    requireStaff(request, WRITE_ROLES);
+    const input = createAccountSchema.parse(request.body);
+    const email = input.email.toLowerCase();
+    const emailDomain = email.split("@")[1] ?? "";
+    if (DISPOSABLE_EMAIL_DOMAINS.has(emailDomain)) {
+      throw new ApiError(
+        422,
+        "DISPOSABLE_EMAIL",
+        "Disposable or temporary email addresses cannot be used.",
+      );
+    }
+
+    // Per-staff hourly creation limit — blocks bulk fake-account spam even
+    // by an authorized operator.
+    const staffUserId = request.user.sub;
+    const rateKey = `staff:create-account:${staffUserId}`;
+    const creations = await redis.incr(rateKey);
+    if (creations === 1) await redis.expire(rateKey, 3600);
+    if (creations > STAFF_CREATE_HOURLY_LIMIT) {
+      throw new ApiError(
+        429,
+        "STAFF_CREATE_RATE_LIMITED",
+        "Hourly account creation limit reached. Try again later.",
+      );
+    }
+
+    const existing = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email },
+          ...(input.phone ? [{ phone: input.phone }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ApiError(
+        409,
+        "ACCOUNT_EXISTS",
+        "An account with this email or phone number already exists.",
+      );
+    }
+
+    const staffUser = await prisma.user.findUnique({
+      where: { id: staffUserId },
+      select: {
+        firstName: true,
+        lastName: true,
+        staffProfile: { select: { employeeCode: true } },
+      },
+    });
+    const provenance = {
+      registeredSource: "OPS_STAFF",
+      createdByStaffId: staffUserId,
+      createdByStaffCode: staffUser?.staffProfile?.employeeCode ?? null,
+      createdByStaffName: staffUser
+        ? `${staffUser.firstName} ${staffUser.lastName}`.trim()
+        : null,
+    };
+    const verifiedAt = new Date();
+
+    if (input.kind === "consumer") {
+      const user = await prisma.user.create({
+        data: {
+          accountId: `VNX-OPS${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+          email,
+          ...(input.phone ? { phone: input.phone } : {}),
+          passwordHash: await hashSecret(input.password),
+          firstName: input.firstName,
+          lastName: input.lastName,
+          roles: [Role.CLIENT],
+          emailVerifiedAt: verifiedAt,
+          phoneVerifiedAt: input.phone ? verifiedAt : null,
+          verificationStatus: "VERIFIED",
+          clientProfile: { create: {} },
+          ...provenance,
+        },
+        select: { id: true, accountId: true, email: true, roles: true },
+      });
+      await recordAdminAudit(request, {
+        action: "account.create_staff",
+        entityType: "user",
+        entityId: user.id,
+        metadata: {
+          kind: "consumer",
+          email,
+          reason: input.reason,
+          registeredSource: "OPS_STAFF",
+        },
+      });
+      return { kind: "user", account: user };
+    }
+
+    const partnerRole = input.partnerRole;
+    if (!partnerRole) {
+      throw new ApiError(400, "PARTNER_ROLE_REQUIRED", "Select a partner role.");
+    }
+    const role = PARTNER_ROLE_MAP[partnerRole];
+    const isDriver = DRIVER_PARTNER_ROLES.has(partnerRole);
+    if (isDriver) {
+      const user = await prisma.user.create({
+        data: {
+          accountId: `VNX-OPS${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+          email,
+          ...(input.phone ? { phone: input.phone } : {}),
+          passwordHash: await hashSecret(input.password),
+          firstName: input.firstName,
+          lastName: input.lastName,
+          roles: [role],
+          emailVerifiedAt: verifiedAt,
+          phoneVerifiedAt: input.phone ? verifiedAt : null,
+          verificationStatus: "VERIFIED",
+          driverProfile: {
+            create: {
+              isVerified: true,
+              verificationStatus: "VERIFIED",
+              partnerAgreementAcceptedAt: verifiedAt,
+              partnerAgreementVersion: "OPS_STAFF",
+            },
+          },
+          ...provenance,
+        },
+        select: { id: true, accountId: true, email: true, roles: true },
+      });
+      await recordAdminAudit(request, {
+        action: "account.create_staff",
+        entityType: "driver",
+        entityId: user.id,
+        metadata: {
+          kind: "partner",
+          partnerRole,
+          email,
+          reason: input.reason,
+        },
+      });
+      return { kind: "driver", account: user };
+    }
+
+    // Merchant partner — requires a real business identity.
+    if (
+      !input.businessName ||
+      !input.category ||
+      !input.address ||
+      input.latitude === undefined ||
+      input.longitude === undefined
+    ) {
+      throw new ApiError(
+        422,
+        "MERCHANT_DETAILS_REQUIRED",
+        "Business name, category, address and coordinates are required for merchant accounts.",
+      );
+    }
+    const category =
+      partnerRole === "restaurant"
+        ? CatalogCategory.FOOD
+        : partnerRole === "grocery_store"
+          ? CatalogCategory.GROCERY
+          : input.category;
+    const user = await prisma.user.create({
+      data: {
+        accountId: `VNX-OPS${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+        email,
+        ...(input.phone ? { phone: input.phone } : {}),
+        passwordHash: await hashSecret(input.password),
+        firstName: input.firstName,
+        lastName: input.lastName,
+        roles: [role],
+        emailVerifiedAt: verifiedAt,
+        phoneVerifiedAt: input.phone ? verifiedAt : null,
+        verificationStatus: "VERIFIED",
+        merchantProfile: {
+          create: {
+            businessName: input.businessName,
+            category,
+            address: input.address,
+            latitude: input.latitude,
+            longitude: input.longitude,
+            isVerified: true,
+            verificationStatus: "VERIFIED",
+            acceptsOrders: true,
+            serviceAgreementAcceptedAt: verifiedAt,
+            serviceAgreementVersion: "OPS_STAFF",
+          },
+        },
+        ...provenance,
+      },
+      select: { id: true, accountId: true, email: true, roles: true },
+    });
+    await recordAdminAudit(request, {
+      action: "account.create_staff",
+      entityType: "merchant",
+      entityId: user.id,
+      metadata: {
+        kind: "partner",
+        partnerRole,
+        businessName: input.businessName,
+        category,
+        email,
+        reason: input.reason,
+      },
+    });
+    return { kind: "merchant", account: user };
   });
 }
 

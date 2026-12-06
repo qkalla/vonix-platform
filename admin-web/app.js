@@ -306,6 +306,82 @@ async function renderVerification(root) {
   });
 }
 
+function orderRowsHtml(orders) {
+  return (orders || []).slice(0, 50).map((o) => {
+    const inDelivery = o.status === "IN_TRANSIT";
+    const actions = `
+      ${o.isOnHold
+        ? `<button class="btn small ghost oc-resume" data-order="${esc(o.id)}">Resume</button>`
+        : `<button class="btn small ghost oc-hold" data-order="${esc(o.id)}">Hold</button>`}
+      ${!inDelivery
+        ? `<button class="btn small ghost oc-cancel" data-order="${esc(o.id)}" style="color:#e5484d">Cancel</button>`
+        : `<span class="muted" style="font-size:11px">in delivery — hold only</span>`}`;
+    return `<tr data-order-id="${esc(o.id)}"><td>${esc(o.id?.slice(0, 8))}</td><td>${esc(o.type)}</td>
+      <td><span class="pill ${o.isOnHold ? "warn" : ""}">${esc(o.status)}${o.isOnHold ? " · HOLD" : ""}</span></td>
+      <td>${esc(o.driver ? `${o.driver.user?.firstName ?? ""} ${o.driver.user?.lastName ?? ""}`.trim() || "assigned" : "unassigned")}</td>
+      <td>${fmtAmd(o.fareAmd)}</td><td>${esc(o.pickupLabel || "—")}</td><td>${fmtDate(o.createdAt)}</td>
+      <td style="white-space:nowrap">${actions}</td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="empty">No active orders</td></tr>`;
+}
+
+function driverRowsHtml(drivers) {
+  return (drivers || []).slice(0, 50).map((d) => `
+    <tr data-driver-id="${esc(d.id)}"><td>${esc(`${d.user?.firstName ?? ""} ${d.user?.lastName ?? ""}`.trim() || d.id?.slice(0, 8))}</td>
+    <td>${esc(d.vehicleType || "—")}</td><td><span class="pill">${esc(d.serviceTier || "—")}</span></td>
+    <td><span class="pill ${d.isVerified ? "ok" : "bad"}">${d.isVerified ? "verified" : "unverified"}</span></td>
+    <td>${esc(d.latitude != null ? `${Number(d.latitude).toFixed(4)}, ${Number(d.longitude).toFixed(4)}` : "—")}</td>
+    <td>${fmtDate(d.locationRecordedAt ?? d.updatedAt)}</td></tr>`).join("")
+    || `<tr><td colspan="6" class="empty">No drivers online</td></tr>`;
+}
+
+async function refreshLiveOpsTables() {
+  const ordersBody = document.querySelector('[data-table="orders"] tbody');
+  const driversBody = document.querySelector('[data-table="drivers"] tbody');
+  if (!ordersBody && !driversBody) return;
+  try {
+    const data = await api("/dispatch/admin/overview");
+    if (ordersBody) {
+      ordersBody.innerHTML = orderRowsHtml(data.orders || []);
+      bindOrderControls(document);
+    }
+    if (driversBody) driversBody.innerHTML = driverRowsHtml(data.drivers || []);
+  } catch { /* transient — next SSE tick retries */ }
+}
+
+let opsTableRefreshTimer = null;
+function scheduleLiveOpsRefresh() {
+  if (opsTableRefreshTimer) return;
+  opsTableRefreshTimer = setTimeout(() => {
+    opsTableRefreshTimer = null;
+    void refreshLiveOpsTables();
+  }, 400);
+}
+
+function bindOrderControls(root) {
+  root.querySelectorAll("[data-order]").forEach((btn) => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = "1";
+    btn.addEventListener("click", async () => {
+      const action = btn.classList.contains("oc-hold")
+        ? "hold"
+        : btn.classList.contains("oc-resume")
+          ? "resume"
+          : "cancel";
+      const reason = window.prompt(`Reason for ${action} (logged to audit):`);
+      if (reason === null || reason.trim().length < 3) return;
+      try {
+        await api(`/dispatch/admin/orders/${btn.dataset.order}/control`, {
+          method: "POST",
+          body: JSON.stringify({ action, reason: reason.trim() }),
+        });
+      } catch (err) {
+        alert(err.message || "Order control failed.");
+      }
+      void refreshLiveOpsTables();
+    });
+  });
+}
+
 async function renderOperations(root) {
   root.innerHTML = `<div class="empty">Loading live operations…</div>`;
   const data = await api("/dispatch/admin/overview");
@@ -322,24 +398,11 @@ async function renderOperations(root) {
       <div class="metric"><div class="value" data-metric="${key}">${value}</div><div class="label">${label}</div></div>`).join("")}
     </div>
     <div class="card"><h3 style="margin-bottom:10px">Active orders</h3>
-      <table data-table="orders"><thead><tr><th>Order</th><th>Type</th><th>Status</th><th>Driver</th><th>Fare</th><th>Pickup</th><th>Created</th></tr></thead>
-      <tbody>${orders.slice(0, 50).map((o) => `
-        <tr data-order-id="${esc(o.id)}"><td>${esc(o.id?.slice(0, 8))}</td><td>${esc(o.type)}</td>
-        <td><span class="pill ${o.isOnHold ? "warn" : ""}">${esc(o.status)}${o.isOnHold ? " · HOLD" : ""}</span></td>
-        <td>${esc(o.driver ? `${o.driver.user?.firstName ?? ""} ${o.driver.user?.lastName ?? ""}`.trim() || "assigned" : "unassigned")}</td>
-        <td>${fmtAmd(o.fareAmd)}</td><td>${esc(o.pickupLabel || "—")}</td><td>${fmtDate(o.createdAt)}</td></tr>`).join("")
-        || `<tr><td colspan="7" class="empty">No active orders</td></tr>`}
-      </tbody></table></div>
+      <table data-table="orders"><thead><tr><th>Order</th><th>Type</th><th>Status</th><th>Driver</th><th>Fare</th><th>Pickup</th><th>Created</th><th>Actions</th></tr></thead>
+      <tbody>${orderRowsHtml(orders)}</tbody></table></div>
     <div class="card"><h3 style="margin-bottom:10px">Online drivers / fleet</h3>
       <table data-table="drivers"><thead><tr><th>Driver</th><th>Vehicle</th><th>Tier</th><th>Verified</th><th>Location</th><th>Last update</th></tr></thead>
-      <tbody>${drivers.slice(0, 50).map((d) => `
-        <tr data-driver-id="${esc(d.id)}"><td>${esc(`${d.user?.firstName ?? ""} ${d.user?.lastName ?? ""}`.trim() || d.id?.slice(0, 8))}</td>
-        <td>${esc(d.vehicleType || "—")}</td><td><span class="pill">${esc(d.serviceTier || "—")}</span></td>
-        <td><span class="pill ${d.isVerified ? "ok" : "bad"}">${d.isVerified ? "verified" : "unverified"}</span></td>
-        <td>${esc(d.latitude != null ? `${Number(d.latitude).toFixed(4)}, ${Number(d.longitude).toFixed(4)}` : "—")}</td>
-        <td>${fmtDate(d.locationRecordedAt ?? d.updatedAt)}</td></tr>`).join("")
-        || `<tr><td colspan="6" class="empty">No drivers online</td></tr>`}
-      </tbody></table></div>
+      <tbody>${driverRowsHtml(drivers)}</tbody></table></div>
     <div class="card"><h3 style="margin-bottom:10px">Fleet map — Yerevan · live</h3>
       <div class="fleet-filters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
         ${[["ride","Rides","#0066ff"],["cargo","Cargo","#22d3ee"],["moped","Moped","#4ade80"],["pickup","Pickups","#ffffff"],["dropoff","Dropoffs","#4ade80"],["merchant","Merchants","#fbbf24"],["traffic","Traffic","#f97316"]]
@@ -354,6 +417,7 @@ async function renderOperations(root) {
       </div></div>`;
   initFleetMap(data);
   bindFleetFilters();
+  bindOrderControls(root);
   connectOpsEvents();
   void renderSurgePanel(root);
   void renderAntifraudPanel(root);
@@ -429,6 +493,7 @@ function connectOpsEvents() {
         const el = document.querySelector(`[data-metric="${key}"]`);
         if (el) el.textContent = value;
       });
+      scheduleLiveOpsRefresh();
     };
     opsEventSource.onerror = () => {
       opsEventSource?.close();
@@ -1461,6 +1526,16 @@ async function loadPartners(root) {
   paintPartners(root);
 }
 
+function registrationSourceLabel(p) {
+  if (p.registeredSource === "OPS_STAFF") {
+    const who = p.createdByStaffName || "staff";
+    const id = p.createdByStaffCode || "";
+    return `Registered by ${who}${id ? ` (ID: ${id})` : ""}`;
+  }
+  if (p.registeredSource === "SELF_WEB") return "Registered via Web";
+  return "Registered via App";
+}
+
 function paintPartners(root) {
   const results = root.querySelector("#partners-results") || root;
   if (!partnerItems.length) {
@@ -1468,7 +1543,7 @@ function paintPartners(root) {
     return;
   }
   results.innerHTML = `<div class="card"><table>
-    <thead><tr><th>Partner</th><th>Kind</th><th>Sector / Tier</th><th>Contact</th><th>Status</th><th>Flags</th></tr></thead>
+    <thead><tr><th>Partner</th><th>Kind</th><th>Sector / Tier</th><th>Contact</th><th>Status</th><th>Registration source</th><th>Flags</th></tr></thead>
     <tbody>${partnerItems.map((p) => `
       <tr class="clickable" data-kind="${esc(p.kind)}" data-id="${esc(p.id)}">
         <td><strong>${esc(p.name)}</strong><br/><span class="muted">${esc(p.accountId || "")}</span></td>
@@ -1482,6 +1557,7 @@ function paintPartners(root) {
             ? '<span class="pill ok">verified</span>'
             : `<span class="pill">${esc(p.verificationStatus || "pending")}</span>`}
           ${p.kind === "driver" && p.isOnline ? '<span class="pill ok">online</span>' : ""}</td>
+        <td><span class="muted" style="font-size:12px">${esc(registrationSourceLabel(p))}</span></td>
         <td>${p.isSponsored ? '<span class="pill accent">sponsored</span>' : ""}
           ${p.featuredRank != null ? `<span class="pill">#${p.featuredRank}</span>` : ""}
           ${p.kind === "merchant" && !p.acceptsOrders ? '<span class="pill warn">orders off</span>' : ""}</td>
@@ -1510,6 +1586,8 @@ async function renderPartners(root) {
       <input type="checkbox" id="partner-suspended" ${partnerQuery.suspended === "true" ? "checked" : ""} style="width:auto" />
       Show suspended only
     </label>
+    <button class="sector-tab" id="partner-create-toggle" style="margin-left:auto">+ Create account</button>
+    <div id="partner-create" class="card hidden"></div>
     <div id="partners-results"></div>`;
   root.innerHTML = "";
   root.appendChild(toolbar);
@@ -1539,6 +1617,16 @@ async function renderPartners(root) {
     partnerQuery.suspended = e.target.checked ? "true" : "";
     loadPartners(root).catch((err) => alert(err.message));
   });
+  toolbar.querySelector("#partner-create-toggle").addEventListener("click", () => {
+    const host = toolbar.querySelector("#partner-create");
+    if (host.classList.contains("hidden")) {
+      host.classList.remove("hidden");
+      renderCreateAccountForm(host, () => loadPartners(root).catch(() => {}));
+    } else {
+      host.classList.add("hidden");
+      host.innerHTML = "";
+    }
+  });
 
   try {
     await loadPartners(root);
@@ -1546,6 +1634,120 @@ async function renderPartners(root) {
     const results = root.querySelector("#partners-results");
     if (results) results.innerHTML = `<div class="card empty">${esc(err.message)}</div>`;
   }
+}
+
+/* ---------- Staff-assisted account creation ---------- */
+
+const PARTNER_ROLE_OPTIONS = [
+  ["ride_driver", "Ride driver"],
+  ["cargo_driver", "Cargo driver"],
+  ["moped_courier", "Moped courier"],
+  ["restaurant", "Restaurant"],
+  ["retail_shop", "Retail / Pharmacy / Beauty"],
+  ["grocery_store", "Grocery store"],
+];
+const DRIVER_ROLES = new Set(["ride_driver", "cargo_driver", "moped_courier"]);
+
+function renderCreateAccountForm(host, onCreated) {
+  host.innerHTML = `
+    <h3 style="margin-bottom:10px">Create verified account</h3>
+    <div id="ca-error" class="empty hidden" style="color:var(--bad,#e5484d);margin-bottom:8px"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+      <label class="muted" style="font-size:12px">Type
+        <select id="ca-kind" class="drawer-input" style="margin-top:4px">
+          <option value="consumer">Consumer</option>
+          <option value="partner">Business / Partner</option>
+        </select></label>
+      <label class="muted" style="font-size:12px">Partner role
+        <select id="ca-role" class="drawer-input" style="margin-top:4px">
+          ${PARTNER_ROLE_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
+        </select></label>
+      <label class="muted" style="font-size:12px">First name
+        <input id="ca-first" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px">Last name
+        <input id="ca-last" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px">Email
+        <input id="ca-email" type="email" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px">Phone (E.164, optional)
+        <input id="ca-phone" class="drawer-input" style="margin-top:4px" placeholder="+37499123456" /></label>
+      <label class="muted" style="font-size:12px">Password (min 12, mixed)
+        <input id="ca-pass" type="password" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px" id="ca-biz-wrap">Business name
+        <input id="ca-biz" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px" id="ca-cat-wrap">Category
+        <select id="ca-cat" class="drawer-input" style="margin-top:4px">
+          <option value="">—</option>
+          ${MERCHANT_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join("")}
+        </select></label>
+      <label class="muted" style="font-size:12px" id="ca-addr-wrap">Address
+        <input id="ca-addr" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px" id="ca-lat-wrap">Latitude
+        <input id="ca-lat" class="drawer-input" style="margin-top:4px" placeholder="40.1792" /></label>
+      <label class="muted" style="font-size:12px" id="ca-lng-wrap">Longitude
+        <input id="ca-lng" class="drawer-input" style="margin-top:4px" placeholder="44.4991" /></label>
+      <label class="muted" style="font-size:12px;grid-column:1/-1">Reason (required, logged to audit)
+        <input id="ca-reason" class="drawer-input" style="margin-top:4px" placeholder="e.g. Walk-in merchant onboarding at Yerevan office" /></label>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:8px">
+      <button class="sector-tab active" id="ca-submit">Create verified account</button>
+      <button class="sector-tab" id="ca-cancel">Cancel</button>
+    </div>`;
+
+  const $ = (id) => host.querySelector(`#${id}`);
+  const syncVisibility = () => {
+    const kind = $("#ca-kind").value;
+    const role = $("#ca-role").value;
+    const isPartner = kind === "partner";
+    const isMerchant = isPartner && !DRIVER_ROLES.has(role);
+    $("#ca-role").closest("label").style.display = isPartner ? "" : "none";
+    for (const id of ["ca-biz-wrap", "ca-cat-wrap", "ca-addr-wrap", "ca-lat-wrap", "ca-lng-wrap"]) {
+      $(`#${id}`).style.display = isMerchant ? "" : "none";
+    }
+  };
+  $("#ca-kind").addEventListener("change", syncVisibility);
+  $("#ca-role").addEventListener("change", syncVisibility);
+  syncVisibility();
+  $("#ca-cancel").addEventListener("click", () => {
+    host.classList.add("hidden");
+    host.innerHTML = "";
+  });
+  $("#ca-submit").addEventListener("click", async () => {
+    const err = $("#ca-error");
+    err.classList.add("hidden");
+    const body = {
+      kind: $("#ca-kind").value,
+      email: $("#ca-email").value.trim(),
+      password: $("#ca-pass").value,
+      firstName: $("#ca-first").value.trim(),
+      lastName: $("#ca-last").value.trim(),
+      reason: $("#ca-reason").value.trim(),
+    };
+    if ($("#ca-kind").value === "partner") body.partnerRole = $("#ca-role").value;
+    const phone = $("#ca-phone").value.trim();
+    if (phone) body.phone = phone;
+    if ($("#ca-kind").value === "partner" && !DRIVER_ROLES.has(body.partnerRole)) {
+      body.businessName = $("#ca-biz").value.trim();
+      if ($("#ca-cat").value) body.category = $("#ca-cat").value;
+      body.address = $("#ca-addr").value.trim();
+      const lat = parseFloat($("#ca-lat").value);
+      const lng = parseFloat($("#ca-lng").value);
+      if (Number.isFinite(lat)) body.latitude = lat;
+      if (Number.isFinite(lng)) body.longitude = lng;
+    }
+    try {
+      const result = await api("/admin/partners/create-account", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      alert(`Account created\n${result.kind}: ${result.account.email} (${result.account.accountId})`);
+      host.classList.add("hidden");
+      host.innerHTML = "";
+      onCreated();
+    } catch (e) {
+      err.textContent = e.message || "Could not create the account.";
+      err.classList.remove("hidden");
+    }
+  });
 }
 
 /* ---------- Partner drawer ---------- */
