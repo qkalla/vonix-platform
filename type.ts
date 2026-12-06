@@ -100,6 +100,8 @@ export type RouteQuote = {
   surgeMultiplier?: number;
   fareAmd: number;
   welcomeDiscountAmd?: number;
+  promoDiscountAmd?: number;
+  promoCode?: string | null;
   platformCommissionAmd?: number;
   driverEarningsAmd?: number;
   route: Coordinate[];

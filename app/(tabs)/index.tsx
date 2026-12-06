@@ -1,7 +1,7 @@
 import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useState } from "react";
-import { Animated, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Animated, ScrollView, StyleSheet, View } from "react-native";
 import {
   InlineOfflineBanner,
   TapScale,
@@ -13,6 +13,7 @@ import { StatusBar } from "expo-status-bar";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import { HeaderLogo } from "@/components/HeaderLogo";
+import { FloatingLiveOrderBar } from "@/components/FloatingLiveOrderBar";
 import { CampaignBanner } from "@/components/CampaignBanner";
 import { getCustomerOrders, isActiveCustomerOrder, type CustomerOrderSummary } from "@/services/vonixApi";
 import { useTokens } from "@/components/ui/useTokens";
@@ -272,12 +273,24 @@ const HomeScreen = () => {
           </View>
         </Animated.View>
 
-        {/* Launch Promo Banner Carousel */}
+        {/* Launch Promo & Rewards Hero Carousel (5s auto-rotate) */}
         <Animated.View style={entrance.section(4)}>
-          <PromoCarousel promos={promos} onPromoPress={(code) => {
-            // Copy promo code to clipboard or navigate to checkout
-            router.push({ pathname: "/checkout", params: { promoCode: code } });
-          }} />
+          <PromoCarousel
+            promos={promos}
+            onPointsPress={() => router.push("/account/points" as never)}
+            onNavigate={(route) => router.push(route as never)}
+            onPromoPress={(code, vertical) => {
+              if (vertical === "ride") {
+                router.push("/ride-selection");
+              } else if (vertical === "cargo") {
+                router.push("/cargo");
+              } else if (vertical === "delivery") {
+                router.push("/moped");
+              } else {
+                router.push({ pathname: "/checkout", params: { promoCode: code } });
+              }
+            }}
+          />
         </Animated.View>
 
         <Animated.View style={entrance.section(8)}>
@@ -317,25 +330,8 @@ const HomeScreen = () => {
         ) : null}
       </ScrollView>
 
-      {/* Floating live order tracking pill — the single order indicator on Home */}
-      {isSignedIn && activeOrder ? (
-        <View style={styles.floatingPill}>
-          <TouchableOpacity
-            accessibilityLabel={t("home.orderInProgress")}
-            activeOpacity={0.85}
-            onPress={() =>
-              router.push(
-                `/order-tracking?orderId=${encodeURIComponent(activeOrder.id)}` as never,
-              )
-            }
-            style={styles.floatingPillContent}
-          >
-            <Ionicons name="bicycle" size={18} color={tokens.colors.blue} />
-            <Text style={styles.floatingPillText}>{activeOrder.status === "preparing" ? `Preparing your order · 15 min` : t("home.orderInProgress")}</Text>
-            <Ionicons name="chevron-forward" size={16} color={tokens.colors.textMuted} />
-          </TouchableOpacity>
-        </View>
-      ) : null}
+      {/* Floating live order tracking pill — 100% DB-backed */}
+      {isSignedIn ? <FloatingLiveOrderBar order={activeOrder} /> : null}
 
       <PostRideSupportCard trips={tripHistory} />
     </SafeAreaView>

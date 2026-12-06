@@ -2,9 +2,11 @@ import { AppText as Text } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { useTokens } from "@/components/ui/useTokens";
 import { selectionHaptic } from "@/services/haptics";
+import { setClaimedPromo } from "@/services/claimedPromo";
 import type { PromoCode } from "@/services/promotions";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { LinearGradient } from "expo-linear-gradient";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
   ScrollView,
@@ -16,61 +18,188 @@ import {
 
 type Props = {
   promos: PromoCode[];
-  onPromoPress?: (code: string) => void;
+  onPromoPress?: (code: string, vertical: PromoCode["appliesTo"]) => void;
+  onPointsPress?: () => void;
+  onNavigate?: (route: string) => void;
 };
 
-function getPromoImage(vertical: string): ImageSourcePropType {
+type HeroSlide = {
+  id: string;
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  image: ImageSourcePropType;
+  gradient: readonly [string, string, string];
+  badgeIcon: keyof typeof Ionicons.glyphMap;
+  action:
+    | { kind: "promo"; code: string; vertical: PromoCode["appliesTo"] }
+    | { kind: "points" }
+    | { kind: "route"; route: string };
+};
+
+const AUTO_ROTATE_MS = 5000;
+
+function getPromoPhoto(vertical: string): ImageSourcePropType {
   switch (vertical) {
     case "restaurants":
       return require("@/assets/images/resturent.png");
     case "magasins":
-      return require("@/assets/categories/food/hub_groceries.png");
+      return require("@/assets/images/grocery&supermarket.jpeg");
     case "delivery":
-      return require("@/assets/3d/delivery_moped.png");
+      return require("@/assets/images/moped.webp");
     case "ride":
-      return require("@/assets/3d/ride_start.png");
+      return require("@/assets/images/ride.png.jpeg");
     case "cargo":
-      return require("@/assets/3d/cargo_xl_van_cutout.png");
+      return require("@/assets/images/cargo.jpeg");
     default:
-      return require("@/assets/categories/food/hub_restaurants.png");
+      return require("@/assets/images/resturent.png");
   }
 }
 
-export function PromoCarousel({ promos, onPromoPress }: Props) {
+export function PromoCarousel({
+  promos,
+  onPromoPress,
+  onPointsPress,
+  onNavigate,
+}: Props) {
   const tokens = useTokens();
   const scrollRef = useRef<ScrollView>(null);
+  const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isUserInteracting, setIsUserInteracting] = useState(false);
 
   const { width: screenWidth } = useWindowDimensions();
-  const CARD_WIDTH = Math.min(300, Math.max(240, screenWidth - 96));
+  const CARD_WIDTH = Math.min(360, Math.max(280, screenWidth - 44));
   const CARD_GAP = 12;
+
+  const slides = useMemo<HeroSlide[]>(() => {
+    const promoSlides: HeroSlide[] = promos.map((promo, idx) => ({
+      id: `promo-${promo.code}`,
+      eyebrow: promo.code,
+      title: promo.title,
+      subtitle: promo.subtitle,
+      ctaLabel: "Apply",
+      image: getPromoPhoto(promo.appliesTo),
+      gradient:
+        idx % 2 === 0
+          ? ["rgba(0, 42, 118, 0.92)", "rgba(0, 102, 255, 0.72)", "rgba(15, 23, 42, 0.25)"]
+          : ["rgba(15, 23, 42, 0.92)", "rgba(15, 23, 42, 0.72)", "rgba(15, 23, 42, 0.22)"],
+      badgeIcon: "pricetag",
+      action: { kind: "promo", code: promo.code, vertical: promo.appliesTo },
+    }));
+
+    const pointsSlide: HeroSlide = {
+      id: "vonix-points-milestone",
+      eyebrow: "VONIX POINTS · 10-ORDER MILESTONE",
+      title: "Earn Points & Unlock Rewards",
+      subtitle: "Collect Vonix Points on every ride, meal & delivery — reach 10 orders for bonus cashback.",
+      ctaLabel: "View points",
+      image: require("@/assets/images/ride.png.jpeg"),
+      gradient: ["rgba(0, 56, 168, 0.94)", "rgba(0, 102, 255, 0.78)", "rgba(15, 23, 42, 0.35)"],
+      badgeIcon: "sparkles",
+      action: { kind: "points" },
+    };
+
+    const foodEditorialSlide: HeroSlide = {
+      id: "editorial-food-deals",
+      eyebrow: "FOOD & RESTAURANTS",
+      title: "Fresh Yerevan Favorites",
+      subtitle: "Top local kitchens delivered hot in 20–30 min with live courier tracking.",
+      ctaLabel: "Explore Food",
+      image: require("@/assets/images/resturent.png"),
+      gradient: ["rgba(15, 23, 42, 0.92)", "rgba(15, 23, 42, 0.70)", "rgba(15, 23, 42, 0.22)"],
+      badgeIcon: "restaurant",
+      action: { kind: "route", route: "/services/restaurants" },
+    };
+
+    const marketsEditorialSlide: HeroSlide = {
+      id: "editorial-market-deals",
+      eyebrow: "MARKETS & GROCERIES",
+      title: "Daily Groceries in Minutes",
+      subtitle: "Fresh produce, dairy, bakery & essentials straight from Yerevan supermarkets.",
+      ctaLabel: "Shop Markets",
+      image: require("@/assets/images/grocery&supermarket.jpeg"),
+      gradient: ["rgba(6, 78, 59, 0.92)", "rgba(5, 150, 105, 0.70)", "rgba(15, 23, 42, 0.22)"],
+      badgeIcon: "basket",
+      action: { kind: "route", route: "/services/markets" },
+    };
+
+    // Put Vonix Points right up front alongside live promos + editorial Food/Markets
+    if (promoSlides.length > 0) {
+      return [
+        promoSlides[0],
+        pointsSlide,
+        ...promoSlides.slice(1),
+        foodEditorialSlide,
+        marketsEditorialSlide,
+      ];
+    }
+    return [pointsSlide, foodEditorialSlide, marketsEditorialSlide];
+  }, [promos]);
 
   const scrollToIndex = useCallback(
     (index: number) => {
-      if (!scrollRef.current || promos.length === 0) return;
+      if (!scrollRef.current || slides.length === 0) return;
       scrollRef.current.scrollTo({
         x: index * (CARD_WIDTH + CARD_GAP),
         animated: true,
       });
       setCurrentIndex(index);
     },
-    [promos.length, CARD_WIDTH],
+    [slides.length, CARD_WIDTH],
   );
 
+  const pauseAutoRotate = useCallback(() => {
+    setIsUserInteracting(true);
+    if (resumeTimerRef.current) {
+      clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleResumeAutoRotate = useCallback(() => {
+    if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+    resumeTimerRef.current = setTimeout(() => {
+      setIsUserInteracting(false);
+    }, 3000);
+  }, []);
+
   useEffect(() => {
-    if (promos.length <= 1 || isUserInteracting) return;
+    return () => {
+      if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (slides.length <= 1 || isUserInteracting) return;
     const timer = setInterval(() => {
       setCurrentIndex((prev) => {
-        const next = (prev + 1) % promos.length;
+        const next = (prev + 1) % slides.length;
         scrollToIndex(next);
         return next;
       });
-    }, 4500);
+    }, AUTO_ROTATE_MS);
     return () => clearInterval(timer);
-  }, [promos.length, isUserInteracting, scrollToIndex]);
+  }, [slides.length, isUserInteracting, scrollToIndex]);
 
-  if (promos.length === 0) return null;
+  const handleSlidePress = useCallback(
+    (slide: HeroSlide) => {
+      selectionHaptic();
+      if (slide.action.kind === "points") {
+        onPointsPress?.();
+      } else if (slide.action.kind === "route") {
+        onNavigate?.(slide.action.route);
+      } else {
+        const { code, vertical } = slide.action;
+        void setClaimedPromo(code, vertical);
+        onPromoPress?.(code, vertical);
+      }
+    },
+    [onNavigate, onPointsPress, onPromoPress],
+  );
+
+  if (slides.length === 0) return null;
 
   return (
     <View style={styles.container}>
@@ -79,16 +208,15 @@ export function PromoCarousel({ promos, onPromoPress }: Props) {
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
-        onScrollBeginDrag={() => setIsUserInteracting(true)}
-        onScrollEndDrag={() => setTimeout(() => setIsUserInteracting(false), 2500)}
-        onMomentumScrollEnd={() =>
-          setTimeout(() => setIsUserInteracting(false), 2500)
-        }
+        onTouchStart={pauseAutoRotate}
+        onScrollBeginDrag={pauseAutoRotate}
+        onScrollEndDrag={scheduleResumeAutoRotate}
+        onMomentumScrollEnd={scheduleResumeAutoRotate}
         onScroll={(e) => {
           const idx = Math.round(
             e.nativeEvent.contentOffset.x / (CARD_WIDTH + CARD_GAP),
           );
-          if (idx >= 0 && idx < promos.length && idx !== currentIndex) {
+          if (idx >= 0 && idx < slides.length && idx !== currentIndex) {
             setCurrentIndex(idx);
           }
         }}
@@ -97,92 +225,75 @@ export function PromoCarousel({ promos, onPromoPress }: Props) {
         snapToInterval={CARD_WIDTH + CARD_GAP}
         snapToAlignment="start"
       >
-        {promos.map((promo, index) => {
-          const isPrimary = index % 2 === 0;
-          const cardBg = isPrimary
-            ? tokens.colors.primary
-            : tokens.colors.surfaceMuted;
-          const titleColor = isPrimary ? "#FFFFFF" : tokens.colors.text;
-          const subtitleColor = isPrimary
-            ? "rgba(255,255,255,0.84)"
-            : tokens.colors.textMuted;
-          const pillBg = isPrimary
-            ? "rgba(255,255,255,0.18)"
-            : tokens.colors.primarySoft;
-          const pillText = isPrimary ? "#FFFFFF" : tokens.colors.primary;
+        {slides.map((slide) => (
+          <TapScale
+            key={slide.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${slide.title}. ${slide.eyebrow}`}
+            onPress={() => handleSlidePress(slide)}
+            style={[styles.card, { width: CARD_WIDTH }]}
+          >
+            <Image
+              source={slide.image}
+              resizeMode="cover"
+              style={StyleSheet.absoluteFill}
+            />
+            <LinearGradient
+              colors={slide.gradient}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={StyleSheet.absoluteFill}
+            />
 
-          return (
-            <TapScale
-              key={promo.code}
-              accessibilityRole="button"
-              accessibilityLabel={`${promo.title}. ${promo.code}`}
-              onPress={() => {
-                selectionHaptic();
-                onPromoPress?.(promo.code);
-              }}
-              style={[
-                styles.card,
-                {
-                  width: CARD_WIDTH,
-                  backgroundColor: cardBg,
-                  borderColor: isPrimary
-                    ? tokens.colors.primary
-                    : tokens.colors.border,
-                },
-              ]}
-            >
-              <View style={styles.textCol}>
+            <View style={styles.content}>
+              <View style={styles.eyebrowPill}>
+                <Ionicons name={slide.badgeIcon} size={12} color="#FFFFFF" />
                 <Text
-                  variant="cardTitleCompact"
+                  variant="captionSmall"
                   weight="bold"
                   numberOfLines={1}
-                  style={{ color: titleColor }}
+                  style={styles.eyebrowText}
                 >
-                  {promo.title}
+                  {slide.eyebrow}
                 </Text>
-                <Text
-                  variant="caption"
-                  numberOfLines={2}
-                  style={{ color: subtitleColor, marginTop: 2 }}
-                >
-                  {promo.subtitle}
-                </Text>
-                <View style={styles.footerRow}>
-                  <View style={[styles.codePill, { backgroundColor: pillBg }]}>
-                    <Text
-                      variant="captionSmall"
-                      weight="bold"
-                      style={{ color: pillText, letterSpacing: 0.6 }}
-                    >
-                      {promo.code}
-                    </Text>
-                  </View>
-                  <Ionicons
-                    name="arrow-forward"
-                    size={15}
-                    color={isPrimary ? "#FFFFFF" : tokens.colors.primary}
-                  />
-                </View>
               </View>
-              <Image
-                source={getPromoImage(promo.appliesTo)}
-                resizeMode="contain"
-                style={styles.artwork}
-              />
-            </TapScale>
-          );
-        })}
+
+              <Text
+                variant="cardTitle"
+                weight="bold"
+                numberOfLines={1}
+                style={styles.title}
+              >
+                {slide.title}
+              </Text>
+              <Text
+                variant="caption"
+                numberOfLines={2}
+                style={styles.subtitle}
+              >
+                {slide.subtitle}
+              </Text>
+
+              <View style={styles.ctaRow}>
+                <Text variant="captionSmall" weight="bold" style={styles.ctaText}>
+                  {slide.ctaLabel}
+                </Text>
+                <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
+              </View>
+            </View>
+          </TapScale>
+        ))}
       </ScrollView>
 
-      {promos.length > 1 ? (
+      {slides.length > 1 ? (
         <View style={styles.dotsRow}>
-          {promos.map((_, i) => (
+          {slides.map((s, i) => (
             <View
-              key={i}
+              key={s.id}
               style={[
                 styles.dot,
                 {
-                  width: i === currentIndex ? 16 : 6,
+                  width: i === currentIndex ? 18 : 6,
                   backgroundColor:
                     i === currentIndex
                       ? tokens.colors.primary
@@ -199,39 +310,53 @@ export function PromoCarousel({ promos, onPromoPress }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    paddingVertical: 8,
+    paddingVertical: 4,
   },
   scrollContent: {
     gap: 12,
   },
   card: {
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    flexDirection: "row",
-    alignItems: "center",
+    height: 146,
+    borderRadius: 18,
+    overflow: "hidden",
+    justifyContent: "flex-end",
+  },
+  content: {
+    padding: 16,
     justifyContent: "space-between",
-    gap: 10,
-  },
-  textCol: {
     flex: 1,
-    justifyContent: "center",
   },
-  footerRow: {
+  eyebrowPill: {
+    alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginTop: 10,
-  },
-  codePill: {
-    paddingHorizontal: 10,
+    gap: 5,
+    paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 9999,
+    backgroundColor: "rgba(255, 255, 255, 0.2)",
   },
-  artwork: {
-    width: 68,
-    height: 68,
+  eyebrowText: {
+    color: "#FFFFFF",
+    letterSpacing: 0.5,
+  },
+  title: {
+    color: "#FFFFFF",
+    marginTop: 6,
+  },
+  subtitle: {
+    color: "rgba(255, 255, 255, 0.88)",
+    marginTop: 2,
+    maxWidth: "86%",
+  },
+  ctaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 6,
+  },
+  ctaText: {
+    color: "#FFFFFF",
   },
   dotsRow: {
     flexDirection: "row",

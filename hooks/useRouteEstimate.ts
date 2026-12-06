@@ -22,6 +22,7 @@ export function useRouteEstimate(
   retryCount = 0,
   rideClass: RideFareClass = "start",
   deliveryCapacity?: MopedCapacityDetails,
+  promoCode?: string,
 ): void {
   const dispatch = useDispatch<AppDispatch>();
   const origin = useSelector(selectOrigin);
@@ -120,6 +121,7 @@ export function useRouteEstimate(
       scheduledPickupAt ?? "",
       rideClass,
       JSON.stringify(capacityDetails ?? {}),
+      promoCode?.trim().toUpperCase() ?? "",
       retryCount,
       quoteEpoch,
     ].join(":");
@@ -147,6 +149,7 @@ export function useRouteEstimate(
       rideClass,
       routeStops,
       capacityDetails,
+      promoCode,
     )
       .then((quote) => {
         if (!controller.signal.aborted) {
@@ -177,6 +180,7 @@ export function useRouteEstimate(
     retryCount,
     rideClass,
     scheduledPickupAt,
+    promoCode,
     service,
     stops,
     routeStops,

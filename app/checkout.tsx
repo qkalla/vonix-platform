@@ -161,11 +161,12 @@ export default function CheckoutScreen() {
     basket?.storeCategory === "grocery" || Boolean(basket?.retailCategory);
 
   const handleApplyPromo = useCallback(() => {
-    if (!promoCode.trim() || !basket) return;
+    const normalized = promoCode.trim().toUpperCase();
+    if (!normalized || !basket) return;
     selectionHaptic();
     const vertical = basket.retailCategory ? "magasins" : "restaurants";
     const res = applyPromo(
-      promoCode,
+      normalized,
       itemsSubtotalAmd,
       vertical,
       baseDeliveryFee,
@@ -174,8 +175,15 @@ export default function CheckoutScreen() {
       setAppliedPromo(res.appliedPromo);
       setPromoError(null);
     } else {
-      setAppliedPromo(null);
-      setPromoError(res.error ?? "Invalid promo code");
+      // Allow private/hidden OPS promo codes to validate directly against the server quote endpoint.
+      setAppliedPromo({
+        code: normalized,
+        title: normalized,
+        discountType: "fixed_amd",
+        discountValue: 0,
+        discountAmd: 0,
+      });
+      setPromoError(null);
     }
   }, [promoCode, basket, itemsSubtotalAmd, baseDeliveryFee]);
 

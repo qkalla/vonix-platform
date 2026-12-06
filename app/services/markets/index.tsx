@@ -8,6 +8,7 @@ import {
   SectionHeader,
 } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
+import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
 import {
   CommerceOfflineBanner,
   StoreListSkeleton,
@@ -15,15 +16,20 @@ import {
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
-import { getCategoryIcon } from "@/constants/categoryIcons";
 import { sortStoresByArea } from "@/constants/yerevanCatalog";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+import {
+  CATEGORY_VISUAL_CONTAINER_STYLE,
+  CATEGORY_VISUAL_IMAGE_STYLE,
+  getCategoryVisual,
+} from "@/services/categoryVisuals";
 import {
   getCuratedRestaurants,
   type FoodRestaurant,
 } from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
+import { ensureRemoteConfig, syncAppConfigFromBackend } from "@/services/promotions";
 import { useAppTheme } from "@/services/theme";
 import { selectDestination } from "@/store/vonixSlices";
 import { Ionicons } from "@expo/vector-icons";
@@ -43,17 +49,25 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 
 const MARKET_CATEGORIES = [
-  { id: "dairy", section: "Dairy" },
-  { id: "vegetables", section: "Vegetables" },
-  { id: "meat", section: "Meat" },
-  { id: "seafood", section: "Seafood" },
-  { id: "bakery", section: "Bakery" },
-  { id: "beverages", section: "Beverages" },
-  { id: "snacks", section: "Snacks" },
-  { id: "sweets", section: "Sweets" },
-  { id: "household", section: "Household" },
-  { id: "baby", section: "Baby" },
+  { id: "dairy", section: "Dairy", fallbackIcon: "egg-outline" as const },
+  { id: "vegetables", section: "Vegetables", fallbackIcon: "leaf-outline" as const },
+  { id: "meat", section: "Meat", fallbackIcon: "flame-outline" as const },
+  { id: "seafood", section: "Seafood", fallbackIcon: "fish-outline" as const },
+  { id: "bakery", section: "Bakery", fallbackIcon: "nutrition-outline" as const },
+  { id: "beverages", section: "Beverages", fallbackIcon: "wine-outline" as const },
+  { id: "snacks", section: "Snacks", fallbackIcon: "sparkles-outline" as const },
+  { id: "sweets", section: "Sweets", fallbackIcon: "ice-cream-outline" as const },
+  { id: "household", section: "Household", fallbackIcon: "home-outline" as const },
+  { id: "baby", section: "Baby", fallbackIcon: "happy-outline" as const },
 ] as const;
+
+function chunkPairs<T>(items: T[]): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    rows.push(items.slice(i, i + 2));
+  }
+  return rows;
+}
 
 export default function MarketsScreen() {
   const { language, t } = useLanguage();
@@ -80,6 +94,8 @@ export default function MarketsScreen() {
       try {
         if (!isRefresh) setLoading(true);
         setError(null);
+        await ensureRemoteConfig();
+        void syncAppConfigFromBackend();
         const catalog = await getCuratedRestaurants(
           language,
           undefined,
@@ -106,11 +122,11 @@ export default function MarketsScreen() {
         setRefreshing(false);
       }
     },
-    [language],
+    [deliveryPlace, language, liveOriginLabel, t],
   );
 
   useEffect(() => {
-    void loadMarkets();
+    void Promise.resolve().then(() => loadMarkets());
   }, [loadMarkets]);
 
   const visibleMarkets = useMemo(() => {
@@ -128,6 +144,14 @@ export default function MarketsScreen() {
         (m.cuisineTags ?? []).some((tag) => tag.toLowerCase().includes(q)),
     );
   }, [markets, searchQuery, filterMode]);
+
+  const fastMarkets = useMemo(
+    () =>
+      visibleMarkets.filter(
+        (m) => m.isOpen !== false && m.deliveryMinutes > 0 && m.deliveryMinutes <= 20,
+      ),
+    [visibleMarkets],
+  );
 
   const openMarket = useCallback(
     (market: FoodRestaurant, section?: string) => {
@@ -225,11 +249,20 @@ export default function MarketsScreen() {
           style={{ marginTop: 12 }}
         />
 
-        {/* 2-column CategoryTiles (radius 16, 56px 3D art on top, label below) */}
+        {/* Deals for you strip + promo claim */}
         {!searchQuery.trim() ? (
-          <View style={styles.categoryGrid}>
+          <MarketplacePromos vertical="magasins" />
+        ) : null}
+
+        {/* Smooth horizontal category strip with single-line labels */}
+        {!searchQuery.trim() ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoryRail}
+          >
             {MARKET_CATEGORIES.map((cat) => {
-              const icon = getCategoryIcon(cat.id);
+              const visual = getCategoryVisual(cat.id);
               return (
                 <TapScale
                   key={cat.id}
@@ -247,27 +280,51 @@ export default function MarketsScreen() {
                       openMarket(realSupermarket, cat.section);
                     }
                   }}
-                  style={styles.categoryTile}
+                  style={styles.categoryItem}
                 >
-                  {icon ? (
-                    <Image
-                      source={icon}
-                      resizeMode="contain"
-                      style={styles.categoryArt}
-                    />
-                  ) : null}
+                  {visual?.source ? (
+                    <View
+                      style={[
+                        styles.categoryVisualWrap,
+                        CATEGORY_VISUAL_CONTAINER_STYLE,
+                      ]}
+                    >
+                      <Image
+                        source={visual.source}
+                        resizeMode="contain"
+                        style={CATEGORY_VISUAL_IMAGE_STYLE}
+                      />
+                    </View>
+                  ) : (
+                    <View
+                      style={[
+                        styles.categoryFallbackCircle,
+                        { backgroundColor: tokens.colors.surfaceMuted },
+                      ]}
+                    >
+                      <Ionicons
+                        name={visual?.iconName ?? cat.fallbackIcon}
+                        size={26}
+                        color={visual?.accentColor ?? tokens.colors.primary}
+                      />
+                    </View>
+                  )}
                   <Text
-                    variant="label"
-                    weight="semibold"
-                    numberOfLines={2}
-                    style={{ color: tokens.colors.text, marginTop: 6, textAlign: "center" }}
+                    variant="captionSmall"
+                    weight="medium"
+                    numberOfLines={1}
+                    style={{
+                      color: tokens.colors.text,
+                      marginTop: 6,
+                      textAlign: "center",
+                    }}
                   >
                     {t(`market.cat.${cat.id}`)}
                   </Text>
                 </TapScale>
               );
             })}
-          </View>
+          </ScrollView>
         ) : null}
 
         <View style={styles.storesSection}>
@@ -296,7 +353,7 @@ export default function MarketsScreen() {
               }
             />
           </ScrollView>
-          <SectionHeader title={t("food.storesNearYou")} />
+
           {loading ? (
             <StoreListSkeleton count={2} />
           ) : error ? (
@@ -319,15 +376,49 @@ export default function MarketsScreen() {
               }
             />
           ) : (
-            visibleMarkets.map((market) => (
-              <StoreCard
-                key={market.id}
-                store={market}
-                isFavorite={favorites.has(market.id)}
-                onToggleFavorite={toggleFavorite}
-                onPress={(store) => openMarket(store)}
-              />
-            ))
+            <>
+              {fastMarkets.length > 0 && !searchQuery.trim() ? (
+                <View style={{ marginBottom: 16 }}>
+                  <SectionHeader title={t("home.fastDelivery")} />
+                  <View style={styles.gridStack}>
+                    {chunkPairs(fastMarkets).map((pair, idx) => (
+                      <View key={`fast-row-${idx}`} style={styles.gridRow}>
+                        {pair.map((market) => (
+                          <StoreCard
+                            key={`fast-${market.id}`}
+                            variant="grid"
+                            store={market}
+                            isFavorite={favorites.has(market.id)}
+                            onToggleFavorite={toggleFavorite}
+                            onPress={(store) => openMarket(store)}
+                          />
+                        ))}
+                        {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              <SectionHeader title={t("food.storesNearYou")} />
+              <View style={styles.gridStack}>
+                {chunkPairs(visibleMarkets).map((pair, idx) => (
+                  <View key={`market-row-${idx}`} style={styles.gridRow}>
+                    {pair.map((market) => (
+                      <StoreCard
+                        key={market.id}
+                        variant="grid"
+                        store={market}
+                        isFavorite={favorites.has(market.id)}
+                        onToggleFavorite={toggleFavorite}
+                        onPress={(store) => openMarket(store)}
+                      />
+                    ))}
+                    {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
+                  </View>
+                ))}
+              </View>
+            </>
           )}
         </View>
       </ScrollView>
@@ -353,25 +444,34 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
     maxWidth: "100%",
   },
-  categoryGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginTop: 16,
+  categoryRail: {
+    paddingTop: 16,
+    paddingBottom: 6,
+    gap: 12,
   },
-  categoryTile: {
-    width: "23.5%",
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 4,
+  categoryItem: {
+    width: 78,
+    alignItems: "center",
+  },
+  categoryVisualWrap: {
+    width: 56,
+    height: 56,
+  },
+  categoryFallbackCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: "center",
     justifyContent: "center",
   },
-  categoryArt: {
-    width: 44,
-    height: 44,
-  },
   storesSection: {
-    marginTop: 20,
+    marginTop: 16,
+  },
+  gridStack: {
+    gap: 12,
+  },
+  gridRow: {
+    flexDirection: "row",
+    gap: 12,
   },
 });

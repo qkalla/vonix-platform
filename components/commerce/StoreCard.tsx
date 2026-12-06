@@ -20,6 +20,7 @@ export type StoreCardProps = {
   onPress: (store: FoodRestaurant) => void;
   isFavorite?: boolean;
   onToggleFavorite?: (storeId: string) => void;
+  variant?: "full" | "grid";
 };
 
 export function StoreCard({
@@ -27,9 +28,11 @@ export function StoreCard({
   onPress,
   isFavorite = false,
   onToggleFavorite,
+  variant = "full",
 }: StoreCardProps) {
   const tokens = useTokens();
   const { t } = useLanguage();
+  const isGrid = variant === "grid";
   const isOpen = store.isOpen !== false;
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMinutes = store.deliveryMinutes > 0 ? store.deliveryMinutes : 25;
@@ -60,6 +63,7 @@ export function StoreCard({
       }}
       style={[
         styles.card,
+        isGrid ? styles.cardGrid : undefined,
         {
           backgroundColor: tokens.colors.surface,
           borderColor: tokens.colors.border,
@@ -71,8 +75,8 @@ export function StoreCard({
           name={store.name}
           photoUrl={store.photoUrl}
           photoAsset={store.photoAsset}
-          aspectRatio={16 / 9}
-          radius={16}
+          aspectRatio={isGrid ? 16 / 10 : 16 / 9}
+          radius={isGrid ? 14 : 16}
           isOpen={isOpen}
           opensAt={store.opensAt}
         />
@@ -144,31 +148,32 @@ export function StoreCard({
           </View>
         ) : null}
 
-        {/* Overlapping 48px circular logo */}
-        <View style={styles.logoAnchor}>
+        {/* Overlapping circular logo */}
+        <View style={isGrid ? styles.logoAnchorGrid : styles.logoAnchor}>
           <StoreLogo
             name={store.name}
             photoUrl={store.photoUrl}
             photoAsset={store.photoAsset}
-            size={48}
+            size={isGrid ? 38 : 48}
           />
         </View>
       </View>
 
-      <View style={styles.body}>
+      <View style={isGrid ? styles.bodyGrid : styles.body}>
         <View style={styles.titleRow}>
           <Text
-            variant="cardTitle"
-            numberOfLines={2}
+            variant={isGrid ? "label" : "cardTitle"}
+            weight="semibold"
+            numberOfLines={1}
             style={{ color: tokens.colors.text, flex: 1 }}
           >
             {store.name}
           </Text>
           {ratingLabel ? (
             <View style={styles.ratingRow}>
-              <Ionicons name="star" size={14} color="#F59E0B" />
+              <Ionicons name="star" size={isGrid ? 12 : 14} color="#F59E0B" />
               <Text
-                variant="caption"
+                variant={isGrid ? "captionSmall" : "caption"}
                 weight="semibold"
                 tabular
                 style={{ color: tokens.colors.text }}
@@ -228,6 +233,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     marginBottom: 16,
   },
+  cardGrid: {
+    flex: 1,
+    marginBottom: 0,
+    borderWidth: 1,
+    padding: 8,
+    borderRadius: 16,
+  },
   coverContainer: {
     position: "relative",
     width: "100%",
@@ -282,9 +294,19 @@ const styles = StyleSheet.create({
     left: 12,
     bottom: -24,
   },
+  logoAnchorGrid: {
+    position: "absolute",
+    left: 8,
+    bottom: -18,
+  },
   body: {
     paddingTop: 30,
     paddingBottom: 4,
+  },
+  bodyGrid: {
+    paddingTop: 22,
+    paddingBottom: 2,
+    paddingHorizontal: 2,
   },
   titleRow: {
     flexDirection: "row",

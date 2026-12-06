@@ -8,6 +8,7 @@ import {
   SectionHeader,
 } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
+import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
 import { CommerceOfflineBanner, StoreListSkeleton } from "@/components/commerce/Skeletons";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { OrderAgainShelf } from "@/components/OrderAgainShelf";
@@ -123,6 +124,14 @@ const CUISINE_CATEGORIES: readonly CuisineCategory[] = [
     keywords: ["cafe", "coffee", "sweet", "bakery", "chocolate", "patisserie"],
   },
 ];
+
+function chunkPairs<T>(items: T[]): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    rows.push(items.slice(i, i + 2));
+  }
+  return rows;
+}
 
 function storeMatchesCategory(store: FoodRestaurant, cat: CuisineCategory): boolean {
   const haystack = [
@@ -322,7 +331,7 @@ export default function RestaurantsScreen() {
   const fastStores = useMemo(
     () =>
       visibleRestaurants
-        .filter((r) => r.isOpen !== false && r.deliveryMinutes > 0 && r.deliveryMinutes <= 30)
+        .filter((r) => r.isOpen !== false && r.deliveryMinutes > 0 && r.deliveryMinutes <= 20)
         .slice(0, 6),
     [visibleRestaurants],
   );
@@ -461,6 +470,11 @@ export default function RestaurantsScreen() {
           onClear={() => setSearchQuery("")}
           style={{ marginTop: 12 }}
         />
+
+        {/* Top Deals for you strip + promo claim */}
+        {showCuratedRails ? (
+          <MarketplacePromos vertical="restaurants" />
+        ) : null}
 
         {/* Borderless 3D category rail */}
         <ScrollView
@@ -724,23 +738,24 @@ export default function RestaurantsScreen() {
 
             {showCuratedRails && fastStores.length > 0 ? (
               <View style={styles.sectionBlock}>
-                <SectionHeader title={t("food.fastUnder30")} />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.horizontalRail}
-                >
-                  {fastStores.map((store) => (
-                    <View key={`fast-${store.id}`} style={styles.railCardWrap}>
-                      <StoreCard
-                        store={store}
-                        isFavorite={favorites.has(store.id)}
-                        onToggleFavorite={toggleFavorite}
-                        onPress={openStore}
-                      />
+                <SectionHeader title={t("home.fastDelivery")} />
+                <View style={styles.gridStack}>
+                  {chunkPairs(fastStores).map((pair, idx) => (
+                    <View key={`fast-row-${idx}`} style={styles.gridRow}>
+                      {pair.map((store) => (
+                        <StoreCard
+                          key={`fast-${store.id}`}
+                          variant="grid"
+                          store={store}
+                          isFavorite={favorites.has(store.id)}
+                          onToggleFavorite={toggleFavorite}
+                          onPress={openStore}
+                        />
+                      ))}
+                      {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
                     </View>
                   ))}
-                </ScrollView>
+                </View>
               </View>
             ) : null}
 
@@ -775,15 +790,23 @@ export default function RestaurantsScreen() {
                       : t("food.allStores")
                   }
                 />
-                {visibleRestaurants.map((store) => (
-                  <StoreCard
-                    key={store.id}
-                    store={store}
-                    isFavorite={favorites.has(store.id)}
-                    onToggleFavorite={toggleFavorite}
-                    onPress={openStore}
-                  />
-                ))}
+                <View style={styles.gridStack}>
+                  {chunkPairs(visibleRestaurants).map((pair, idx) => (
+                    <View key={`rest-row-${idx}`} style={styles.gridRow}>
+                      {pair.map((store) => (
+                        <StoreCard
+                          key={store.id}
+                          variant="grid"
+                          store={store}
+                          isFavorite={favorites.has(store.id)}
+                          onToggleFavorite={toggleFavorite}
+                          onPress={openStore}
+                        />
+                      ))}
+                      {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
+                    </View>
+                  ))}
+                </View>
               </View>
             ) : null}
           </>
@@ -859,6 +882,13 @@ const styles = StyleSheet.create({
   },
   railCardWrap: {
     width: 286,
+  },
+  gridStack: {
+    gap: 12,
+  },
+  gridRow: {
+    flexDirection: "row",
+    gap: 12,
   },
   searchHeaderRow: {
     flexDirection: "row",

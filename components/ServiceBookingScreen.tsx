@@ -75,6 +75,7 @@ import {
   setStoredPaymentMethod,
   type PaymentMethodChoice,
 } from "@/services/paymentMethod";
+import { getClaimedPromo } from "@/services/claimedPromo";
 
 type Props = {
   service: ServiceType;
@@ -201,6 +202,9 @@ export function ServiceBookingScreen({
   const [parcelAcknowledgementKey, setParcelAcknowledgementKey] = useState("");
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethodChoice>("cash");
+  const [promoExpanded, setPromoExpanded] = useState(false);
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromoCode, setAppliedPromoCode] = useState("");
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(false);
   useEffect(() => {
     let active = true;
@@ -348,7 +352,23 @@ export function ServiceBookingScreen({
             : {}),
         }
       : undefined,
+    appliedPromoCode || undefined,
   );
+
+  useEffect(() => {
+    const vertical =
+      requestedService === "taxi"
+        ? "ride"
+        : requestedService === "moped"
+          ? "delivery"
+          : "cargo";
+    void getClaimedPromo(vertical).then((claimed) => {
+      if (claimed?.code) {
+        setPromoInput(claimed.code);
+        setAppliedPromoCode(claimed.code);
+      }
+    });
+  }, [requestedService]);
 
   useEffect(() => {
     if (
@@ -729,6 +749,8 @@ export function ServiceBookingScreen({
       confirmedDeliveryDetails,
       scheduledPickupAt,
       isRide ? rideOptions : undefined,
+      undefined,
+      appliedPromoCode || undefined,
     );
   };
   const navigateBack = () => {
@@ -1312,6 +1334,103 @@ export function ServiceBookingScreen({
                 {disabledReason}
               </Text>
             ) : null}
+            <View style={styles.promoRow}>
+              {!promoExpanded ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={t("checkout.promoCode")}
+                  onPress={() => {
+                    selectionHaptic();
+                    setPromoExpanded(true);
+                  }}
+                  style={[
+                    styles.promoChip,
+                    {
+                      backgroundColor:
+                        quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                          ? tokens.colors.successSoft
+                          : tokens.colors.surfaceMuted,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                        ? "checkmark-circle"
+                        : "pricetag-outline"
+                    }
+                    size={14}
+                    color={
+                      quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                        ? tokens.colors.success
+                        : tokens.colors.blue
+                    }
+                  />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "600",
+                      color:
+                        quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                          ? tokens.colors.success
+                          : tokens.colors.text,
+                    }}
+                  >
+                    {appliedPromoCode && quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                      ? `${appliedPromoCode} · -${formatAmd(quote.promoDiscountAmd)}`
+                      : appliedPromoCode
+                        ? `${t("checkout.promoCode")}: ${appliedPromoCode}`
+                        : "Add promo code"}
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.promoInputRow}>
+                  <TextInput
+                    value={promoInput}
+                    onChangeText={setPromoInput}
+                    placeholder={t("checkout.promoCode")}
+                    placeholderTextColor={tokens.colors.textMuted}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    style={[
+                      styles.promoTextInput,
+                      {
+                        color: tokens.colors.text,
+                        backgroundColor: tokens.colors.surfaceMuted,
+                        borderColor: tokens.colors.border,
+                      },
+                    ]}
+                  />
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => {
+                      selectionHaptic();
+                      setAppliedPromoCode(promoInput.trim().toUpperCase());
+                      setPromoExpanded(false);
+                    }}
+                    style={[styles.promoApplyBtn, { backgroundColor: tokens.colors.blue }]}
+                  >
+                    <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>
+                      Apply
+                    </Text>
+                  </TouchableOpacity>
+                  {appliedPromoCode ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={() => {
+                        selectionHaptic();
+                        setPromoInput("");
+                        setAppliedPromoCode("");
+                        setPromoExpanded(false);
+                      }}
+                      style={styles.promoClearBtn}
+                    >
+                      <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              )}
+            </View>
             <View style={styles.confirmRow}>
             <TapScale
               accessibilityLabel={t("booking.confirm")}
@@ -1684,6 +1803,45 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
+  },
+  promoRow: {
+    marginBottom: 8,
+  },
+  promoChip: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  promoInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  promoTextInput: {
+    flex: 1,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  promoApplyBtn: {
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  promoClearBtn: {
+    width: 32,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
   },
   confirmMain: { flex: 1 },
   paymentButton: {

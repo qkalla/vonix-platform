@@ -174,6 +174,7 @@ export function useBookingFlow() {
     scheduledPickupAt?: string,
     rideOptions?: import("@/type").RideOptions,
     contactNotes?: { pickupNote?: string; dropoffNote?: string },
+    promoCode?: string,
   ) => {
     if (
       bookingRequestInFlight.current ||
@@ -207,6 +208,9 @@ export function useBookingFlow() {
           : {}),
         ...(contactNotes?.dropoffNote?.trim()
           ? { dropoffNote: contactNotes.dropoffNote.trim() }
+          : {}),
+        ...(promoCode?.trim()
+          ? { promoCode: promoCode.trim().toUpperCase() }
           : {}),
       });
       const startedAt = new Date().toISOString();

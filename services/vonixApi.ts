@@ -47,6 +47,7 @@ export type BookingRequest = {
   /** Appended cleanly inside pickupLabel / dropoffLabel within strict backend limits. */
   pickupNote?: string;
   dropoffNote?: string;
+  promoCode?: string;
 };
 
 export type DeliveryBookingDetails =
@@ -421,6 +422,12 @@ function parseQuote(body: unknown): RouteQuote {
     ...(typeof quote.welcomeDiscountAmd === "number"
       ? { welcomeDiscountAmd: quote.welcomeDiscountAmd }
       : {}),
+    ...(positiveNumber(quote.promoDiscountAmd)
+      ? { promoDiscountAmd: quote.promoDiscountAmd }
+      : {}),
+    ...(typeof quote.promoCode === "string"
+      ? { promoCode: quote.promoCode }
+      : {}),
     ...(quote.platformCommissionAmd === undefined
       ? {}
       : { platformCommissionAmd: quote.platformCommissionAmd }),
@@ -441,6 +448,7 @@ export async function requestRouteQuote(
   rideClass: RideFareClass = "start",
   stops: VonixPlace[] = [],
   deliveryCapacity?: MopedCapacityDetails,
+  promoCode?: string,
 ): Promise<RouteQuote> {
   validateScheduledPickup(scheduledPickupAt);
   // The hosted API can sleep between requests; without a deadline a hung
@@ -466,6 +474,9 @@ export async function requestRouteQuote(
       ...(service === "taxi" ? { rideClass } : {}),
       ...(service === "moped" && deliveryCapacity
         ? { deliveryCapacity }
+        : {}),
+      ...(promoCode?.trim()
+        ? { promoCode: promoCode.trim().toUpperCase() }
         : {}),
       ...(scheduledPickupAt ? { scheduledPickupAt } : {}),
     }, {
@@ -538,6 +549,9 @@ export async function createBooking(
     ),
     quoteId: booking.quoteId,
     paymentMethod: booking.paymentMethod,
+    ...(booking.promoCode?.trim()
+      ? { promoCode: booking.promoCode.trim().toUpperCase() }
+      : {}),
     ...(booking.vehicleOptionId
       ? { vehicleOptionId: booking.vehicleOptionId }
       : {}),
