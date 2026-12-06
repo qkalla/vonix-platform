@@ -367,7 +367,17 @@ export function buildServer() {
       // and forged form posts).
       const cookieToken = request.cookies?.[ACCESS_COOKIE_NAME];
       if (!cookieToken) throw unauthorized();
-      if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+      // CSRF header is only enforceable against browser clients: browsers
+      // always send Origin/Referer/Sec-Fetch-* on mutations, while native
+      // apps (which persist the cookie jar across requests) send none.
+      const looksLikeBrowser =
+        request.headers.origin !== undefined ||
+        request.headers.referer !== undefined ||
+        request.headers["sec-fetch-site"] !== undefined;
+      if (
+        looksLikeBrowser &&
+        !["GET", "HEAD", "OPTIONS"].includes(request.method)
+      ) {
         const csrf = request.headers[ACCESS_CSRF_HEADER.toLowerCase()];
         if (csrf !== "1") {
           throw new ApiError(403, "CSRF_REQUIRED", "Missing CSRF header.");

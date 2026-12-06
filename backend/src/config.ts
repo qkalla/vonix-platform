@@ -49,7 +49,10 @@ const envSchema = z.object({
   PHOTON_BASE_URL: z.string().url().default("https://photon.komoot.io/api/"),
   NOMINATIM_BASE_URL: z.string().url().default("https://nominatim.openstreetmap.org/reverse"),
   NOMINATIM_SEARCH_URL: z.string().url().default("https://nominatim.openstreetmap.org/search"),
-  NOMINATIM_USER_AGENT: z.string().min(3).default("Vonix/1.0"),
+  NOMINATIM_USER_AGENT: z
+    .string()
+    .min(3)
+    .default("VonixRide/1.0 (+https://vonixride.live; ops@vonixride.live)"),
   DATABASE_URL: z.string().url(),
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
   RIDES_DATABASE_URL: z.string().url().optional(),

@@ -357,10 +357,17 @@ export async function reverseGeocode(
   const result = asRecord(await response.json());
   const location = coordinateFrom(result?.location);
   const description = result?.description;
-  if (!location || typeof description !== "string" || !description.trim()) {
+  if (!location) {
     throw new Error("Vonix reverse geocoder returned an invalid address.");
   }
-  return { location, description };
+  // Backend degrades gracefully (200 + empty description) when both
+  // geocoding providers are unreachable — fall back to a coordinate label
+  // so pin-picking never hard-fails on flaky networks.
+  const label =
+    typeof description === "string" && description.trim()
+      ? description
+      : `${location.lat.toFixed(5)}, ${location.lng.toFixed(5)}`;
+  return { location, description: label };
 }
 
 export async function searchRestaurants(
