@@ -288,6 +288,10 @@ model User {
   fleetPartner             FleetPartner?              @relation(fields: [fleetPartnerId], references: [id])
   emailVerifiedAt          DateTime?
   phoneVerifiedAt          DateTime?
+  registeredSource         String                    @default("SELF_APP")
+  createdByStaffId         String?
+  createdByStaffCode       String?
+  createdByStaffName       String?
   verificationStatus       VerificationStatus        @default(UNVERIFIED)
   verificationReason       String?
   isGuest                  Boolean                   @default(false)

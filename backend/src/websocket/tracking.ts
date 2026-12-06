@@ -600,6 +600,7 @@ export async function publishOrderStatus(
   _status: string,
   recordedAt = new Date(),
   _storeStatus?: string,
+  details?: Record<string, unknown>,
 ): Promise<void> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
@@ -668,6 +669,7 @@ export async function publishOrderStatus(
       ? { licensePlate: order.driver.vehicleRegistration }
       : {}),
     fareAmd: order.fareAmd,
+    ...(details ?? {}),
     ...estimate,
     recordedAt: stateRecordedAt.toISOString(),
   };

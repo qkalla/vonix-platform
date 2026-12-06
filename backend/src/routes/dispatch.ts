@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   OrderStatus,
   OrderType,
+  PaymentMethod,
   Role,
   ServiceTier,
   VehicleType,
@@ -16,6 +17,7 @@ import {
   redis,
 } from "../redis.js";
 import { publishOrderStatus } from "../websocket/tracking.js";
+import { recordFullCardRefund } from "../merchantAcceptance.js";
 import { cellFor, cellProximityRank } from "../geo/h3Index.js";
 import { canDriverServeOrder } from "../dispatchService.js";
 import { generateSupportReferenceId } from "./supportChat.js";
@@ -53,6 +55,13 @@ const cashSettlementSchema = z.object({
 const unblockSchema = z.object({
   reason: z.string().trim().min(5).max(500),
 }).strict();
+
+const orderControlSchema = z
+  .object({
+    action: z.enum(["hold", "resume", "cancel"]),
+    reason: z.string().trim().min(3).max(500),
+  })
+  .strict();
 
 const compensationSchema = z.object({
   customerId: z.string().min(1).max(128),
@@ -631,6 +640,118 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
       orderId: outcome.orderId,
       status: outcome.status,
       driverProfileId: outcome.driverProfileId,
+    };
+  });
+
+  /**
+   * VONIX OPS live order control — Hold / Resume / Cancel.
+   *
+   * State rules:
+   *  - hold/resume: any active order (REQUESTED … IN_TRANSIT).
+   *  - cancel: any active order EXCEPT IN_TRANSIT — an order already out
+   *    for delivery can never be cancelled mid-transit (409
+   *    CANNOT_CANCEL_IN_DELIVERY). Card orders are refunded in full via
+   *    PENDING_PROVIDER OrderItemRefund rows.
+   * Every action is audited and broadcast over the order-status channel so
+   * the consumer app, merchant dashboard and driver app update live.
+   */
+  app.post("/admin/orders/:orderId/control", { preHandler: app.authenticate }, async (request) => {
+    const adminUserId = requireAuthenticatedAdminId(request);
+    const { orderId } = z
+      .object({ orderId: z.string().min(1).max(128) })
+      .strict()
+      .parse(request.params);
+    const input = orderControlSchema.parse(request.body ?? {});
+
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        status: true,
+        isOnHold: true,
+        paymentMethod: true,
+        fareAmd: true,
+      },
+    });
+    if (!order) throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
+    if (!activeOrderStatuses.includes(order.status)) {
+      throw new ApiError(
+        409,
+        "ORDER_NOT_ACTIVE",
+        "Only active orders can be held or cancelled.",
+      );
+    }
+    if (input.action === "cancel" && order.status === OrderStatus.IN_TRANSIT) {
+      throw new ApiError(
+        409,
+        "CANNOT_CANCEL_IN_DELIVERY",
+        "An order already out for delivery can only be placed on hold.",
+      );
+    }
+
+    const auditAction =
+      input.action === "hold"
+        ? "ORDER_HELD"
+        : input.action === "resume"
+          ? "ORDER_RESUMED"
+          : "ORDER_CANCELLED";
+
+    if (input.action === "cancel") {
+      await prisma.$transaction(async (tx) => {
+        const updated = await tx.order.updateMany({
+          where: { id: order.id, status: order.status },
+          data: { status: OrderStatus.CANCELLED, isOnHold: false },
+        });
+        if (updated.count !== 1) {
+          throw new ApiError(409, "ORDER_CHANGED", "The order changed while you were updating it.");
+        }
+        if (order.paymentMethod === PaymentMethod.CARD) {
+          await recordFullCardRefund(tx, order.id, order.fareAmd);
+        }
+        await tx.dispatchAdminAudit.create({
+          data: {
+            adminUserId,
+            action: auditAction,
+            targetType: "ORDER",
+            targetId: order.id,
+            details: { reason: input.reason, previousStatus: order.status },
+          },
+        });
+      });
+    } else {
+      const nextHold = input.action === "hold";
+      if (order.isOnHold !== nextHold) {
+        const updated = await prisma.order.updateMany({
+          where: { id: order.id, status: order.status, isOnHold: order.isOnHold },
+          data: { isOnHold: nextHold },
+        });
+        if (updated.count !== 1) {
+          throw new ApiError(409, "ORDER_CHANGED", "The order changed while you were updating it.");
+        }
+      }
+      await prisma.dispatchAdminAudit.create({
+        data: {
+          adminUserId,
+          action: auditAction,
+          targetType: "ORDER",
+          targetId: order.id,
+          details: { reason: input.reason, previousStatus: order.status },
+        },
+      });
+    }
+
+    await publishOrderStatus(
+      order.id,
+      input.action === "cancel" ? OrderStatus.CANCELLED : order.status,
+      new Date(),
+      undefined,
+      { controlReason: input.reason, controlAction: input.action },
+    );
+    return {
+      orderId: order.id,
+      action: input.action,
+      status: input.action === "cancel" ? OrderStatus.CANCELLED : order.status,
+      isOnHold: input.action === "hold" ? true : input.action === "resume" ? false : false,
     };
   });
 

@@ -4,24 +4,19 @@
 const API = "/v1";
 
 const STAFF_ROLES = {
-  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal"],
-  OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog"],
-  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements"],
-  SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog"],
-  IN_OFFICE_VERIFIER: ["verification", "partners"],
-  FINANCE_MANAGER: ["finance", "promos", "auditlog", "legal"],
+  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders", "fleets"],
+  OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog", "orders"],
+  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements", "orders", "fleets"],
+  SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog", "orders"],
+  IN_OFFICE_VERIFIER: ["verification", "partners", "compliance"],
+  FINANCE_MANAGER: ["finance", "promos", "auditlog", "legal", "fleets"],
   SUPPORT_AGENT: ["support", "auditlog"],
   OFFICE_MANAGER: ["operations", "maps", "support", "offices", "workers", "auditlog"],
-  OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog"],
-  FINANCE_ACCOUNTANT: ["finance", "promos", "auditlog", "legal"],
-  KYC_OFFICER: ["verification", "legal", "auditlog"],
+  OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog", "orders"],
+  FINANCE_ACCOUNTANT: ["finance", "promos", "auditlog", "legal", "fleets"],
+  KYC_OFFICER: ["verification", "legal", "auditlog", "compliance"],
   MARKETING_MANAGER: ["promos", "announcements", "celebrations", "auditlog"],
-  LIVE_OPS_LEAD: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements"],
-  KYC_VERIFIER: ["verification", "partners", "legal", "auditlog"],
-  FINANCE_OPS: ["finance", "promos", "auditlog", "legal"],
-  GROWTH_PRICING: ["promos", "announcements", "celebrations", "pricing", "auditlog"],
-  SYSTEM_SRE: ["system", "remoteconfig", "auditlog"],
-  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal"],
+  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders", "fleets"],
 };
 
 const NAV = [
@@ -43,6 +38,9 @@ const NAV = [
   { id: "workers", label: "Workers", icon: "♟" },
   { id: "announcements", label: "Announcements", icon: "📣" },
   { id: "legal", label: "Legal & KYC", icon: "§" },
+  { id: "compliance", label: "Doc compliance", icon: "🛡" },
+  { id: "orders", label: "Orders & rides", icon: "⇄" },
+  { id: "fleets", label: "Fleets", icon: "⛟" },
 ];
 
 let token = null;
@@ -308,6 +306,82 @@ async function renderVerification(root) {
   });
 }
 
+function orderRowsHtml(orders) {
+  return (orders || []).slice(0, 50).map((o) => {
+    const inDelivery = o.status === "IN_TRANSIT";
+    const actions = `
+      ${o.isOnHold
+        ? `<button class="btn small ghost oc-resume" data-order="${esc(o.id)}">Resume</button>`
+        : `<button class="btn small ghost oc-hold" data-order="${esc(o.id)}">Hold</button>`}
+      ${!inDelivery
+        ? `<button class="btn small ghost oc-cancel" data-order="${esc(o.id)}" style="color:#e5484d">Cancel</button>`
+        : `<span class="muted" style="font-size:11px">in delivery — hold only</span>`}`;
+    return `<tr data-order-id="${esc(o.id)}"><td>${esc(o.id?.slice(0, 8))}</td><td>${esc(o.type)}</td>
+      <td><span class="pill ${o.isOnHold ? "warn" : ""}">${esc(o.status)}${o.isOnHold ? " · HOLD" : ""}</span></td>
+      <td>${esc(o.driver ? `${o.driver.user?.firstName ?? ""} ${o.driver.user?.lastName ?? ""}`.trim() || "assigned" : "unassigned")}</td>
+      <td>${fmtAmd(o.fareAmd)}</td><td>${esc(o.pickupLabel || "—")}</td><td>${fmtDate(o.createdAt)}</td>
+      <td style="white-space:nowrap">${actions}</td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="empty">No active orders</td></tr>`;
+}
+
+function driverRowsHtml(drivers) {
+  return (drivers || []).slice(0, 50).map((d) => `
+    <tr data-driver-id="${esc(d.id)}"><td>${esc(`${d.user?.firstName ?? ""} ${d.user?.lastName ?? ""}`.trim() || d.id?.slice(0, 8))}</td>
+    <td>${esc(d.vehicleType || "—")}</td><td><span class="pill">${esc(d.serviceTier || "—")}</span></td>
+    <td><span class="pill ${d.isVerified ? "ok" : "bad"}">${d.isVerified ? "verified" : "unverified"}</span></td>
+    <td>${esc(d.latitude != null ? `${Number(d.latitude).toFixed(4)}, ${Number(d.longitude).toFixed(4)}` : "—")}</td>
+    <td>${fmtDate(d.locationRecordedAt ?? d.updatedAt)}</td></tr>`).join("")
+    || `<tr><td colspan="6" class="empty">No drivers online</td></tr>`;
+}
+
+async function refreshLiveOpsTables() {
+  const ordersBody = document.querySelector('[data-table="orders"] tbody');
+  const driversBody = document.querySelector('[data-table="drivers"] tbody');
+  if (!ordersBody && !driversBody) return;
+  try {
+    const data = await api("/dispatch/admin/overview");
+    if (ordersBody) {
+      ordersBody.innerHTML = orderRowsHtml(data.orders || []);
+      bindOrderControls(document);
+    }
+    if (driversBody) driversBody.innerHTML = driverRowsHtml(data.drivers || []);
+  } catch { /* transient — next SSE tick retries */ }
+}
+
+let opsTableRefreshTimer = null;
+function scheduleLiveOpsRefresh() {
+  if (opsTableRefreshTimer) return;
+  opsTableRefreshTimer = setTimeout(() => {
+    opsTableRefreshTimer = null;
+    void refreshLiveOpsTables();
+  }, 400);
+}
+
+function bindOrderControls(root) {
+  root.querySelectorAll("[data-order]").forEach((btn) => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = "1";
+    btn.addEventListener("click", async () => {
+      const action = btn.classList.contains("oc-hold")
+        ? "hold"
+        : btn.classList.contains("oc-resume")
+          ? "resume"
+          : "cancel";
+      const reason = window.prompt(`Reason for ${action} (logged to audit):`);
+      if (reason === null || reason.trim().length < 3) return;
+      try {
+        await api(`/dispatch/admin/orders/${btn.dataset.order}/control`, {
+          method: "POST",
+          body: JSON.stringify({ action, reason: reason.trim() }),
+        });
+      } catch (err) {
+        alert(err.message || "Order control failed.");
+      }
+      void refreshLiveOpsTables();
+    });
+  });
+}
+
 async function renderOperations(root) {
   root.innerHTML = `<div class="empty">Loading live operations…</div>`;
   const data = await api("/dispatch/admin/overview");
@@ -324,24 +398,11 @@ async function renderOperations(root) {
       <div class="metric"><div class="value" data-metric="${key}">${value}</div><div class="label">${label}</div></div>`).join("")}
     </div>
     <div class="card"><h3 style="margin-bottom:10px">Active orders</h3>
-      <table data-table="orders"><thead><tr><th>Order</th><th>Type</th><th>Status</th><th>Driver</th><th>Fare</th><th>Pickup</th><th>Created</th></tr></thead>
-      <tbody>${orders.slice(0, 50).map((o) => `
-        <tr data-order-id="${esc(o.id)}"><td>${esc(o.id?.slice(0, 8))}</td><td>${esc(o.type)}</td>
-        <td><span class="pill ${o.isOnHold ? "warn" : ""}">${esc(o.status)}${o.isOnHold ? " · HOLD" : ""}</span></td>
-        <td>${esc(o.driver ? `${o.driver.user?.firstName ?? ""} ${o.driver.user?.lastName ?? ""}`.trim() || "assigned" : "unassigned")}</td>
-        <td>${fmtAmd(o.fareAmd)}</td><td>${esc(o.pickupLabel || "—")}</td><td>${fmtDate(o.createdAt)}</td></tr>`).join("")
-        || `<tr><td colspan="7" class="empty">No active orders</td></tr>`}
-      </tbody></table></div>
+      <table data-table="orders"><thead><tr><th>Order</th><th>Type</th><th>Status</th><th>Driver</th><th>Fare</th><th>Pickup</th><th>Created</th><th>Actions</th></tr></thead>
+      <tbody>${orderRowsHtml(orders)}</tbody></table></div>
     <div class="card"><h3 style="margin-bottom:10px">Online drivers / fleet</h3>
       <table data-table="drivers"><thead><tr><th>Driver</th><th>Vehicle</th><th>Tier</th><th>Verified</th><th>Location</th><th>Last update</th></tr></thead>
-      <tbody>${drivers.slice(0, 50).map((d) => `
-        <tr data-driver-id="${esc(d.id)}"><td>${esc(`${d.user?.firstName ?? ""} ${d.user?.lastName ?? ""}`.trim() || d.id?.slice(0, 8))}</td>
-        <td>${esc(d.vehicleType || "—")}</td><td><span class="pill">${esc(d.serviceTier || "—")}</span></td>
-        <td><span class="pill ${d.isVerified ? "ok" : "bad"}">${d.isVerified ? "verified" : "unverified"}</span></td>
-        <td>${esc(d.latitude != null ? `${Number(d.latitude).toFixed(4)}, ${Number(d.longitude).toFixed(4)}` : "—")}</td>
-        <td>${fmtDate(d.locationRecordedAt ?? d.updatedAt)}</td></tr>`).join("")
-        || `<tr><td colspan="6" class="empty">No drivers online</td></tr>`}
-      </tbody></table></div>
+      <tbody>${driverRowsHtml(drivers)}</tbody></table></div>
     <div class="card"><h3 style="margin-bottom:10px">Fleet map — Yerevan · live</h3>
       <div class="fleet-filters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
         ${[["ride","Rides","#0066ff"],["cargo","Cargo","#22d3ee"],["moped","Moped","#4ade80"],["pickup","Pickups","#ffffff"],["dropoff","Dropoffs","#4ade80"],["merchant","Merchants","#fbbf24"],["traffic","Traffic","#f97316"]]
@@ -356,6 +417,7 @@ async function renderOperations(root) {
       </div></div>`;
   initFleetMap(data);
   bindFleetFilters();
+  bindOrderControls(root);
   connectOpsEvents();
   void renderSurgePanel(root);
   void renderAntifraudPanel(root);
@@ -431,6 +493,7 @@ function connectOpsEvents() {
         const el = document.querySelector(`[data-metric="${key}"]`);
         if (el) el.textContent = value;
       });
+      scheduleLiveOpsRefresh();
     };
     opsEventSource.onerror = () => {
       opsEventSource?.close();
@@ -1463,6 +1526,16 @@ async function loadPartners(root) {
   paintPartners(root);
 }
 
+function registrationSourceLabel(p) {
+  if (p.registeredSource === "OPS_STAFF") {
+    const who = p.createdByStaffName || "staff";
+    const id = p.createdByStaffCode || "";
+    return `Registered by ${who}${id ? ` (ID: ${id})` : ""}`;
+  }
+  if (p.registeredSource === "SELF_WEB") return "Registered via Web";
+  return "Registered via App";
+}
+
 function paintPartners(root) {
   const results = root.querySelector("#partners-results") || root;
   if (!partnerItems.length) {
@@ -1470,7 +1543,7 @@ function paintPartners(root) {
     return;
   }
   results.innerHTML = `<div class="card"><table>
-    <thead><tr><th>Partner</th><th>Kind</th><th>Sector / Tier</th><th>Contact</th><th>Status</th><th>Flags</th></tr></thead>
+    <thead><tr><th>Partner</th><th>Kind</th><th>Sector / Tier</th><th>Contact</th><th>Status</th><th>Registration source</th><th>Flags</th></tr></thead>
     <tbody>${partnerItems.map((p) => `
       <tr class="clickable" data-kind="${esc(p.kind)}" data-id="${esc(p.id)}">
         <td><strong>${esc(p.name)}</strong><br/><span class="muted">${esc(p.accountId || "")}</span></td>
@@ -1484,6 +1557,7 @@ function paintPartners(root) {
             ? '<span class="pill ok">verified</span>'
             : `<span class="pill">${esc(p.verificationStatus || "pending")}</span>`}
           ${p.kind === "driver" && p.isOnline ? '<span class="pill ok">online</span>' : ""}</td>
+        <td><span class="muted" style="font-size:12px">${esc(registrationSourceLabel(p))}</span></td>
         <td>${p.isSponsored ? '<span class="pill accent">sponsored</span>' : ""}
           ${p.featuredRank != null ? `<span class="pill">#${p.featuredRank}</span>` : ""}
           ${p.kind === "merchant" && !p.acceptsOrders ? '<span class="pill warn">orders off</span>' : ""}</td>
@@ -1512,6 +1586,8 @@ async function renderPartners(root) {
       <input type="checkbox" id="partner-suspended" ${partnerQuery.suspended === "true" ? "checked" : ""} style="width:auto" />
       Show suspended only
     </label>
+    <button class="sector-tab" id="partner-create-toggle" style="margin-left:auto">+ Create account</button>
+    <div id="partner-create" class="card hidden"></div>
     <div id="partners-results"></div>`;
   root.innerHTML = "";
   root.appendChild(toolbar);
@@ -1541,6 +1617,16 @@ async function renderPartners(root) {
     partnerQuery.suspended = e.target.checked ? "true" : "";
     loadPartners(root).catch((err) => alert(err.message));
   });
+  toolbar.querySelector("#partner-create-toggle").addEventListener("click", () => {
+    const host = toolbar.querySelector("#partner-create");
+    if (host.classList.contains("hidden")) {
+      host.classList.remove("hidden");
+      renderCreateAccountForm(host, () => loadPartners(root).catch(() => {}));
+    } else {
+      host.classList.add("hidden");
+      host.innerHTML = "";
+    }
+  });
 
   try {
     await loadPartners(root);
@@ -1548,6 +1634,120 @@ async function renderPartners(root) {
     const results = root.querySelector("#partners-results");
     if (results) results.innerHTML = `<div class="card empty">${esc(err.message)}</div>`;
   }
+}
+
+/* ---------- Staff-assisted account creation ---------- */
+
+const PARTNER_ROLE_OPTIONS = [
+  ["ride_driver", "Ride driver"],
+  ["cargo_driver", "Cargo driver"],
+  ["moped_courier", "Moped courier"],
+  ["restaurant", "Restaurant"],
+  ["retail_shop", "Retail / Pharmacy / Beauty"],
+  ["grocery_store", "Grocery store"],
+];
+const DRIVER_ROLES = new Set(["ride_driver", "cargo_driver", "moped_courier"]);
+
+function renderCreateAccountForm(host, onCreated) {
+  host.innerHTML = `
+    <h3 style="margin-bottom:10px">Create verified account</h3>
+    <div id="ca-error" class="empty hidden" style="color:var(--bad,#e5484d);margin-bottom:8px"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+      <label class="muted" style="font-size:12px">Type
+        <select id="ca-kind" class="drawer-input" style="margin-top:4px">
+          <option value="consumer">Consumer</option>
+          <option value="partner">Business / Partner</option>
+        </select></label>
+      <label class="muted" style="font-size:12px">Partner role
+        <select id="ca-role" class="drawer-input" style="margin-top:4px">
+          ${PARTNER_ROLE_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
+        </select></label>
+      <label class="muted" style="font-size:12px">First name
+        <input id="ca-first" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px">Last name
+        <input id="ca-last" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px">Email
+        <input id="ca-email" type="email" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px">Phone (E.164, optional)
+        <input id="ca-phone" class="drawer-input" style="margin-top:4px" placeholder="+37499123456" /></label>
+      <label class="muted" style="font-size:12px">Password (min 12, mixed)
+        <input id="ca-pass" type="password" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px" id="ca-biz-wrap">Business name
+        <input id="ca-biz" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px" id="ca-cat-wrap">Category
+        <select id="ca-cat" class="drawer-input" style="margin-top:4px">
+          <option value="">—</option>
+          ${MERCHANT_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join("")}
+        </select></label>
+      <label class="muted" style="font-size:12px" id="ca-addr-wrap">Address
+        <input id="ca-addr" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px" id="ca-lat-wrap">Latitude
+        <input id="ca-lat" class="drawer-input" style="margin-top:4px" placeholder="40.1792" /></label>
+      <label class="muted" style="font-size:12px" id="ca-lng-wrap">Longitude
+        <input id="ca-lng" class="drawer-input" style="margin-top:4px" placeholder="44.4991" /></label>
+      <label class="muted" style="font-size:12px;grid-column:1/-1">Reason (required, logged to audit)
+        <input id="ca-reason" class="drawer-input" style="margin-top:4px" placeholder="e.g. Walk-in merchant onboarding at Yerevan office" /></label>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:8px">
+      <button class="sector-tab active" id="ca-submit">Create verified account</button>
+      <button class="sector-tab" id="ca-cancel">Cancel</button>
+    </div>`;
+
+  const $ = (id) => host.querySelector(`#${id}`);
+  const syncVisibility = () => {
+    const kind = $("#ca-kind").value;
+    const role = $("#ca-role").value;
+    const isPartner = kind === "partner";
+    const isMerchant = isPartner && !DRIVER_ROLES.has(role);
+    $("#ca-role").closest("label").style.display = isPartner ? "" : "none";
+    for (const id of ["ca-biz-wrap", "ca-cat-wrap", "ca-addr-wrap", "ca-lat-wrap", "ca-lng-wrap"]) {
+      $(`#${id}`).style.display = isMerchant ? "" : "none";
+    }
+  };
+  $("#ca-kind").addEventListener("change", syncVisibility);
+  $("#ca-role").addEventListener("change", syncVisibility);
+  syncVisibility();
+  $("#ca-cancel").addEventListener("click", () => {
+    host.classList.add("hidden");
+    host.innerHTML = "";
+  });
+  $("#ca-submit").addEventListener("click", async () => {
+    const err = $("#ca-error");
+    err.classList.add("hidden");
+    const body = {
+      kind: $("#ca-kind").value,
+      email: $("#ca-email").value.trim(),
+      password: $("#ca-pass").value,
+      firstName: $("#ca-first").value.trim(),
+      lastName: $("#ca-last").value.trim(),
+      reason: $("#ca-reason").value.trim(),
+    };
+    if ($("#ca-kind").value === "partner") body.partnerRole = $("#ca-role").value;
+    const phone = $("#ca-phone").value.trim();
+    if (phone) body.phone = phone;
+    if ($("#ca-kind").value === "partner" && !DRIVER_ROLES.has(body.partnerRole)) {
+      body.businessName = $("#ca-biz").value.trim();
+      if ($("#ca-cat").value) body.category = $("#ca-cat").value;
+      body.address = $("#ca-addr").value.trim();
+      const lat = parseFloat($("#ca-lat").value);
+      const lng = parseFloat($("#ca-lng").value);
+      if (Number.isFinite(lat)) body.latitude = lat;
+      if (Number.isFinite(lng)) body.longitude = lng;
+    }
+    try {
+      const result = await api("/admin/partners/create-account", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      alert(`Account created\n${result.kind}: ${result.account.email} (${result.account.accountId})`);
+      host.classList.add("hidden");
+      host.innerHTML = "";
+      onCreated();
+    } catch (e) {
+      err.textContent = e.message || "Could not create the account.";
+      err.classList.remove("hidden");
+    }
+  });
 }
 
 /* ---------- Partner drawer ---------- */
@@ -2885,6 +3085,192 @@ async function renderLegal(root) {
   } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 
+async function renderCompliance(root) {
+  root.innerHTML = `<div class="empty">Loading document compliance…</div>`;
+  try {
+    const { documents } = await api("/admin/verification/documents");
+    const rows = (documents || []).map((d) => `
+      <tr>
+        <td>${esc(d.kind)}</td>
+        <td class="muted">${esc(String(d.userId).slice(0, 10))}…</td>
+        <td>${esc(d.tin || "—")}</td>
+        <td>${esc(d.plateNumber || "—")}</td>
+        <td>${esc(d.legalEntityType || "—")}</td>
+        <td>${esc(d.engineDecision || "—")}</td>
+        <td><span class="pill ${d.status === "ENGINE_APPROVED" || d.status === "CLEAR" ? "ok" : d.status === "FLAGGED" ? "warn" : ""}">${esc(d.status)}</span></td>
+        <td class="muted">${esc(String(d.createdAt).slice(0, 16).replace("T", " "))}</td>
+        <td><button class="btn" data-doc="${esc(d.id)}">View</button></td>
+      </tr>`).join("");
+    root.innerHTML = `
+      <div class="card"><h3 style="margin-bottom:10px">Set verification status</h3>
+        <div class="form-grid" style="align-items:end">
+          <label style="flex:1">Account ID <input id="vs-account" placeholder="VNX-…"/></label>
+          <label>Status <select id="vs-status">
+            <option value="UNVERIFIED">UNVERIFIED</option>
+            <option value="PENDING_REVIEW">PENDING_REVIEW</option>
+            <option value="PENDING_OFFICE_VISIT">PENDING_OFFICE_VISIT</option>
+            <option value="VERIFIED">VERIFIED</option>
+            <option value="REJECTED">REJECTED</option>
+          </select></label>
+          <label style="flex:2">Reason <input id="vs-reason" placeholder="optional"/></label>
+          <button class="btn primary" id="vs-go">Apply</button>
+        </div>
+        <div id="vs-note" class="muted" style="margin-top:8px"></div>
+      </div>
+      <div class="card"><h3 style="margin-bottom:10px">Office visit QR pass redemption</h3>
+        <div class="form-grid" style="align-items:end">
+          <label style="flex:1">QR token <input id="cmp-qr" placeholder="uuid from booking pass"/></label>
+          <button class="btn primary" id="cmp-scan">Scan / redeem</button>
+        </div>
+        <div id="cmp-scan-note" class="muted" style="margin-top:8px"></div>
+      </div>
+      <div class="card"><h3 style="margin-bottom:10px">Partner documents (${(documents || []).length})</h3>
+        <table><thead><tr><th>Kind</th><th>User</th><th>TIN</th><th>Plate</th><th>Entity</th><th>Engine</th><th>Status</th><th>Submitted</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="9" class="empty">No documents yet.</td></tr>`}</tbody></table>
+      </div>`;
+    document.getElementById("vs-go").addEventListener("click", async () => {
+      const note = document.getElementById("vs-note");
+      const accountId = document.getElementById("vs-account").value.trim();
+      const status = document.getElementById("vs-status").value;
+      const reason = document.getElementById("vs-reason").value.trim();
+      if (!accountId) { note.textContent = "Account ID required."; note.className = "error"; return; }
+      try {
+        await api("/admin/verification/status", {
+          method: "POST",
+          body: JSON.stringify({ accountId, status, ...(reason ? { reason } : {}) }),
+        });
+        note.textContent = `${accountId} → ${status} (audit logged)`;
+        note.className = "muted";
+      } catch (e) { note.textContent = e.message; note.className = "error"; }
+    });
+    document.getElementById("cmp-scan").addEventListener("click", async () => {
+      const note = document.getElementById("cmp-scan-note");
+      const qrToken = document.getElementById("cmp-qr").value.trim();
+      if (!qrToken) { note.textContent = "Paste the QR token first."; note.className = "error"; return; }
+      try {
+        const res = await api("/admin/verification/office-visit/scan", {
+          method: "POST",
+          body: JSON.stringify({ qrToken }),
+        });
+        note.textContent = res.alreadyScanned ? "Already redeemed." : "Visit completed — account VERIFIED.";
+        note.className = "muted";
+      } catch (e) { note.textContent = e.message; note.className = "error"; }
+    });
+    root.querySelectorAll("[data-doc]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          const { url } = await api(`/admin/verification/documents/${btn.dataset.doc}/url`);
+          window.open(url, "_blank", "noopener");
+        } catch (e) { alert(e.message); }
+        btn.disabled = false;
+      });
+    });
+  } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+async function renderOrders(root) {
+  root.innerHTML = `<div class="empty">Loading orders…</div>`;
+  const statusOptions = ["", "REQUESTED", "ACCEPTED", "DRIVER_EN_ROUTE", "ARRIVED_AT_PICKUP", "IN_TRANSIT", "DELIVERED", "CANCELLED", "COMPLETED"];
+  const typeOptions = ["", "RIDE", "EXPRESS_MOPED", "CARGO", "FOOD_DELIVERY", "GROCERY_PICKUP", "PHARMA_PRESCRIPTION"];
+  root.innerHTML = `
+    <div class="card"><div class="form-grid" style="align-items:end">
+      <label style="flex:2">Search <input id="ord-q" placeholder="account, name, pickup, dropoff, merchant"/></label>
+      <label>Status <select id="ord-status">${statusOptions.map((s) => `<option value="${s}">${s || "All"}</option>`).join("")}</select></label>
+      <label>Type <select id="ord-type">${typeOptions.map((t) => `<option value="${t}">${t || "All"}</option>`).join("")}</select></label>
+      <button class="btn primary" id="ord-go">Filter</button>
+    </div></div>
+    <div class="card"><table><thead><tr><th>#</th><th>Type</th><th>Status</th><th>Customer</th><th>Driver</th><th>Merchant</th><th>Route</th><th>Fare</th><th>Created</th></tr></thead>
+    <tbody id="ord-rows"><tr><td colspan="9" class="empty">Pick filters and press Filter.</td></tr></tbody></table></div>`;
+  const load = async () => {
+    const params = new URLSearchParams();
+    const q = document.getElementById("ord-q").value.trim();
+    const status = document.getElementById("ord-status").value;
+    const type = document.getElementById("ord-type").value;
+    if (q) params.set("q", q);
+    if (status) params.set("status", status);
+    if (type) params.set("type", type);
+    params.set("limit", "100");
+    try {
+      const { orders } = await api(`/admin/orders?${params.toString()}`);
+      const rows = (orders || []).map((o) => `
+        <tr>
+          <td class="muted">#${esc(String(o.orderNumber))}</td>
+          <td>${esc(o.type)}</td>
+          <td><span class="pill ${o.status === "DELIVERED" || o.status === "COMPLETED" ? "ok" : o.status === "CANCELLED" ? "warn" : ""}">${esc(o.status)}</span>${o.isOnHold ? ' <span class="pill warn">HOLD</span>' : ""}</td>
+          <td>${esc(o.customer?.name || o.customer?.accountId || "—")}</td>
+          <td>${esc(o.driver?.name || "—")}</td>
+          <td>${esc(o.merchant || "—")}</td>
+          <td class="muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis">${esc(o.pickupLabel)} → ${esc(o.dropoffLabel)}</td>
+          <td>${esc(String(o.fareAmd))} ${esc(o.currency)}</td>
+          <td class="muted">${esc(String(o.createdAt).slice(0, 16).replace("T", " "))}</td>
+        </tr>`).join("");
+      document.getElementById("ord-rows").innerHTML = rows || `<tr><td colspan="9" class="empty">No orders match.</td></tr>`;
+    } catch (e) {
+      document.getElementById("ord-rows").innerHTML = `<tr><td colspan="9" class="empty">${esc(e.message)}</td></tr>`;
+    }
+  };
+  document.getElementById("ord-go").addEventListener("click", load);
+  load();
+}
+
+async function renderFleets(root) {
+  root.innerHTML = `<div class="empty">Loading fleets…</div>`;
+  try {
+    const { fleets } = await api("/admin/fleets");
+    const rows = (fleets || []).map((f) => `
+      <tr>
+        <td><b>${esc(f.name)}</b><div class="muted">${esc(f.id)}</div></td>
+        <td>${esc(f.owner?.name || "")}<div class="muted">${esc(f.owner?.accountId || "")}</div></td>
+        <td>${f.driverCount}</td>
+        <td class="muted">${esc(f.legalEntityType || "—")} ${esc(f.tin || "")}</td>
+        <td class="muted">${esc(f.iban || f.idramPhone || "—")}</td>
+        <td>${(f.pendingPayouts || []).map((p) => `<div>⏳ ${p.amountAmd} ֏ <button class="btn" data-pay="${esc(p.id)}" data-fleet="${esc(f.id)}">resolve</button></div>`).join("") || '<span class="muted">—</span>'}</td>
+        <td><button class="btn" data-wallet="${esc(f.id)}">Wallet</button></td>
+      </tr>`).join("");
+    root.innerHTML = `
+      <div class="card"><h3 style="margin-bottom:10px">Fleet registry (${(fleets || []).length})</h3>
+        <table><thead><tr><th>Fleet</th><th>Owner</th><th>Drivers</th><th>Entity / TIN</th><th>Payout dest</th><th>Pending payouts</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="7" class="empty">No fleets registered.</td></tr>`}</tbody></table>
+      </div>
+      <div id="fleet-wallet" class="card hidden"></div>`;
+    root.querySelectorAll("[data-wallet]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const box = document.getElementById("fleet-wallet");
+        box.classList.remove("hidden");
+        box.innerHTML = `<div class="empty">Loading wallet…</div>`;
+        try {
+          const { fleet, wallet } = await api(`/admin/fleets/${btn.dataset.wallet}/wallet`);
+          const drivers = (wallet.drivers || []).map((d) => `
+            <tr><td>${esc(d.name)}</td><td class="muted">${esc(d.accountId)}</td>
+            <td>${d.availableBalanceAmd} ֏</td><td>${d.pendingCashCommissionAmd} ֏</td></tr>`).join("");
+          box.innerHTML = `
+            <h3 style="margin-bottom:8px">${esc(fleet.name)} — consolidated wallet</h3>
+            <div class="muted" style="margin-bottom:10px">
+              Available ${wallet.availableBalanceAmd} ֏ · Pending commission ${wallet.pendingCashCommissionAmd} ֏ ·
+              Last payout ${esc(wallet.lastPayoutAt ? String(wallet.lastPayoutAt).slice(0, 10) : "—")} · ${wallet.driverCount} drivers
+            </div>
+            <table><thead><tr><th>Driver</th><th>Account</th><th>Available</th><th>Pending</th></tr></thead>
+            <tbody>${drivers || `<tr><td colspan="4" class="empty">No drivers linked.</td></tr>`}</tbody></table>`;
+        } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+      });
+    });
+    root.querySelectorAll("[data-pay]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const action = prompt("Resolve payout — type PAID or FAILED:", "PAID");
+        if (!action) return;
+        try {
+          await api(`/admin/fleets/payouts/${btn.dataset.pay}/resolve`, {
+            method: "POST",
+            body: JSON.stringify({ action: action.trim().toUpperCase() }),
+          });
+          renderFleets(root);
+        } catch (e) { alert(e.message); }
+      });
+    });
+  } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
 const VIEWS = {
   verification: renderVerification,
   partners: renderPartners,
@@ -2904,6 +3290,9 @@ const VIEWS = {
   workers: renderWorkers,
   announcements: renderAnnouncements,
   legal: renderLegal,
+  compliance: renderCompliance,
+  orders: renderOrders,
+  fleets: renderFleets,
 };
 
 function renderNav() {
