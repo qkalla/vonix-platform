@@ -61,8 +61,20 @@ export type FoodRestaurant = {
     id: string | null;
     name: string;
     address: string;
+    district?: string | null;
+    openNow?: boolean;
+    opensAt?: string | null;
+    isFallback?: boolean;
     location: DynamicGeoPoint;
   };
+  /** All active branches with live open status for the branch switcher. */
+  fulfillingBranches?: {
+    id: string;
+    name: string;
+    district?: string | null;
+    openNow: boolean;
+    opensAt?: string | null;
+  }[];
 };
 
 export type FoodAddon = {
@@ -283,6 +295,14 @@ export type FoodCheckoutQuote = {
     opensAt: string | null;
     opensAtLabel: string | null;
     reason: string;
+  };
+  fulfillingBranch?: {
+    id: string | null;
+    name: string | null;
+    district: string | null;
+    openNow: boolean;
+    opensAt: string | null;
+    isFallback: boolean;
   };
   coinRedemptionAmd: number;
   maxCoinRedemptionAmd: number;
@@ -691,8 +711,51 @@ function parseRestaurant(value: unknown): FoodRestaurant {
             id: nearestBranchValue.id as string | null,
             name: nearestBranchValue.name as string,
             address: nearestBranchValue.address as string,
+            ...(typeof nearestBranchValue.district === "string" ||
+            nearestBranchValue.district === null
+              ? { district: nearestBranchValue.district as string | null }
+              : {}),
+            ...(typeof nearestBranchValue.openNow === "boolean"
+              ? { openNow: nearestBranchValue.openNow }
+              : {}),
+            ...(nearestBranchValue.opensAt === null ||
+            typeof nearestBranchValue.opensAt === "string"
+              ? { opensAt: nearestBranchValue.opensAt as string | null }
+              : {}),
+            ...(typeof nearestBranchValue.isFallback === "boolean"
+              ? { isFallback: nearestBranchValue.isFallback }
+              : {}),
             location: nearestBranchLocation as DynamicGeoPoint,
           },
+        }
+      : {}),
+    ...(Array.isArray(item.fulfillingBranches)
+      ? {
+          fulfillingBranches: item.fulfillingBranches
+            .filter(
+              (branch): branch is Record<string, unknown> =>
+                typeof branch === "object" && branch !== null,
+            )
+            .map((branch) => branch as Record<string, unknown>)
+            .filter(
+              (branch) =>
+                text(branch.id) &&
+                text(branch.name) &&
+                typeof branch.openNow === "boolean",
+            )
+            .map((branch) => ({
+              id: branch.id as string,
+              name: branch.name as string,
+              ...(typeof branch.district === "string" ||
+              branch.district === null
+                ? { district: branch.district as string | null }
+                : {}),
+              openNow: branch.openNow as boolean,
+              ...(branch.opensAt === null ||
+              typeof branch.opensAt === "string"
+                ? { opensAt: branch.opensAt as string | null }
+                : {}),
+            })),
         }
       : {}),
   };
@@ -845,12 +908,15 @@ export async function getRestaurantMenu(
   restaurantId: string,
   language: AppLanguage,
   signal?: AbortSignal,
+  branchId?: string | null,
 ): Promise<FoodMenuResult> {
-  const cacheKey = `menu-${language}-${restaurantId}`;
+  const cacheKey = `menu-${language}-${restaurantId}${branchId ? `-${branchId}` : ""}`;
   let response: unknown;
   try {
+    const params = new URLSearchParams({ languageCode: language });
+    if (branchId) params.set("branchId", branchId);
     response = await request(
-      `/v1/food/restaurants/${encodeURIComponent(restaurantId)}/menu?languageCode=${encodeURIComponent(language)}`,
+      `/v1/food/restaurants/${encodeURIComponent(restaurantId)}/menu?${params.toString()}`,
       { signal },
     );
   } catch (cause) {
@@ -1185,6 +1251,7 @@ export async function placeFoodOrder(input: {
   specialInstructions?: string;
   fulfillmentMode?: "delivery" | "pickup";
   includeCutlery?: boolean;
+  preferredBranchId?: string;
   merchantName?: string;
   /** Commerce vertical for dashboard maintenance gating. */
   commerceService?: "food" | "market" | "shop";
@@ -1216,6 +1283,9 @@ export async function placeFoodOrder(input: {
       ...(input.fulfillmentMode ? { fulfillmentMode: input.fulfillmentMode } : {}),
       ...(input.includeCutlery !== undefined
         ? { includeCutlery: input.includeCutlery }
+        : {}),
+      ...(input.preferredBranchId
+        ? { preferredBranchId: input.preferredBranchId }
         : {}),
       items: input.items,
       ...(input.specialInstructions
@@ -1256,6 +1326,7 @@ export async function getFoodCheckoutQuote(input: {
   promoCode?: string;
   fulfillmentMode?: "delivery" | "pickup";
   includeCutlery?: boolean;
+  preferredBranchId?: string;
   signal?: AbortSignal;
 }): Promise<FoodCheckoutQuote> {
   if (!input.items.length || !text(input.deliveryAddress)) {
@@ -1281,6 +1352,9 @@ export async function getFoodCheckoutQuote(input: {
       ...(input.fulfillmentMode ? { fulfillmentMode: input.fulfillmentMode } : {}),
       ...(input.includeCutlery !== undefined
         ? { includeCutlery: input.includeCutlery }
+        : {}),
+      ...(input.preferredBranchId
+        ? { preferredBranchId: input.preferredBranchId }
         : {}),
       items: input.items,
     }, { signal: controller.signal });
@@ -1369,6 +1443,14 @@ export async function getFoodCheckoutQuote(input: {
     typeof (result.availability as Record<string, unknown>).openNow === "boolean"
       ? {
           availability: result.availability as FoodCheckoutQuote["availability"],
+        }
+      : {}),
+    ...(result.fulfillingBranch &&
+    typeof result.fulfillingBranch === "object" &&
+    !Array.isArray(result.fulfillingBranch)
+      ? {
+          fulfillingBranch:
+            result.fulfillingBranch as FoodCheckoutQuote["fulfillingBranch"],
         }
       : {}),
     ...(typeof result.promoCode === "string" && result.promoCode

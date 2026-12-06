@@ -53,6 +53,8 @@ import {
 } from "../merchantBanking.js";
 import { merchantIdSchema, orderIdSchema } from "../entityIds.js";
 import { encryptPII } from "../fieldCrypto.js";
+import { branchOpenNow } from "../branchOperations.js";
+import { detectYerevanDistrict } from "../yerevanDistricts.js";
 import { dispatchCapacityForOrder } from "../dispatchService.js";
 import { PARTNER_AGREEMENT_VERSION } from "../partnerAgreements.js";
 import {
@@ -2213,6 +2215,8 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       where: { userId: request.user.sub },
       select: {
         id: true,
+        acceptsOrders: true,
+        storeSettings: true,
         branches: {
           orderBy: [{ name: "asc" }, { id: "asc" }],
           select: {
@@ -2222,6 +2226,11 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
             latitude: true,
             longitude: true,
             isActive: true,
+            district: true,
+            resolvedAddress: true,
+            operatingHours: true,
+            openStatus: true,
+            itemAvailability: true,
           },
         },
       },
@@ -2234,6 +2243,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         ...branch,
         latitude: Number(branch.latitude),
         longitude: Number(branch.longitude),
+        openNow: branchOpenNow(branch, merchant).openNow,
       })),
     };
   });
@@ -2244,6 +2254,11 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       address: z.string().trim().min(1).max(300),
       latitude: z.number().finite().min(-90).max(90),
       longitude: z.number().finite().min(-180).max(180),
+      operatingHours: z.record(z.string(), z.object({
+        open: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        close: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      })).optional(),
+      openStatus: z.enum(["open", "busy", "paused", "closed"]).optional(),
     }).strict().parse(request.body);
     const merchant = await prisma.merchantProfile.findUnique({
       where: { userId: request.user.sub },
@@ -2253,7 +2268,17 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
     }
     const branch = await prisma.merchantBranch.create({
-      data: { merchantId: merchant.id, ...input },
+      data: {
+        merchantId: merchant.id,
+        name: input.name,
+        address: input.address,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        district: detectYerevanDistrict(input.latitude, input.longitude),
+        resolvedAddress: input.address,
+        ...(input.operatingHours ? { operatingHours: input.operatingHours } : {}),
+        ...(input.openStatus ? { openStatus: input.openStatus } : {}),
+      },
       select: {
         id: true,
         name: true,
@@ -2261,6 +2286,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         latitude: true,
         longitude: true,
         isActive: true,
+        district: true,
       },
     });
     await invalidateMerchantCatalog(merchant.id);
@@ -2279,6 +2305,17 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       latitude: z.number().finite().min(-90).max(90).optional(),
       longitude: z.number().finite().min(-180).max(180).optional(),
       isActive: z.boolean().optional(),
+      district: z.string().trim().max(80).nullable().optional(),
+      resolvedAddress: z.string().trim().max(300).nullable().optional(),
+      operatingHours: z.record(z.string(), z.object({
+        open: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        close: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      })).nullable().optional(),
+      openStatus: z.enum(["open", "busy", "paused", "closed"]).optional(),
+      itemAvailability: z.record(z.string(), z.object({
+        available: z.boolean().optional(),
+        stock: z.number().int().min(0).max(100000).nullable().optional(),
+      })).nullable().optional(),
     }).strict().refine((value) => Object.keys(value).length > 0).parse(request.body);
     const merchant = await prisma.merchantProfile.findUnique({
       where: { userId: request.user.sub },
@@ -2287,6 +2324,17 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
     if (!merchant) {
       throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
     }
+    const existing = await prisma.merchantBranch.findFirst({
+      where: { id: branchId, merchantId: merchant.id },
+      select: { latitude: true, longitude: true },
+    });
+    if (!existing) {
+      throw new ApiError(404, "BRANCH_NOT_FOUND", "Merchant branch not found.");
+    }
+    const nextLat = input.latitude ?? Number(existing.latitude);
+    const nextLng = input.longitude ?? Number(existing.longitude);
+    const coordsChanged =
+      input.latitude !== undefined || input.longitude !== undefined;
     const updated = await prisma.merchantBranch.updateMany({
       where: { id: branchId, merchantId: merchant.id },
       data: {
@@ -2295,6 +2343,22 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         ...(input.latitude === undefined ? {} : { latitude: input.latitude }),
         ...(input.longitude === undefined ? {} : { longitude: input.longitude }),
         ...(input.isActive === undefined ? {} : { isActive: input.isActive }),
+        ...(input.district === undefined
+          ? {}
+          : { district: input.district ?? detectYerevanDistrict(nextLat, nextLng) }),
+        ...(input.resolvedAddress === undefined
+          ? {}
+          : { resolvedAddress: input.resolvedAddress ?? input.address ?? null }),
+        ...(input.operatingHours === undefined
+          ? {}
+          : { operatingHours: input.operatingHours ?? Prisma.DbNull }),
+        ...(input.openStatus === undefined ? {} : { openStatus: input.openStatus }),
+        ...(input.itemAvailability === undefined
+          ? {}
+          : { itemAvailability: input.itemAvailability ?? Prisma.DbNull }),
+        ...(coordsChanged && input.district === undefined
+          ? { district: detectYerevanDistrict(nextLat, nextLng) }
+          : {}),
       },
     });
     if (updated.count !== 1) {
@@ -2309,6 +2373,11 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         latitude: true,
         longitude: true,
         isActive: true,
+        district: true,
+        resolvedAddress: true,
+        operatingHours: true,
+        openStatus: true,
+        itemAvailability: true,
       },
     });
     await invalidateMerchantCatalog(merchant.id);

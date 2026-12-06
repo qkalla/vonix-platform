@@ -114,6 +114,15 @@ export type MerchantBranch = {
   latitude: number;
   longitude: number;
   isActive: boolean;
+  district?: string | null;
+  resolvedAddress?: string | null;
+  operatingHours?: Record<string, { open: string; close: string }> | null;
+  openStatus?: string;
+  openNow?: boolean;
+  itemAvailability?: Record<
+    string,
+    { available?: boolean; stock?: number | null }
+  > | null;
 };
 
 export type MenuItem = {
@@ -769,6 +778,29 @@ function parseMerchantBranch(value: unknown): MerchantBranch {
     latitude: data.latitude,
     longitude: data.longitude,
     isActive: data.isActive,
+    ...(typeof data.district === "string" || data.district === null
+      ? { district: data.district as string | null }
+      : {}),
+    ...(typeof data.resolvedAddress === "string" ||
+    data.resolvedAddress === null
+      ? { resolvedAddress: data.resolvedAddress as string | null }
+      : {}),
+    ...(data.operatingHours && typeof data.operatingHours === "object"
+      ? {
+          operatingHours:
+            data.operatingHours as MerchantBranch["operatingHours"],
+        }
+      : {}),
+    ...(typeof data.openStatus === "string"
+      ? { openStatus: data.openStatus }
+      : {}),
+    ...(typeof data.openNow === "boolean" ? { openNow: data.openNow } : {}),
+    ...(data.itemAvailability && typeof data.itemAvailability === "object"
+      ? {
+          itemAvailability:
+            data.itemAvailability as MerchantBranch["itemAvailability"],
+        }
+      : {}),
   };
 }
 
@@ -793,6 +825,28 @@ export async function createMerchantBranch(input: {
     await authenticatedRequest(
       "/v1/merchants/me/branches",
       json(input),
+    ),
+  );
+}
+
+export async function updateMerchantBranch(
+  branchId: string,
+  patch: {
+    name?: string;
+    address?: string;
+    isActive?: boolean;
+    openStatus?: "open" | "busy" | "paused" | "closed";
+    operatingHours?: Record<string, { open: string; close: string }> | null;
+    itemAvailability?: Record<
+      string,
+      { available?: boolean; stock?: number | null }
+    > | null;
+  },
+): Promise<MerchantBranch> {
+  return parseMerchantBranch(
+    await authenticatedRequest(
+      `/v1/merchants/me/branches/${encodeURIComponent(branchId)}`,
+      { ...json(patch), method: "PATCH" },
     ),
   );
 }

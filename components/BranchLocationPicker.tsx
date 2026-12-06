@@ -231,8 +231,8 @@ export function BranchLocationPicker({
         />
         {dragging ? <CenterPin top={Math.round(windowHeight / 2)} /> : null}
 
-        <SafeAreaView edges={["top"]} pointerEvents="box-none" style={styles.topArea}>
-          <View style={styles.topRow}>
+        <SafeAreaView edges={[]} pointerEvents="box-none" style={styles.topArea}>
+          <View style={[styles.topRow, { paddingTop: insets.top + 8 }]}>
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Close map picker"

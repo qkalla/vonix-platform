@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { OrderStatus, OrderType, Role } from "@prisma/client";
+import { OrderStatus, OrderType, Prisma, Role } from "@prisma/client";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { requireIdempotencyKey } from "../idempotency.js";
@@ -10,6 +10,7 @@ import { DRIVER_ROLES, MERCHANT_ROLES, requireAnyRole } from "../accessControl.j
 import { hashSecret, verifySecret } from "../security.js";
 import { assertDeletionAllowed } from "../accountLifecycle.js";
 import { decryptPII, encryptPII } from "../fieldCrypto.js";
+import { detectYerevanDistrict } from "../yerevanDistricts.js";
 
 const PAYOUT_METHODS = ["arca", "visa", "idram", "telcell", "bank"] as const;
 const STORE_STATUSES = ["open", "busy", "paused", "closed"] as const;
@@ -132,7 +133,15 @@ async function requireMerchantProfile(user: AuthedUser) {
   requireAnyRole(user.roles, MERCHANT_ROLES, "Merchant access is required.");
   const merchant = await prisma.merchantProfile.findUnique({
     where: { userId: user.sub },
-    select: { id: true, businessName: true, category: true, storeSettings: true },
+    select: {
+      id: true,
+      businessName: true,
+      category: true,
+      storeSettings: true,
+      address: true,
+      latitude: true,
+      longitude: true,
+    },
   });
   if (!merchant) {
     throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant profile not found.");
@@ -595,11 +604,20 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
     if (typeof patch.ownerIdNumber === "string" && patch.ownerIdNumber) {
       patch.ownerIdNumber = encryptPII(patch.ownerIdNumber);
     }
-    const next = { ...current, ...patch };
+    const next: Record<string, unknown> = { ...current, ...patch };
+    // Auto-detect the Yerevan district for the primary store location on
+    // every profile save and keep the resolved address alongside it.
+    const storeLat = Number(merchant.latitude);
+    const storeLng = Number(merchant.longitude);
+    if (Number.isFinite(storeLat) && Number.isFinite(storeLng)) {
+      const district = detectYerevanDistrict(storeLat, storeLng);
+      if (district) next.district = district;
+      if (merchant.address) next.resolvedAddress = merchant.address;
+    }
     await prisma.merchantProfile.update({
       where: { id: merchant.id },
       data: {
-        storeSettings: next,
+        storeSettings: next as Prisma.InputJsonValue,
         // Keep the consumer-facing storefront photo in sync with the
         // merchant-managed logo so both apps always show the same brand.
         ...(input.logoUrl !== undefined ? { imageUrl: input.logoUrl } : {}),

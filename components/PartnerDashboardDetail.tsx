@@ -57,7 +57,13 @@ import {
 } from "@/services/storeProfile";
 import { uploadMerchantImage } from "@/services/media";
 import { BranchLocationPicker, type PickedBranchLocation } from "@/components/BranchLocationPicker";
-import { createMerchantBranch } from "@/services/restaurant";
+import {
+  createMerchantBranch,
+  fetchMerchantBranches,
+  fetchRestaurantMenu,
+  updateMerchantBranch,
+  type MerchantBranch,
+} from "@/services/restaurant";
 import {
   getPartnerRole,
   signOutPartner,
@@ -765,6 +771,15 @@ function StoreProfileSection() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [opsBranches, setOpsBranches] = useState<MerchantBranch[]>([]);
+  const [expandedBranchId, setExpandedBranchId] = useState<string | null>(null);
+  const [branchHoursDraft, setBranchHoursDraft] = useState<
+    Record<string, Record<StoreDayKey, StoreHoursWindow>>
+  >({});
+  const [catalogItems, setCatalogItems] = useState<
+    { id: string; name: string }[]
+  >([]);
+  const [branchBusyId, setBranchBusyId] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     const next = await fetchStoreProfile();
@@ -795,6 +810,22 @@ function StoreProfileSection() {
       }
       return merged;
     });
+    // Per-branch ops data: all branches (incl. paused) + catalog items for
+    // the daily availability editor. Failures here must not break the page.
+    try {
+      const [branches, sections] = await Promise.all([
+        fetchMerchantBranches(),
+        fetchRestaurantMenu(),
+      ]);
+      setOpsBranches(branches);
+      setCatalogItems(
+        sections.flatMap((section) =>
+          section.items.map((item) => ({ id: item.id, name: item.name })),
+        ),
+      );
+    } catch {
+      // Branch ops are optional; the profile still renders without them.
+    }
   }, []);
 
   useEffect(() => {
@@ -839,6 +870,70 @@ function StoreProfileSection() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const patchBranch = async (
+    branchId: string,
+    patch: Parameters<typeof updateMerchantBranch>[1],
+    successText: string,
+  ) => {
+    setBranchBusyId(branchId);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await updateMerchantBranch(branchId, patch);
+      setOpsBranches((current) =>
+        current.map((branch) => (branch.id === branchId ? updated : branch)),
+      );
+      setNotice(successText);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not update the branch.",
+      );
+    } finally {
+      setBranchBusyId(null);
+    }
+  };
+
+  const branchHoursFor = (branch: MerchantBranch) => {
+    const draft = branchHoursDraft[branch.id];
+    if (draft) return draft;
+    const fallback = { ...hours };
+    const saved = branch.operatingHours;
+    const merged = { ...fallback };
+    if (saved && typeof saved === "object") {
+      for (const day of STORE_DAYS) {
+        const win = (saved as Record<string, unknown>)[day.key];
+        if (
+          win &&
+          typeof win === "object" &&
+          typeof (win as { open?: unknown }).open === "string" &&
+          typeof (win as { close?: unknown }).close === "string"
+        ) {
+          merged[day.key] = {
+            open: (win as { open: string }).open,
+            close: (win as { close: string }).close,
+          };
+        }
+      }
+    }
+    return merged;
+  };
+
+  const toggleBranchItem = (branch: MerchantBranch, itemId: string) => {
+    const current = branch.itemAvailability?.[itemId];
+    const nextAvailable = current?.available === false ? true : false;
+    const map = { ...(branch.itemAvailability ?? {}) };
+    map[itemId] = {
+      ...current,
+      available: nextAvailable,
+      ...(current?.stock !== undefined ? { stock: current.stock } : {}),
+    };
+    void patchBranch(
+      branch.id,
+      { itemAvailability: map },
+      nextAvailable ? "Item marked available today." : "Item marked unavailable today.",
+    );
   };
 
   const pickMedia = async (kind: "logo" | "banner") => {
@@ -1151,15 +1246,208 @@ function StoreProfileSection() {
 
       <View style={local.card}>
         <Text style={styles.sectionTitle}>Branches</Text>
-        {profile.branches.map((branch) => (
-          <DataRow
-            key={branch.id}
-            title={branch.name}
-            detail={branch.address}
-            value={branch.isActive ? "Active" : "Paused"}
-            icon="location-outline"
-          />
-        ))}
+        {(opsBranches.length > 0 ? opsBranches : profile.branches).map((branch) => {
+          const ops = "openStatus" in branch ? (branch as MerchantBranch) : null;
+          const expanded = expandedBranchId === branch.id;
+          const busy = branchBusyId === branch.id;
+          const status = ops?.openStatus ?? "open";
+          const hoursDraft = ops ? branchHoursFor(ops) : null;
+          return (
+            <View key={branch.id} style={local.branchCard}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() =>
+                  setExpandedBranchId(expanded ? null : branch.id)
+                }
+                style={local.branchHeader}
+              >
+                <View style={local.infoCopy}>
+                  <View style={local.branchTitleRow}>
+                    <Text style={styles.rowTitle}>{branch.name}</Text>
+                    {ops?.district ? (
+                      <View style={local.districtChip}>
+                        <Text style={local.districtChipText}>{ops.district}</Text>
+                      </View>
+                    ) : null}
+                    {ops?.openNow !== undefined ? (
+                      <View
+                        style={[
+                          local.openDot,
+                          { backgroundColor: ops.openNow ? "#22C55E" : tokens.colors.textMuted },
+                        ]}
+                      />
+                    ) : null}
+                  </View>
+                  <Text numberOfLines={1} style={styles.muted}>
+                    {branch.address}
+                  </Text>
+                </View>
+                <Ionicons
+                  name={expanded ? "chevron-up" : "chevron-down"}
+                  size={18}
+                  color={tokens.colors.muted}
+                />
+              </TouchableOpacity>
+
+              {expanded && ops ? (
+                <View style={local.branchBody}>
+                  <View style={local.chipRow}>
+                    {(["open", "busy", "paused", "closed"] as const).map(
+                      (entry) => (
+                        <TouchableOpacity
+                          key={entry}
+                          accessibilityRole="button"
+                          disabled={busy}
+                          onPress={() =>
+                            void patchBranch(
+                              branch.id,
+                              { openStatus: entry },
+                              `Branch set to ${entry}.`,
+                            )
+                          }
+                          style={[
+                            local.chip,
+                            status === entry && local.chipActive,
+                          ]}
+                        >
+                          <Text style={styles.rowTitle}>{entry}</Text>
+                        </TouchableOpacity>
+                      ),
+                    )}
+                  </View>
+                  <View style={local.toggleRow}>
+                    <View style={local.infoCopy}>
+                      <Text style={styles.rowTitle}>Branch active</Text>
+                      <Text style={styles.muted}>
+                        Inactive branches never receive orders.
+                      </Text>
+                    </View>
+                    <Switch
+                      accessibilityLabel={`${branch.name} active`}
+                      disabled={busy}
+                      onValueChange={(enabled) =>
+                        void patchBranch(
+                          branch.id,
+                          { isActive: enabled },
+                          enabled ? "Branch activated." : "Branch paused.",
+                        )
+                      }
+                      thumbColor={tokens.colors.onPrimary}
+                      trackColor={{
+                        false: tokens.colors.border,
+                        true: tokens.colors.blue,
+                      }}
+                      value={branch.isActive}
+                    />
+                  </View>
+
+                  <Text style={local.fieldLabel}>BRANCH HOURS (OPTIONAL)</Text>
+                  {STORE_DAYS.map((day) => (
+                    <View key={day.key} style={local.dayRow}>
+                      <Text style={local.dayLabel}>{day.label}</Text>
+                      <TextInput
+                        value={hoursDraft?.[day.key]?.open ?? ""}
+                        onChangeText={(v) =>
+                          setBranchHoursDraft((current) => ({
+                            ...current,
+                            [branch.id]: {
+                              ...(current[branch.id] ?? branchHoursFor(ops)),
+                              [day.key]: {
+                                ...(current[branch.id]?.[day.key] ??
+                                  branchHoursFor(ops)[day.key]),
+                                open: v,
+                              },
+                            },
+                          }))
+                        }
+                        placeholder="09:00"
+                        placeholderTextColor={tokens.colors.muted}
+                        style={local.timeInput}
+                      />
+                      <Text style={styles.muted}>–</Text>
+                      <TextInput
+                        value={hoursDraft?.[day.key]?.close ?? ""}
+                        onChangeText={(v) =>
+                          setBranchHoursDraft((current) => ({
+                            ...current,
+                            [branch.id]: {
+                              ...(current[branch.id] ?? branchHoursFor(ops)),
+                              [day.key]: {
+                                ...(current[branch.id]?.[day.key] ??
+                                  branchHoursFor(ops)[day.key]),
+                                close: v,
+                              },
+                            },
+                          }))
+                        }
+                        placeholder="23:00"
+                        placeholderTextColor={tokens.colors.muted}
+                        style={local.timeInput}
+                      />
+                    </View>
+                  ))}
+                  <PrimaryAction
+                    label="Save branch hours"
+                    onPress={() => {
+                      const draft = branchHoursFor(ops);
+                      const valid = STORE_DAYS.every(
+                        (day) =>
+                          /^\d{2}:\d{2}$/.test(draft[day.key].open) &&
+                          /^\d{2}:\d{2}$/.test(draft[day.key].close),
+                      );
+                      if (!valid) {
+                        setError("Use HH:MM format for every branch hour.");
+                        return;
+                      }
+                      void patchBranch(
+                        branch.id,
+                        { operatingHours: draft },
+                        "Branch hours saved.",
+                      );
+                    }}
+                  />
+
+                  {catalogItems.length > 0 ? (
+                    <>
+                      <Text style={local.fieldLabel}>
+                        ITEMS AVAILABLE TODAY
+                      </Text>
+                      {catalogItems.slice(0, 60).map((item) => {
+                        const entry = ops.itemAvailability?.[item.id];
+                        const available =
+                          entry?.available !== false &&
+                          !(typeof entry?.stock === "number" && entry.stock <= 0);
+                        return (
+                          <View key={item.id} style={local.itemAvailRow}>
+                            <Text
+                              numberOfLines={1}
+                              style={[styles.rowTitle, { flex: 1 }]}
+                            >
+                              {item.name}
+                            </Text>
+                            <Switch
+                              accessibilityLabel={`${item.name} available today`}
+                              disabled={busy}
+                              onValueChange={() =>
+                                toggleBranchItem(ops, item.id)
+                              }
+                              thumbColor={tokens.colors.onPrimary}
+                              trackColor={{
+                                false: tokens.colors.border,
+                                true: tokens.colors.blue,
+                              }}
+                              value={available}
+                            />
+                          </View>
+                        );
+                      })}
+                    </>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+          );
+        })}
         {field("New branch name", branchName, setBranchName, { placeholder: "e.g. Yerevan Center" })}
         <View style={local.infoRow}>
           <View style={local.infoCopy}>
@@ -1424,6 +1712,44 @@ const storeProfileStyles = (tokens: DesignTokens) =>
       backgroundColor: tokens.colors.background,
       color: tokens.colors.text,
       fontSize: tokens.typography.body.fontSize,
+    },
+    branchCard: {
+      borderRadius: tokens.radii.card,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.background,
+      padding: tokens.spacing.sm,
+      marginBottom: tokens.spacing.sm,
+    },
+    branchHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+    },
+    branchTitleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      flexWrap: "wrap",
+    },
+    districtChip: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+      backgroundColor: tokens.colors.primarySoft,
+    },
+    districtChipText: {
+      color: tokens.colors.blue,
+      fontSize: 10,
+      fontWeight: "700",
+    },
+    openDot: { width: 8, height: 8, borderRadius: 4 },
+    branchBody: { marginTop: tokens.spacing.sm, gap: tokens.spacing.xs },
+    itemAvailRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+      paddingVertical: 4,
     },
     dangerButton: {
       minHeight: 48,

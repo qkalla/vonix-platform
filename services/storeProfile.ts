@@ -14,6 +14,11 @@ export type StoreDayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 export type StoreHoursWindow = { open: string; close: string };
 
+export type BranchOperatingHours = Record<
+  string,
+  { open: string; close: string }
+>;
+
 export type MerchantBranchInfo = {
   id: string;
   name: string;
@@ -21,6 +26,27 @@ export type MerchantBranchInfo = {
   latitude: number;
   longitude: number;
   isActive: boolean;
+  district?: string | null;
+  resolvedAddress?: string | null;
+  operatingHours?: BranchOperatingHours | null;
+  openStatus?: "open" | "busy" | "paused" | "closed" | string;
+  openNow?: boolean;
+  itemAvailability?: Record<
+    string,
+    { available?: boolean; stock?: number | null }
+  > | null;
+};
+
+export type MerchantBranchPatch = {
+  name?: string;
+  address?: string;
+  isActive?: boolean;
+  openStatus?: "open" | "busy" | "paused" | "closed";
+  operatingHours?: BranchOperatingHours | null;
+  itemAvailability?: Record<
+    string,
+    { available?: boolean; stock?: number | null }
+  > | null;
 };
 
 export type StoreProfile = {

@@ -24,7 +24,6 @@ import {
   orderCapacityMetrics,
   serviceTierForOrder,
 } from "../dispatchService.js";
-import { calculateBaseFare } from "../fare.js";
 import { redis } from "../redis.js";
 import { requireIdempotencyKey } from "../idempotency.js";
 import {
@@ -42,8 +41,11 @@ import {
   maxVonixCoinRedemption,
   redeemVonixCoins,
 } from "../vonixCoins.js";
-import { selectNearestMerchantBranch } from "../merchantBranchRouting.js";
-import { calculateMopedDeliveryFare } from "../mopedDeliveryPricing.js";
+import {
+  branchItemAvailable,
+  selectFulfillmentBranch,
+} from "../branchOperations.js";
+import { merchantDeliveryFeeAmd } from "../merchantDeliveryPricing.js";
 import { calculateSurgePricing } from "../surgePricingService.js";
 import {
   foodStoreCategory,
@@ -90,6 +92,7 @@ const quoteSchema = z.object({
   promoCode: z.string().trim().min(2).max(64).optional(),
   fulfillmentMode: z.enum(["delivery", "pickup"]).optional(),
   includeCutlery: z.boolean().optional(),
+  preferredBranchId: z.string().cuid().optional(),
   items: z.array(cartLineSchema).min(1).max(50),
 }).strict();
 const placeSchema = quoteSchema.extend({
@@ -162,6 +165,14 @@ type StoredFoodQuote = {
     opensAtLabel: string | null;
     reason: string;
   };
+  fulfillingBranch: {
+    id: string | null;
+    name: string | null;
+    district: string | null;
+    openNow: boolean;
+    opensAt: string | null;
+    isFallback: boolean;
+  };
   pricingReceipt: PricingReceipt;
   expiresAt: string;
 };
@@ -202,6 +213,7 @@ function fingerprint(input: QuoteInput): string {
     includeCutlery: input.includeCutlery ?? false,
     vonixCoinsToRedeem: input.vonixCoinsToRedeem,
     promoCode: input.promoCode?.trim().toUpperCase() ?? null,
+    preferredBranchId: input.preferredBranchId ?? null,
     items: canonicalQuoteItems(input.items),
   });
 }
@@ -228,9 +240,14 @@ async function buildQuote(
           where: { isActive: true },
           select: {
             id: true,
+            name: true,
             address: true,
             latitude: true,
             longitude: true,
+            district: true,
+            operatingHours: true,
+            openStatus: true,
+            itemAvailability: true,
           },
         },
       },
@@ -239,13 +256,40 @@ async function buildQuote(
   if (!catalog || !merchant || !merchant.isVerified || !merchant.acceptsOrders) {
     throw new ApiError(409, "STORE_UNAVAILABLE", "This store is not accepting orders.");
   }
+  // Smart routing: pick the nearest branch that is OPEN right now
+  // (branch hours/status aware), falling back to the nearest branch with
+  // its next opening time when every branch is closed.
+  const fulfillmentBranches = [
+    {
+      id: null,
+      name: null,
+      address: merchant.address,
+      latitude: merchant.latitude,
+      longitude: merchant.longitude,
+      district: null,
+      operatingHours: null,
+      openStatus: "open",
+      itemAvailability: null,
+    },
+    ...merchant.branches,
+  ];
+  const fulfillment = selectFulfillmentBranch(
+    input.deliveryLocation,
+    fulfillmentBranches,
+    merchant,
+    input.preferredBranchId ?? null,
+  );
+  const nearestBranch = fulfillment.branch;
   const availableItems = new Map(
     catalog.menuSections.flatMap((section) => section.items.map((item) => [item.id, item] as const)),
   );
   const lines = input.items.map((line): PricedLine => {
     const item = availableItems.get(line.menuItemId);
-    if (!item || !item.isInStock) {
-      throw new ApiError(409, "ITEM_UNAVAILABLE", "One or more selected items are no longer available.");
+    if (
+      !item ||
+      !branchItemAvailable(nearestBranch, item.id, item.isInStock)
+    ) {
+      throw new ApiError(409, "ITEM_UNAVAILABLE", "One or more selected items are not available at the selected branch.");
     }
     const selectedGroups = new Map(
       line.selectedAddons.map((selection) => [selection.groupId, selection.optionIds]),
@@ -317,22 +361,11 @@ async function buildQuote(
       "A prescription is required for one or more items in this cart.",
     );
   }
-  const branches = [
-    {
-      id: null,
-      address: merchant.address,
-      latitude: merchant.latitude,
-      longitude: merchant.longitude,
-    },
-    ...merchant.branches,
-  ];
-  const { branch: nearestBranch } =
-    selectNearestMerchantBranch(input.deliveryLocation, branches);
   const pickup = {
     lat: Number(nearestBranch.latitude),
     lng: Number(nearestBranch.longitude),
   };
-  const { distanceMeters: deliveryDistanceMeters, durationSeconds } =
+  const { distanceMeters: deliveryDistanceMeters } =
     await getRoadRouteMetrics(
     pickup,
     input.deliveryLocation,
@@ -357,20 +390,20 @@ async function buildQuote(
     throw new Error("Merchant delivery order must have a supported dispatch capacity.");
   }
   const capacityMetrics = orderCapacityMetrics(dispatchOrder);
-  const baseDeliveryFeeAmd =
-    dispatchCapacity === "moped"
-      ? calculateMopedDeliveryFare(deliveryDistanceMeters / 1_000)
-      : calculateBaseFare({
-          service: dispatchCapacity === "cargo" ? "cargo" : "taxi",
-          ...(dispatchCapacity === "car" ? { rideClass: "start" as const } : {}),
-          distanceMeters: deliveryDistanceMeters,
-          durationSeconds,
-        });
+  // Concentric-circle delivery pricing: fee is computed strictly from the
+  // selected fulfilling branch's coordinates to the customer address.
+  const ringPricing = merchantDeliveryFeeAmd({
+    branchLat: pickup.lat,
+    branchLng: pickup.lng,
+    customerLat: input.deliveryLocation.lat,
+    customerLng: input.deliveryLocation.lng,
+  });
+  const baseDeliveryFeeAmd = ringPricing.feeAmd;
   const surge = await calculateSurgePricing({
     origin: pickup,
     baseFeeAmd: baseDeliveryFeeAmd,
   });
-  const deliveryFeeAmd = surge.deliveryFeeAmd;
+  const deliveryFeeAmd = ringPricing.feeAmd;
   const serviceFeeAmd = Math.max(100, Math.round(itemSubtotalAmd * serviceFeeRate));
   const maxCoinRedemptionAmd = await prisma.$transaction((transaction) =>
     availableVonixCoinRedemptionAmd(
@@ -462,12 +495,20 @@ async function buildQuote(
         storeSettings: merchant.storeSettings,
       });
       return {
-        openNow: a.openNow,
-        opensAt: a.opensAt,
-        opensAtLabel: formatYerevanTime(a.opensAt),
+        openNow: fulfillment.openNow,
+        opensAt: fulfillment.opensAt ?? a.opensAt,
+        opensAtLabel: formatYerevanTime(fulfillment.opensAt ?? a.opensAt),
         reason: a.reason,
       };
     })(),
+    fulfillingBranch: {
+      id: nearestBranch.id,
+      name: nearestBranch.name ?? null,
+      district: nearestBranch.district ?? null,
+      openNow: fulfillment.openNow,
+      opensAt: fulfillment.opensAt,
+      isFallback: fulfillment.isFallback,
+    },
     pricingReceipt: applyVonixCoinRedemption(
       applyWelcomeDiscount(calculatePricingReceipt({
         service: "food",
@@ -529,6 +570,7 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       maxCoinRedemptionAmd: quote.maxCoinRedemptionAmd,
       welcomeDiscountAmd: quote.welcomeDiscountAmd,
       availability: quote.availability,
+      fulfillingBranch: quote.fulfillingBranch,
       expiresAt: stored.expiresAt,
       expiresInSeconds: quoteTtlSeconds,
     };
@@ -568,6 +610,7 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       promoCode: input.promoCode,
       fulfillmentMode: input.fulfillmentMode,
       includeCutlery: input.includeCutlery,
+      preferredBranchId: input.preferredBranchId,
       items: input.items,
     };
     if (
