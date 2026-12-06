@@ -167,7 +167,11 @@ import { routeRoutes } from "./routes/routes.js";
 import { trackingRoutes } from "./routes/tracking.js";
 import { storefrontRoutes } from "./routes/storefront.js";
 import { campaignRoutes } from "./routes/campaigns.js";
-import { appConfigRoutes, promotionRoutes } from "./routes/appPublic.js";
+import {
+  announcementPublicRoutes,
+  appConfigRoutes,
+  promotionRoutes,
+} from "./routes/appPublic.js";
 import {
   driverSuiteRoutes,
   merchantSuiteRoutes,
@@ -241,6 +245,8 @@ const PUBLIC_API_PATTERNS: readonly RegExp[] = [
   /^\/(?:api|api\/v1|v1)\/merchants\/nearby\/?$/,
   /^\/(?:api|api\/v1|v1)\/food\/restaurants/,
   /^\/(?:api|api\/v1|v1)\/app\/config\/?$/,
+  /^\/(?:api|api\/v1|v1)\/app\/announcements\/?$/,
+  /^\/(?:api|api\/v1|v1)\/announcements\/[^/]+\/(?:impression|click)\/?$/,
   /^\/(?:api|api\/v1|v1)\/promotions\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/campaigns\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/partner\/benchmarks\/?$/,
@@ -600,6 +606,9 @@ export function buildServer() {
   }
   for (const prefix of ["/api/promotions", "/api/v1/promotions", "/v1/promotions"]) {
     app.register(promotionRoutes, { prefix });
+  }
+  for (const prefix of ["/api/announcements", "/api/v1/announcements", "/v1/announcements"]) {
+    app.register(announcementPublicRoutes, { prefix });
   }
   for (const prefix of ["/api/partner", "/api/v1/partner", "/v1/partner"]) {
     app.register(partnerBenchmarksRoutes, { prefix });

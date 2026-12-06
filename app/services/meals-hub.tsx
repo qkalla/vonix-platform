@@ -1,44 +1,45 @@
-import { useRouter } from "expo-router";
-import { AppText as Text } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
-import React from "react";
-import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { AppText as Text, SectionHeader } from "@/components/ui";
+import { TapScale } from "@/components/ui/VonixMotion";
+import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
+import { PromoCarousel } from "@/components/home/PromoCarousel";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { SectionIntroTransition } from "@/components/SectionIntroTransition";
-import { sectionArtwork } from "@/constants/sectionArtwork";
 import { useTokens } from "@/components/ui/useTokens";
-import { useLanguage } from "@/services/language";
+import { sectionArtwork } from "@/constants/sectionArtwork";
+import {
+  CATEGORY_VISUAL_CONTAINER_STYLE,
+  CATEGORY_VISUAL_IMAGE_STYLE,
+} from "@/services/categoryVisuals";
 import { selectionHaptic } from "@/services/haptics";
+import { useLanguage } from "@/services/language";
+import {
+  ensureRemoteConfig,
+  getActivePromos,
+  refreshDashboardConfig,
+  type PromoCode,
+} from "@/services/promotions";
 import { useAppTheme } from "@/services/theme";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import React, { useEffect, useState } from "react";
+import {
+  Image,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-type HubTile = {
-  id: "restaurants" | "grocery";
-  titleKey: string;
-  subtitleKey: string;
-  image: number;
-  route: string;
-  params?: Record<string, string>;
-};
-
-const tiles: readonly HubTile[] = [
-  {
-    id: "restaurants",
-    titleKey: "mealsHub.restaurants",
-    subtitleKey: "mealsHub.restaurantsSubtitle",
-    image: require("@/assets/categories/food/hub_restaurants.png"),
-    route: "/services/food",
-    params: { hub: "restaurants" },
-  },
-  {
-    id: "grocery",
-    titleKey: "mealsHub.groceries",
-    subtitleKey: "mealsHub.groceriesSubtitle",
-    image: require("@/assets/categories/food/hub_groceries.png"),
-    route: "/services/food",
-    params: { hub: "grocery" },
-  },
-];
+const HUB_CATEGORIES = [
+  { id: "pizza", labelKey: "food.cat.pizza", icon: require("@/assets/categories/food/pizza.png") },
+  { id: "burgers", labelKey: "food.cat.burgers", icon: require("@/assets/categories/food/burgers.png") },
+  { id: "shawarma", labelKey: "food.cat.shawarma", icon: require("@/assets/categories/food/shawarma.png") },
+  { id: "kebab", labelKey: "food.cat.kebab", icon: require("@/assets/categories/food/kebab.png") },
+  { id: "sushi", labelKey: "food.cat.sushi", icon: require("@/assets/categories/food/sushi.png") },
+  { id: "desserts", labelKey: "food.cat.desserts", icon: require("@/assets/categories/food/desserts.png") },
+] as const;
 
 export default function MealsHubScreen() {
   const router = useRouter();
@@ -46,6 +47,36 @@ export default function MealsHubScreen() {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
+  const [promos, setPromos] = useState<PromoCode[]>(() =>
+    getActivePromos().filter(
+      (p) => p.appliesTo === "all" || p.appliesTo === "restaurants",
+    ),
+  );
+
+  useEffect(() => {
+    let active = true;
+    void ensureRemoteConfig().then(() => {
+      if (active) {
+        setPromos(
+          getActivePromos().filter(
+            (p) => p.appliesTo === "all" || p.appliesTo === "restaurants",
+          ),
+        );
+      }
+      return refreshDashboardConfig().then(() => {
+        if (active) {
+          setPromos(
+            getActivePromos().filter(
+              (p) => p.appliesTo === "all" || p.appliesTo === "restaurants",
+            ),
+          );
+        }
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <SectionIntroTransition
@@ -53,123 +84,273 @@ export default function MealsHubScreen() {
       title={t("mealsHub.heading")}
       artwork={sectionArtwork.food}
     >
-    <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
-      <ScreenHeader title={t("mealsHub.title")} buttonMode="back" />
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={styles.eyebrow}>VONIX</Text>
-        <Text style={styles.title}>{t("mealsHub.heading")}</Text>
-        <View style={styles.list}>
-          {tiles.map((tile) => (
-            <TouchableOpacity
-              key={tile.id}
+      <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+        <StatusBar style={darkMode ? "light" : "dark"} />
+        <ScreenHeader title={t("mealsHub.title")} buttonMode="back" />
+
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Top auto-rotating promo banner */}
+          <PromoCarousel
+            promos={promos}
+            onPointsPress={() => router.push("/account/points" as never)}
+            onNavigate={(route) => router.push(route as never)}
+            onPromoPress={(code) =>
+              router.push({ pathname: "/checkout", params: { promoCode: code } })
+            }
+          />
+
+          {/* Bento quick-access grid: Restaurants (large left) + Boutiques & Offers (stacked right) */}
+          <View style={styles.bentoRow}>
+            <TapScale
               accessibilityRole="button"
-              activeOpacity={0.92}
+              accessibilityLabel={t("mealsHub.restaurants")}
               onPress={() => {
                 selectionHaptic();
-                router.push({
-                  pathname: tile.route as never,
-                  params: tile.params,
-                });
+                router.push("/services/restaurants" as never);
               }}
-              style={[
-                styles.tile,
+              style={styles.bentoLeftWrap}
+              contentStyle={[
+                styles.bentoLargeCard,
+                {
+                  backgroundColor: tokens.colors.surface,
+                  borderColor: tokens.colors.border,
+                },
               ]}
             >
-              <View style={styles.tileIcon}>
-                <Image
-                  accessible={false}
-                  source={tile.image}
-                  resizeMode="contain"
-                  style={styles.tileImage}
-                />
-              </View>
-              <View style={styles.tileText}>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.tileTitle,
-                  ]}
-                >
-                  {t(tile.titleKey)}
+              <View>
+                <Text variant="cardTitle" weight="bold" style={{ color: tokens.colors.text }}>
+                  {t("mealsHub.restaurants")}
                 </Text>
                 <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.tileSubtitle,
-                  ]}
+                  variant="captionSmall"
+                  numberOfLines={2}
+                  style={{ color: tokens.colors.textMuted, marginTop: 2 }}
                 >
-                  {t(tile.subtitleKey)}
+                  {t("mealsHub.restaurantsSubtitle")}
                 </Text>
               </View>
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={tokens.colors.muted}
+              <Image
+                source={require("@/assets/categories/food/hub_restaurants.png")}
+                resizeMode="contain"
+                style={styles.bentoLargeArt}
               />
-            </TouchableOpacity>
-          ))}
-        </View>
-      </ScrollView>
-    </SafeAreaView>
+            </TapScale>
+
+            <View style={styles.bentoRightCol}>
+              <TapScale
+                accessibilityRole="button"
+                accessibilityLabel={t("mealsHub.groceries")}
+                onPress={() => {
+                  selectionHaptic();
+                  router.push("/services/markets" as never);
+                }}
+                contentStyle={[
+                  styles.bentoSmallCard,
+                  {
+                    backgroundColor: tokens.colors.surface,
+                    borderColor: tokens.colors.border,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text
+                    variant="label"
+                    weight="bold"
+                    numberOfLines={1}
+                    style={{ color: tokens.colors.text }}
+                  >
+                    {t("food.marketsTitle")}
+                  </Text>
+                  <Text
+                    variant="captionSmall"
+                    numberOfLines={1}
+                    style={{ color: tokens.colors.textMuted }}
+                  >
+                    {t("mealsHub.groceriesSubtitle")}
+                  </Text>
+                </View>
+                <Image
+                  source={require("@/assets/categories/food/hub_groceries.png")}
+                  resizeMode="contain"
+                  style={styles.bentoSmallArt}
+                />
+              </TapScale>
+
+              <TapScale
+                accessibilityRole="button"
+                accessibilityLabel={t("food.filterOffers")}
+                onPress={() => {
+                  selectionHaptic();
+                  router.push("/services/restaurants" as never);
+                }}
+                contentStyle={[
+                  styles.bentoSmallCard,
+                  {
+                    backgroundColor: tokens.colors.primarySoft,
+                    borderColor: tokens.colors.primary,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text
+                    variant="label"
+                    weight="bold"
+                    numberOfLines={1}
+                    style={{ color: tokens.colors.primary }}
+                  >
+                    {t("food.filterOffers")}
+                  </Text>
+                  <Text
+                    variant="captionSmall"
+                    numberOfLines={1}
+                    style={{ color: tokens.colors.textMuted }}
+                  >
+                    {t("food.promotions")}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.offerIconCircle,
+                    { backgroundColor: tokens.colors.primary },
+                  ]}
+                >
+                  <Ionicons name="pricetag" size={18} color="#FFFFFF" />
+                </View>
+              </TapScale>
+            </View>
+          </View>
+
+          {/* Horizontal Deals for you */}
+          <View style={styles.sectionBlock}>
+            <SectionHeader title={t("food.promotions")} />
+            <MarketplacePromos
+              vertical="restaurants"
+              onQuickFilter={() => router.push("/services/restaurants" as never)}
+            />
+          </View>
+
+          {/* Horizontal 3D Food Category Strip */}
+          <View style={styles.sectionBlock}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.categoryRail}
+            >
+              {HUB_CATEGORIES.map((cat) => (
+                <TouchableOpacity
+                  key={cat.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(cat.labelKey)}
+                  onPress={() => {
+                    selectionHaptic();
+                    router.push({
+                      pathname: "/services/restaurants" as never,
+                      params: { cuisine: cat.id },
+                    });
+                  }}
+                  style={styles.categoryItem}
+                  activeOpacity={0.8}
+                >
+                  <View
+                    style={[
+                      styles.categoryVisualWrap,
+                      CATEGORY_VISUAL_CONTAINER_STYLE,
+                    ]}
+                  >
+                    <Image
+                      source={cat.icon}
+                      resizeMode="contain"
+                      style={CATEGORY_VISUAL_IMAGE_STYLE}
+                    />
+                  </View>
+                  <Text
+                    variant="captionSmall"
+                    weight="medium"
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                    style={{ color: tokens.colors.text, marginTop: 6 }}
+                  >
+                    {t(cat.labelKey)}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
     </SectionIntroTransition>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: tokens.colors.background },
-  content: {
-    paddingHorizontal: tokens.spacing.screen,
-    paddingTop: tokens.spacing.md,
-    paddingBottom: tokens.spacing.xl,
-    gap: tokens.spacing.xs,
-  },
-  eyebrow: {
-    color: tokens.colors.blue,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "600",
-    letterSpacing: 1,
-  },
-  title: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.screenTitle.fontSize,
-    lineHeight: tokens.typography.screenTitle.lineHeight,
-    fontWeight: "700",
-    letterSpacing: tokens.typography.screenTitle.letterSpacing,
-    marginBottom: tokens.spacing.md,
-  },
-  list: { gap: tokens.spacing.md },
-  tile: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.md,
-    minHeight: 124,
-    padding: tokens.spacing.md,
-    borderRadius: tokens.radii.card,
-    borderCurve: "continuous",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
-  },
-  tileIcon: {
-    width: 100,
-    height: 100,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  tileImage: { width: 96, height: 96 },
-  tileText: { flex: 1, gap: tokens.spacing.xxs },
-  tileTitle: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.body.fontSize,
-    fontWeight: "600",
-  },
-  tileSubtitle: {
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "400",
-  },
-});
+const createStyles = (tokens: ReturnType<typeof useTokens>) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: tokens.colors.background },
+    content: {
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      paddingBottom: 32,
+    },
+    bentoRow: {
+      flexDirection: "row",
+      gap: 10,
+      marginTop: 14,
+    },
+    bentoLeftWrap: {
+      flex: 1,
+    },
+    bentoLargeCard: {
+      height: 174,
+      borderRadius: 18,
+      borderWidth: 1,
+      padding: 14,
+      justifyContent: "space-between",
+      overflow: "hidden",
+    },
+    bentoLargeArt: {
+      width: 92,
+      height: 92,
+      alignSelf: "flex-end",
+    },
+    bentoRightCol: {
+      flex: 1,
+      gap: 10,
+    },
+    bentoSmallCard: {
+      height: 82,
+      borderRadius: 18,
+      borderWidth: 1,
+      paddingHorizontal: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    bentoSmallArt: {
+      width: 48,
+      height: 48,
+    },
+    offerIconCircle: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    sectionBlock: {
+      marginTop: 18,
+    },
+    categoryRail: {
+      gap: 12,
+      paddingVertical: 4,
+    },
+    categoryItem: {
+      width: 74,
+      alignItems: "center",
+    },
+    categoryVisualWrap: {
+      width: 54,
+      height: 54,
+    },
+  });

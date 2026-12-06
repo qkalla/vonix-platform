@@ -1,7 +1,7 @@
 import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useCallback, useState } from "react";
-import { Animated, ScrollView, StyleSheet, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { Animated, AppState, ScrollView, StyleSheet, View } from "react-native";
 import {
   InlineOfflineBanner,
   TapScale,
@@ -14,7 +14,16 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import { HeaderLogo } from "@/components/HeaderLogo";
 import { FloatingLiveOrderBar } from "@/components/FloatingLiveOrderBar";
+import { FloatingSponsorPill } from "@/components/FloatingSponsorPill";
+import { AnnouncementPopupModal } from "@/components/AnnouncementPopupModal";
 import { CampaignBanner } from "@/components/CampaignBanner";
+import {
+  fetchActiveAnnouncements,
+  getAnnouncementViewCounts,
+  recordLocalAnnouncementView,
+  trackAnnouncementImpression,
+  type LiveAnnouncement,
+} from "@/services/announcements";
 import { getCustomerOrders, isActiveCustomerOrder, type CustomerOrderSummary } from "@/services/vonixApi";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -37,7 +46,7 @@ import { useConnectivity } from "@/services/connectivity";
 import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 
 const HomeScreen = () => {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const { tt } = useUiText();
   const { state: connectionState, retry: retryConnection } = useConnectivity();
   const { darkMode } = useAppTheme();
@@ -60,6 +69,33 @@ const HomeScreen = () => {
 
   const [activeOrders, setActiveOrders] = useState<CustomerOrderSummary[]>([]);
   const [promos, setPromos] = useState<PromoCode[]>(() => getActivePromos());
+  const [bannerAnnouncements, setBannerAnnouncements] = useState<LiveAnnouncement[]>([]);
+  const [activePopup, setActivePopup] = useState<LiveAnnouncement | null>(null);
+
+  const loadAnnouncements = useCallback(async () => {
+    const list = await fetchActiveAnnouncements(language);
+    setBannerAnnouncements(list.filter((a) => a.type === "BANNER"));
+    const popups = list.filter((a) => a.type === "POPUP");
+    if (popups.length > 0) {
+      const counts = await getAnnouncementViewCounts();
+      const eligible = popups.find((p) => (counts[p.id] ?? 0) < p.frequencyCap);
+      if (eligible) {
+        await recordLocalAnnouncementView(eligible.id);
+        trackAnnouncementImpression(eligible.id);
+        setActivePopup(eligible);
+      }
+    }
+  }, [language]);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadAnnouncements());
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void loadAnnouncements();
+      }
+    });
+    return () => sub.remove();
+  }, [loadAnnouncements]);
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -277,6 +313,7 @@ const HomeScreen = () => {
         <Animated.View style={entrance.section(4)}>
           <PromoCarousel
             promos={promos}
+            announcements={bannerAnnouncements}
             onPointsPress={() => router.push("/account/points" as never)}
             onNavigate={(route) => router.push(route as never)}
             onPromoPress={(code, vertical) => {
@@ -332,6 +369,14 @@ const HomeScreen = () => {
 
       {/* Floating live order tracking pill — 100% DB-backed */}
       {isSignedIn ? <FloatingLiveOrderBar order={activeOrder} /> : null}
+      <FloatingSponsorPill
+        banner={bannerAnnouncements[0] ?? null}
+        hidden={Boolean(isSignedIn && activeOrder)}
+      />
+      <AnnouncementPopupModal
+        announcement={activePopup}
+        onDismiss={() => setActivePopup(null)}
+      />
 
       <PostRideSupportCard trips={tripHistory} />
     </SafeAreaView>

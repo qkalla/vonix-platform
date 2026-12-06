@@ -13,7 +13,13 @@ import {
   StoreListSkeleton,
 } from "@/components/commerce/Skeletons";
 import { StoreCard } from "@/components/commerce/StoreCard";
+import { StoreLogo } from "@/components/commerce/StoreMedia";
 import { useTokens } from "@/components/ui/useTokens";
+import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
+import {
+  getVonixPointsSummary,
+  type VonixPointsSummary,
+} from "@/services/vonixApi";
 import { sortStoresByArea } from "@/constants/yerevanCatalog";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import {
@@ -54,6 +60,18 @@ type MarketCategory = {
 };
 
 const MARKET_CATEGORIES: readonly MarketCategory[] = [
+  {
+    id: "flowers",
+    labelKey: "retail.cat.flowers",
+    icon: require("@/assets/categories/market/flowers.png"),
+    keywords: ["flower", "bouquet", "rose", "plant", "floral"],
+  },
+  {
+    id: "pharmacy",
+    labelKey: "market.cat.pharmacy",
+    icon: require("@/assets/categories/market/pharmacy.png"),
+    keywords: ["pharmacy", "pharma", "otc", "rx", "vitamins", "medicine", "health"],
+  },
   {
     id: "dairy",
     labelKey: "market.cat.dairy",
@@ -108,12 +126,6 @@ const MARKET_CATEGORIES: readonly MarketCategory[] = [
     icon: require("@/assets/categories/market/baby.png"),
     keywords: ["baby", "kids", "diaper", "supermarket", "market", "grocery", "pharmacy"],
   },
-  {
-    id: "pharmacy",
-    labelKey: "market.cat.pharmacy",
-    icon: require("@/assets/categories/market/pharmacy.png"),
-    keywords: ["pharmacy", "pharma", "otc", "rx", "vitamins", "medicine", "health"],
-  },
 ];
 
 type MarketFilterChip = "open" | "fastest" | "free_delivery" | "offers";
@@ -141,9 +153,9 @@ function chunkPairs<T>(items: T[]): T[][] {
 }
 
 function marketMatchesCategory(store: FoodRestaurant, cat: MarketCategory): boolean {
-  if (cat.id === "pharmacy") {
+  if (cat.id === "pharmacy" || cat.id === "flowers") {
     return (
-      store.retailCategory === "pharmacy" ||
+      store.retailCategory === cat.id ||
       cat.keywords.some((kw) =>
         [store.name, ...(store.cuisineTags ?? []), store.retailCategory ?? ""]
           .join(" ")
@@ -183,6 +195,28 @@ export default function MarketsScreen() {
   const [activeChips, setActiveChips] = useState<Set<MarketFilterChip>>(new Set());
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
+  const auth = useAuthState();
+  const [pointsSummary, setPointsSummary] = useState<VonixPointsSummary | null>(null);
+
+  useEffect(() => {
+    if (
+      auth.status !== "signedIn" ||
+      auth.isGuest ||
+      auth.deactivated ||
+      isExplicitlySignedOut()
+    ) {
+      return;
+    }
+    let active = true;
+    void getVonixPointsSummary()
+      .then((res) => {
+        if (active) setPointsSummary(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [auth.deactivated, auth.isGuest, auth.status]);
 
   const loadMarkets = useCallback(
     async (isRefresh = false) => {
@@ -201,7 +235,8 @@ export default function MarketsScreen() {
             r.category === "grocery" &&
             (!r.retailCategory ||
               r.retailCategory === "grocery" ||
-              r.retailCategory === "pharmacy"),
+              r.retailCategory === "pharmacy" ||
+              r.retailCategory === "flowers"),
         );
         setMarkets(
           sortStoresByArea(
@@ -271,6 +306,14 @@ export default function MarketsScreen() {
     }
     return list;
   }, [markets, selectedCategory, activeChips, searchQuery]);
+
+  const popularMarkets = useMemo(
+    () =>
+      visibleMarkets
+        .filter((m) => m.isOpen !== false)
+        .slice(0, 8),
+    [visibleMarkets],
+  );
 
   const fastMarkets = useMemo(
     () =>
@@ -598,6 +641,148 @@ export default function MarketsScreen() {
             />
           ) : (
             <>
+              {/* Popular stores horizontal square logo cards */}
+              {showCuratedRails && popularMarkets.length > 0 ? (
+                <View style={{ marginBottom: 16 }}>
+                  <SectionHeader title={t("food.popularNearYou")} />
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.horizontalRail}
+                  >
+                    {popularMarkets.map((market) => (
+                      <TouchableOpacity
+                        key={`pop-brand-${market.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={market.name}
+                        activeOpacity={0.85}
+                        onPress={() => {
+                          selectionHaptic();
+                          openMarket(market);
+                        }}
+                        style={[
+                          styles.popularBrandCard,
+                          {
+                            backgroundColor: tokens.colors.surface,
+                            borderColor: tokens.colors.border,
+                          },
+                        ]}
+                      >
+                        {market.promoBadge ? (
+                          <View
+                            style={[
+                              styles.brandPromoBadge,
+                              { backgroundColor: tokens.colors.success },
+                            ]}
+                          >
+                            <Text
+                              variant="captionSmall"
+                              weight="bold"
+                              style={{ color: "#FFFFFF", fontSize: 10 }}
+                            >
+                              {market.promoBadge}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <StoreLogo
+                          name={market.name}
+                          photoUrl={market.photoUrl}
+                          photoAsset={market.photoAsset}
+                          size={52}
+                        />
+                        <Text
+                          variant="captionSmall"
+                          weight="bold"
+                          numberOfLines={1}
+                          style={{ color: tokens.colors.text, marginTop: 8, textAlign: "center" }}
+                        >
+                          {market.name}
+                        </Text>
+                        <Text
+                          variant="captionSmall"
+                          numberOfLines={1}
+                          style={{ color: tokens.colors.textMuted, fontSize: 11 }}
+                        >
+                          {`${market.deliveryMinutes || 25} min`}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              {/* Store Order Milestone Progress Card wired to /v1/loyalty/summary */}
+              {showCuratedRails && pointsSummary?.nextMilestone ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Vonix order milestone"
+                  activeOpacity={0.9}
+                  onPress={() => {
+                    selectionHaptic();
+                    router.push("/account/points" as never);
+                  }}
+                  style={[
+                    styles.milestoneCard,
+                    {
+                      backgroundColor: tokens.colors.surface,
+                      borderColor: tokens.colors.primary,
+                    },
+                  ]}
+                >
+                  <View style={styles.milestoneHeader}>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        variant="label"
+                        weight="bold"
+                        style={{ color: tokens.colors.text }}
+                      >
+                        {`${pointsSummary.nextMilestone.completedOrders}/${pointsSummary.nextMilestone.milestoneSize} orders completed`}
+                      </Text>
+                      <Text
+                        variant="captionSmall"
+                        style={{ color: tokens.colors.textMuted, marginTop: 2 }}
+                      >
+                        {`${pointsSummary.nextMilestone.ordersRequired} more orders to unlock your next Vonix Points reward`}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.milestoneBadge,
+                        { backgroundColor: tokens.colors.primarySoft },
+                      ]}
+                    >
+                      <Ionicons name="sparkles" size={18} color={tokens.colors.primary} />
+                    </View>
+                  </View>
+                  <View style={styles.segmentRow}>
+                    {Array.from({
+                      length: Math.min(10, pointsSummary.nextMilestone.milestoneSize),
+                    }).map((_, segIdx) => {
+                      const filled =
+                        segIdx <
+                        Math.round(
+                          (pointsSummary.nextMilestone.completedOrders /
+                            pointsSummary.nextMilestone.milestoneSize) *
+                            Math.min(10, pointsSummary.nextMilestone.milestoneSize),
+                        );
+                      return (
+                        <View
+                          key={segIdx}
+                          style={[
+                            styles.segmentBar,
+                            {
+                              backgroundColor: filled
+                                ? tokens.colors.primary
+                                : tokens.colors.surfaceMuted,
+                            },
+                          ]}
+                        />
+                      );
+                    })}
+                  </View>
+                </TouchableOpacity>
+              ) : null}
+
               {showCuratedRails && fastMarkets.length > 0 ? (
                 <View style={{ marginBottom: 16 }}>
                   <SectionHeader title={t("home.fastDelivery")} />
@@ -687,6 +872,51 @@ const styles = StyleSheet.create({
   horizontalRail: {
     gap: 12,
     paddingRight: 8,
+  },
+  popularBrandCard: {
+    width: 110,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 10,
+    alignItems: "center",
+    position: "relative",
+  },
+  brandPromoBadge: {
+    position: "absolute",
+    top: 6,
+    left: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    zIndex: 2,
+  },
+  milestoneCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 18,
+    gap: 10,
+  },
+  milestoneHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  milestoneBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  segmentRow: {
+    flexDirection: "row",
+    gap: 4,
+  },
+  segmentBar: {
+    flex: 1,
+    height: 6,
+    borderRadius: 3,
   },
   categoryRail: {
     paddingTop: 14,

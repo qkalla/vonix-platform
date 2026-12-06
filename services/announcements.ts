@@ -1,0 +1,123 @@
+import { api } from "@/services/api";
+import type { AppLanguage } from "@/services/language";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+const VIEWS_KEY = "vonix.announcementViews.v1";
+const DISMISSED_SPONSOR_KEY = "vonix.dismissedSponsorBanner.v1";
+
+export type LiveAnnouncement = {
+  id: string;
+  type: "POPUP" | "BANNER" | "PUSH";
+  title: string;
+  body: string;
+  imageUrl: string | null;
+  ctaLabel: string | null;
+  ctaRoute: string | null;
+  frequencyCap: number;
+  startsAt?: string;
+  endsAt?: string | null;
+};
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== "string" ||
+    !raw.id ||
+    typeof raw.title !== "string" ||
+    typeof raw.body !== "string"
+  ) {
+    return null;
+  }
+  const type =
+    raw.type === "POPUP" || raw.type === "BANNER" || raw.type === "PUSH"
+      ? raw.type
+      : "BANNER";
+  return {
+    id: raw.id,
+    type,
+    title: raw.title,
+    body: raw.body,
+    imageUrl: typeof raw.imageUrl === "string" && raw.imageUrl.trim() ? raw.imageUrl.trim() : null,
+    ctaLabel: typeof raw.ctaLabel === "string" && raw.ctaLabel.trim() ? raw.ctaLabel.trim() : null,
+    ctaRoute: typeof raw.ctaRoute === "string" && raw.ctaRoute.trim() ? raw.ctaRoute.trim() : null,
+    frequencyCap:
+      typeof raw.frequencyCap === "number" && Number.isFinite(raw.frequencyCap)
+        ? Math.max(1, Math.round(raw.frequencyCap))
+        : 3,
+    startsAt: typeof raw.startsAt === "string" ? raw.startsAt : undefined,
+    endsAt: typeof raw.endsAt === "string" ? raw.endsAt : null,
+  };
+}
+
+export async function fetchActiveAnnouncements(
+  locale: AppLanguage,
+): Promise<LiveAnnouncement[]> {
+  try {
+    const res = await api.get<{ announcements?: unknown[] }>(
+      `/app/announcements?locale=${encodeURIComponent(locale)}`,
+      { authenticated: false, retryOnUnauthorized: false },
+    );
+    const list = Array.isArray(res.announcements) ? res.announcements : [];
+    return list
+      .map(parseAnnouncement)
+      .filter((item): item is LiveAnnouncement => item !== null);
+  } catch {
+    return [];
+  }
+}
+
+export async function getAnnouncementViewCounts(): Promise<Record<string, number>> {
+  try {
+    const raw = await AsyncStorage.getItem(VIEWS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return isRecord(parsed) ? (parsed as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function recordLocalAnnouncementView(id: string): Promise<void> {
+  try {
+    const counts = await getAnnouncementViewCounts();
+    counts[id] = (typeof counts[id] === "number" ? counts[id] : 0) + 1;
+    await AsyncStorage.setItem(VIEWS_KEY, JSON.stringify(counts));
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function isSponsorBannerDismissed(id: string): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(DISMISSED_SPONSOR_KEY);
+    return raw === id;
+  } catch {
+    return false;
+  }
+}
+
+export async function dismissSponsorBanner(id: string): Promise<void> {
+  await AsyncStorage.setItem(DISMISSED_SPONSOR_KEY, id).catch(() => undefined);
+}
+
+export function trackAnnouncementImpression(id: string): void {
+  void api
+    .post(`/announcements/${encodeURIComponent(id)}/impression`, {}, {
+      authenticated: false,
+      retryOnUnauthorized: false,
+    })
+    .catch(() => undefined);
+}
+
+export function trackAnnouncementClick(id: string): void {
+  void api
+    .post(`/announcements/${encodeURIComponent(id)}/click`, {}, {
+      authenticated: false,
+      retryOnUnauthorized: false,
+    })
+    .catch(() => undefined);
+}

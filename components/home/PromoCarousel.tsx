@@ -3,6 +3,10 @@ import { TapScale } from "@/components/ui/VonixMotion";
 import { useTokens } from "@/components/ui/useTokens";
 import { setClaimedPromo } from "@/services/claimedPromo";
 import { selectionHaptic } from "@/services/haptics";
+import {
+  trackAnnouncementClick,
+  type LiveAnnouncement,
+} from "@/services/announcements";
 import type { PromoCode } from "@/services/promotions";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -18,6 +22,7 @@ import {
 
 type Props = {
   promos: PromoCode[];
+  announcements?: LiveAnnouncement[];
   onPromoPress?: (code: string, vertical: PromoCode["appliesTo"]) => void;
   onPointsPress?: () => void;
   onNavigate?: (route: string) => void;
@@ -34,6 +39,7 @@ type HeroSlide = {
   badgeIcon: keyof typeof Ionicons.glyphMap;
   action:
     | { kind: "promo"; code: string; vertical: PromoCode["appliesTo"] }
+    | { kind: "announcement"; announcement: LiveAnnouncement }
     | { kind: "points" }
     | { kind: "route"; route: string };
 };
@@ -59,6 +65,7 @@ function getPromoArtwork(vertical: string): ImageSourcePropType {
 
 export function PromoCarousel({
   promos,
+  announcements = [],
   onPromoPress,
   onPointsPress,
   onNavigate,
@@ -74,6 +81,22 @@ export function PromoCarousel({
   const CARD_GAP = 12;
 
   const slides = useMemo<HeroSlide[]>(() => {
+    const announcementSlides: HeroSlide[] = announcements
+      .filter((a) => a.type === "BANNER")
+      .map((a, idx) => ({
+        id: `ann-${a.id}`,
+        eyebrow: "FEATURED",
+        title: a.title,
+        subtitle: a.body,
+        ctaLabel: a.ctaLabel ?? "Explore",
+        image: a.imageUrl
+          ? ({ uri: a.imageUrl } as ImageSourcePropType)
+          : getPromoArtwork(idx % 2 === 0 ? "restaurants" : "magasins"),
+        gradient: idx % 2 === 0 ? ["#0047CC", "#0066FF"] : ["#1E1B4B", "#4F46E5"],
+        badgeIcon: "megaphone-outline",
+        action: { kind: "announcement", announcement: a },
+      }));
+
     const promoSlides: HeroSlide[] = promos.map((promo, idx) => ({
       id: `promo-${promo.code}`,
       eyebrow: promo.code,
@@ -125,17 +148,18 @@ export function PromoCarousel({
       action: { kind: "route", route: "/services/markets" },
     };
 
-    if (promoSlides.length > 0) {
+    const combined = [...announcementSlides, ...promoSlides];
+    if (combined.length > 0) {
       return [
-        promoSlides[0],
+        combined[0],
         pointsSlide,
-        ...promoSlides.slice(1),
+        ...combined.slice(1),
         foodEditorialSlide,
         marketsEditorialSlide,
       ];
     }
     return [pointsSlide, foodEditorialSlide, marketsEditorialSlide];
-  }, [promos]);
+  }, [announcements, promos]);
 
   const scrollToIndex = useCallback(
     (index: number) => {
@@ -187,6 +211,12 @@ export function PromoCarousel({
       selectionHaptic();
       if (slide.action.kind === "points") {
         onPointsPress?.();
+      } else if (slide.action.kind === "announcement") {
+        const { announcement } = slide.action;
+        trackAnnouncementClick(announcement.id);
+        if (announcement.ctaRoute) {
+          onNavigate?.(announcement.ctaRoute);
+        }
       } else if (slide.action.kind === "route") {
         onNavigate?.(slide.action.route);
       } else {
