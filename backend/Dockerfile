@@ -19,6 +19,7 @@ ENV npm_config_onnxruntime_node_install_cuda=skip
 RUN npm ci
 
 COPY backend/prisma ./prisma
+COPY backend/prisma.config.ts ./
 RUN npm run db:generate
 
 COPY backend/src ./src

@@ -1,5 +1,10 @@
 import { PrismaClient } from "@prisma/client";
 import { env } from "./config.js";
+import { sanitizeDatabaseEnv, sanitizePostgresUrl } from "./dbEnv.js";
+
+// Ensure implicit PrismaClient instances (scripts, tooling) also receive a
+// TLS-compatible URL before any client is constructed.
+sanitizeDatabaseEnv();
 
 export type DatabaseScope = "rides" | "commerce" | "core-ledger";
 
@@ -31,7 +36,7 @@ export function scopedDatabaseUrl(
   replica = false,
 ): string {
   const dedicated = replica ? SCOPE_READ_URLS[scope] : SCOPE_URLS[scope];
-  const base = dedicated ?? env.DATABASE_URL;
+  const base = sanitizePostgresUrl(dedicated ?? env.DATABASE_URL) ?? env.DATABASE_URL;
   const url = new URL(base);
   if (!url.searchParams.has("connection_limit")) {
     url.searchParams.set("connection_limit", String(env.DATABASE_POOL_SIZE));
