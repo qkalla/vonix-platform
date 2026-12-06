@@ -169,7 +169,8 @@ export function AnimatedSplash({
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const [opacityProgress] = useState(() => new Animated.Value(0));
-  const [scaleProgress] = useState(() => new Animated.Value(0.84));
+  const [scaleProgress] = useState(() => new Animated.Value(0.82));
+  const [glowProgress] = useState(() => new Animated.Value(0));
 
   const isVideoSplash = !IS_BUSINESS_APP && expoVideo !== null;
   const destinationReady = useDestinationReady();
@@ -197,19 +198,35 @@ export function AnimatedSplash({
       }),
     ]);
     const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(scaleProgress, {
-          toValue: 1.035,
-          duration: 620,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(scaleProgress, {
-          toValue: 1,
-          duration: 620,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(scaleProgress, {
+            toValue: 1.03,
+            duration: 700,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(scaleProgress, {
+            toValue: 1,
+            duration: 700,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(glowProgress, {
+            toValue: 1,
+            duration: 900,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(glowProgress, {
+            toValue: 0,
+            duration: 900,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]),
       ]),
     );
     entrance.start(({ finished }) => {
@@ -220,7 +237,7 @@ export function AnimatedSplash({
       entrance.stop();
       animation.stop();
     };
-  }, [opacityProgress, scaleProgress]);
+  }, [glowProgress, opacityProgress, scaleProgress]);
 
   if (!IS_BUSINESS_APP) {
     if (expoVideo) {
@@ -247,11 +264,7 @@ export function AnimatedSplash({
         accessibilityLabel="Loading Vonix"
       >
         <Animated.Image
-          source={
-            darkMode
-              ? require("../assets/images/vonix-splash-dark.png")
-              : require("../assets/images/vonix-splash-light.png")
-          }
+          source={require("../assets/images/LOGOVONIX.jpeg")}
           resizeMode="contain"
           style={[
             styles.logo,
@@ -289,12 +302,33 @@ export function AnimatedSplash({
           },
         ]}
       >
-        <Animated.Image
-          source={require("../assets/images/logobuss.jpg")}
-          resizeMode="contain"
-          style={styles.businessLogo}
-          accessibilityLabel="Vonix Business logo"
-        />
+        <View style={styles.businessLogoWrap}>
+          <Animated.View
+            style={[
+              styles.businessGlow,
+              {
+                opacity: glowProgress.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.35, 0.8],
+                }),
+                transform: [
+                  {
+                    scale: glowProgress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.9, 1.12],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+          <Animated.Image
+            source={require("../assets/images/LOGOBUSSINES.png")}
+            resizeMode="contain"
+            style={styles.businessLogo}
+            accessibilityLabel="Vonix Business logo"
+          />
+        </View>
         <Text style={styles.businessTitle}>VONIX BUSINESS</Text>
         <Text style={styles.businessSubtitle}>PARTNER OPERATIONS</Text>
         <ActivityIndicator
@@ -329,11 +363,22 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.sm,
   },
+  businessLogoWrap: {
+    width: 230,
+    height: 230,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  businessGlow: {
+    position: "absolute",
+    width: 210,
+    height: 210,
+    borderRadius: 105,
+    backgroundColor: tokens.colors.primarySoft,
+  },
   businessLogo: {
     width: 210,
     height: 210,
-    borderRadius: tokens.radii.sheet,
-    backgroundColor: tokens.colors.onPrimary,
   },
   businessTitle: {
     color: tokens.colors.text,

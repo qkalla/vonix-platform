@@ -1037,7 +1037,7 @@ export function PartnerOnboarding() {
           <View style={styles.welcomeHeader}>
             <View style={styles.welcomeBrand}>
               <Image
-                source={require("@/assets/images/logobuss.jpg")}
+                source={require("@/assets/images/LOGOBUSSINES.png")}
                 accessibilityLabel="Vonix Business logo"
                 resizeMode="contain"
                 style={styles.welcomeLogo}
