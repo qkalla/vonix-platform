@@ -5,6 +5,7 @@ import {
   OrderItemAvailability,
   OrderType,
   PartnerAgreementType,
+  PaymentMethod,
   Prisma,
   Role,
   StoreOrderStatus,
@@ -18,6 +19,7 @@ import type { FastifyInstance } from "fastify";
 import type { ServerResponse } from "node:http";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { recordFullCardRefund } from "../merchantAcceptance.js";
 import { ApiError } from "../errors.js";
 import {
   getMerchantCatalog,
@@ -369,6 +371,9 @@ function restaurantOrderPayload(order: {
   isOnHold?: boolean;
   courierDispatchCalls: number;
   fareAmd: number;
+  paymentMethod?: PaymentMethod | null;
+  scheduledFor?: Date | null;
+  acceptDeadlineAt?: Date | null;
   deliveryFeeAmd?: number;
   serviceFeeAmd?: number;
   pricingReceipt?: Prisma.JsonValue | null;
@@ -406,6 +411,9 @@ function restaurantOrderPayload(order: {
       .map((item) => `${item.quantity} × ${item.itemName}`)
       .join(", "),
     totalAmd: order.fareAmd,
+    paymentMethod: order.paymentMethod ?? null,
+    scheduledFor: order.scheduledFor?.toISOString() ?? null,
+    acceptDeadlineAt: order.acceptDeadlineAt?.toISOString() ?? null,
     deliveryFeeAmd: order.deliveryFeeAmd ?? 0,
     serviceFeeAmd: order.serviceFeeAmd ?? 0,
     receiptLines: publicReceiptLines(order.pricingReceipt),
@@ -1241,6 +1249,9 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
           isOnHold: true,
           pickupVerifiedAt: true,
           fareAmd: true,
+          paymentMethod: true,
+          scheduledFor: true,
+          acceptDeadlineAt: true,
           deliveryFeeAmd: true,
           serviceFeeAmd: true,
           pricingReceipt: true,
@@ -1743,6 +1754,8 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
             status: true,
             pickupVerifiedAt: true,
             driverProfileId: true,
+            paymentMethod: true,
+            fareAmd: true,
             driver: { select: { userId: true } },
           },
         });
@@ -1769,6 +1782,9 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
             "ORDER_CHANGED",
             "Order was updated by another request.",
           );
+        }
+        if (order.paymentMethod === PaymentMethod.CARD) {
+          await recordFullCardRefund(tx, order.id, order.fareAmd);
         }
         if (order.driverProfileId) {
           await tx.order.updateMany({

@@ -709,6 +709,8 @@ model Order {
   currency                       String                    @default("AMD")
   routeQuoteId                   String?                   @unique
   scheduledPickupAt              DateTime?
+  scheduledFor                   DateTime?
+  acceptDeadlineAt               DateTime?
   deliveryDetails                Json?
   routeStops                     Json?
   rideOptions                    Json?
@@ -748,6 +750,7 @@ model Order {
   @@index([status, type, createdAt])
   @@index([status, serviceTier, storeStatus, createdAt])
   @@index([status, dispatchScheduledAt])
+  @@index([acceptDeadlineAt])
 }
 
 model OrderFinancials {

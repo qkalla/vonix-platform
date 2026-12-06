@@ -61,6 +61,13 @@ import {
 } from "../welcomePromotion.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
 import { redeemPromoForOrder, resolvePromoDiscount } from "../promoPricing.js";
+import {
+  formatYerevanTime,
+  parseOperatingHours,
+  resolveScheduledSlot,
+  storeAvailability,
+} from "../storeHours.js";
+import { merchantAcceptanceDeadline } from "../merchantAcceptance.js";
 
 const coordinateSchema = z.object({
   lat: z.number().finite().min(-90).max(90),
@@ -86,6 +93,8 @@ const quoteSchema = z.object({
 const placeSchema = quoteSchema.extend({
   quoteId: z.uuid(),
   specialInstructions: z.string().trim().max(500).optional(),
+  scheduledFor: z.iso.datetime().optional(),
+  paymentMethod: z.enum(["CASH", "CARD", "WALLET"]).optional(),
 }).strict();
 const orderIdParams = z.object({ orderId: orderIdSchema }).strict();
 
@@ -145,6 +154,12 @@ type StoredFoodQuote = {
   coinRedemptionAmd: number;
   welcomeDiscountAmd: number;
   maxCoinRedemptionAmd: number;
+  availability: {
+    openNow: boolean;
+    opensAt: string | null;
+    opensAtLabel: string | null;
+    reason: string;
+  };
   pricingReceipt: PricingReceipt;
   expiresAt: string;
 };
@@ -176,6 +191,7 @@ async function buildQuote(
         longitude: true,
         isVerified: true,
         acceptsOrders: true,
+        storeSettings: true,
         branches: {
           where: { isActive: true },
           select: {
@@ -408,6 +424,18 @@ async function buildQuote(
     coinRedemptionAmd,
     maxCoinRedemptionAmd,
     welcomeDiscountAmd,
+    availability: (() => {
+      const a = storeAvailability({
+        acceptsOrders: merchant.acceptsOrders,
+        storeSettings: merchant.storeSettings,
+      });
+      return {
+        openNow: a.openNow,
+        opensAt: a.opensAt,
+        opensAtLabel: formatYerevanTime(a.opensAt),
+        reason: a.reason,
+      };
+    })(),
     pricingReceipt: applyVonixCoinRedemption(
       applyWelcomeDiscount(calculatePricingReceipt({
         service: "food",
@@ -468,6 +496,7 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       coinRedemptionAmd: quote.coinRedemptionAmd,
       maxCoinRedemptionAmd: quote.maxCoinRedemptionAmd,
       welcomeDiscountAmd: quote.welcomeDiscountAmd,
+      availability: quote.availability,
       expiresAt: stored.expiresAt,
       expiresInSeconds: quoteTtlSeconds,
     };
@@ -555,10 +584,82 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       }
       const merchant = await tx.merchantProfile.findUnique({
         where: { id: quote.merchantId },
-        select: { isVerified: true, acceptsOrders: true },
+        select: { isVerified: true, acceptsOrders: true, storeSettings: true },
       });
       if (!merchant?.isVerified || !merchant.acceptsOrders) {
         throw new ApiError(409, "STORE_UNAVAILABLE", "This store is not accepting orders.");
+      }
+
+      // Working-hours enforcement: immediate orders require OPEN_NOW;
+      // scheduled pre-orders are allowed inside upcoming opening hours and
+      // must be card-paid so the merchant never receives unverified cash.
+      const availability = storeAvailability({
+        acceptsOrders: merchant.acceptsOrders,
+        storeSettings: merchant.storeSettings,
+      });
+      const scheduledForDate = input.scheduledFor
+        ? new Date(input.scheduledFor)
+        : null;
+      const paymentMethod = input.paymentMethod ?? "CASH";
+      const operatingHours = parseOperatingHours(
+        merchant.storeSettings &&
+          typeof merchant.storeSettings === "object" &&
+          !Array.isArray(merchant.storeSettings)
+          ? (merchant.storeSettings as Record<string, unknown>).operatingHours
+          : undefined,
+      );
+      if (!availability.openNow) {
+        if (
+          availability.reason === "MANUALLY_CLOSED" ||
+          availability.reason === "HOLIDAY_CLOSED" ||
+          availability.reason === "NO_HOURS"
+        ) {
+          throw new ApiError(
+            409,
+            "MERCHANT_OFFLINE",
+            availability.reason === "HOLIDAY_CLOSED"
+              ? "This store is closed for a holiday."
+              : "This store is offline right now.",
+            { opensAt: availability.opensAt },
+          );
+        }
+        if (!scheduledForDate) {
+          const opensLabel = formatYerevanTime(availability.opensAt);
+          throw new ApiError(
+            409,
+            "STORE_CLOSED",
+            opensLabel
+              ? `This store is closed. Opens at ${opensLabel} — schedule your order instead.`
+              : "This store is closed right now. Please try again later.",
+            { opensAt: availability.opensAt, opensAtLabel: opensLabel },
+          );
+        }
+        const slot = resolveScheduledSlot(input.scheduledFor!, operatingHours);
+        if (!slot.ok) {
+          const messages: Record<string, string> = {
+            INVALID_SCHEDULE: "The scheduled time is invalid.",
+            SCHEDULE_TOO_SOON: "Scheduled orders need at least 15 minutes of lead time.",
+            SCHEDULE_TOO_FAR: "Scheduled orders can be placed at most 7 days ahead.",
+            OUTSIDE_OPENING_HOURS: "The scheduled time falls outside the store's opening hours.",
+          };
+          throw new ApiError(422, slot.reason, messages[slot.reason] ?? "Invalid schedule.");
+        }
+        if (paymentMethod !== "CARD") {
+          throw new ApiError(
+            422,
+            "SCHEDULED_REQUIRES_CARD",
+            "Scheduled orders for closed stores require card payment.",
+          );
+        }
+      } else if (scheduledForDate) {
+        const slot = resolveScheduledSlot(input.scheduledFor!, operatingHours);
+        if (!slot.ok) {
+          throw new ApiError(
+            422,
+            slot.reason === "OUTSIDE_OPENING_HOURS" ? "OUTSIDE_OPENING_HOURS" : "INVALID_SCHEDULE",
+            "The scheduled time falls outside the store's opening hours.",
+          );
+        }
       }
       if (quote.merchantBranchId) {
         const branch = await tx.merchantBranch.findFirst({
@@ -648,6 +749,12 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
           dropoffLatitude: quote.deliveryLocation.lat,
           dropoffLongitude: quote.deliveryLocation.lng,
           fareAmd: quote.totalAmd,
+          paymentMethod,
+          scheduledFor: scheduledForDate,
+          acceptDeadlineAt:
+            paymentMethod === "CARD"
+              ? merchantAcceptanceDeadline(scheduledForDate)
+              : null,
           coinRedemptionAmd: quote.coinRedemptionAmd,
           welcomeDiscountAmd: quote.welcomeDiscountAmd,
           promoDiscountAmd: quote.promoDiscountAmd,
@@ -680,6 +787,9 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
           storeStatus: true,
           isOnHold: true,
           fareAmd: true,
+          paymentMethod: true,
+          scheduledFor: true,
+          acceptDeadlineAt: true,
           dropoffLabel: true,
           dropoffLatitude: true,
           dropoffLongitude: true,
@@ -788,6 +898,9 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
         : {}),
       deliveryAddress: order.dropoffLabel,
       totalAmd: order.fareAmd,
+      paymentMethod: order.paymentMethod,
+      scheduledFor: order.scheduledFor?.toISOString() ?? null,
+      acceptDeadlineAt: order.acceptDeadlineAt?.toISOString() ?? null,
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
       trackingStage: foodTrackingStage(order),
@@ -854,6 +967,9 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
         isQueued: true,
         chainRoutes: true,
         fareAmd: true,
+        paymentMethod: true,
+        scheduledFor: true,
+        acceptDeadlineAt: true,
         dropoffLabel: true,
         dropoffLatitude: true,
         dropoffLongitude: true,
@@ -1004,6 +1120,9 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
         : {}),
       deliveryAddress: order.dropoffLabel,
       totalAmd: order.fareAmd,
+      paymentMethod: order.paymentMethod,
+      scheduledFor: order.scheduledFor?.toISOString() ?? null,
+      acceptDeadlineAt: order.acceptDeadlineAt?.toISOString() ?? null,
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
       trackingStage: foodTrackingStage(order),

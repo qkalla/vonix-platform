@@ -273,6 +273,12 @@ export type FoodCheckoutQuote = {
   totalAmd: number;
   promoDiscountAmd: number;
   promoCode?: string;
+  availability?: {
+    openNow: boolean;
+    opensAt: string | null;
+    opensAtLabel: string | null;
+    reason: string;
+  };
   coinRedemptionAmd: number;
   maxCoinRedemptionAmd: number;
   welcomeDiscountAmd: number;
@@ -570,6 +576,21 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
   return response.json();
 }
 
+function parseStoreAvailability(
+  value: unknown,
+): Pick<FoodRestaurant, "isOpen" | "opensAt"> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const availability = value as Record<string, unknown>;
+  const result: Pick<FoodRestaurant, "isOpen" | "opensAt"> = {};
+  if (typeof availability.openNow === "boolean") {
+    result.isOpen = availability.openNow;
+  }
+  if (typeof availability.opensAt === "string" && availability.opensAt) {
+    result.opensAt = availability.opensAt;
+  }
+  return result;
+}
+
 function parseRestaurant(value: unknown): FoodRestaurant {
   const item = record(value, "restaurant");
   const nearestBranchValue = item.nearestBranch === undefined
@@ -649,6 +670,7 @@ function parseRestaurant(value: unknown): FoodRestaurant {
     rating: item.rating,
     deliveryMinutes: item.deliveryMinutes,
     minimumOrderAmd: item.minimumOrderAmd,
+    ...parseStoreAvailability(item.availability),
     ...(typeof item.distanceMeters === "number"
       ? { distanceMeters: item.distanceMeters }
       : {}),
@@ -1147,6 +1169,8 @@ export async function placeFoodOrder(input: {
   language: AppLanguage;
   vonixCoinsToRedeem?: number;
   promoCode?: string;
+  scheduledFor?: string;
+  paymentMethod?: "CASH" | "CARD" | "WALLET";
   specialInstructions?: string;
   merchantName?: string;
   /** Commerce vertical for dashboard maintenance gating. */
@@ -1174,6 +1198,8 @@ export async function placeFoodOrder(input: {
       languageCode: input.language,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
       ...(input.promoCode ? { promoCode: input.promoCode } : {}),
+      ...(input.scheduledFor ? { scheduledFor: input.scheduledFor } : {}),
+      ...(input.paymentMethod ? { paymentMethod: input.paymentMethod } : {}),
       items: input.items,
       ...(input.specialInstructions
         ? { specialInstructions: input.specialInstructions.slice(0, 500) }
@@ -1310,6 +1336,14 @@ export async function getFoodCheckoutQuote(input: {
     serviceFeeAmd: result.serviceFeeAmd,
     totalAmd: result.totalAmd,
     promoDiscountAmd,
+    ...(result.availability &&
+    typeof result.availability === "object" &&
+    !Array.isArray(result.availability) &&
+    typeof (result.availability as Record<string, unknown>).openNow === "boolean"
+      ? {
+          availability: result.availability as FoodCheckoutQuote["availability"],
+        }
+      : {}),
     ...(typeof result.promoCode === "string" && result.promoCode
       ? { promoCode: result.promoCode }
       : {}),

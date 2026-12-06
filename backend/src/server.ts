@@ -224,6 +224,7 @@ import { aggregateDailySettlements } from "./dailySettlementAggregation.js";
 import { generateWeeklyDriverSettlements } from "./driverWeeklySettlement.js";
 import { generateWeeklyMerchantSettlements } from "./merchantWeeklySettlement.js";
 import { expireMaturedVonixCoinsForAllUsers } from "./vonixCoins.js";
+import { startMerchantAcceptanceSweeper } from "./merchantAcceptance.js";
 import "./types.js";
 import { pathToFileURL } from "node:url";
 
@@ -973,6 +974,8 @@ export function buildServer() {
       void runSupportExpiry();
     }, 60 * 1_000);
     supportExpiryTimer.unref();
+
+    startMerchantAcceptanceSweeper();
   });
   return app;
 }

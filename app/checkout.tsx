@@ -30,6 +30,7 @@ import {
 import { recordHabitOrder } from "@/services/habits";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
+import { useUiText } from "@/components/ui/i18n";
 import { formatAmd } from "@/services/orderTotals";
 import {
   applyPromo,
@@ -54,12 +55,14 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 import { AuthRequiredError } from "@/services/authGuard";
+import { ApiError } from "@/services/api";
 
 type HandoffOption = "leave_at_door" | "meet_outside" | "call_on_arrival";
 type UnavailableAction = "remove" | "call";
 
 export default function CheckoutScreen() {
   const { language, t } = useLanguage();
+  const { tt } = useUiText();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
@@ -93,6 +96,8 @@ export default function CheckoutScreen() {
   );
   const [appliedPromo, setAppliedPromo] = useState<AppliedPromo | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD" | "WALLET">("CASH");
+  const [scheduledFor, setScheduledFor] = useState<string | null>(null);
 
   const deliveryAddress =
     selectedPlace?.description?.trim() || liveOriginLabel || "Armenia";
@@ -156,6 +161,27 @@ export default function CheckoutScreen() {
         0,
         itemsSubtotalAmd + baseDeliveryFee + serviceFeeAmd - discountAmd,
       );
+
+  const storeAvailability = quote?.availability ?? null;
+  const storeClosed = storeAvailability ? !storeAvailability.openNow : false;
+  const scheduleRequired = storeClosed;
+  // Scheduled orders placed while a store is closed are card-only.
+  const effectivePaymentMethod =
+    storeClosed && scheduledFor ? "CARD" : paymentMethod;
+
+  const scheduleSlots = useMemo(() => {
+    if (!storeAvailability?.opensAt) return [] as { label: string; iso: string }[];
+    const base = new Date(storeAvailability.opensAt).getTime();
+    if (Number.isNaN(base)) return [];
+    const offsets = [0, 30, 60, 120];
+    return offsets.map((minutes) => {
+      const date = new Date(base + minutes * 60_000);
+      return {
+        label: date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        iso: date.toISOString(),
+      };
+    });
+  }, [storeAvailability?.opensAt]);
 
   const isGroceryOrRetail =
     basket?.storeCategory === "grocery" || Boolean(basket?.retailCategory);
@@ -226,6 +252,8 @@ export default function CheckoutScreen() {
         })),
         language,
         promoCode: appliedPromo?.code,
+        ...(scheduledFor ? { scheduledFor } : {}),
+        paymentMethod: effectivePaymentMethod,
         specialInstructions: detailParts.join(" · "),
         merchantName: basket.merchantName,
         commerceService: maintenanceServiceForStoreCategory(
@@ -246,8 +274,13 @@ export default function CheckoutScreen() {
     } catch (cause) {
       // AuthRequiredError means the sign-in sheet is already open.
       if (!(cause instanceof AuthRequiredError)) {
-        // If backend is unreachable or bundled-only store, still inform user cleanly
-        Alert.alert(t("food.orderError"), t("food.orderErrorBody"));
+        // Surface the exact backend error (STORE_CLOSED, QUOTE_EXPIRED, …)
+        // instead of masking every failure behind a generic message.
+        if (cause instanceof ApiError && cause.message) {
+          Alert.alert(t("food.orderError"), cause.message);
+        } else {
+          Alert.alert(t("food.orderError"), t("food.orderErrorBody"));
+        }
       }
     } finally {
       setPlacing(false);
@@ -542,6 +575,60 @@ export default function CheckoutScreen() {
           ) : null}
         </View>
 
+        {scheduleRequired ? (
+          <>
+            <Divider />
+            <View style={styles.section}>
+              <Text
+                variant="sectionTitle"
+                style={{ color: tokens.colors.text, marginBottom: 10 }}
+              >
+                {tt(
+                      "checkout.scheduleOrder", "Schedule order")}
+              </Text>
+              <Text variant="bodyCompact" tone="muted" style={{ marginBottom: 10 }}>
+                {storeAvailability?.opensAtLabel
+                  ? tt(
+                      "checkout.storeClosedOpensAt",
+                      "This store is closed. Opens at {{time}} — pick a time to schedule your order.",
+                    ).replace("{{time}}", storeAvailability.opensAtLabel)
+                  : tt(
+                      "checkout.storeClosed",
+                      "This store is closed right now — schedule your order for when it opens.",
+                    )}
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {scheduleSlots.map((slot) => {
+                  const selected = scheduledFor === slot.iso;
+                  return (
+                    <Chip
+                      key={slot.iso}
+                      label={slot.label}
+                      selected={selected}
+                      onPress={() => setScheduledFor(selected ? null : slot.iso)}
+                    />
+                  );
+                })}
+              </View>
+              {scheduledFor ? (
+                <Text variant="caption" tone="muted" style={{ marginTop: 8 }}>
+                  {tt(
+                      "checkout.scheduledSummary",
+                    "Your order will be sent to the store at the scheduled time. Card payment required — you will not be charged until the store accepts.",
+                  )}
+                </Text>
+              ) : (
+                <Text variant="caption" tone="muted" style={{ marginTop: 8 }}>
+                  {tt(
+                      "checkout.scheduleHint",
+                    "Select a time above to schedule, or come back when the store opens for immediate delivery.",
+                  )}
+                </Text>
+              )}
+            </View>
+          </>
+        ) : null}
+
         <Divider />
 
         {/* Payment */}
@@ -553,17 +640,24 @@ export default function CheckoutScreen() {
             {t("checkout.payment")}
           </Text>
           <View style={{ gap: 10 }}>
+            {storeClosed && scheduledFor ? (
+              <Text variant="bodyCompact" tone="muted">
+                {tt(
+                      "checkout.scheduledCardOnly",
+                  "Scheduled orders for closed stores are card-only.",
+                )}
+              </Text>
+            ) : null}
             <Radio
-              selected
-              onPress={() => {}}
+              selected={effectivePaymentMethod === "CASH"}
+              disabled={storeClosed && Boolean(scheduledFor)}
+              onPress={() => setPaymentMethod("CASH")}
               label={t("checkout.cashOnDelivery")}
             />
             <Radio
-              selected={false}
-              disabled
-              onPress={() => {}}
+              selected={effectivePaymentMethod === "CARD"}
+              onPress={() => setPaymentMethod("CARD")}
               label={t("checkout.cardIdram")}
-              subtitle={t("checkout.comingSoon")}
             />
           </View>
         </View>
