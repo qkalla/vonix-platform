@@ -1424,6 +1424,7 @@ model KycScanSession {
   uploadKey          String?
   deviceFingerprint  String?
   deviceInfo         Json?
+  phoneOpenedAt      DateTime?
   approvedAt         DateTime?
   approvedByStaffId  String?
   files              Json?
