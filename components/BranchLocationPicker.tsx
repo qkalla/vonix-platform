@@ -178,7 +178,7 @@ export function BranchLocationPicker({
     void applyCoordinate(coordinate, place.title ?? place.label);
   };
 
-  const useMyLocation = async () => {
+  const handleUseMyLocation = async () => {
     const coordinate = await getCurrentLocation();
     if (!coordinate) return;
     setDragging(false);
@@ -263,7 +263,7 @@ export function BranchLocationPicker({
               accessibilityRole="button"
               accessibilityLabel="Use my current location"
               disabled={locating}
-              onPress={() => void useMyLocation()}
+              onPress={() => void handleUseMyLocation()}
               style={styles.iconButton}
             >
               {locating ? (

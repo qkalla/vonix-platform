@@ -43,6 +43,20 @@ class ErrorGuard extends React.Component<
   }
 }
 
+function getSafeErrorIdentifier(error: Error): string {
+  const code = "code" in error ? error.code : undefined;
+  if (
+    (typeof code === "string" &&
+      /^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(code)) ||
+    (typeof code === "number" && Number.isSafeInteger(code))
+  ) {
+    return String(code);
+  }
+  return /^[A-Za-z][A-Za-z0-9_.-]{0,31}$/.test(error.name)
+    ? error.name
+    : "Error";
+}
+
 function ErrorFallback({
   error,
   labels,
@@ -55,6 +69,7 @@ function ErrorFallback({
   onHome: () => void;
 }) {
   const tokens = useTokens();
+  const errorIdentifier = getSafeErrorIdentifier(error);
   return (
     <View style={[styles.screen, { backgroundColor: tokens.colors.background }]}>
       <View style={[styles.iconWrap, { backgroundColor: tokens.colors.surfaceMuted }]}>
@@ -66,16 +81,16 @@ function ErrorFallback({
       <AppText variant="bodyCompact" tone="muted" style={styles.body}>
         {labels.body}
       </AppText>
-      {__DEV__ ? (
-        <AppText
-          variant="captionSmall"
-          tone="danger"
-          numberOfLines={2}
-          style={styles.debugError}
-        >
-          {error.message}
-        </AppText>
-      ) : null}
+      <AppText
+        variant="captionSmall"
+        tone="danger"
+        numberOfLines={2}
+        style={styles.debugError}
+      >
+        {__DEV__
+          ? `${errorIdentifier}: ${error.message}`
+          : `Error: ${errorIdentifier}`}
+      </AppText>
       <View style={styles.actions}>
         <PrimaryButton label={labels.retry} fullWidth onPress={onReset} />
         <SecondaryButton label={labels.home} fullWidth onPress={onHome} />
