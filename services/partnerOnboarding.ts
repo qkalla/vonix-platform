@@ -33,7 +33,6 @@ export type PartnerRole =
   | "restaurant"
   | "retail_shop"
   | "grocery_store";
-export type DemoMerchantCategory = "PHARMACY" | "BEAUTY" | "SHOP";
 export type VerificationStatus =
   | "not_started"
   | "pending"
@@ -331,20 +330,6 @@ export async function signInPartner(input: {
   );
   await persistPartnerSession(session, input.role);
   await deactivateBusinessDemo();
-  return session;
-}
-
-export async function signInPartnerDemo(
-  role: PartnerRole,
-  merchantCategory?: DemoMerchantCategory,
-): Promise<PartnerSession> {
-  const session = await post(
-    "/v1/partner/auth/demo-session",
-    { role, ...(merchantCategory ? { merchantCategory } : {}) },
-    (value) => parsePartnerSession(value, role),
-  );
-  await persistPartnerSession(session, role);
-  await activateBusinessDemo(role);
   return session;
 }
 

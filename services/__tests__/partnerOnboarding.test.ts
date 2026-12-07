@@ -1,8 +1,4 @@
-import {
-  beginPartnerRegistration,
-  PartnerOnboardingApiError,
-  signInPartnerDemo,
-} from "../partnerOnboarding";
+import { beginPartnerRegistration } from "../partnerOnboarding";
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
   __esModule: true,
@@ -70,69 +66,4 @@ describe("partner registration challenge parsing", () => {
     });
   });
 
-  it("requests and persists a server-authenticated live demo session", async () => {
-    const fetch = jest.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        accessToken: "server-issued-access-token-123",
-        refreshToken: "server-issued-refresh-token-123",
-        applicationId: "drv_7c6d9fd8-49ef-4ad0-9fa0-51d492b44b51",
-        accountId: "VNX-ABCDE",
-        verificationStatus: "approved",
-      }),
-    } as Response);
-
-    await expect(signInPartnerDemo("ride_driver")).resolves.toMatchObject({
-      accessToken: "server-issued-access-token-123",
-      applicationId: "drv_7c6d9fd8-49ef-4ad0-9fa0-51d492b44b51",
-      verificationStatus: "approved",
-    });
-
-    expect(fetch).toHaveBeenCalledWith(
-      "https://api.vonix.test/v1/partner/auth/demo-session",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ role: "ride_driver" }),
-      }),
-    );
-  });
-
-  it("rejects stale CUID or role-mismatched partner application IDs", async () => {
-    jest.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        accessToken: "server-issued-access-token-123",
-        refreshToken: "server-issued-refresh-token-123",
-        applicationId: "mrt_7c6d9fd8-49ef-4ad0-9fa0-51d492b44b51",
-        accountId: "VNX-ABCDE",
-        verificationStatus: "approved",
-      }),
-    } as Response);
-
-    await expect(signInPartnerDemo("ride_driver")).rejects.toThrow(
-      "Onboarding API returned an invalid partner session.",
-    );
-  });
-
-  it("preserves structured demo sign-in error status and code", async () => {
-    jest.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: false,
-      status: 503,
-      json: async () => ({
-        error: {
-          code: "DEMO_ACCOUNT_UNAVAILABLE",
-          message: "Seed the development demo accounts and try again.",
-        },
-      }),
-    } as Response);
-
-    await expect(signInPartnerDemo("ride_driver")).rejects.toMatchObject<
-      Partial<PartnerOnboardingApiError>
-    >({
-      name: "PartnerOnboardingApiError",
-      status: 503,
-      code: "DEMO_ACCOUNT_UNAVAILABLE",
-      message: "Seed the development demo accounts and try again.",
-    });
-  });
 });

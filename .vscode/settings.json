@@ -6,5 +6,6 @@
         }
     },
     "CodeGPT.apiKey": "CodeGPT Plus Beta",
-    "nxConsole.nxWorkspacePath": ""
+    "nxConsole.nxWorkspacePath": "",
+    "python.terminal.useEnvFile": true
 }

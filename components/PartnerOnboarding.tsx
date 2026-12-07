@@ -23,14 +23,12 @@ import {
 import {
   beginPartnerRegistration,
   clearPartnerSession,
-  signInPartnerDemo,
   signInPartner,
   PartnerOnboardingApiError,
   verifyPartnerEmail,
   resendPartnerRegistrationEmail,
   type PartnerSession,
   type OtpChallenge,
-  type DemoMerchantCategory,
   type PartnerRole,
 } from "@/services/partnerOnboarding";
 import { selectionHaptic } from "@/services/haptics";
@@ -58,7 +56,6 @@ import {
   type PartnerBenchmarks,
 } from "@/services/partnerBenchmarks";
 import { formatAmd } from "@/services/orderTotals";
-import type { DemoPartnerRole } from "@/services/businessDemo";
 
 type AuthStep =
   | "intro"
@@ -141,20 +138,7 @@ const roleCards: PartnerRole[] = [
   "moped_courier",
   "restaurant",
 ];
-const demoRoleOptions: readonly {
-  role: DemoPartnerRole;
-  merchantCategory?: DemoMerchantCategory;
-  label?: string;
-}[] = [
-  { role: "ride_driver" },
-  { role: "retail_shop", merchantCategory: "PHARMACY", label: "Pharmacy" },
-  { role: "retail_shop", merchantCategory: "BEAUTY", label: "Beauty" },
-  { role: "retail_shop", merchantCategory: "SHOP", label: "Retail shop" },
-  { role: "grocery_store" },
-  { role: "cargo_driver" },
-  { role: "moped_courier" },
-  { role: "restaurant" },
-];
+
 
 const partnerAccessArtwork: Partial<
   Record<PartnerRole, { label: string; image: number }>
@@ -261,7 +245,6 @@ export function PartnerOnboarding() {
   const [introPage, setIntroPage] = useState(0);
   const [languageError, setLanguageError] = useState("");
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
-  const [demoRolePickerOpen, setDemoRolePickerOpen] = useState(false);
   const [passwordResetDoneDialog, setPasswordResetDoneDialog] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -269,6 +252,9 @@ export function PartnerOnboarding() {
   const [partnerAgreementAccepted, setPartnerAgreementAccepted] = useState(false);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [loginTab, setLoginTab] = useState<"phone" | "email">("phone");
+  const [regStep, setRegStep] = useState<1 | 2 | 3>(1);
+  const [showMiddleName, setShowMiddleName] = useState(false);
   const [registrationPasswordVisible, setRegistrationPasswordVisible] =
     useState(false);
   const [firstName, setFirstName] = useState("");
@@ -404,58 +390,6 @@ export function PartnerOnboarding() {
       router.replace(role === "moped_courier" ? "/moped" : "/driver/dashboard");
     } else {
       toVerification(session.applicationId);
-    }
-  };
-
-  const startDemo = async (
-    demoRole: DemoPartnerRole,
-    merchantCategory?: DemoMerchantCategory,
-  ) => {
-    setBusy(true);
-    setError("");
-    try {
-      await clearPartnerSession();
-      const session = await signInPartnerDemo(demoRole, merchantCategory);
-      if (session.verificationStatus !== "approved") {
-        throw new Error("This live demo profile is not approved for operations.");
-      }
-      setRole(demoRole);
-      persistIntroCompletion();
-      setDemoRolePickerOpen(false);
-      router.replace(
-        demoRole === "restaurant"
-          ? "/restaurant"
-          : demoRole === "retail_shop" || demoRole === "grocery_store"
-            ? "/dashboard"
-            : demoRole === "moped_courier"
-              ? "/moped"
-              : "/driver/dashboard",
-      );
-    } catch (cause) {
-      try {
-        await clearPartnerSession();
-      } catch (cleanupCause) {
-        console.error("Could not clear the incomplete demo sign-in.", cleanupCause);
-      }
-      if (cause instanceof PartnerOnboardingApiError) {
-        console.error("Could not sign in to the live Business demo.", {
-          status: cause.status,
-          code: cause.code,
-          message: cause.message,
-        });
-      } else {
-        console.error("Could not sign in to the live Business demo.", cause);
-      }
-      setError(
-        cause instanceof PartnerOnboardingApiError &&
-        cause.code === "INTERNAL_ERROR"
-          ? "The demo sign-in service failed. Check the backend logs and demo account setup, then try again."
-          : cause instanceof Error
-            ? cause.message
-            : "Could not connect to a live demo account.",
-      );
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -1304,97 +1238,116 @@ export function PartnerOnboarding() {
 
           {step === "login" ? (
             <View style={styles.form}>
-              <Text style={styles.description}>{text("accountIdentifierHelp")}</Text>
-              <Field label={text("phoneOrEmail")}>
-                <TextInput
-                  autoCapitalize="none"
-                  autoComplete="username"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  onChangeText={setIdentifier}
-                  placeholder={text("phoneOrEmailPlaceholder")}
-                  placeholderTextColor={tokens.colors.muted}
-                  style={styles.input}
-                  value={identifier}
-                />
-              </Field>
-              <Field label={text("password")}>
-                <TextInput
-                  autoComplete="current-password"
-                  onChangeText={setPassword}
-                  placeholder={text("passwordPlaceholder")}
-                  placeholderTextColor={tokens.colors.muted}
-                  secureTextEntry
-                  style={styles.input}
-                  value={password}
-                />
-              </Field>
-              <SubmitButton
-                busy={busy}
-                disabled={serverUnavailable}
-                error={error}
-                label={text("signIn")}
-                onPress={() => void login()}
-              />
+              <View style={styles.segmented}>
+                {(["phone", "email"] as const).map((tab) => (
+                  <TouchableOpacity
+                    key={tab}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setLoginTab(tab);
+                      setError("");
+                    }}
+                    style={[
+                      styles.segment,
+                      loginTab === tab && styles.segmentActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentLabel,
+                        loginTab === tab && styles.segmentLabelActive,
+                      ]}
+                    >
+                      {text(
+                        tab === "phone" ? "loginModePhone" : "loginModeEmail",
+                      )}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {loginTab === "phone" ? (
+                <>
+                  <Text style={styles.description}>{text("otpLoginHelp")}</Text>
+                  <Field label={text("phone")}>
+                    <PhoneNumberInput
+                      autoComplete="tel"
+                      onChangeText={setOtpLoginPhone}
+                      placeholder="+374 XXXXXXXXX"
+                      placeholderTextColor={tokens.colors.muted}
+                      style={styles.input}
+                      value={otpLoginPhone}
+                    />
+                  </Field>
+                  <SubmitButton
+                    busy={busy}
+                    disabled={serverUnavailable}
+                    error={error}
+                    label={text("sendCode")}
+                    onPress={() => void startOtpSignIn()}
+                  />
+                </>
+              ) : (
+                <>
+                  <Text style={styles.description}>
+                    {text("accountIdentifierHelp")}
+                  </Text>
+                  <Field label={text("phoneOrEmail")}>
+                    <TextInput
+                      autoCapitalize="none"
+                      autoComplete="username"
+                      autoCorrect={false}
+                      keyboardType="email-address"
+                      onChangeText={setIdentifier}
+                      placeholder={text("phoneOrEmailPlaceholder")}
+                      placeholderTextColor={tokens.colors.muted}
+                      style={styles.input}
+                      value={identifier}
+                    />
+                  </Field>
+                  <Field label={text("password")}>
+                    <TextInput
+                      autoComplete="current-password"
+                      onChangeText={setPassword}
+                      placeholder={text("passwordPlaceholder")}
+                      placeholderTextColor={tokens.colors.muted}
+                      secureTextEntry
+                      style={styles.input}
+                      value={password}
+                    />
+                  </Field>
+                  <SubmitButton
+                    busy={busy}
+                    disabled={serverUnavailable}
+                    error={error}
+                    label={text("signIn")}
+                    onPress={() => void login()}
+                  />
+                  <TextButton
+                    label={text("forgotPassword")}
+                    onPress={() => {
+                      setResetIdentifier(identifier);
+                      setCode("");
+                      setError("");
+                      setStep("forgot");
+                    }}
+                  />
+                </>
+              )}
+
               <TouchableOpacity
                 accessibilityRole="button"
-                disabled={busy}
-                onPress={() => setDemoRolePickerOpen(true)}
-                style={styles.demoButton}
-              >
-                <Ionicons
-                  name="business-outline"
-                  size={19}
-                  color={tokens.colors.blue}
-                />
-                <View style={styles.demoButtonCopy}>
-                  <Text style={styles.demoButtonTitle}>Try a demo account</Text>
-                  <Text style={styles.demoButtonSubtitle}>
-                    Explore sample requests and business tools
-                  </Text>
-                </View>
-                <Ionicons
-                  name="chevron-forward"
-                  size={18}
-                  color={tokens.colors.blue}
-                />
-              </TouchableOpacity>
-              <TextButton
-                label={text("signInWithOtp")}
-                onPress={() => {
-                  if (isValidE164Phone(identifier)) {
-                    setOtpLoginPhone(requireE164Phone(identifier));
-                  }
-                  setCode("");
-                  setError("");
-                  setStep("signInPhone");
-                }}
-              />
-              <TextButton
-                label={text("signInWithEmailCode")}
-                onPress={() => {
-                  if (identifier.includes("@")) setOtpLoginEmail(identifier.trim());
-                  setCode("");
-                  setError("");
-                  setStep("signInEmail");
-                }}
-              />
-              <TextButton
-                label={text("forgotPassword")}
-                onPress={() => {
-                  setResetIdentifier(identifier);
-                  setCode("");
-                  setError("");
-                  setStep("forgot");
-                }}
-              />
-              <TextButton
-                label={text("createNewAccount")}
                 onPress={() => {
                   setError("");
+                  setRegStep(1);
                   setStep("register");
                 }}
-              />
+                style={styles.createAccountCard}
+              >
+                <Text style={styles.createAccountLabel}>
+                  {text("createNewAccount")}
+                </Text>
+              </TouchableOpacity>
               {__DEV__ && role === "ride_driver" ? (
                 <TextButton
                   label="Use local driver test login"
@@ -1406,174 +1359,322 @@ export function PartnerOnboarding() {
 
           {step === "register" ? (
             <View style={styles.form}>
-              <Text style={styles.description}>
-                {textWith("registrationFor", {
-                  service: roleName(role ?? "ride_driver"),
-                })}
-              </Text>
-              <Field label={text("name")}>
-                <TextInput
-                  autoCapitalize="words"
-                  autoComplete="given-name"
-                  onChangeText={setFirstName}
-                  placeholder={text("firstName")}
-                  placeholderTextColor={tokens.colors.muted}
-                  style={[
-                    styles.input,
-                    registrationFieldError(firstName.trim().length < 2) &&
-                      styles.inputInvalid,
-                  ]}
-                  value={firstName}
-                />
-              </Field>
-              <Field label={text("middleName")}>
-                <TextInput
-                  autoCapitalize="words"
-                  onChangeText={setMiddleName}
-                  placeholder={text("middleNamePlaceholder")}
-                  placeholderTextColor={tokens.colors.muted}
-                  style={styles.input}
-                  value={middleName}
-                />
-              </Field>
-              <Field label={text("surname")}>
-                <TextInput
-                  autoCapitalize="words"
-                  autoComplete="family-name"
-                  onChangeText={setLastName}
-                  placeholder={text("surnamePlaceholder")}
-                  placeholderTextColor={tokens.colors.muted}
-                  style={[
-                    styles.input,
-                    registrationFieldError(lastName.trim().length < 2) &&
-                      styles.inputInvalid,
-                  ]}
-                  value={lastName}
-                />
-              </Field>
-              <Field label={text("birthDate")}>
-                <NativeDatePickerField
-                  accessibilityLabel={text("birthDate")}
-                  cancelLabel={text("datePickerCancel")}
-                  doneLabel={text("datePickerDone")}
-                  maximumDate={latestAdultBirthDate()}
-                  onChange={setBirthDate}
-                  placeholder="YYYY-MM-DD"
-                  invalid={registrationFieldError(!isAdultBirthDate(birthDate))}
-                  value={birthDate}
-                />
-              </Field>
-              <Field label={text("phone")}>
-                <PhoneNumberInput
-                  autoComplete="tel"
-                  onChangeText={setPhone}
-                  placeholder="+374 XXXXXXXXX"
-                  placeholderTextColor={tokens.colors.muted}
-                  style={[
-                    styles.input,
-                    registrationFieldError(!isValidE164Phone(phone)) &&
-                      styles.inputInvalid,
-                  ]}
-                  value={phone}
-                />
-              </Field>
-              <Field label={text("email")}>
-                <TextInput
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  keyboardType="email-address"
-                  onChangeText={setEmail}
-                  placeholder="name@example.com"
-                  placeholderTextColor={tokens.colors.muted}
-                  style={[
-                    styles.input,
-                    registrationFieldError(
-                      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()),
-                    ) && styles.inputInvalid,
-                  ]}
-                  value={email}
-                />
-              </Field>
-              <Field label={text("passwordRule")}>
-                <View style={styles.passwordInputContainer}>
-                  <TextInput
-                    autoCapitalize="none"
-                    autoComplete="new-password"
-                    autoCorrect={false}
-                    onChangeText={setPassword}
-                    placeholder={text("newPasswordPlaceholder")}
-                    placeholderTextColor={tokens.colors.muted}
-                    secureTextEntry={!registrationPasswordVisible}
-                    style={[
-                      styles.input,
-                      styles.passwordInput,
-                      registrationFieldError(!registrationPasswordValid) &&
-                        styles.inputInvalid,
-                    ]}
-                    value={password}
-                  />
-                  <TouchableOpacity
-                    accessibilityLabel={text(
-                      registrationPasswordVisible
-                        ? "hidePassword"
-                        : "showPassword",
+              <View style={styles.roleHeader}>
+                <PartnerArtwork role={role} compact />
+                <View style={styles.roleCardCopy}>
+                  <Text style={styles.roleCardTitle}>
+                    {roleName(role ?? "ride_driver")}
+                  </Text>
+                  <Text style={styles.stepHeader}>
+                    {textWith("stepOf", {
+                      current: String(regStep),
+                      total: "3",
+                    })}{" "}
+                    ·{" "}
+                    {text(
+                      regStep === 1
+                        ? "stepPersonal"
+                        : regStep === 2
+                          ? "stepContact"
+                          : "stepSecurity",
                     )}
-                    accessibilityRole="button"
-                    onPress={() =>
-                      setRegistrationPasswordVisible((visible) => !visible)
-                    }
-                    style={styles.passwordVisibilityButton}
-                  >
-                    <Ionicons
-                      name={
-                        registrationPasswordVisible
-                          ? "eye-off-outline"
-                          : "eye-outline"
-                      }
-                      size={22}
-                      color={tokens.colors.muted}
-                    />
-                  </TouchableOpacity>
+                  </Text>
                 </View>
-                <Text style={styles.passwordRequirements}>
-                  {text("registrationPasswordRequirements")}
-                </Text>
-              </Field>
-              <View style={styles.agreementCard}>
-                <Text style={styles.agreementTitle}>
-                  {t(role && ["restaurant", "retail_shop", "grocery_store"].includes(role)
-                    ? "legal.partner.merchant.title"
-                    : "legal.partner.driver.title")}
-                </Text>
-                <Text style={styles.agreementText}>
-                  {t(role && ["restaurant", "retail_shop", "grocery_store"].includes(role)
-                    ? "legal.partner.merchant.body"
-                    : "legal.partner.driver.body")}
-                </Text>
                 <TouchableOpacity
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: partnerAgreementAccepted }}
-                  onPress={() => setPartnerAgreementAccepted((accepted) => !accepted)}
-                  style={styles.agreementAcceptRow}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setError("");
+                    setStep("roles");
+                  }}
+                  style={styles.roleCardChange}
                 >
-                  <Ionicons
-                    name={partnerAgreementAccepted ? "checkbox" : "square-outline"}
-                    size={21}
-                    color={partnerAgreementAccepted ? tokens.colors.blue : tokens.colors.muted}
-                  />
-                  <Text style={styles.agreementAcceptText}>
-                    {t("legal.partner.accept")}
+                  <Text style={styles.roleCardChangeLabel}>
+                    {text("changeType")}
                   </Text>
                 </TouchableOpacity>
               </View>
-              <Text style={styles.privacyNote}>{text("otpRegistrationNote")}</Text>
-              <SubmitButton
-                busy={busy}
-                disabled={serverUnavailable}
-                error={error}
-                label={text("continue")}
-                onPress={() => void startRegistration()}
-              />
+              <View style={styles.stepDots}>
+                {[1, 2, 3].map((dot) => (
+                  <View
+                    key={dot}
+                    style={[
+                      styles.stepDot,
+                      regStep >= dot && styles.stepDotActive,
+                    ]}
+                  />
+                ))}
+              </View>
+
+              {regStep === 1 ? (
+                <>
+                  <Field label={text("name")}>
+                    <TextInput
+                      autoCapitalize="words"
+                      autoComplete="given-name"
+                      onChangeText={setFirstName}
+                      placeholder={text("firstName")}
+                      placeholderTextColor={tokens.colors.muted}
+                      style={[
+                        styles.input,
+                        registrationFieldError(firstName.trim().length < 2) &&
+                          styles.inputInvalid,
+                      ]}
+                      value={firstName}
+                    />
+                  </Field>
+                  {showMiddleName ? (
+                    <Field label={text("middleName")}>
+                      <TextInput
+                        autoCapitalize="words"
+                        onChangeText={setMiddleName}
+                        placeholder={text("middleNamePlaceholder")}
+                        placeholderTextColor={tokens.colors.muted}
+                        style={styles.input}
+                        value={middleName}
+                      />
+                    </Field>
+                  ) : (
+                    <TextButton
+                      label={text("addMiddleName")}
+                      onPress={() => setShowMiddleName(true)}
+                    />
+                  )}
+                  <Field label={text("surname")}>
+                    <TextInput
+                      autoCapitalize="words"
+                      autoComplete="family-name"
+                      onChangeText={setLastName}
+                      placeholder={text("surnamePlaceholder")}
+                      placeholderTextColor={tokens.colors.muted}
+                      style={[
+                        styles.input,
+                        registrationFieldError(lastName.trim().length < 2) &&
+                          styles.inputInvalid,
+                      ]}
+                      value={lastName}
+                    />
+                  </Field>
+                  <Field label={text("birthDate")}>
+                    <NativeDatePickerField
+                      accessibilityLabel={text("birthDate")}
+                      cancelLabel={text("datePickerCancel")}
+                      doneLabel={text("datePickerDone")}
+                      maximumDate={latestAdultBirthDate()}
+                      onChange={setBirthDate}
+                      placeholder="YYYY-MM-DD"
+                      invalid={registrationFieldError(
+                        !isAdultBirthDate(birthDate),
+                      )}
+                      value={birthDate}
+                    />
+                  </Field>
+                  <SubmitButton
+                    busy={busy}
+                    disabled={serverUnavailable}
+                    error={error}
+                    label={text("next")}
+                    onPress={() => {
+                      setRegistrationAttempted(true);
+                      if (
+                        firstName.trim().length < 2 ||
+                        lastName.trim().length < 2 ||
+                        !isAdultBirthDate(birthDate)
+                      ) {
+                        setError(text("registrationInvalid"));
+                        return;
+                      }
+                      setError("");
+                      setRegStep(2);
+                    }}
+                  />
+                </>
+              ) : null}
+
+              {regStep === 2 ? (
+                <>
+                  <Field label={text("phone")}>
+                    <PhoneNumberInput
+                      autoComplete="tel"
+                      onChangeText={setPhone}
+                      placeholder="+374 XXXXXXXXX"
+                      placeholderTextColor={tokens.colors.muted}
+                      style={[
+                        styles.input,
+                        registrationFieldError(!isValidE164Phone(phone)) &&
+                          styles.inputInvalid,
+                      ]}
+                      value={phone}
+                    />
+                  </Field>
+                  <Field label={text("email")}>
+                    <TextInput
+                      autoCapitalize="none"
+                      autoComplete="email"
+                      keyboardType="email-address"
+                      onChangeText={setEmail}
+                      placeholder="name@example.com"
+                      placeholderTextColor={tokens.colors.muted}
+                      style={[
+                        styles.input,
+                        registrationFieldError(
+                          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+                            email.trim(),
+                          ),
+                        ) && styles.inputInvalid,
+                      ]}
+                      value={email}
+                    />
+                  </Field>
+                  <SubmitButton
+                    busy={busy}
+                    disabled={serverUnavailable}
+                    error={error}
+                    label={text("next")}
+                    onPress={() => {
+                      setRegistrationAttempted(true);
+                      if (
+                        !isValidE164Phone(phone) ||
+                        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+                      ) {
+                        setError(text("registrationInvalid"));
+                        return;
+                      }
+                      setError("");
+                      setRegStep(3);
+                    }}
+                  />
+                  <TextButton
+                    label={t("common.back")}
+                    onPress={() => {
+                      setError("");
+                      setRegStep(1);
+                    }}
+                  />
+                </>
+              ) : null}
+
+              {regStep === 3 ? (
+                <>
+                  <Field label={text("passwordRule")}>
+                    <View style={styles.passwordInputContainer}>
+                      <TextInput
+                        autoCapitalize="none"
+                        autoComplete="new-password"
+                        autoCorrect={false}
+                        onChangeText={setPassword}
+                        placeholder={text("newPasswordPlaceholder")}
+                        placeholderTextColor={tokens.colors.muted}
+                        secureTextEntry={!registrationPasswordVisible}
+                        style={[
+                          styles.input,
+                          styles.passwordInput,
+                          registrationFieldError(
+                            !registrationPasswordValid,
+                          ) && styles.inputInvalid,
+                        ]}
+                        value={password}
+                      />
+                      <TouchableOpacity
+                        accessibilityLabel={text(
+                          registrationPasswordVisible
+                            ? "hidePassword"
+                            : "showPassword",
+                        )}
+                        accessibilityRole="button"
+                        onPress={() =>
+                          setRegistrationPasswordVisible(
+                            (visible) => !visible,
+                          )
+                        }
+                        style={styles.passwordVisibilityButton}
+                      >
+                        <Ionicons
+                          name={
+                            registrationPasswordVisible
+                              ? "eye-off-outline"
+                              : "eye-outline"
+                          }
+                          size={22}
+                          color={tokens.colors.muted}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={styles.passwordRequirements}>
+                      {text("registrationPasswordRequirements")}
+                    </Text>
+                  </Field>
+                  <View style={styles.agreementCard}>
+                    <Text style={styles.agreementTitle}>
+                      {t(
+                        role &&
+                          [
+                            "restaurant",
+                            "retail_shop",
+                            "grocery_store",
+                          ].includes(role)
+                          ? "legal.partner.merchant.title"
+                          : "legal.partner.driver.title",
+                      )}
+                    </Text>
+                    <Text style={styles.agreementText}>
+                      {t(
+                        role &&
+                          [
+                            "restaurant",
+                            "retail_shop",
+                            "grocery_store",
+                          ].includes(role)
+                          ? "legal.partner.merchant.body"
+                          : "legal.partner.driver.body",
+                      )}
+                    </Text>
+                    <TouchableOpacity
+                      accessibilityRole="checkbox"
+                      accessibilityState={{
+                        checked: partnerAgreementAccepted,
+                      }}
+                      onPress={() =>
+                        setPartnerAgreementAccepted((accepted) => !accepted)
+                      }
+                      style={styles.agreementAcceptRow}
+                    >
+                      <Ionicons
+                        name={
+                          partnerAgreementAccepted
+                            ? "checkbox"
+                            : "square-outline"
+                        }
+                        size={21}
+                        color={
+                          partnerAgreementAccepted
+                            ? tokens.colors.blue
+                            : tokens.colors.muted
+                        }
+                      />
+                      <Text style={styles.agreementAcceptText}>
+                        {t("legal.partner.accept")}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={styles.privacyNote}>
+                    {text("otpRegistrationNote")}
+                  </Text>
+                  <SubmitButton
+                    busy={busy}
+                    disabled={serverUnavailable}
+                    error={error}
+                    label={text("continue")}
+                    onPress={() => void startRegistration()}
+                  />
+                  <TextButton
+                    label={t("common.back")}
+                    onPress={() => {
+                      setError("");
+                      setRegStep(2);
+                    }}
+                  />
+                </>
+              ) : null}
             </View>
           ) : null}
 
@@ -1913,54 +2014,6 @@ export function PartnerOnboarding() {
               {languageError ? (
                 <Text accessibilityRole="alert" style={styles.languageError}>
                   {languageError}
-                </Text>
-              ) : null}
-        </BottomSheet>
-        <BottomSheet
-          visible={demoRolePickerOpen}
-          title="Choose a demo profile"
-          onClose={() => setDemoRolePickerOpen(false)}
-        >
-          <Text style={styles.demoModalDescription}>
-            Uses seeded development demo accounts. No live payments.
-          </Text>
-              {demoRoleOptions.map((demoProfile) => (
-                <TouchableOpacity
-                  key={`${demoProfile.role}-${"merchantCategory" in demoProfile ? demoProfile.merchantCategory : "default"}`}
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() =>
-                    void startDemo(
-                      demoProfile.role,
-                      "merchantCategory" in demoProfile
-                        ? demoProfile.merchantCategory
-                        : undefined,
-                    )
-                  }
-                  style={styles.demoRoleRow}
-                >
-                  <View style={styles.demoRoleIcon}>
-                    <Ionicons
-                      name={roleIcon[demoProfile.role]}
-                      size={19}
-                      color={tokens.colors.blue}
-                    />
-                  </View>
-                  <Text style={styles.demoRoleLabel}>
-                    {"label" in demoProfile
-                      ? demoProfile.label
-                      : roleName(demoProfile.role)}
-                  </Text>
-                  <Ionicons
-                    name="chevron-forward"
-                    size={17}
-                    color={tokens.colors.muted}
-                  />
-                </TouchableOpacity>
-              ))}
-              {error ? (
-                <Text accessibilityRole="alert" style={styles.demoError}>
-                  {error}
                 </Text>
               ) : null}
         </BottomSheet>
@@ -2479,67 +2532,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: tokens.radii.button,
     backgroundColor: tokens.colors.primary,
   },
-  demoButton: {
-    minHeight: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 14,
-    marginTop: 6,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: tokens.colors.divider,
-    backgroundColor: tokens.colors.surface,
-  },
-  demoButtonCopy: { flex: 1, gap: 3 },
-  demoButtonTitle: { color: tokens.colors.text, fontSize: 14, fontWeight: "700" },
-  demoButtonSubtitle: { color: tokens.colors.textMuted, fontSize: 11, lineHeight: 15 },
-  demoModalBackdrop: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "transparent",
-  },
-  demoModal: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 30,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    backgroundColor: tokens.colors.surface,
-    borderTopWidth: 1,
-    borderColor: tokens.colors.divider,
-  },
-  demoModalHeader: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    marginBottom: 12,
-  },
-  demoModalTitle: { color: tokens.colors.text, fontSize: 18, fontWeight: "700" },
-  demoModalDescription: {
-    color: tokens.colors.textMuted,
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: 4,
-  },
-  demoRoleRow: {
-    minHeight: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 11,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: tokens.colors.divider,
-  },
-  demoRoleIcon: {
-    width: 34,
-    height: 34,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-    backgroundColor: tokens.colors.primarySoft,
-  },
-  demoRoleLabel: { flex: 1, color: tokens.colors.text, fontSize: 13, fontWeight: "700" },
-  demoError: { color: tokens.colors.danger, fontSize: 12, marginTop: 12 },
   primaryLabel: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   secondaryButton: {
     minHeight: 56,
@@ -2551,6 +2543,97 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surface,
   },
   secondaryLabel: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  segmented: {
+    flexDirection: "row",
+    gap: 8,
+    padding: 4,
+    borderRadius: tokens.radii.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.divider,
+    backgroundColor: tokens.colors.surface,
+    marginBottom: tokens.spacing.sm,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: tokens.radii.button - 4,
+  },
+  segmentActive: {
+    backgroundColor: tokens.colors.primary,
+  },
+  segmentLabel: {
+    color: tokens.colors.textMuted,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  segmentLabelActive: {
+    color: tokens.colors.onPrimary,
+  },
+  createAccountCard: {
+    minHeight: 56,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.divider,
+    backgroundColor: tokens.colors.surface,
+  },
+  createAccountLabel: {
+    color: tokens.colors.primary,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "700",
+  },
+  roleHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.divider,
+    backgroundColor: tokens.colors.surface,
+    marginBottom: tokens.spacing.sm,
+  },
+  roleCardCopy: { flex: 1, gap: 2 },
+  roleCardTitle: {
+    color: tokens.colors.text,
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  roleCardChange: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: tokens.colors.primarySoft,
+  },
+  roleCardChangeLabel: {
+    color: tokens.colors.primary,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  stepHeader: {
+    color: tokens.colors.textMuted,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  stepDots: {
+    flexDirection: "row",
+    gap: 6,
+    justifyContent: "center",
+    marginBottom: tokens.spacing.sm,
+  },
+  stepDot: {
+    width: 22,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: tokens.colors.divider,
+  },
+  stepDotActive: {
+    backgroundColor: tokens.colors.primary,
+  },
   privacyNote: {
     color: tokens.colors.textMuted,
     fontSize: 11,

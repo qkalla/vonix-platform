@@ -23,9 +23,9 @@ interface AuthMethodConfig {
 }
 
 const AUTH_METHODS: Record<AuthMethodKey, AuthMethodConfig> = {
-  google: {
-    labelKey: "auth.methodGoogle",
-    icon: "logo-google",
+  phone: {
+    labelKey: "auth.methodPhone",
+    icon: "call-outline",
     available: true,
   },
   apple: {
@@ -34,9 +34,9 @@ const AUTH_METHODS: Record<AuthMethodKey, AuthMethodConfig> = {
     available: true,
     iosOnly: true,
   },
-  phone: {
-    labelKey: "auth.methodPhone",
-    icon: "call-outline",
+  google: {
+    labelKey: "auth.methodGoogle",
+    icon: "logo-google",
     available: true,
   },
   email: {

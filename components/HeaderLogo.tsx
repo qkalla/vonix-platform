@@ -25,10 +25,11 @@ export function HeaderLogo() {
         },
         emblem: {
           zIndex: 2,
-          width: 36,
+          width: 32,
           height: 40,
           justifyContent: "center",
-          backgroundColor: tokens.colors.surface,
+          alignItems: "center",
+          backgroundColor: "transparent",
         },
         wordmark: {
           overflow: "hidden",

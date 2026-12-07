@@ -146,8 +146,17 @@ function VideoSplash({
   return (
     <Animated.View
       style={[
-        StyleSheet.absoluteFill,
         {
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: "100%",
+          height: "100%",
+          borderRadius: 0,
+          margin: 0,
+          padding: 0,
           opacity: opacityProgress,
           backgroundColor: splashBackground(darkMode),
         },
@@ -157,8 +166,19 @@ function VideoSplash({
     >
       <ExpoVideo.VideoView
         player={player}
-        style={StyleSheet.absoluteFill}
-        contentFit="contain"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: "100%",
+          height: "100%",
+          borderRadius: 0,
+          margin: 0,
+          padding: 0,
+        }}
+        contentFit="cover"
         nativeControls={false}
       />
     </Animated.View>
