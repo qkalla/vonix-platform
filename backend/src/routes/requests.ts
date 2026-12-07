@@ -16,9 +16,11 @@ import {
 } from "../deferredCancellationFees.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
 import { redeemPromoForOrder, releasePromoRedemption } from "../promoPricing.js";
+import { routeQuoteKey, routeQuoteLockKey } from "./routeQuoteKeys.js";
 
 type StoredQuote = {
   id: string;
+  customerId?: string | null;
   service: "taxi" | "moped" | "cargo";
   rideClass?:
     | "start"
@@ -42,6 +44,7 @@ type StoredQuote = {
     movers: 0 | 1 | 2;
     packingMaterials: boolean;
   };
+  cargoAddOnFareAmd?: number;
   fareAmd: number;
   welcomeDiscountAmd?: number;
   promoDiscountAmd?: number;
@@ -54,9 +57,6 @@ type StoredQuote = {
 };
 
 const requestParams = z.object({ requestId: orderIdSchema }).strict();
-const quoteKey = (id: string) => `route:quote:${id}`;
-const quoteLockKey = (id: string) => `route:quote:booking:${id}`;
-
 function samePoint(
   left: { lat: number; lng: number },
   right: { lat: number; lng: number },
@@ -113,6 +113,7 @@ function sameDeliveryCapacity(
 
 function sameCargoDetails(
   expected: StoredQuote["cargoDetails"],
+  expectedAddOnFareAmd: number | undefined,
   received: unknown,
 ): boolean {
   const details =
@@ -124,7 +125,8 @@ function sameCargoDetails(
     expected !== undefined &&
     expected.vehicleClass === details.vehicleClass &&
     expected.movers === details.movers &&
-    expected.packingMaterials === details.packingMaterials
+    expected.packingMaterials === details.packingMaterials &&
+    expectedAddOnFareAmd === details.addOnFareAmd
   );
 }
 
@@ -166,7 +168,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
         status: "matching",
       });
     }
-    const rawQuote = await redis.get(quoteKey(input.quoteId));
+    const rawQuote = await redis.get(routeQuoteKey(input.quoteId));
     if (!rawQuote) {
       throw new ApiError(
         409,
@@ -179,12 +181,13 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
     try {
       quote = JSON.parse(rawQuote) as StoredQuote;
     } catch {
-      await redis.del(quoteKey(input.quoteId));
+      await redis.del(routeQuoteKey(input.quoteId));
       throw new ApiError(502, "INVALID_QUOTE", "The fare quote is invalid.");
     }
 
     if (
       quote.id !== input.quoteId ||
+      (quote.customerId && quote.customerId !== request.user.sub) ||
       quote.service !== input.service ||
       !samePoint(quote.origin, input.origin) ||
       !samePoint(quote.destination, input.destination) ||
@@ -193,7 +196,11 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
       (quote.service === "moped" &&
         !sameDeliveryCapacity(quote.deliveryCapacity, input.deliveryDetails)) ||
       (quote.service === "cargo" &&
-        !sameCargoDetails(quote.cargoDetails, input.deliveryDetails))
+        !sameCargoDetails(
+          quote.cargoDetails,
+          quote.cargoAddOnFareAmd,
+          input.deliveryDetails,
+        ))
     ) {
       throw new ApiError(
         409,
@@ -203,7 +210,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const lock = await redis.set(
-      quoteLockKey(input.quoteId),
+      routeQuoteLockKey(input.quoteId),
       request.user.sub,
       "EX",
       30,
@@ -350,7 +357,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
           .catch(() => undefined);
       }
       created = true;
-      await redis.del(quoteKey(input.quoteId));
+      await redis.del(routeQuoteKey(input.quoteId));
       try {
         await publishDriverOrderCreated(order.id);
       } catch (error) {
@@ -367,9 +374,9 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
         promoDiscountAmd: order.promoDiscountAmd,
       });
     } finally {
-      await redis.del(quoteLockKey(input.quoteId));
+      await redis.del(routeQuoteLockKey(input.quoteId));
       if (!created) {
-        const quoteStillExists = await redis.exists(quoteKey(input.quoteId));
+        const quoteStillExists = await redis.exists(routeQuoteKey(input.quoteId));
         if (!quoteStillExists) {
           throw new ApiError(
             409,

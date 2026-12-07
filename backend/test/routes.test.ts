@@ -75,7 +75,8 @@ test("moped quotes dispatch oversized parcels as cargo and reprice the route", a
   const scheduledPickupAt = new Date();
   scheduledPickupAt.setUTCDate(scheduledPickupAt.getUTCDate() + 1);
   scheduledPickupAt.setUTCHours(8, 0, 0, 0);
-  context.mock.method(redis, "set", async () => "OK");
+  const quoteStore = context.mock.method(redis, "set", async () => "OK");
+  context.mock.method(redis, "get", async () => null);
   globalThis.fetch = async () =>
     new Response(
       JSON.stringify({
@@ -108,7 +109,15 @@ test("moped quotes dispatch oversized parcels as cargo and reprice the route", a
     const quote = response.json();
     assert.equal(response.statusCode, 200);
     assert.equal(quote.dispatchCapacity, "cargo");
-    assert.equal(quote.fareAmd, 3_900);
+    assert.equal(quote.fareAmd, 5_000);
+    assert.ok(Date.parse(quote.expiresAt) - Date.now() <= 10 * 60 * 1_000);
+    const storedQuoteCall = quoteStore.mock.calls.find(
+      (call) => call.arguments[0] === `route:quote:${quote.id}`,
+    );
+    assert.deepEqual(storedQuoteCall?.arguments.slice(2), [
+      "EX",
+      10 * 60,
+    ]);
     assert.equal(quote.pricingReceipt.lines[0].label, "Delivery fare");
   } finally {
     globalThis.fetch = originalFetch;

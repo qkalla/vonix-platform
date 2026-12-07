@@ -4,6 +4,7 @@ import {
   OrderItemAvailability,
   Prisma,
   Role,
+  ServiceTier,
   StoreOrderStatus,
 } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -38,6 +39,7 @@ import {
   isPricingReceipt,
   MERCHANT_COMMISSION_RATE,
   publicReceiptLines,
+  type PricingReceipt,
 } from "../pricing.js";
 import { foodStoreCategory } from "../foodOrderTracking.js";
 import { applyOrderCompletionRewards } from "../retentionLadder.js";
@@ -49,6 +51,9 @@ import {
   isDeferredCancellationFeeDue,
   DEFERRED_CANCELLATION_FEE_AMD,
 } from "../deferredCancellationFees.js";
+import { routeQuoteKey, routeQuoteLockKey } from "./routeQuoteKeys.js";
+import { getInstallIdFromRequest } from "../installIdentity.js";
+import { redeemPromoForOrder, releasePromoRedemption } from "../promoPricing.js";
 
 const statusSchema = z.object({ status: z.enum(OrderStatus) }).strict();
 const historyQuerySchema = z.object({
@@ -132,6 +137,152 @@ const orderEditSchema = z.object({
   }).strict()).min(1).max(100),
   notes: z.string().trim().max(1000),
 }).strict();
+type StoredRouteQuote = {
+  id: string;
+  customerId?: string | null;
+  service: "taxi" | "moped" | "cargo";
+  rideClass?: "start" | "comfort" | "comfort_plus" | "electro" | "multi_place" | "business";
+  dispatchCapacity?: "moped" | "car" | "cargo" | "standard";
+  deliveryCapacity?: {
+    packageType: "envelope" | "small_box" | "thermal_bag";
+    packageWeightKg?: number;
+    packageDimensionsCm?: { length: number; width: number; height: number };
+  };
+  cargoDetails?: {
+    vehicleClass: "small_van" | "medium_truck" | "heavy_mover";
+    movers: 0 | 1 | 2;
+    packingMaterials: boolean;
+  };
+  cargoAddOnFareAmd?: number;
+  origin: { lat: number; lng: number };
+  destination: { lat: number; lng: number };
+  stops?: { lat: number; lng: number }[];
+  fareAmd: number;
+  welcomeDiscountAmd?: number;
+  promoDiscountAmd?: number;
+  promoCodeId?: string | null;
+  pricingReceipt: PricingReceipt;
+};
+
+function isStoredRouteQuote(value: unknown): value is StoredRouteQuote {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const quote = value as Partial<StoredRouteQuote>;
+  const pointIsValid = (point: unknown) =>
+    Boolean(
+      point &&
+      typeof point === "object" &&
+      !Array.isArray(point) &&
+      typeof (point as { lat?: unknown }).lat === "number" &&
+      typeof (point as { lng?: unknown }).lng === "number",
+    );
+  return typeof quote.id === "string" &&
+    ["taxi", "moped", "cargo"].includes(quote.service ?? "") &&
+    pointIsValid(quote.origin) &&
+    pointIsValid(quote.destination) &&
+    Number.isSafeInteger(quote.fareAmd) &&
+    (quote.fareAmd ?? 0) > 0 &&
+    (quote.stops === undefined ||
+      (Array.isArray(quote.stops) && quote.stops.every(pointIsValid))) &&
+    isPricingReceipt(quote.pricingReceipt);
+}
+
+function routeQuoteServiceForOrder(
+  type: OrderType,
+): StoredRouteQuote["service"] | null {
+  if (type === OrderType.RIDE) return "taxi";
+  if (type === OrderType.EXPRESS_MOPED) return "moped";
+  if (type === OrderType.CARGO) return "cargo";
+  return null;
+}
+
+function sameRouteDeliveryDetails(
+  quote: StoredRouteQuote,
+  received: unknown,
+): boolean {
+  if (quote.service === "taxi") return received === undefined;
+  if (!received || typeof received !== "object" || Array.isArray(received)) {
+    return false;
+  }
+  const details = received as Record<string, unknown>;
+  if (quote.service === "moped") {
+    const dimensions =
+      typeof details.packageDimensionsCm === "object" &&
+      details.packageDimensionsCm !== null &&
+      !Array.isArray(details.packageDimensionsCm)
+        ? details.packageDimensionsCm as Record<string, unknown>
+        : null;
+    const normalized = details.service === "moped"
+      ? {
+          packageType: details.packageType,
+          ...(typeof details.packageWeightKg === "number"
+            ? { packageWeightKg: details.packageWeightKg }
+            : {}),
+          ...(dimensions
+            ? {
+                packageDimensionsCm: {
+                  length: dimensions.length,
+                  width: dimensions.width,
+                  height: dimensions.height,
+                },
+              }
+            : {}),
+        }
+      : undefined;
+    return JSON.stringify(quote.deliveryCapacity) === JSON.stringify(normalized);
+  }
+  return details.service === "cargo" &&
+    quote.cargoDetails !== undefined &&
+    quote.cargoDetails.vehicleClass === details.vehicleClass &&
+    quote.cargoDetails.movers === details.movers &&
+    quote.cargoDetails.packingMaterials === details.packingMaterials &&
+    quote.cargoAddOnFareAmd === details.addOnFareAmd;
+}
+
+async function loadRouteQuoteForOrder(input: {
+  quoteId: string;
+  type: OrderType;
+  origin: { lat: number; lng: number };
+  destination: { lat: number; lng: number };
+  stops: { location: { lat: number; lng: number } }[] | undefined;
+  customerId: string;
+  deliveryDetails: unknown;
+}): Promise<StoredRouteQuote> {
+  const rawQuote = await redis.get(routeQuoteKey(input.quoteId));
+  if (!rawQuote) {
+    throw new ApiError(409, "QUOTE_EXPIRED", "This fare quote expired. Recalculate the fare and try again.");
+  }
+  let parsedQuote: unknown;
+  try {
+    parsedQuote = JSON.parse(rawQuote) as unknown;
+  } catch {
+    await redis.del(routeQuoteKey(input.quoteId));
+    throw new ApiError(502, "INVALID_QUOTE", "The fare quote is invalid.");
+  }
+  if (
+    !isStoredRouteQuote(parsedQuote) ||
+    parsedQuote.id !== input.quoteId ||
+    (parsedQuote.customerId && parsedQuote.customerId !== input.customerId) ||
+    parsedQuote.service !== routeQuoteServiceForOrder(input.type) ||
+    !sameRoutePoint(parsedQuote.origin, input.origin) ||
+    !sameRoutePoint(parsedQuote.destination, input.destination) ||
+    (parsedQuote.stops ?? []).length !== (input.stops ?? []).length ||
+    (parsedQuote.stops ?? []).some((point, index) => {
+      const received = input.stops?.[index]?.location;
+      return !received || !sameRoutePoint(point, received);
+    }) ||
+    !sameRouteDeliveryDetails(parsedQuote, input.deliveryDetails)
+  ) {
+    throw new ApiError(409, "QUOTE_MISMATCH", "The fare quote does not match this order.");
+  }
+  return parsedQuote;
+}
+
+function sameRoutePoint(
+  expected: { lat: number; lng: number },
+  received: { lat: number; lng: number },
+): boolean {
+  return expected.lat === received.lat && expected.lng === received.lng;
+}
 
 export function shouldRedispatchDriverCancellation(status: OrderStatus): boolean {
   return (
@@ -421,6 +572,37 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     }
     const input = orderCreateSchema.parse(request.body);
     await requireIdempotencyKey(request, "order-create");
+    const isMobilityOrder = routeQuoteServiceForOrder(input.type) !== null;
+    const quote = isMobilityOrder
+      ? await loadRouteQuoteForOrder({
+          quoteId: input.quoteId!,
+          type: input.type,
+          origin: { lat: input.pickupLatitude, lng: input.pickupLongitude },
+          destination: { lat: input.dropoffLatitude, lng: input.dropoffLongitude },
+          stops: input.stops,
+          customerId: request.user.sub,
+          deliveryDetails: input.deliveryDetails,
+        })
+      : null;
+    if (quote) {
+      const priorOrder = await prisma.order.findUnique({
+        where: { routeQuoteId: quote.id },
+        select: { id: true },
+      });
+      if (priorOrder) {
+        throw new ApiError(409, "QUOTE_ALREADY_USED", "This fare quote was already used.");
+      }
+      const lock = await redis.set(
+        routeQuoteLockKey(quote.id),
+        request.user.sub,
+        "EX",
+        30,
+        "NX",
+      );
+      if (lock !== "OK") {
+        throw new ApiError(409, "QUOTE_ALREADY_BOOKING", "This fare is already being submitted.");
+      }
+    }
     if (
       input.type === OrderType.PHARMA_PRESCRIPTION &&
       !input.prescriptionObjectKey
@@ -433,34 +615,104 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     ) {
       throw new ApiError(400, "INVALID_PRESCRIPTION_REFERENCE", "Prescription reference is invalid.");
     }
-    const order = await createOrderWithPendingCancellationFees(request.user.sub, {
-      customerId: request.user.sub,
-      type: input.type,
-      serviceTier: serviceTierForOrder(input.type),
-      pickupLabel: input.pickupLabel,
-      pickupLatitude: input.pickupLatitude,
-      pickupLongitude: input.pickupLongitude,
-      dropoffLabel: input.dropoffLabel,
-      dropoffLatitude: input.dropoffLatitude,
-      dropoffLongitude: input.dropoffLongitude,
-      fareAmd: input.fareAmd,
-      ...(input.stops?.length ? { routeStops: input.stops } : {}),
-      ...(input.merchantId ? { merchantId: input.merchantId } : {}),
-      ...(input.prescriptionObjectKey
-        ? { prescriptionObjectKey: input.prescriptionObjectKey }
-        : {}),
-      ...(input.notes ? { notes: input.notes } : {}),
-    }, {
-      id: true,
-      type: true,
-      status: true,
-      fareAmd: true,
-      deferredCancellationFeeAmd: true,
-      pricingReceipt: true,
-      createdAt: true,
-    });
-    await publishOrderStatus(order.id, order.status, order.createdAt);
-    return reply.code(201).send({ order });
+    let promoRedemptionId: string | null = null;
+    try {
+      if (quote?.promoCodeId && (quote.promoDiscountAmd ?? 0) > 0) {
+        const promo = await prisma.promoCode.findUnique({
+          where: { id: quote.promoCodeId },
+          select: { maxUses: true, maxUsesPerUser: true },
+        });
+        const redemption = await prisma.$transaction((transaction) =>
+          redeemPromoForOrder(transaction, {
+            promoId: quote.promoCodeId!,
+            userId: request.user.sub,
+            maxUses: promo?.maxUses ?? null,
+            maxUsesPerUser: promo?.maxUsesPerUser ?? null,
+            installId: getInstallIdFromRequest(request),
+            discountAmd: quote.promoDiscountAmd!,
+            subtotalAmd:
+              quote.fareAmd +
+              (quote.welcomeDiscountAmd ?? 0) +
+              (quote.promoDiscountAmd ?? 0),
+          }),
+        );
+        promoRedemptionId = redemption.redemptionId;
+      }
+      const serviceTier = quote
+        ? quote.service === "moped" &&
+            (quote.dispatchCapacity === "car" || quote.dispatchCapacity === "cargo")
+          ? quote.dispatchCapacity === "cargo"
+            ? ServiceTier.CARGO
+            : ServiceTier.START
+          : serviceTierForOrder(
+              input.type,
+              quote.rideClass === "comfort" ||
+                  quote.rideClass === "comfort_plus" ||
+                  quote.rideClass === "electro"
+                ? ServiceTier.COMFORT
+                : quote.rideClass === "multi_place" ||
+                    quote.rideClass === "business"
+                  ? ServiceTier.BUSINESS
+                  : ServiceTier.START,
+            )
+        : serviceTierForOrder(input.type);
+      const order = await createOrderWithPendingCancellationFees(request.user.sub, {
+        customerId: request.user.sub,
+        type: input.type,
+        serviceTier,
+        pickupLabel: input.pickupLabel,
+        pickupLatitude: input.pickupLatitude,
+        pickupLongitude: input.pickupLongitude,
+        dropoffLabel: input.dropoffLabel,
+        dropoffLatitude: input.dropoffLatitude,
+        dropoffLongitude: input.dropoffLongitude,
+        fareAmd: quote?.fareAmd ?? input.fareAmd,
+        ...(quote
+          ? {
+              routeQuoteId: quote.id,
+              pricingReceipt: quote.pricingReceipt as Prisma.InputJsonValue,
+              welcomeDiscountAmd: quote.welcomeDiscountAmd ?? 0,
+              promoDiscountAmd: quote.promoDiscountAmd ?? 0,
+              promoCodeId: quote.promoCodeId ?? null,
+            }
+          : {}),
+        ...(input.deliveryDetails
+          ? {
+              deliveryDetails: input.deliveryDetails as Prisma.InputJsonValue,
+            }
+          : {}),
+        ...(input.stops?.length ? { routeStops: input.stops } : {}),
+        ...(input.merchantId ? { merchantId: input.merchantId } : {}),
+        ...(input.prescriptionObjectKey
+          ? { prescriptionObjectKey: input.prescriptionObjectKey }
+          : {}),
+        ...(input.notes ? { notes: input.notes } : {}),
+      }, {
+        id: true,
+        type: true,
+        status: true,
+        fareAmd: true,
+        deferredCancellationFeeAmd: true,
+        pricingReceipt: true,
+        createdAt: true,
+      });
+      if (promoRedemptionId) {
+        await prisma.promoRedemption.update({
+          where: { id: promoRedemptionId },
+          data: { orderId: order.id },
+        });
+      }
+      if (quote) await redis.del(routeQuoteKey(quote.id));
+      await publishOrderStatus(order.id, order.status, order.createdAt);
+      return reply.code(201).send({ order });
+    } catch (cause) {
+      if (promoRedemptionId) {
+        await releasePromoRedemption(promoRedemptionId);
+      }
+      throw cause;
+    } finally {
+      if (quote) await redis.del(routeQuoteLockKey(quote.id));
+    }
   });
 
   app.get("/", async (request) =>

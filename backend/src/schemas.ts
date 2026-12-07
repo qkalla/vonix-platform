@@ -69,6 +69,34 @@ export const otpVerifySchema = z.object({
   }
 });
 
+const mopedCapacityDetailsSchema = z.object({
+  packageType: z.enum(["envelope", "small_box", "thermal_bag"]),
+  packageWeightKg: z.number().finite().positive().max(100).optional(),
+  packageDimensionsCm: z.object({
+    length: z.number().finite().positive().max(300),
+    width: z.number().finite().positive().max(300),
+    height: z.number().finite().positive().max(300),
+  }).strict().optional(),
+}).strict();
+
+const mopedDeliverySchema = z.object({
+  service: z.literal("moped"),
+  ...mopedCapacityDetailsSchema.shape,
+  recipientName: cleanText(120),
+  recipientPhone: z.string().trim().min(7).max(24),
+  apartment: z.string().trim().max(80),
+  doorToDoor: z.boolean(),
+  prohibitedGoodsConfirmed: z.literal(true),
+}).strict();
+
+const cargoDeliverySchema = z.object({
+  service: z.literal("cargo"),
+  vehicleClass: z.enum(["small_van", "medium_truck", "heavy_mover"]),
+  movers: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+  packingMaterials: z.boolean(),
+  addOnFareAmd: z.number().int().min(0).max(10_000_000),
+}).strict();
+
 const orderCreateBaseSchema = z.object({
   type: z.enum(OrderType),
   pickupLabel: cleanText(200),
@@ -78,6 +106,8 @@ const orderCreateBaseSchema = z.object({
   dropoffLatitude: z.number().min(-90).max(90),
   dropoffLongitude: z.number().min(-180).max(180),
   fareAmd: z.number().int().min(0).max(10_000_000),
+  quoteId: z.uuid().optional(),
+  deliveryDetails: z.union([mopedDeliverySchema, cargoDeliverySchema]).optional(),
   merchantId: merchantIdSchema.optional(),
   prescriptionObjectKey: z.string().max(512).optional(),
   notes: z.string().trim().max(1000).optional(),
@@ -140,17 +170,31 @@ const longitudeSchema = z.number().finite().min(-180).max(180);
 const latitudeSchema = z.number().finite().min(-90).max(90);
 export const orderCreateSchema = orderCreateBaseSchema.extend({
   stops: normalizedRideStopsSchema,
-}).strict();
-
-const mopedCapacityDetailsSchema = z.object({
-  packageType: z.enum(["envelope", "small_box", "thermal_bag"]),
-  packageWeightKg: z.number().finite().positive().max(100).optional(),
-  packageDimensionsCm: z.object({
-    length: z.number().finite().positive().max(300),
-    width: z.number().finite().positive().max(300),
-    height: z.number().finite().positive().max(300),
-  }).strict().optional(),
-}).strict();
+}).strict().superRefine((value, context) => {
+  if (
+    [OrderType.RIDE, OrderType.EXPRESS_MOPED, OrderType.CARGO].includes(value.type) &&
+    !value.quoteId
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["quoteId"],
+      message: "A current server fare quote is required for ride and courier orders.",
+    });
+  }
+  if (
+    (value.type === OrderType.RIDE && value.deliveryDetails) ||
+    (value.type === OrderType.EXPRESS_MOPED &&
+      value.deliveryDetails?.service !== "moped") ||
+    (value.type === OrderType.CARGO &&
+      value.deliveryDetails?.service !== "cargo")
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["deliveryDetails"],
+      message: "Delivery details must match the selected mobility service.",
+    });
+  }
+});
 
 export const locationSchema = z.object({
   eventId: z.uuid().optional(),
@@ -244,24 +288,6 @@ export const routeQuoteSchema = z.object({
     });
   }
 });
-
-const mopedDeliverySchema = z.object({
-  service: z.literal("moped"),
-  ...mopedCapacityDetailsSchema.shape,
-  recipientName: cleanText(120),
-  recipientPhone: z.string().trim().min(7).max(24),
-  apartment: z.string().trim().max(80),
-  doorToDoor: z.boolean(),
-  prohibitedGoodsConfirmed: z.literal(true),
-}).strict();
-
-const cargoDeliverySchema = z.object({
-  service: z.literal("cargo"),
-  vehicleClass: z.enum(["small_van", "medium_truck", "heavy_mover"]),
-  movers: z.union([z.literal(0), z.literal(1), z.literal(2)]),
-  packingMaterials: z.boolean(),
-  addOnFareAmd: z.number().int().min(0).max(10_000_000),
-}).strict();
 
 const rideOptionsSchema = z.object({
   childSeat: z.boolean(),

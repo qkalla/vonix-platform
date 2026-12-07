@@ -18,13 +18,14 @@ test("creates an authenticated guest ride from the cached server quote", async (
     origin: { lat: 40.1792, lng: 44.5151 },
     stops: [{ lat: 40.185, lng: 44.518 }],
     destination: { lat: 40.19, lng: 44.52 },
-    fareAmd: 580,
+    fareAmd: 900,
     platformCommissionAmd: 41,
     driverEarningsAmd: 539,
     surgeMultiplier: 1,
   };
   let createdOrder: Record<string, unknown> | undefined;
   const findUniqueDescriptor = Object.getOwnPropertyDescriptor(prisma.order, "findUnique");
+  const countDescriptor = Object.getOwnPropertyDescriptor(prisma.order, "count");
   const createDescriptor = Object.getOwnPropertyDescriptor(prisma.order, "create");
   const transactionDescriptor = Object.getOwnPropertyDescriptor(prisma, "$transaction");
 
@@ -37,6 +38,10 @@ test("creates an authenticated guest ride from the cached server quote", async (
   Object.defineProperty(prisma.order, "findUnique", {
     configurable: true,
     value: async () => null,
+  });
+  Object.defineProperty(prisma.order, "count", {
+    configurable: true,
+    value: async () => 0,
   });
   Object.defineProperty(prisma.order, "create", {
     configurable: true,
@@ -71,6 +76,11 @@ test("creates an authenticated guest ride from the cached server quote", async (
       Object.defineProperty(prisma.order, "findUnique", findUniqueDescriptor);
     } else {
       Reflect.deleteProperty(prisma.order, "findUnique");
+    }
+    if (countDescriptor) {
+      Object.defineProperty(prisma.order, "count", countDescriptor);
+    } else {
+      Reflect.deleteProperty(prisma.order, "count");
     }
     if (createDescriptor) {
       Object.defineProperty(prisma.order, "create", createDescriptor);
@@ -131,7 +141,7 @@ test("creates an authenticated guest ride from the cached server quote", async (
     });
     assert.equal(createdOrder?.customerId, customerId);
     assert.equal(createdOrder?.routeQuoteId, quoteId);
-    assert.equal(createdOrder?.fareAmd, 580);
+    assert.equal(createdOrder?.fareAmd, 900);
     assert.deepEqual(createdOrder?.routeStops, [{
       location: { lat: 40.185, lng: 44.518 },
       label: "Opera Square",

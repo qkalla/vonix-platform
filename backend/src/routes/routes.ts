@@ -20,6 +20,8 @@ import { getInstallIdFromRequest } from "../installIdentity.js";
 import { resolvePromoDiscount } from "../promoPricing.js";
 import { calculateVehicleRoute } from "../geo/routing.js";
 
+export const ROUTE_QUOTE_TTL_SECONDS = 10 * 60;
+
 export async function routeRoutes(app: FastifyInstance): Promise<void> {
   app.post("/push-token", async (request) => {
     await app.authenticate(request);
@@ -206,6 +208,7 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
         ? { deliveryCapacity: input.deliveryCapacity }
         : {}),
       ...(cargoAddOns ? { cargoDetails: cargoAddOns } : {}),
+      ...(cargoAddOns ? { cargoAddOnFareAmd: addOnFareAmd } : {}),
       ...(input.rideClass ? { rideClass: input.rideClass } : {}),
       origin: input.origin,
       stops: input.stops ?? [],
@@ -225,12 +228,16 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
       promoCode: promoResolution ? input.promoCode!.trim().toUpperCase() : null,
       pricingReceipt,
       routeCoordinates,
+      expiresAt: new Date(Date.now() + ROUTE_QUOTE_TTL_SECONDS * 1_000).toISOString(),
     };
     await redis.set(
       `route:quote:${quote.id}`,
-      JSON.stringify(quote),
+      JSON.stringify({
+        ...quote,
+        customerId: request.user?.sub ?? null,
+      }),
       "EX",
-      15 * 60,
+      ROUTE_QUOTE_TTL_SECONDS,
     );
     return quote;
   });
