@@ -3,10 +3,10 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-r
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFonts } from "expo-font";
-import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
-import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
-import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
-import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
+import { PlusJakartaSans_400Regular } from "@expo-google-fonts/plus-jakarta-sans/400Regular";
+import { PlusJakartaSans_500Medium } from "@expo-google-fonts/plus-jakarta-sans/500Medium";
+import { PlusJakartaSans_600SemiBold } from "@expo-google-fonts/plus-jakarta-sans/600SemiBold";
+import { PlusJakartaSans_700Bold } from "@expo-google-fonts/plus-jakarta-sans/700Bold";
 import "react-native-reanimated";
 import "react-native-get-random-values";
 
@@ -86,10 +86,10 @@ function StartupFlow() {
   const [phase, setPhase] = useState<StartupPhase>("boot");
   const { appearanceLoaded } = useAppTheme();
   const [fontsLoaded, fontError] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
   });
   const [readyPromise] = useState(() => whenAppReady());
   const resourcesReady = appearanceLoaded && (fontsLoaded || Boolean(fontError));
@@ -123,7 +123,7 @@ function StartupFlow() {
     const failsafe = setTimeout(() => {
       if (phase !== "boot") return;
       if (!fontsLoaded && !fontError) {
-        console.error("Inter font loading exceeded three seconds; continuing with the system font.");
+        console.error("App font loading exceeded three seconds; continuing with the system font.");
       }
       if (!appearanceLoaded) {
         console.warn("Appearance loading exceeded three seconds; continuing with the system theme.");
@@ -278,10 +278,10 @@ function ThemedNavigation() {
         notification: palette.burgundy,
       },
       fonts: {
-        regular: { fontFamily: "Inter_400Regular", fontWeight: "400" as const },
-        medium: { fontFamily: "Inter_500Medium", fontWeight: "500" as const },
-        bold: { fontFamily: "Inter_700Bold", fontWeight: "700" as const },
-        heavy: { fontFamily: "Inter_700Bold", fontWeight: "700" as const },
+        regular: { fontFamily: "PlusJakartaSans_400Regular", fontWeight: "400" as const },
+        medium: { fontFamily: "PlusJakartaSans_500Medium", fontWeight: "500" as const },
+        bold: { fontFamily: "PlusJakartaSans_700Bold", fontWeight: "700" as const },
+        heavy: { fontFamily: "PlusJakartaSans_700Bold", fontWeight: "700" as const },
       },
     };
   }, [darkMode]);

@@ -102,10 +102,10 @@ export type ColorTokens = {
 };
 
 export const FontFamilies = {
-  regular: "Inter_400Regular",
-  medium: "Inter_500Medium",
-  semibold: "Inter_600SemiBold",
-  bold: "Inter_700Bold",
+  regular: "PlusJakartaSans_400Regular",
+  medium: "PlusJakartaSans_500Medium",
+  semibold: "PlusJakartaSans_600SemiBold",
+  bold: "PlusJakartaSans_700Bold",
 } as const;
 
 export const TypographyTokens = {
@@ -191,11 +191,11 @@ export const SpacingTokens = {
 
 export const RadiiTokens = {
   small: 8,
-  button: 12,
-  input: 12,
-  photo: 12,
-  inner: 12,
-  card: 16,
+  button: 9999,
+  input: 14,
+  photo: 14,
+  inner: 14,
+  card: 20,
   dialog: 20,
   sheet: 24,
   pill: 9999,
