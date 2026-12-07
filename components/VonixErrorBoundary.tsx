@@ -19,21 +19,37 @@ class ErrorGuard extends React.Component<
     return { error };
   }
 
-  componentDidCatch(error: Error) {
-    console.error("Vonix UI error boundary caught an error.", error);
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    if (__DEV__) {
+      console.error(
+        `[VonixErrorBoundary] ${error.message}\nComponent stack:\n${info.componentStack || "(unavailable)"}`,
+        error,
+      );
+    } else {
+      console.error("Vonix UI error boundary caught an error.", error);
+    }
   }
 
   render() {
     if (!this.state.error) return this.props.children;
-    return <ErrorFallback labels={this.props.labels} onReset={this.props.onReset} onHome={this.props.onHome} />;
+    return (
+      <ErrorFallback
+        error={this.state.error}
+        labels={this.props.labels}
+        onReset={this.props.onReset}
+        onHome={this.props.onHome}
+      />
+    );
   }
 }
 
 function ErrorFallback({
+  error,
   labels,
   onReset,
   onHome,
 }: {
+  error: Error;
   labels: { title: string; body: string; retry: string; home: string };
   onReset: () => void;
   onHome: () => void;
@@ -50,6 +66,16 @@ function ErrorFallback({
       <AppText variant="bodyCompact" tone="muted" style={styles.body}>
         {labels.body}
       </AppText>
+      {__DEV__ ? (
+        <AppText
+          variant="captionSmall"
+          tone="danger"
+          numberOfLines={2}
+          style={styles.debugError}
+        >
+          {error.message}
+        </AppText>
+      ) : null}
       <View style={styles.actions}>
         <PrimaryButton label={labels.retry} fullWidth onPress={onReset} />
         <SecondaryButton label={labels.home} fullWidth onPress={onHome} />
@@ -126,5 +152,6 @@ const styles = StyleSheet.create({
   },
   title: { textAlign: "center" },
   body: { textAlign: "center" },
+  debugError: { textAlign: "center", maxWidth: "100%" },
   actions: { alignSelf: "stretch", gap: 10, marginTop: 12 },
 });
