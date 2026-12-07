@@ -296,6 +296,99 @@ export async function fleetPortalRoutes(app: FastifyInstance): Promise<void> {
     return { vehicle };
   });
 
+  // Vehicle documents → VONIX OPS compliance queue (PartnerDocument rows are
+  // picked up by the doc-expiry automation and staff review surfaces).
+  const vehicleDocKinds = ["VEHICLE_REGISTRATION", "INSURANCE", "INSPECTION"] as const;
+  const vehicleDocSchema = z
+    .object({
+      kind: z.enum(vehicleDocKinds),
+      imageBase64: z.string().min(64).max(12_000_000),
+      expiresAt: z.string().datetime().optional(),
+    })
+    .strict();
+
+  app.post("/vehicles/:vehicleId/documents", async (request) => {
+    const fleetPartnerId = await requireFleetOwner(request);
+    const { vehicleId } = z
+      .object({ vehicleId: z.string().min(1).max(64) })
+      .parse(request.params);
+    const vehicle = await ownFleetVehicle(fleetPartnerId, vehicleId);
+    const input = vehicleDocSchema.parse(request.body ?? {});
+
+    const base64 = input.imageBase64.replace(/^data:[^;]+;base64,/, "");
+    const raw = Buffer.from(base64, "base64");
+    if (raw.length === 0 || raw.length > 8 * 1024 * 1024) {
+      throw new ApiError(413, "FILE_TOO_LARGE", "Document image must be under 8 MB.");
+    }
+    const mime = raw[0] === 0xff && raw[1] === 0xd8
+      ? "image/jpeg"
+      : raw[0] === 0x89 && raw[1] === 0x50
+        ? "image/png"
+        : "image/webp";
+    const clean = await inspectUpload(raw, mime).catch(() => null);
+    const buffer = clean?.buffer ?? raw;
+    const cleanMime = clean?.mime ?? mime;
+    const ext = cleanMime === "image/png" ? "png" : cleanMime === "image/webp" ? "webp" : "jpg";
+    const vaultKey = `kyc-vault/fleet-vehicle-docs/${vehicle.id}/${input.kind}-${randomUUID()}.${ext}.enc`;
+    const objectKey =
+      (await putKycVaultObject({
+        key: vaultKey,
+        body: encryptBytes(buffer),
+        contentType: "application/octet-stream",
+      })) ?? `pod-local/fleet-vehicle-docs/${vehicle.id}/${input.kind}-${randomUUID()}.enc`;
+
+    const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+    const doc = await prisma.partnerDocument.create({
+      data: {
+        userId: request.user!.sub,
+        kind: `FLEET_VEHICLE_${input.kind}`,
+        r2Key: objectKey,
+        plateNumber: vehicle.plateNumber,
+        expiresAt,
+        status: "PENDING_REVIEW",
+      },
+      select: { id: true, kind: true, status: true, expiresAt: true, createdAt: true },
+    });
+
+    // Keep the vehicle's compliance dates in sync so doc-expiry
+    // auto-suspension reflects the freshest uploaded certificate.
+    const vehicleUpdate =
+      input.kind === "INSURANCE"
+        ? { insuranceExpiresAt: expiresAt }
+        : input.kind === "INSPECTION"
+          ? { inspectionExpiresAt: expiresAt }
+          : {};
+    if (Object.keys(vehicleUpdate).length > 0) {
+      await prisma.fleetVehicle.update({
+        where: { id: vehicle.id },
+        data: vehicleUpdate,
+      });
+    }
+    return { document: doc };
+  });
+
+  app.get("/vehicles/:vehicleId/documents", async (request) => {
+    const fleetPartnerId = await requireFleetOwner(request);
+    const { vehicleId } = z
+      .object({ vehicleId: z.string().min(1).max(64) })
+      .parse(request.params);
+    const vehicle = await ownFleetVehicle(fleetPartnerId, vehicleId);
+    const documents = await prisma.partnerDocument.findMany({
+      where: {
+        userId: request.user!.sub,
+        kind: { startsWith: "FLEET_VEHICLE_" },
+        ...(vehicle.plateNumber ? { plateNumber: vehicle.plateNumber } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: {
+        id: true, kind: true, status: true, expiresAt: true,
+        createdAt: true, engineDecision: true,
+      },
+    });
+    return { documents };
+  });
+
   app.post("/drivers", async (request) => {
     const fleetPartnerId = await requireFleetOwner(request);
     const input = z
@@ -582,6 +675,7 @@ async function createMerchantDelivery(input: {
   };
   body: z.infer<typeof quickDispatchSchema>;
   source: "app" | "api";
+  apiKeyId?: string;
 }) {
   const { merchant, body } = input;
   const merchantLat = Number(merchant.latitude);
@@ -625,6 +719,7 @@ async function createMerchantDelivery(input: {
       deliveryDetails: {
         source: "merchant_quick_dispatch",
         channel: input.source,
+        ...(input.apiKeyId ? { apiKeyId: input.apiKeyId } : {}),
         packageSize: body.packageSize,
         recipientName: body.recipientPhone ? body.recipientName ?? null : null,
         recipientPhone: body.recipientPhone ?? null,
@@ -663,6 +758,77 @@ async function createMerchantDelivery(input: {
   };
 }
 
+/**
+ * Fire-and-forget status webhook for API-key-created merchant deliveries.
+ * Signed with the key's HMAC secret so receivers can verify authenticity.
+ */
+export async function dispatchMerchantWebhook(orderId: string): Promise<void> {
+  try {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        status: true,
+        type: true,
+        fareAmd: true,
+        codAmountAmd: true,
+        deliveryDetails: true,
+        recipientPhone: true,
+        merchantId: true,
+        merchant: { select: { id: true } },
+      },
+    });
+    if (!order) return;
+    const details =
+      typeof order.deliveryDetails === "object" &&
+      order.deliveryDetails !== null &&
+      !Array.isArray(order.deliveryDetails)
+        ? (order.deliveryDetails as Record<string, unknown>)
+        : {};
+    const apiKeyId = typeof details.apiKeyId === "string" ? details.apiKeyId : null;
+    if (!apiKeyId) return;
+    const apiKey = await prisma.merchantApiKey.findUnique({
+      where: { id: apiKeyId },
+      select: { webhookUrl: true, hmacSecret: true, isActive: true },
+    });
+    if (!apiKey?.isActive || !apiKey.webhookUrl) return;
+
+    const body = JSON.stringify({
+      event: "delivery.status_changed",
+      orderId: order.id,
+      status: order.status,
+      type: order.type,
+      fareAmd: order.fareAmd,
+      codAmountAmd: order.codAmountAmd,
+      recipientPhone: order.recipientPhone,
+      merchantId: order.merchant?.id ?? order.merchantId,
+      timestamp: new Date().toISOString(),
+    });
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    const signature = createHmac("sha256", apiKey.hmacSecret)
+      .update(`${timestamp}.${body}`)
+      .digest("hex");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      await fetch(apiKey.webhookUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Vonix-Timestamp": timestamp,
+          "X-Vonix-Signature": signature,
+        },
+        body,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // Webhook failures must never break order flows.
+  }
+}
+
 /** Merchant JWT routes: quick dispatch + API key management. */
 export async function merchantDeliveryRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("preHandler", async (request) => app.authenticate(request));
@@ -681,8 +847,8 @@ export async function merchantDeliveryRoutes(app: FastifyInstance): Promise<void
       where: { merchantId: merchant.id },
       orderBy: { createdAt: "desc" },
       select: {
-        id: true, label: true, keyPrefix: true, isActive: true,
-        lastUsedAt: true, createdAt: true,
+        id: true, label: true, keyPrefix: true, webhookUrl: true,
+        isActive: true, lastUsedAt: true, createdAt: true,
       },
     });
     return { keys };
@@ -690,8 +856,17 @@ export async function merchantDeliveryRoutes(app: FastifyInstance): Promise<void
 
   app.post("/api-keys", async (request) => {
     requireAnyRole(request.user!.roles, [...MERCHANT_ROLES]);
-    const { label } = z
-      .object({ label: z.string().trim().min(2).max(80) })
+    const { label, webhookUrl } = z
+      .object({
+        label: z.string().trim().min(2).max(80),
+        webhookUrl: z
+          .string()
+          .trim()
+          .url()
+          .max(500)
+          .regex(/^https:\/\//, "Webhook URL must use HTTPS.")
+          .optional(),
+      })
       .strict()
       .parse(request.body ?? {});
     const merchant = await merchantProfileForUser(request.user!.sub);
@@ -700,6 +875,7 @@ export async function merchantDeliveryRoutes(app: FastifyInstance): Promise<void
       data: {
         merchantId: merchant.id,
         label,
+        webhookUrl: webhookUrl ?? null,
         keyPrefix: rawKey.slice(0, 24),
         keyHash: createHmac("sha256", "vonix-merchant-keys")
           .update(rawKey)
@@ -818,7 +994,14 @@ export async function merchantExternalDeliveryRoutes(app: FastifyInstance): Prom
     const apiKey = await authenticateApiKey(request);
     const body = externalDeliverySchema.parse(request.body ?? {});
     const merchant = await merchantProfileForUser(apiKey.merchant.userId);
-    return createMerchantDelivery({ merchant, body, source: "api" });
+    const result = await createMerchantDelivery({
+      merchant,
+      body,
+      source: "api",
+      apiKeyId: apiKey.id,
+    });
+    void dispatchMerchantWebhook(result.orderId);
+    return result;
   });
 }
 

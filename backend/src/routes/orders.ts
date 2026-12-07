@@ -32,6 +32,7 @@ import { requireIdempotencyKey } from "../idempotency.js";
 import { env } from "../config.js";
 import { isTrustedArrivalLocation } from "../locationIntegrity.js";
 import { settleCompletedOrder } from "../orderSettlement.js";
+import { dispatchMerchantWebhook } from "./fleetVehicles.js";
 import {
   calculatePricingReceipt,
   isPricingReceipt,
@@ -1722,6 +1723,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       await redis.del(`tracking:assignment:${order.driver.userId}:${order.id}`);
     }
     await publishOrderStatus(order.id, status, undefined, order.storeStatus ?? undefined);
+    void dispatchMerchantWebhook(order.id);
     return { status };
   };
   app.patch("/:orderId/status", updateOrderStatus);
