@@ -58,7 +58,7 @@ const envSchema = z.object({
     (value) => (typeof value === "string" ? sanitizePostgresUrl(value) : value),
     z.string().url(),
   ),
-  DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
+  DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(25),
   RIDES_DATABASE_URL: z.string().url().optional(),
   COMMERCE_DATABASE_URL: z.string().url().optional(),
   CORE_LEDGER_DATABASE_URL: z.string().url().optional(),

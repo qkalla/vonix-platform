@@ -5,7 +5,8 @@ import {
 import { CatalogCategory, Prisma } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { getMerchantCatalog } from "../catalogCache.js";
+import { getMerchantCatalog, storefrontListVersionKey } from "../catalogCache.js";
+import { redis } from "../redis.js";
 import { prisma } from "../db.js";
 import { merchantIdSchema } from "../entityIds.js";
 import { ApiError } from "../errors.js";
@@ -247,6 +248,19 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
         lat !== undefined && lng !== undefined
           ? { lat, lng }
           : DEFAULT_DELIVERY_LOCATION;
+      // Read-through cache: the storefront list is the hottest unauthenticated
+      // query. Keyed by ~1km delivery grid + a version bumped on every
+      // merchant catalog write, so updates invalidate instantly.
+      const cacheVersion = (await redis.get(storefrontListVersionKey)) ?? "0";
+      const cacheKey = `storefront:restaurants:v${cacheVersion}:${(lat ?? 40.1792).toFixed(2)}:${(lng ?? 44.4991).toFixed(2)}`;
+      const cachedList = await redis.get(cacheKey);
+      if (cachedList) {
+        try {
+          return JSON.parse(cachedList) as { restaurants: unknown[] };
+        } catch {
+          await redis.del(cacheKey);
+        }
+      }
       const now = new Date();
       const [merchants, sponsoredCampaigns] = await Promise.all([
         prisma.merchantProfile.findMany({
@@ -307,7 +321,9 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
         if (sa !== sb) return sa - sb;
         return 0;
       });
-      return { restaurants: payloads.slice(0, 100) };
+      const result = { restaurants: payloads.slice(0, 100) };
+      await redis.set(cacheKey, JSON.stringify(result), "EX", 20).catch(() => undefined);
+      return result;
     });
 
     app.get("/restaurants/:merchantId/menu", async (request) => {

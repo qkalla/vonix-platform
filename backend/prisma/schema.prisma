@@ -579,6 +579,7 @@ model MerchantProfile {
 
   @@index([category])
   @@index([latitude, longitude])
+  @@index([isVerified, acceptsOrders, isSponsored, featuredRank])
 }
 
 model MerchantBranch {
@@ -674,6 +675,7 @@ model CatalogItem {
   updatedAt    DateTime             @updatedAt
 
   @@unique([sectionId, sku])
+  @@index([sectionId])
   @@index([category, isInStock])
   @@index([barcode])
 }
@@ -799,6 +801,7 @@ model Order {
   @@index([customerId, createdAt])
   @@index([driverProfileId, status])
   @@index([merchantId, status])
+  @@index([merchantId, createdAt])
   @@index([merchantBranchId])
   @@index([status, type, createdAt])
   @@index([status, serviceTier, storeStatus, createdAt])
