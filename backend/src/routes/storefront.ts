@@ -92,6 +92,11 @@ type MerchantRow = {
   imageUrl: string | null;
   acceptsOrders: boolean;
   storeSettings: Prisma.JsonValue;
+  user: {
+    firstName: string;
+    lastName: string;
+    phone: string | null;
+  };
   branches: {
     id: string | null;
     name: string;
@@ -116,6 +121,9 @@ const merchantSelect = {
   imageUrl: true,
   acceptsOrders: true,
   storeSettings: true,
+  user: {
+    select: { firstName: true, lastName: true, phone: true },
+  },
   branches: {
     where: { isActive: true },
     select: {
@@ -166,6 +174,11 @@ function toRestaurantPayload(
   return {
     id: merchant.id,
     name: merchant.businessName,
+    businessName: merchant.businessName,
+    ownerName: `${merchant.user.firstName} ${merchant.user.lastName}`.trim(),
+    phone: merchant.user.phone ?? null,
+    lat: Number(merchant.latitude),
+    lng: Number(merchant.longitude),
     town: isYerevan ? "Yerevan" : "Armenia",
     region: isYerevan ? "Yerevan" : "Regional Armenia",
     address: nearestBranch.address,

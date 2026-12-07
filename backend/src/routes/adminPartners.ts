@@ -85,6 +85,7 @@ const PARTNER_ROLE_MAP = {
   restaurant: Role.RESTAURANT_OWNER,
   retail_shop: Role.PHARMA_BEAUTY_OWNER,
   grocery_store: Role.GROCERY_OWNER,
+  fleet_partner: Role.FLEET_PARTNER_ADMIN,
 } as const;
 
 const DRIVER_PARTNER_ROLES = new Set([
@@ -113,6 +114,7 @@ const createAccountSchema = z
         "restaurant",
         "retail_shop",
         "grocery_store",
+        "fleet_partner",
       ])
       .optional(),
     email: z.string().trim().email().max(160),
@@ -139,6 +141,9 @@ const createAccountSchema = z
     vehicleMake: z.string().trim().min(1).max(40).optional(),
     vehicleModel: z.string().trim().min(1).max(60).optional(),
     vehicleRegistration: z.string().trim().min(2).max(32).optional(),
+    vehicleColor: z.string().trim().min(1).max(40).optional(),
+    taxId: z.string().trim().min(3).max(32).optional(),
+    fleetCapacity: z.number().int().min(0).max(100_000).optional(),
     reason: z.string().trim().min(5).max(500),
   })
   .strict();
@@ -718,6 +723,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
               ...(input.vehicleRegistration
                 ? { vehicleRegistration: input.vehicleRegistration }
                 : {}),
+              ...(input.vehicleColor ? { vehicleColor: input.vehicleColor } : {}),
             },
           },
           ...provenance,
@@ -737,6 +743,59 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         },
       });
       return { kind: "driver", account: user };
+    }
+
+    // Fleet partner — org record + portal login linked via fleetPartnerId.
+    if (partnerRole === "fleet_partner") {
+      if (!input.businessName) {
+        throw new ApiError(
+          422,
+          "FLEET_NAME_REQUIRED",
+          "Fleet company name is required for fleet partner accounts.",
+        );
+      }
+      const fleet = await prisma.fleetPartner.create({
+        data: {
+          name: input.businessName,
+          contactName: `${input.firstName} ${input.lastName}`.trim(),
+          phone: input.phone ?? null,
+          email,
+          ...(input.fleetCapacity !== undefined
+            ? { fleetCapacity: input.fleetCapacity }
+            : {}),
+        },
+      });
+      const user = await prisma.user.create({
+        data: {
+          accountId: `VNX-OPS${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+          email,
+          ...(input.phone ? { phone: input.phone } : {}),
+          passwordHash: await hashSecret(input.password),
+          firstName: input.firstName,
+          lastName: input.lastName,
+          roles: [role],
+          emailVerifiedAt: verifiedAt,
+          phoneVerifiedAt: input.phone ? verifiedAt : null,
+          verificationStatus: "VERIFIED",
+          fleetPartnerId: fleet.id,
+          ...provenance,
+        },
+        select: { id: true, accountId: true, email: true, roles: true },
+      });
+      await recordAdminAudit(request, {
+        action: "account.create_staff",
+        entityType: "fleet_partner",
+        entityId: fleet.id,
+        metadata: {
+          kind: "partner",
+          partnerRole,
+          fleetName: input.businessName,
+          email,
+          reason: input.reason,
+          staffDepartment,
+        },
+      });
+      return { kind: "fleet", account: user, fleetPartnerId: fleet.id };
     }
 
     // Merchant partner — requires a real business identity.
@@ -778,6 +837,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
             address: input.address,
             latitude: input.latitude,
             longitude: input.longitude,
+            ...(input.taxId ? { taxRegistrationNumber: input.taxId } : {}),
             isVerified: true,
             verificationStatus: "VERIFIED",
             acceptsOrders: true,

@@ -270,7 +270,7 @@ async function getCustomerOrderHistory(customerId: string, query: unknown) {
           vehicleColor: true,
           vehicleRegistration: true,
           rating: true,
-          user: { select: { firstName: true, lastName: true } },
+          user: { select: { firstName: true, lastName: true, phone: true } },
         },
       },
       merchant: {
@@ -355,12 +355,21 @@ async function getCustomerOrderHistory(customerId: string, query: unknown) {
         ? {
             courierProfile: {
               fullName: `${order.driver.user.firstName} ${order.driver.user.lastName}`.trim(),
+              phone: order.driver.user.phone ?? null,
               rating: Number(order.driver.rating),
               vehicleType: order.driver.vehicleType,
               vehicleMake: order.driver.vehicleMake,
               vehicleModel: order.driver.vehicleModel,
               vehicleYear: order.driver.vehicleYear,
               vehicleColor: order.driver.vehicleColor,
+              vehicleMakeModel: [
+                order.driver.vehicleYear,
+                order.driver.vehicleMake,
+                order.driver.vehicleModel,
+              ]
+                .filter((v) => v != null && String(v).trim() !== "")
+                .join(" ") || null,
+              plateNumber: order.driver.vehicleRegistration,
               vehicleRegistration: order.driver.vehicleRegistration,
             },
           }
@@ -1158,7 +1167,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
             latitude: true,
             longitude: true,
             rating: true,
-            user: { select: { firstName: true, lastName: true } },
+            user: { select: { firstName: true, lastName: true, phone: true } },
           },
         },
         merchant: { select: { userId: true } },
@@ -1199,25 +1208,32 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       order.merchant?.userId,
     ].includes(request.user.sub) || request.user.roles.includes(Role.ADMIN);
     if (!permitted) throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
-    return {
-      order: {
-        ...order,
-        driver: order.driver
-          ? {
-              ...order.driver,
-              latitude:
-                order.driver.latitude === null
-                  ? null
-                  : Number(order.driver.latitude),
-              longitude:
-                order.driver.longitude === null
-                  ? null
-                  : Number(order.driver.longitude),
-              rating: Number(order.driver.rating),
-            }
-          : null,
-      },
-    };
+    const driver = order.driver
+      ? {
+          ...order.driver,
+          fullName: `${order.driver.user.firstName} ${order.driver.user.lastName}`.trim(),
+          phone: order.driver.user.phone ?? null,
+          vehicleMakeModel:
+            [
+              order.driver.vehicleYear,
+              order.driver.vehicleMake,
+              order.driver.vehicleModel,
+            ]
+              .filter((v) => v != null && String(v).trim() !== "")
+              .join(" ") || null,
+          plateNumber: order.driver.vehicleRegistration,
+          latitude:
+            order.driver.latitude === null
+              ? null
+              : Number(order.driver.latitude),
+          longitude:
+            order.driver.longitude === null
+              ? null
+              : Number(order.driver.longitude),
+          rating: Number(order.driver.rating),
+        }
+      : null;
+    return { order: { ...order, driver } };
   });
 
   const updateOrderStatus = async (request: FastifyRequest) => {

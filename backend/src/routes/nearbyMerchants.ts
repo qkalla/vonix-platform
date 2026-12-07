@@ -17,6 +17,9 @@ type NearbyMerchantRow = {
   longitude: number;
   distanceMeters: number;
   completedOrders: number;
+  ownerFirstName: string | null;
+  ownerLastName: string | null;
+  phone: string | null;
 };
 
 type NearbyMerchantLookup = (
@@ -34,12 +37,17 @@ const lookupNearbyMerchants: NearbyMerchantLookup = (lat, lng, radiusMeters) =>
         merchant."address",
         merchant."latitude"::double precision AS "latitude",
         merchant."longitude"::double precision AS "longitude",
+        owner_user."firstName" AS "ownerFirstName",
+        owner_user."lastName" AS "ownerLastName",
+        owner_user."phone" AS "phone",
         ST_Distance(
           merchant."location"::geography,
           ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography
         ) AS "distanceMeters",
         COUNT(order_record."id")::integer AS "completedOrders"
       FROM "MerchantProfile" AS merchant
+      LEFT JOIN "User" AS owner_user
+        ON owner_user."id" = merchant."userId"
       LEFT JOIN "Order" AS order_record
         ON order_record."merchantId" = merchant."id"
         AND order_record."status" IN ('COMPLETED', 'DELIVERED')
@@ -50,7 +58,7 @@ const lookupNearbyMerchants: NearbyMerchantLookup = (lat, lng, radiusMeters) =>
           ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography,
           ${radiusMeters}
         )
-      GROUP BY merchant."id"
+      GROUP BY merchant."id", owner_user."firstName", owner_user."lastName", owner_user."phone"
       ORDER BY merchant."isSponsored" DESC,
         merchant."featuredRank" ASC NULLS LAST,
         "completedOrders" DESC, "distanceMeters" ASC
@@ -68,8 +76,15 @@ export function createNearbyMerchantRoutes(
         merchants: merchants.map((merchant) => ({
           id: merchant.id,
           name: merchant.businessName,
+          businessName: merchant.businessName,
+          ownerName:
+            `${merchant.ownerFirstName ?? ""} ${merchant.ownerLastName ?? ""}`.trim() ||
+            null,
+          phone: merchant.phone ?? null,
           category: merchant.category,
           address: merchant.address,
+          lat: merchant.latitude,
+          lng: merchant.longitude,
           location: {
             lat: merchant.latitude,
             lng: merchant.longitude,

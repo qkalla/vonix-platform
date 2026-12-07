@@ -238,6 +238,8 @@ tr:last-child td { border-bottom: 0; }
 .sector-tab.active { background: var(--accent); color: #fff; }
 #queue-results { display: contents; }
 .pill.accent { color: #0050c8; background: #e6f0ff; }
+.doc-chip.doc-link { background: none; border: 0; padding: 3px 8px; cursor: pointer; font: inherit; text-decoration: underline dotted; }
+.doc-chip.doc-link:hover { color: var(--text); }
 .doc-chip.sensitive { color: #92400e; border: 1px dashed rgba(180,83,9,.35); }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover td { background: rgba(0,102,255,.06); }

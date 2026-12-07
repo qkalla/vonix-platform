@@ -1311,6 +1311,7 @@ model FleetPartner {
   managerEmail         String?
   payoutSharePercent   Int      @default(10)
   agencySharePercent   Int      @default(5)
+  fleetCapacity        Int?
   isActive             Boolean  @default(true)
   createdAt            DateTime @default(now())
   assignments          DriverFleetAssignment[]
