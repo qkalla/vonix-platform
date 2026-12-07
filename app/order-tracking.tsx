@@ -1,14 +1,13 @@
-import { AppText as Text, ErrorState, Skeleton } from "@/components/ui";
+import { ErrorState, Skeleton } from "@/components/ui";
 import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { OrderTrackingCard } from "@/components/OrderTrackingCard";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
+import { useConnectivity } from "@/services/connectivity";
 import {
   getFoodOrder,
   type FoodOrder,
@@ -39,9 +38,12 @@ export default function OrderTrackingScreen() {
       : "";
   const router = useRouter();
   const { t } = useLanguage();
-  const { darkMode } = useAppTheme();
+  const { state: connectionState } = useConnectivity();
   const tokens = useTokens();
   const styles = createStyles(tokens);
+  const [appIsActive, setAppIsActive] = useState(
+    AppState.currentState === "active",
+  );
   const [order, setOrder] = useState<FoodOrder | null>(null);
   const [loading, setLoading] = useState(Boolean(orderId));
   const [error, setError] = useState<string | null>(
@@ -57,6 +59,13 @@ export default function OrderTrackingScreen() {
     recordedAt: string;
   } | null>(null);
 
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      setAppIsActive(nextState === "active");
+    });
+    return () => subscription.remove();
+  }, []);
+
   const refresh = useCallback(async () => {
     if (!orderId) return;
     try {
@@ -71,13 +80,26 @@ export default function OrderTrackingScreen() {
   }, [orderId]);
 
   useEffect(() => {
-    void refresh();
-    const timer = setInterval(() => void refresh(), 10_000);
-    return () => clearInterval(timer);
-  }, [refresh]);
+    if (!orderId || !appIsActive || connectionState === "offline") return;
+
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refreshAndSchedule = async () => {
+      await refresh();
+      if (active) {
+        timer = setTimeout(() => void refreshAndSchedule(), 10_000);
+      }
+    };
+
+    void refreshAndSchedule();
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [appIsActive, connectionState, orderId, refresh]);
 
   useEffect(() => {
-    if (!orderId) return;
+    if (!orderId || !appIsActive || connectionState === "offline") return;
     return subscribeToDriverLocation(
       orderId,
       (event) => {
@@ -118,7 +140,7 @@ export default function OrderTrackingScreen() {
       undefined,
       () => void refresh(),
     );
-  }, [orderId, refresh]);
+  }, [appIsActive, connectionState, orderId, refresh]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -164,11 +186,16 @@ export default function OrderTrackingScreen() {
 
   return (
     <View style={styles.screen}>
+      <CommerceOfflineBanner />
       <OrderTrackingCard
         order={order}
         courierStale={courierStale}
         trackingConnection={
-          terminalStatuses.has(order.status) ? "disconnected" : trackingConnection
+          terminalStatuses.has(order.status) ||
+          !appIsActive ||
+          connectionState === "offline"
+            ? "disconnected"
+            : trackingConnection
         }
         onClose={close}
         onOrderUpdated={(updated) => {

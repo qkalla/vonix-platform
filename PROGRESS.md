@@ -95,5 +95,6 @@
 - [x] PASS 0 guest gate: verified authGuard + AuthGateSheet (single gate, pendingIntent restore). api.ts gains registerGuestSessionRecovery — guest JWT 401s now silently mint a fresh /auth/guest token and retry once instead of showing "Session expired"; signed-in sessions unchanged ("Session expired" only after refresh fails). Probe guards loading state + signedOutLock so explicit logout never mints guest tokens. Handler registered in vonixApi.ts
 - [x] PASS 1 kit: components/ui/kit.tsx finished — AppScreen, OfflineNotice, ScreenState (loading/error/empty/ready), Section, InfoRow, PlateBadge (hex removed); app/dev/gallery.tsx __DEV__-only showcase route
 - [x] Tests: api mocks updated (registerGuestSessionRecovery), stale vonixApi driver-payload expectation fixed; jest api/auth/vonixApi/globalRoutes/deliveryBooking/authGuard suites pass; tsc 0 errors
+- [x] Order tracking resilience subflow: pause order polling and driver-location subscription while offline or backgrounded; keep last-known order/location visible, show the shared reconnect banner, and refresh immediately on reconnect/foreground
 - [ ] PASS 2 customer flows: ride lifecycle, checkout+tracking, store pages, orders tab — one flow per commit
 - [ ] PASS 3 Vonix Business: merchant, driver, fleet — one role per commit
