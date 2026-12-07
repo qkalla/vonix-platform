@@ -99,6 +99,7 @@
 - [x] Checkout quote-integrity subflow: show no local item/fee/total estimates, require a server quote before submission, expose quote failures with retry, and require shopper confirmation after a refreshed quote; stale-quote errors never auto-retry order creation
 - [x] Commerce discovery data-integrity subflow: remove fabricated ETA/fee fallbacks from store, market, pharmacy, shop, and search surfaces; hide unknown delivery fees and store availability rather than presenting them as known
 - [x] Restaurant partner dashboard route: expose the existing live order queue at `/restaurant` behind the Business-app and restaurant-role gates, resolving the dashboard aliases without duplicating the screen
+- [x] Restaurant dashboard state/data-integrity subflow: use shared loading, empty, error, and offline states; read persisted store status instead of defaulting to “open,” and preserve the last confirmed status after update failures
 - [x] Orders screen state subflow: add shared loading skeletons, offline recovery notice, visible fetch errors, and a refresh action that actually reloads history; include the server total in shared receipt summaries
 - [x] Rating integrity subflow: hide zero and non-finite ratings across customer ride/store/tracking and driver profile/partner detail surfaces; no placeholder score is shown
 - [x] Post-ride rating input subflow: start without a preselected score, require an explicit 1–5 star choice before submitting, and omit issue/compliment tags until selected

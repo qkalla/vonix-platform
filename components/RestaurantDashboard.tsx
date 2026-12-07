@@ -10,6 +10,7 @@ import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { LightPalette } from "@/constants/tokens";
 import { useAppTheme } from "@/services/theme";
 import { useMerchantOrderEvents } from "@/hooks/useMerchantOrderEvents";
+import { OfflineNotice, ScreenState } from "@/components/ui/kit";
 import {
   fetchRestaurantDashboard,
   updateMerchantStoreSettings,
@@ -18,6 +19,7 @@ import {
   type RestaurantDashboard as DashboardData,
   type RestaurantOrder,
 } from "@/services/restaurantPortal";
+import { fetchStoreProfile } from "@/services/storeProfile";
 
 const amd = (value: number) =>
   `${new Intl.NumberFormat("hy-AM", { maximumFractionDigits: 0 }).format(value)} ֏`;
@@ -29,6 +31,13 @@ const statusTitle: Record<RestaurantOrder["status"], string> = {
   picked_up: "Picked up",
 };
 const statusFilterOrder = ["incoming", "preparing", "ready", "picked_up"] as const;
+const storeStatuses = ["open", "busy", "paused", "closed"] as const;
+type StoreStatus = (typeof storeStatuses)[number];
+
+function isStoreStatus(value: unknown): value is StoreStatus {
+  return value === "open" || value === "busy" || value === "paused" || value === "closed";
+}
+
 const orderFilters = [
   ["all", "All"],
   ["incoming", "New"],
@@ -42,7 +51,7 @@ export function RestaurantDashboard() {
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [storeStatus, setStoreStatus] = useState<string>("open");
+  const [storeStatus, setStoreStatus] = useState<StoreStatus | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const [busy, setBusy] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -82,6 +91,21 @@ export function RestaurantDashboard() {
       })
       .finally(() => {
         if (active) setBusy(false);
+      });
+    fetchStoreProfile()
+      .then((profile) => {
+        if (active) {
+          setStoreStatus(
+            isStoreStatus(profile.storeSettings.status)
+              ? profile.storeSettings.status
+              : null,
+          );
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        console.error("Restaurant store status request failed.");
+        setStoreStatus(null);
       });
     return () => {
       active = false;
@@ -127,16 +151,15 @@ export function RestaurantDashboard() {
     }
   };
 
-  const changeStoreStatus = async (status: "open" | "busy" | "paused" | "closed") => {
+  const changeStoreStatus = async (status: StoreStatus) => {
     if (statusBusy) return;
     setStatusBusy(true);
-    setStoreStatus(status);
     try {
-      await updateMerchantStoreSettings({ status });
+      const updated = await updateMerchantStoreSettings({ status });
+      setStoreStatus(updated.status ?? status);
     } catch (cause) {
       console.error("Store status update failed.", cause);
       setError(cause instanceof Error ? cause.message : "Could not update store status.");
-      setStoreStatus("open");
     } finally {
       setStatusBusy(false);
     }
@@ -168,187 +191,225 @@ export function RestaurantDashboard() {
         buttonMode="none"
       />
       <BusinessDemoBanner />
+      <OfflineNotice />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void refresh(true)} />
         }
       >
-        {busy ? (
-          <View style={styles.loading}>
-            <ActivityIndicator size="large" color={tokens.colors.blue} />
-          </View>
-        ) : dashboard ? (
-          <>
-            <View style={styles.availability}>
-              <View style={styles.copy}>
-                <Text style={styles.availabilityEyebrow}>
-                  VONIX BUSINESS · LIVE OPERATIONS
-                </Text>
-                <Text style={styles.availabilityTitle}>
-                  {dashboard.online ? "Accepting orders" : "Not accepting orders"}
-                </Text>
-                <Text style={styles.availabilityBody}>
-                  {dashboard.online ? "New orders can reach your kitchen." : "Turn on to receive new orders."}
-                </Text>
+        <ScreenState
+          loading={busy}
+          loadingRows={3}
+          error={
+            !busy && !dashboard
+              ? {
+                  title: "Restaurant portal unavailable",
+                  description: error || "The restaurant service could not be reached.",
+                  onRetry: () => refresh(),
+                  retryLabel: "Retry",
+                }
+              : null
+          }
+        >
+          {dashboard ? (
+            <>
+              <View style={styles.availability}>
+                <View style={styles.copy}>
+                  <Text style={styles.availabilityEyebrow}>
+                    VONIX BUSINESS · LIVE OPERATIONS
+                  </Text>
+                  <Text style={styles.availabilityTitle}>
+                    {dashboard.online ? "Accepting orders" : "Not accepting orders"}
+                  </Text>
+                  <Text style={styles.availabilityBody}>
+                    {dashboard.online
+                      ? "New orders can reach your kitchen."
+                      : "Turn on to receive new orders."}
+                  </Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Restaurant order availability"
+                  value={dashboard.online}
+                  onValueChange={(value) => void changeAvailability(value)}
+                  trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
+                />
               </View>
-              <Switch
-                accessibilityLabel="Restaurant order availability"
-                value={dashboard.online}
-                onValueChange={(value) => void changeAvailability(value)}
-                trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
-              />
-            </View>
-            <View style={styles.statusRow}>
-              {(["open", "busy", "paused", "closed"] as const).map((status) => (
-                <TouchableOpacity
-                  key={status}
-                  accessibilityRole="button"
-                  disabled={statusBusy}
-                  onPress={() => void changeStoreStatus(status)}
-                  style={[
-                    styles.statusChip,
-                    storeStatus === status && styles.statusChipActive,
-                  ]}
-                >
-                  <Text
+              <View style={styles.statusRow}>
+                {storeStatuses.map((status) => (
+                  <TouchableOpacity
+                    key={status}
+                    accessibilityRole="button"
+                    disabled={statusBusy}
+                    onPress={() => void changeStoreStatus(status)}
                     style={[
-                      styles.statusChipText,
-                      storeStatus === status && styles.statusChipTextActive,
+                      styles.statusChip,
+                      storeStatus === status && styles.statusChipActive,
                     ]}
                   >
-                    {status === "open" ? "Open" : status === "busy" ? "Busy" : status === "paused" ? "Paused" : "Closed"}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={styles.verificationCard}>
-              <Text style={styles.cardTitle}>
-                Verification · {dashboard.verificationStatus.replace(/_/g, " ")}
-              </Text>
-              <Text style={styles.body}>
-                Business license: {dashboard.verificationBadges.businessLicense.replace(/_/g, " ")}
-              </Text>
-              <Text style={styles.body}>
-                Health permit: {dashboard.verificationBadges.healthPermit.replace(/_/g, " ")}
-              </Text>
-            </View>
-            <View style={styles.financialCard}>
-              <View style={styles.financialHeading}>
-                <View style={styles.accountingIcon}>
-                  <Ionicons name="wallet-outline" size={20} color={tokens.colors.onPrimary} />
-                </View>
-                <View style={styles.copy}>
-                  <Text style={styles.financialEyebrow}>TODAY · LIVE TOTALS</Text>
-                  <Text style={styles.financialTitle}>Business overview</Text>
-                </View>
-                <View style={styles.liveBadge}>
-                  <View style={styles.liveDot} />
-                  <Text style={styles.liveBadgeText}>LIVE</Text>
-                </View>
-              </View>
-              <Text style={styles.financialAmount}>
-                {amd(dashboard.earningsTodayAmd)}
-              </Text>
-              <View style={styles.financialFooter}>
-                <Text style={styles.financialFootLabel}>Orders today</Text>
-                <Text style={styles.financialFootValue}>{dashboard.ordersToday}</Text>
-              </View>
-            </View>
-            <OrderFlowChart
-              orders={dashboard.orders}
-              onSelect={(status) => setOrderFilter(status)}
-              selected={orderFilter}
-              darkMode={darkMode}
-            />
-            <PartnerDashboardLinks role="restaurant" />
-            <Text style={styles.accountingNote}>
-              Refunds and net payout are not exposed by the current merchant API.
-            </Text>
-            <View style={styles.headingRow}>
-              <Text style={styles.heading}>Orders</Text>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="Refresh restaurant orders"
-                onPress={() => void refresh(true)}
-                style={styles.refreshButton}
-              >
-                <Ionicons name="refresh-outline" size={20} color={tokens.colors.blue} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView
-              horizontal
-              contentContainerStyle={styles.filterList}
-              showsHorizontalScrollIndicator={false}
-            >
-              {orderFilters.map(([filter, label]) => {
-                const selected = orderFilter === filter;
-                return (
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    key={filter}
-                    onPress={() => setOrderFilter(filter)}
-                    style={[styles.filterChip, selected && styles.filterChipSelected]}
-                  >
-                    <Text style={[styles.filterLabel, selected && styles.filterLabelSelected]}>
-                      {label}
+                    <Text
+                      style={[
+                        styles.statusChipText,
+                        storeStatus === status && styles.statusChipTextActive,
+                      ]}
+                    >
+                      {status === "open"
+                        ? "Open"
+                        : status === "busy"
+                          ? "Busy"
+                          : status === "paused"
+                            ? "Paused"
+                            : "Closed"}
                     </Text>
                   </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-            {filteredOrders.length === 0 ? (
-              <View style={styles.empty}>
-                <Ionicons name="receipt-outline" size={25} color={tokens.colors.muted} />
-                <Text style={styles.emptyTitle}>
-                  {dashboard.orders.length ? "No orders in this stage" : "No active orders"}
+                ))}
+              </View>
+              {storeStatus === null ? (
+                <Text style={styles.body}>Current store status is unavailable.</Text>
+              ) : null}
+              <View style={styles.verificationCard}>
+                <Text style={styles.cardTitle}>
+                  Verification · {dashboard.verificationStatus.replace(/_/g, " ")}
                 </Text>
                 <Text style={styles.body}>
-                  {dashboard.orders.length
-                    ? "Select another order stage to see its live queue."
-                    : "New orders will appear here when your restaurant is online."}
+                  Business license: {dashboard.verificationBadges.businessLicense.replace(/_/g, " ")}
+                </Text>
+                <Text style={styles.body}>
+                  Health permit: {dashboard.verificationBadges.healthPermit.replace(/_/g, " ")}
                 </Text>
               </View>
-            ) : filteredOrders.map((order) => (
-              <View key={order.id} style={styles.orderCard}>
-                <View style={styles.orderHeader}>
-                  <View style={[styles.orderStatusBadge, orderStatusStyle(order.status, darkMode)]}>
-                    <View style={[styles.orderStatusDot, orderStatusDotStyle(order.status, darkMode)]} />
-                    <Text style={[styles.orderStatusText, orderStatusTextStyle(order.status, darkMode)]}>
-                      {statusTitle[order.status]}
-                    </Text>
+              <View style={styles.financialCard}>
+                <View style={styles.financialHeading}>
+                  <View style={styles.accountingIcon}>
+                    <Ionicons name="wallet-outline" size={20} color={tokens.colors.onPrimary} />
                   </View>
-                  <Text style={styles.amount}>{amd(order.totalAmd)}</Text>
+                  <View style={styles.copy}>
+                    <Text style={styles.financialEyebrow}>TODAY · LIVE TOTALS</Text>
+                    <Text style={styles.financialTitle}>Business overview</Text>
+                  </View>
+                  <View style={styles.liveBadge}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.liveBadgeText}>LIVE</Text>
+                  </View>
                 </View>
-                <Text style={styles.orderItems}>{order.itemSummary}</Text>
-                <Text style={styles.body}>{order.deliveryAddress}</Text>
-                {order.status === "incoming" ? (
-                  <ActionButton
-                    busy={actionOrder === order.id}
-                    label="Accept order"
-                    onPress={() => void updateOrder(order, "accept")}
-                  />
-                ) : order.status === "preparing" ? (
-                  <ActionButton
-                    busy={actionOrder === order.id}
-                    label="Mark ready for courier"
-                    onPress={() => void updateOrder(order, "ready")}
-                  />
-                ) : null}
+                <Text style={styles.financialAmount}>
+                  {amd(dashboard.earningsTodayAmd)}
+                </Text>
+                <View style={styles.financialFooter}>
+                  <Text style={styles.financialFootLabel}>Orders today</Text>
+                  <Text style={styles.financialFootValue}>{dashboard.ordersToday}</Text>
+                </View>
               </View>
-            ))}
-          </>
-        ) : (
-          <View style={styles.errorPanel}>
-            <Ionicons name="cloud-offline-outline" size={28} color={tokens.colors.danger} />
-            <Text style={styles.cardTitle}>Restaurant portal unavailable</Text>
-            <Text accessibilityRole="alert" style={styles.body}>
-              {error || "The restaurant service could not be reached."}
-            </Text>
-            <ActionButton busy={false} label="Retry" onPress={() => void refresh()} />
-          </View>
-        )}
+              <OrderFlowChart
+                orders={dashboard.orders}
+                onSelect={(status) => setOrderFilter(status)}
+                selected={orderFilter}
+                darkMode={darkMode}
+              />
+              <PartnerDashboardLinks role="restaurant" />
+              <Text style={styles.accountingNote}>
+                Refunds and net payout are not exposed by the current merchant API.
+              </Text>
+              <View style={styles.headingRow}>
+                <Text style={styles.heading}>Orders</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Refresh restaurant orders"
+                  onPress={() => void refresh(true)}
+                  style={styles.refreshButton}
+                >
+                  <Ionicons name="refresh-outline" size={20} color={tokens.colors.blue} />
+                </TouchableOpacity>
+              </View>
+              <ScrollView
+                horizontal
+                contentContainerStyle={styles.filterList}
+                showsHorizontalScrollIndicator={false}
+              >
+                {orderFilters.map(([filter, label]) => {
+                  const selected = orderFilter === filter;
+                  return (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      key={filter}
+                      onPress={() => setOrderFilter(filter)}
+                      style={[styles.filterChip, selected && styles.filterChipSelected]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterLabel,
+                          selected && styles.filterLabelSelected,
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+              <ScreenState
+                empty={
+                  filteredOrders.length === 0
+                    ? {
+                        title: dashboard.orders.length
+                          ? "No orders in this stage"
+                          : "No active orders",
+                        description: dashboard.orders.length
+                          ? "Select another order stage to see its live queue."
+                          : "New orders will appear here when your restaurant is online.",
+                        icon: "receipt-outline",
+                      }
+                    : null
+                }
+              >
+                {filteredOrders.map((order) => (
+                  <View key={order.id} style={styles.orderCard}>
+                    <View style={styles.orderHeader}>
+                      <View
+                        style={[
+                          styles.orderStatusBadge,
+                          orderStatusStyle(order.status, darkMode),
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.orderStatusDot,
+                            orderStatusDotStyle(order.status, darkMode),
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.orderStatusText,
+                            orderStatusTextStyle(order.status, darkMode),
+                          ]}
+                        >
+                          {statusTitle[order.status]}
+                        </Text>
+                      </View>
+                      <Text style={styles.amount}>{amd(order.totalAmd)}</Text>
+                    </View>
+                    <Text style={styles.orderItems}>{order.itemSummary}</Text>
+                    <Text style={styles.body}>{order.deliveryAddress}</Text>
+                    {order.status === "incoming" ? (
+                      <ActionButton
+                        busy={actionOrder === order.id}
+                        label="Accept order"
+                        onPress={() => void updateOrder(order, "accept")}
+                      />
+                    ) : order.status === "preparing" ? (
+                      <ActionButton
+                        busy={actionOrder === order.id}
+                        label="Mark ready for courier"
+                        onPress={() => void updateOrder(order, "ready")}
+                      />
+                    ) : null}
+                  </View>
+                ))}
+              </ScreenState>
+            </>
+          ) : null}
+        </ScreenState>
         {error && dashboard ? (
           <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
         ) : null}
@@ -501,7 +562,6 @@ function ActionButton({
 const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.colors.background },
   content: { padding: tokens.spacing.lg, gap: tokens.spacing.md, paddingBottom: 40 },
-  loading: { minHeight: 250, alignItems: "center", justifyContent: "center" },
   availability: {
     minHeight: 92,
     flexDirection: "row",
@@ -662,16 +722,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   filterChipSelected: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
   filterLabel: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   filterLabelSelected: { color: tokens.colors.onPrimary },
-  empty: {
-    alignItems: "center",
-    gap: 9,
-    padding: 24,
-    borderRadius: tokens.radii.inner,
-    backgroundColor: tokens.colors.surface,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-  },
-  emptyTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "700" },
   orderCard: { gap: tokens.spacing.md, padding: tokens.spacing.lg, borderRadius: tokens.radii.inner, backgroundColor: tokens.colors.surface, borderWidth: 1, borderColor: tokens.colors.border },
   orderHeader: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   orderStatusBadge: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 7, borderRadius: tokens.radii.small },
@@ -689,5 +739,4 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   actionText: { color: tokens.colors.onPrimary, fontSize: 13, fontWeight: "700" },
   error: { color: tokens.colors.danger, fontSize: 12, lineHeight: 18 },
-  errorPanel: { gap: 12, padding: 18, borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
 });
