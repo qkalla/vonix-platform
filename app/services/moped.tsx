@@ -18,11 +18,8 @@ import {
   buildMopedDeliveryDetails,
   isMopedDeliveryComplete,
   MOPED_PACKAGE_OPTIONS,
-  mopedPackageEtaMinutes,
-  mopedPackageFareAmd,
   type MopedPackageType,
 } from "@/services/deliveryPricing";
-import { useAppTheme } from "@/services/theme";
 import type { DeliveryBookingDetails } from "@/services/vonixApi";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
@@ -32,7 +29,6 @@ type DeliveryMode = "send" | "receive";
 
 export default function MopedScreen() {
   const { t } = useLanguage();
-  const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("send");
   const [packageType, setPackageType] = useState<MopedPackageType>("envelope");
@@ -68,15 +64,7 @@ export default function MopedScreen() {
       deliveryDetails={deliveryDetails}
       deliveryValid={deliveryValid}
       hero={
-        <View
-          style={[
-            styles.hero,
-            {
-              backgroundColor: tokens.colors.surface,
-              borderColor: tokens.colors.border,
-            },
-          ]}
-        >
+        <View style={styles.hero}>
           <DeliveryVehicleArtwork
             type="moped"
             photorealistic
@@ -122,14 +110,14 @@ export default function MopedScreen() {
           >
             {MOPED_PACKAGE_OPTIONS.map((option) => {
               const selected = packageType === option.id;
-              const shownFare =
+              const quotedFare =
                 selected && typeof fareAmd === "number" && fareAmd > 0
                   ? fareAmd
-                  : mopedPackageFareAmd(option.id);
-              const shownEta =
+                  : undefined;
+              const quotedEta =
                 selected && typeof etaMinutes === "number" && etaMinutes > 0
                   ? etaMinutes
-                  : mopedPackageEtaMinutes(option.id);
+                  : undefined;
 
               return (
                 <TapScale
@@ -153,22 +141,11 @@ export default function MopedScreen() {
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.optionIcon,
-                      {
-                        backgroundColor: selected
-                          ? tokens.colors.royal
-                          : tokens.colors.surfaceMuted,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name={option.icon}
-                      size={22}
-                      color={selected ? "#FFFFFF" : tokens.colors.textMuted}
-                    />
-                  </View>
+                  <Ionicons
+                    name={option.icon}
+                    size={22}
+                    color={selected ? tokens.colors.royal : tokens.colors.textMuted}
+                  />
                   <Text
                     variant="label"
                     weight="semibold"
@@ -184,27 +161,33 @@ export default function MopedScreen() {
                   >
                     {t(option.detailKey)}
                   </Text>
-                  <View style={styles.tierFooter}>
-                    <Text
-                      variant="bodyCompact"
-                      weight="bold"
-                      tabular
-                      style={{
-                        color: selected
-                          ? tokens.colors.royal
-                          : tokens.colors.text,
-                      }}
-                    >
-                      {formatAmd(shownFare)}
-                    </Text>
-                    <Text
-                      variant="captionSmall"
-                      tabular
-                      style={{ color: tokens.colors.textSubtle }}
-                    >
-                      {`${shownEta} min`}
-                    </Text>
-                  </View>
+                  {quotedFare !== undefined || quotedEta !== undefined ? (
+                    <View style={styles.tierFooter}>
+                      {quotedFare !== undefined ? (
+                        <Text
+                          variant="bodyCompact"
+                          weight="bold"
+                          tabular
+                          style={{
+                            color: selected
+                              ? tokens.colors.royal
+                              : tokens.colors.text,
+                          }}
+                        >
+                          {formatAmd(quotedFare)}
+                        </Text>
+                      ) : null}
+                      {quotedEta !== undefined ? (
+                        <Text
+                          variant="captionSmall"
+                          tabular
+                          style={{ color: tokens.colors.textSubtle }}
+                        >
+                          {`${quotedEta} min`}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
                 </TapScale>
               );
             })}
@@ -236,7 +219,6 @@ export default function MopedScreen() {
                     backgroundColor: tokens.colors.surfaceMuted,
                     borderColor: tokens.colors.border,
                   },
-                  darkMode ? undefined : undefined,
                 ]}
                 value={recipientPhone}
               />
@@ -366,10 +348,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
-    padding: 16,
-    marginBottom: 16,
-    borderRadius: 16,
-    borderWidth: 1,
+    paddingBottom: 8,
   },
   artwork: {
     width: 108,
@@ -390,18 +369,10 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   packageTier: {
-    width: 158,
+    width: 176,
     padding: 14,
     borderRadius: 16,
     gap: 6,
-  },
-  optionIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 4,
   },
   tierFooter: {
     flexDirection: "row",

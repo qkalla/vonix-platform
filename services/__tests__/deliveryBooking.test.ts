@@ -68,7 +68,7 @@ describe("delivery booking metadata", () => {
       paymentMethod: "cash",
       deliveryDetails: {
         service: "moped",
-        packageType: "large_parcel",
+        packageType: "thermal_bag",
         recipientName: "Ani",
         recipientPhone: "+374 (99) 123-456",
         apartment: "12 / 3",
@@ -82,7 +82,7 @@ describe("delivery booking metadata", () => {
       dropoffLabel: "Recipient",
       deliveryDetails: {
         service: "moped",
-        packageType: "large_parcel",
+        packageType: "thermal_bag",
         recipientName: "Ani",
         recipientPhone: "+37499123456",
         apartment: "12 / 3",
@@ -212,7 +212,7 @@ describe("delivery booking metadata", () => {
         deliveryDetails: service === "moped"
           ? {
               service: "moped",
-              packageType: "medium_box",
+              packageType: "small_box",
               recipientName: "Ani",
               recipientPhone: "+37499123456",
               apartment: "",

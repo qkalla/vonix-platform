@@ -71,17 +71,7 @@ export default function CargoScreen() {
       title={t("service.chooseCargo")}
       deliveryDetails={deliveryDetails}
       hero={
-        <View
-          style={[
-            styles.hero,
-            {
-              backgroundColor: tokens.colors.surface,
-              borderColor: tokens.colors.border,
-              borderLeftColor: tokens.colors.royal,
-              borderLeftWidth: 3,
-            },
-          ]}
-        >
+        <View style={styles.hero}>
           <View style={styles.fleetArtwork} accessibilityLabel="Vonix cargo vehicle">
             <DeliveryVehicleArtwork
               type={
@@ -201,15 +191,7 @@ export default function CargoScreen() {
             {t("delivery.extraServices")}
           </Text>
 
-          <View
-            style={[
-              styles.moversCard,
-              {
-                backgroundColor: tokens.colors.surface,
-                borderColor: tokens.colors.border,
-              },
-            ]}
-          >
+          <View style={styles.moversRow}>
             <View style={{ flex: 1 }}>
               <Text
                 variant="label"
@@ -265,31 +247,22 @@ export default function CargoScreen() {
             </View>
           </View>
 
-          <View
-            style={[
-              styles.extraCard,
-              {
-                backgroundColor: tokens.colors.surface,
-                borderColor: tokens.colors.border,
-              },
-            ]}
-          >
-            <Switch
-              label={t("delivery.packing")}
-              subtitle={t("delivery.packingFare")}
-              value={packingMaterials}
-              onValueChange={(v) => {
-                selectionHaptic();
-                setPackingMaterials(v);
-              }}
-            />
-          </View>
+          <Divider />
+          <Switch
+            label={t("delivery.packing")}
+            subtitle={t("delivery.packingFare")}
+            value={packingMaterials}
+            onValueChange={(v) => {
+              selectionHaptic();
+              setPackingMaterials(v);
+            }}
+          />
 
           {addOnFareAmd > 0 ? (
             <View
               style={[
                 styles.addOnSummary,
-                { backgroundColor: tokens.colors.blueSoft },
+                { borderTopColor: tokens.colors.border },
               ]}
             >
               <Text
@@ -353,7 +326,12 @@ function CargoSpecSheet({
             { backgroundColor: tokens.colors.background },
           ]}
         >
-          <View style={styles.specHandle} />
+          <View
+            style={[
+              styles.specHandle,
+              { backgroundColor: tokens.colors.border },
+            ]}
+          />
           {vehicleClass && spec ? (
             <>
               <View style={styles.specArtwork}>
@@ -376,16 +354,43 @@ function CargoSpecSheet({
               </Text>
               <View style={styles.specRows}>
                 <View style={styles.specRow}>
-                  <Text style={styles.specLabel}>{t("delivery.specModels")}</Text>
-                  <Text style={styles.specValue}>{spec.models}</Text>
+                  <Text
+                    style={[
+                      styles.specLabel,
+                      { color: tokens.colors.textMuted },
+                    ]}
+                  >
+                    {t("delivery.specModels")}
+                  </Text>
+                  <Text style={[styles.specValue, { color: tokens.colors.text }]}>
+                    {spec.models}
+                  </Text>
                 </View>
                 <View style={styles.specRow}>
-                  <Text style={styles.specLabel}>{t("delivery.specPayload")}</Text>
-                  <Text style={styles.specValue}>{spec.payload}</Text>
+                  <Text
+                    style={[
+                      styles.specLabel,
+                      { color: tokens.colors.textMuted },
+                    ]}
+                  >
+                    {t("delivery.specPayload")}
+                  </Text>
+                  <Text style={[styles.specValue, { color: tokens.colors.text }]}>
+                    {spec.payload}
+                  </Text>
                 </View>
                 <View style={styles.specRow}>
-                  <Text style={styles.specLabel}>{t("delivery.specSize")}</Text>
-                  <Text style={styles.specValue}>{spec.dimensions}</Text>
+                  <Text
+                    style={[
+                      styles.specLabel,
+                      { color: tokens.colors.textMuted },
+                    ]}
+                  >
+                    {t("delivery.specSize")}
+                  </Text>
+                  <Text style={[styles.specValue, { color: tokens.colors.text }]}>
+                    {spec.dimensions}
+                  </Text>
                 </View>
               </View>
               <TapScale
@@ -400,7 +405,12 @@ function CargoSpecSheet({
                   { backgroundColor: tokens.colors.royal },
                 ]}
               >
-                <Text style={styles.specSelectText}>
+                <Text
+                  style={[
+                    styles.specSelectText,
+                    { color: tokens.colors.onPrimary },
+                  ]}
+                >
                   {vehicleClass === selected
                     ? t("delivery.specSelected")
                     : t("delivery.specSelect")}
@@ -428,10 +438,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
-    padding: 16,
-    marginBottom: 16,
-    borderRadius: 16,
-    borderWidth: 1,
+    paddingBottom: 8,
   },
   fleetArtwork: {
     width: 118,
@@ -478,13 +485,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginTop: 6,
   },
-  moversCard: {
+  moversRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
+    paddingVertical: 8,
   },
   counter: {
     flexDirection: "row",
@@ -498,11 +503,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 10,
-  },
-  extraCard: {
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
   },
   specBackdrop: {
     flex: 1,
@@ -522,7 +522,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#C7CDD6",
     marginBottom: 4,
   },
   specArtwork: {
@@ -538,14 +537,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   specLabel: {
-    color: "#8A94A6",
     fontSize: 12,
     fontWeight: "600",
     textTransform: "uppercase",
   },
   specValue: {
     flex: 1,
-    color: "#0B0F17",
     fontSize: 13,
     fontWeight: "500",
     textAlign: "right",
@@ -557,14 +554,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginTop: 6,
   },
-  specSelectText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  specSelectText: { fontSize: 16, fontWeight: "700" },
   specClose: { alignItems: "center", paddingVertical: 8 },
   addOnSummary: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 12,
+    borderTopWidth: 1,
   },
 });

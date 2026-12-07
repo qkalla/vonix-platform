@@ -149,3 +149,11 @@
 - [x] Did not reconstruct carts from server history names or historical prices; the existing `BACKEND_NEEDS.md` item records the missing stable menu-item and add-on identifiers.
 - [x] TypeScript passed; focused catalog, store-rating, auth-guard, and order-tracking tests passed (17/17).
 - [!] ESLint still reports existing synchronous-effect state updates in the pharmacy and shop catalog screens, plus pre-existing unused-symbol/dependency warnings.
+
+# Pass 2 follow-up — contract-safe delivery and flat auth/rating surfaces
+
+- [x] Moped package choices now use only the API-supported `envelope`, `small_box`, and `thermal_bag` values; the selected tier shows only server-quoted fare/ETA instead of locally fabricated per-tier estimates.
+- [x] Removed unsupported small-box weight claims; the required package-specific maximum weight/dimension rules and Medium/Large tier mapping are recorded in `BACKEND_NEEDS.md`.
+- [x] Flattened Moped/Cargo hero and Cargo add-on sections, removed tinted icon tiles from Moped and Welcome, flattened the post-ride summary inside its sheet, and tokenized Cargo specification text for dark mode.
+- [x] Preserved the existing Cargo mover range (0–2); the requested third mover remains blocked on server contract and pricing support and is recorded in `BACKEND_NEEDS.md`.
+- [x] 21st.dev ride, delivery-tracking, and authentication references were reviewed previously and adapted to native Expo patterns for this pass.

@@ -243,13 +243,13 @@ describe("global route quote contract", () => {
       undefined,
       "start",
       [],
-      { packageType: "medium_box", packageWeightKg: 4 },
+      { packageType: "small_box", packageWeightKg: 4 },
     );
 
     expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toMatchObject({
       service: "moped",
       deliveryCapacity: {
-        packageType: "medium_box",
+        packageType: "small_box",
         packageWeightKg: 4,
       },
     });

@@ -135,9 +135,7 @@ export function TripRatingSheet({
     >
       <SafeAreaView edges={["top", "bottom"]} style={styles.safeArea}>
         <View style={styles.header}>
-          <View style={styles.heroIcon}>
-            <Ionicons name="checkmark" size={24} color={tokens.colors.onPrimary} />
-          </View>
+          <Ionicons name="checkmark" size={24} color={tokens.colors.success} />
           <Text variant="sectionTitle" weight="semibold">
             {t("rating.title")}
           </Text>
@@ -149,7 +147,7 @@ export function TripRatingSheet({
         </View>
 
         {summary ? (
-          <View style={styles.summaryCard}>
+          <View style={styles.summaryContent}>
             {summary.driver ? (
               <View style={styles.driverRow}>
                 <View style={styles.driverAvatar}>
@@ -342,24 +340,11 @@ const createStyles = (tokens: DesignTokens) =>
       gap: tokens.spacing.xs,
       paddingTop: tokens.spacing.md,
     },
-    heroIcon: {
-      width: 52,
-      height: 52,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: tokens.radii.pill,
-      backgroundColor: tokens.colors.success,
-    },
     summaryRoute: {
       textAlign: "center",
     },
-    summaryCard: {
+    summaryContent: {
       gap: tokens.spacing.sm,
-      padding: tokens.spacing.md,
-      borderRadius: tokens.radii.card,
-      borderWidth: 1,
-      borderColor: tokens.colors.border,
-      backgroundColor: tokens.colors.surface,
     },
     driverRow: {
       flexDirection: "row",

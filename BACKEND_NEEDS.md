@@ -35,7 +35,9 @@ No API keys, secrets, credentials, database URLs, or environment values belong i
 - **Ride options pricing & support**: Explicit server support/pricing fields for `childSeat`, `pet`, `luggage`, `passengerCount`, `splitFare`, `scheduledPickupAt`, and `surgeMultiplier` + `surgeReason`.
 - **Raise fare / priority boost during search**: `POST /rides/:id/raise-fare` (`{ deltaAmd: number }`) if passenger price adjustment is supported.
 - **In-trip stop changes**: `PATCH /rides/:id/stops` (`{ stops: CoordinatePlace[] }`) for adding or modifying stops during an active trip.
+- **Moped package limits and tiers**: Define and enforce max weight/dimensions per supported package type (`envelope`, `small_box`, `thermal_bag`), plus quote mappings for requested Medium/Large tiers before those options are exposed in the client.
 - **Cargo proof-of-delivery & helpers**: Support `helpersCount`, `floor`, `hasElevator`, `cargoPhotos[]`, pickup/dropoff contact phone fields, and `proofOfDelivery` (`{ photoUrl?: string, signedAt?: string, note?: string }`).
+- **Cargo mover capacity**: The current client/server contract limits movers to 0–2; add the third mover option and corresponding quote/pricing support before the UI offers 0–3.
 
 ## Food, Shop, Pharmacy, Beauty
 

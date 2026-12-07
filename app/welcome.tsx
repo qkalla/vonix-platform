@@ -213,9 +213,11 @@ export default function WelcomeScreen() {
                   disabled={method === "apple" && appleBusy}
                   contentStyle={styles.methodButton}
                 >
-                  <View style={[styles.methodIcon, { backgroundColor: tokens.colors.surfaceMuted }]}>
-                    <Ionicons name={config.icon} size={20} color={tokens.colors.text} />
-                  </View>
+                  <Ionicons
+                    name={config.icon}
+                    size={20}
+                    color={tokens.colors.text}
+                  />
                   <Text style={styles.methodLabel}>{label}</Text>
                   {method === "apple" && appleBusy ? (
                     <ActivityIndicator size="small" color={tokens.colors.textMuted} />
@@ -329,14 +331,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) =>
       borderWidth: 1,
       borderColor: tokens.colors.border,
       backgroundColor: tokens.colors.surface,
-    },
-    methodIcon: {
-      width: 44,
-      height: 44,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: 10,
-      backgroundColor: tokens.colors.primarySoft,
     },
     methodLabel: {
       flex: 1,

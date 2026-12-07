@@ -1,59 +1,33 @@
 import type { DeliveryBookingDetails } from "@/services/vonixApi";
 import type { CargoVehicleClass } from "@/type";
 
-export type MopedPackageType = "envelope" | "medium_box" | "large_parcel";
+export type MopedPackageType = "envelope" | "small_box" | "thermal_bag";
 
 export const MOPED_PACKAGE_OPTIONS: {
   id: MopedPackageType;
-  icon: "mail-outline" | "cube-outline" | "archive-outline";
+  icon: "mail-outline" | "cube-outline" | "bag-handle-outline";
   titleKey: string;
   detailKey: string;
-  maxKg: number;
-  baseFareAmd: number;
-  etaMinutes: number;
 }[] = [
   {
     id: "envelope",
     icon: "mail-outline",
     titleKey: "delivery.package.envelope",
     detailKey: "delivery.packageDetail.envelope",
-    maxKg: 2,
-    baseFareAmd: 1500,
-    etaMinutes: 20,
   },
   {
-    id: "medium_box",
+    id: "small_box",
     icon: "cube-outline",
-    titleKey: "delivery.package.medium_box",
-    detailKey: "delivery.packageDetail.medium_box",
-    maxKg: 10,
-    baseFareAmd: 3500,
-    etaMinutes: 30,
+    titleKey: "delivery.package.small_box",
+    detailKey: "delivery.packageDetail.small_box",
   },
   {
-    id: "large_parcel",
-    icon: "archive-outline",
-    titleKey: "delivery.package.large_parcel",
-    detailKey: "delivery.packageDetail.large_parcel",
-    maxKg: 20,
-    baseFareAmd: 6000,
-    etaMinutes: 45,
+    id: "thermal_bag",
+    icon: "bag-handle-outline",
+    titleKey: "delivery.package.thermal_bag",
+    detailKey: "delivery.packageDetail.thermal_bag",
   },
 ];
-
-export function mopedPackageFareAmd(packageType: MopedPackageType): number {
-  return (
-    MOPED_PACKAGE_OPTIONS.find((option) => option.id === packageType)
-      ?.baseFareAmd ?? 0
-  );
-}
-
-export function mopedPackageEtaMinutes(packageType: MopedPackageType): number {
-  return (
-    MOPED_PACKAGE_OPTIONS.find((option) => option.id === packageType)
-      ?.etaMinutes ?? 0
-  );
-}
 
 /**
  * A "send" moped order may only be submitted once the recipient name and an
