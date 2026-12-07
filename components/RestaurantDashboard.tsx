@@ -7,7 +7,6 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { PartnerDashboardLinks } from "@/components/PartnerDashboardLinks";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
-import { LightPalette } from "@/constants/tokens";
 import { useAppTheme } from "@/services/theme";
 import { useMerchantOrderEvents } from "@/hooks/useMerchantOrderEvents";
 import { OfflineNotice, ScreenState } from "@/components/ui/kit";
@@ -280,9 +279,7 @@ export function RestaurantDashboard() {
               </View>
               <View style={styles.financialCard}>
                 <View style={styles.financialHeading}>
-                  <View style={styles.accountingIcon}>
-                    <Ionicons name="wallet-outline" size={20} color={tokens.colors.onPrimary} />
-                  </View>
+                  <Ionicons name="wallet-outline" size={20} color={tokens.colors.blue} />
                   <View style={styles.copy}>
                     <Text style={styles.financialEyebrow}>TODAY · LIVE TOTALS</Text>
                     <Text style={styles.financialTitle}>Business overview</Text>
@@ -369,19 +366,19 @@ export function RestaurantDashboard() {
                       <View
                         style={[
                           styles.orderStatusBadge,
-                          orderStatusStyle(order.status, darkMode),
+                          orderStatusStyle(order.status, tokens),
                         ]}
                       >
                         <View
                           style={[
                             styles.orderStatusDot,
-                            orderStatusDotStyle(order.status, darkMode),
+                            orderStatusDotStyle(order.status, tokens),
                           ]}
                         />
                         <Text
                           style={[
                             styles.orderStatusText,
-                            orderStatusTextStyle(order.status, darkMode),
+                            orderStatusTextStyle(order.status, tokens),
                           ]}
                         >
                           {statusTitle[order.status]}
@@ -461,7 +458,7 @@ function OrderFlowChart({
         {stages.map((stage) => {
           const color = colors[stage.status];
           const active = selected === stage.status;
-          const textColor = orderStatusPalette(stage.status, darkMode).text;
+          const textColor = orderStatusPalette(stage.status, tokens).text;
           return (
             <TouchableOpacity
               key={stage.status}
@@ -504,34 +501,27 @@ function OrderFlowChart({
 
 function orderStatusPalette(
   status: RestaurantOrder["status"],
-  darkMode: boolean,
+  tokens: DesignTokens,
 ) {
-  const colors: Record<RestaurantOrder["status"], { background: string; text: string }> = darkMode
-    ? {
-        incoming: { background: "#172554", text: "#93C5FD" },
-        preparing: { background: "#172554", text: "#93C5FD" },
-        ready: { background: "#022C22", text: "#6EE7B7" },
-        picked_up: { background: "#2E1065", text: "#C4B5FD" },
-      }
-    : {
-        incoming: { background: "#EFF6FF", text: LightPalette.bluePressed },
-        preparing: { background: "#EFF6FF", text: LightPalette.bluePressed },
-        ready: { background: "#ECFDF5", text: "#047857" },
-        picked_up: { background: "#F5F3FF", text: "#6D28D9" },
-      };
+  const colors: Record<RestaurantOrder["status"], { background: string; text: string }> = {
+    incoming: { background: tokens.colors.primarySoft, text: tokens.colors.blue },
+    preparing: { background: tokens.colors.primarySoft, text: tokens.colors.blue },
+    ready: { background: tokens.colors.successSoft, text: tokens.colors.success },
+    picked_up: { background: tokens.colors.soft, text: tokens.colors.muted },
+  };
   return colors[status];
 }
 
-function orderStatusStyle(status: RestaurantOrder["status"], darkMode: boolean) {
-  return { backgroundColor: orderStatusPalette(status, darkMode).background };
+function orderStatusStyle(status: RestaurantOrder["status"], tokens: DesignTokens) {
+  return { backgroundColor: orderStatusPalette(status, tokens).background };
 }
 
-function orderStatusDotStyle(status: RestaurantOrder["status"], darkMode: boolean) {
-  return { backgroundColor: orderStatusPalette(status, darkMode).text };
+function orderStatusDotStyle(status: RestaurantOrder["status"], tokens: DesignTokens) {
+  return { backgroundColor: orderStatusPalette(status, tokens).text };
 }
 
-function orderStatusTextStyle(status: RestaurantOrder["status"], darkMode: boolean) {
-  return { color: orderStatusPalette(status, darkMode).text };
+function orderStatusTextStyle(status: RestaurantOrder["status"], tokens: DesignTokens) {
+  return { color: orderStatusPalette(status, tokens).text };
 }
 
 function ActionButton({
@@ -616,14 +606,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.sm,
     marginBottom: tokens.spacing.xs,
-  },
-  accountingIcon: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.inner,
-    backgroundColor: tokens.colors.blue,
   },
   financialEyebrow: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", letterSpacing: 0.8 },
   financialTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600", marginTop: 2 },

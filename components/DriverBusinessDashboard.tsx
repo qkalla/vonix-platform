@@ -800,11 +800,13 @@ function sectorBadgeColor(orderNumber: string): string {
 function OfferCard({
   offer,
   disabled,
+  flat = false,
   onAccept,
   onReject,
 }: {
   offer: DriverOffer;
   disabled: boolean;
+  flat?: boolean;
   onAccept: (offer: DriverOffer) => Promise<boolean>;
   onReject: (offer: DriverOffer) => Promise<boolean>;
 }) {
@@ -880,7 +882,7 @@ function OfferCard({
   };
   const details = serviceDetails[offer.service];
   return (
-    <View style={styles.offerCard}>
+    <View style={[styles.offerCard, flat && styles.offerCardFlat]}>
       <OfferMapPreview offer={offer} />
       <View style={styles.offerHeader}>
         <View style={styles.serviceIcon}>
@@ -3926,7 +3928,7 @@ export function DriverDashboardScreen({
           ]}
         >
           <View style={styles.activeJobBannerIcon}>
-            <Ionicons name="navigate" size={17} color={tokens.colors.onPrimary} />
+            <Ionicons name="navigate" size={17} color={tokens.colors.blue} />
           </View>
           <View style={styles.activeJobBannerCopy}>
             <Text style={styles.activeJobBannerTitle}>
@@ -3981,6 +3983,7 @@ export function DriverDashboardScreen({
                 <OfferCard
                   offer={offers[0]}
                   disabled={actionRequestId !== null}
+                  flat
                   onAccept={handleAccept}
                   onReject={handleReject}
                 />
@@ -4122,17 +4125,9 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.surface,
     borderWidth: 1,
     borderColor: "rgba(59,130,246,0.28)",
-    ...tokens.shadows.floating,
   },
   requestModalHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
-  requestModalIcon: {
-    width: 38,
-    height: 38,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: tokens.colors.blueSoft,
-  },
+  requestModalIcon: { alignItems: "center", justifyContent: "center" },
   requestModalCopy: { flex: 1, gap: 2 },
   requestModalTitle: { color: tokens.colors.text, fontSize: 16, fontWeight: "700" },
   requestModalSubtitle: { color: tokens.colors.muted, fontSize: 11 },
@@ -4158,7 +4153,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.surface,
     borderWidth: 1,
     borderColor: "rgba(59,130,246,0.28)",
-    ...tokens.shadows.floating,
   },
   pickupScannerHeader: {
     flexDirection: "row",
@@ -4213,7 +4207,9 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     gap: 8,
     paddingHorizontal: 14,
     borderRadius: 14,
-    backgroundColor: tokens.colors.blueSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
     alignSelf: "flex-start",
   },
   discussionButtonText: { color: tokens.colors.blue, fontSize: 13, fontWeight: "700" },
@@ -4258,7 +4254,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   navigationManeuver: {
     position: "relative",
@@ -4274,16 +4269,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
     overflow: "hidden",
-    ...tokens.shadows.floating,
   },
-  navigationManeuverIcon: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: tokens.colors.blueSoft,
-  },
+  navigationManeuverIcon: { alignItems: "center", justifyContent: "center" },
   navigationManeuverCopy: {
     flex: 1,
     gap: 4,
@@ -4339,7 +4326,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   activeJobBanner: {
     minHeight: 60,
@@ -4355,7 +4341,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   activeJobQuickReturn: {
     position: "absolute",
@@ -4367,14 +4352,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     marginTop: 0,
     marginBottom: 0,
   },
-  activeJobBannerIcon: {
-    width: 36,
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 12,
-    backgroundColor: tokens.colors.blue,
-  },
+  activeJobBannerIcon: { alignItems: "center", justifyContent: "center" },
   activeJobBannerCopy: { flex: 1, gap: 3 },
   activeJobBannerTitle: { color: tokens.colors.text, fontSize: 12, fontWeight: "700" },
   activeJobBannerSubtitle: { color: tokens.colors.muted, fontSize: 10, fontWeight: "600" },
@@ -4391,7 +4369,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   navigationBottomCard: {
     position: "relative",
@@ -4402,7 +4379,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
     overflow: "hidden",
-    ...tokens.shadows.floating,
   },
   tripSummaryToggle: {
     position: "relative",
@@ -4677,7 +4653,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   dispatchRideNotes: {
     position: "absolute",
@@ -4909,14 +4884,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontWeight: "700",
     marginTop: 5,
   },
-  earningsIcon: {
-    width: 45,
-    height: 45,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: tokens.colors.blueSoft,
-  },
+  earningsIcon: { alignItems: "center", justifyContent: "center" },
   earningsDivider: {
     height: 1,
     marginVertical: 12,
@@ -4986,14 +4954,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.surface,
   },
   walletHeading: { flexDirection: "row", alignItems: "center", gap: 10 },
-  walletIcon: {
-    width: 38,
-    height: 38,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: tokens.colors.blueSoft,
-  },
+  walletIcon: { alignItems: "center", justifyContent: "center" },
   walletHeadingCopy: { flex: 1, gap: 3 },
   walletTitle: { color: tokens.colors.text, fontSize: 14, fontWeight: "700" },
   walletSubtitle: { color: tokens.colors.muted, fontSize: 11, fontWeight: "500" },
@@ -5107,21 +5068,18 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
+  },
+  offerCardFlat: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
   },
   offerHeader: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
   },
-  serviceIcon: {
-    width: 42,
-    height: 42,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: tokens.colors.blueTint,
-  },
+  serviceIcon: { alignItems: "center", justifyContent: "center" },
   offerTitleBlock: {
     flex: 1,
   },
@@ -5252,14 +5210,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
   },
-  emptyIcon: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 15,
-    backgroundColor: "#17243B",
-  },
+  emptyIcon: { alignItems: "center", justifyContent: "center" },
   emptyTitle: {
     color: tokens.colors.text,
     fontSize: 14,
@@ -5297,10 +5248,10 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: "#16A34A",
+    backgroundColor: tokens.colors.success,
   },
   activePillText: {
-    color: "#15803D",
+    color: tokens.colors.success,
     fontSize: 10,
     fontWeight: "700",
   },
@@ -5356,14 +5307,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: 14,
     backgroundColor: tokens.colors.surface,
   },
-  tripIcon: {
-    width: 38,
-    height: 38,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 12,
-    backgroundColor: tokens.colors.blueTint,
-  },
+  tripIcon: { alignItems: "center", justifyContent: "center" },
   tripDetails: {
     flex: 1,
   },
@@ -5472,19 +5416,19 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     gap: 10,
     padding: 14,
     borderRadius: 16,
-    backgroundColor: "#FFFBEB",
+    backgroundColor: tokens.colors.warningSoft,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: tokens.colors.warning,
     marginBottom: 12,
   },
   diagnosticCopy: { flex: 1, gap: 3 },
   diagnosticTitle: {
-    color: "#92400E",
+    color: tokens.colors.warning,
     fontSize: 13,
     fontWeight: "700",
   },
   diagnosticText: {
-    color: "#B45309",
+    color: tokens.colors.warning,
     fontSize: 12,
     lineHeight: 17,
   },
@@ -5500,14 +5444,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     alignItems: "center",
     gap: 11,
   },
-  zoneIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: tokens.colors.blueSoft,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  zoneIcon: { alignItems: "center", justifyContent: "center" },
   zoneCopy: { flex: 1 },
   zoneName: {
     color: tokens.colors.text,

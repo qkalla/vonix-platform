@@ -104,9 +104,7 @@ export function PartnerDashboardLinks({
             onPress={() => open(link.view)}
             style={styles.card}
           >
-            <View style={styles.iconBox}>
-              <Ionicons name={link.icon} size={19} color={tokens.colors.blue} />
-            </View>
+            <Ionicons name={link.icon} size={19} color={tokens.colors.blue} />
             <Text numberOfLines={2} style={styles.label}>
               {link.label}
             </Text>
@@ -141,15 +139,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
-  },
-  iconBox: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.inner,
-    backgroundColor: tokens.colors.primarySoft,
   },
   label: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
 });

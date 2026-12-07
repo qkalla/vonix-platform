@@ -116,3 +116,12 @@
 - [x] Added a native Fleet Owner dashboard with live Yerevan map markers, server-backed fleet/driver/vehicle/AMD earnings data, vehicle registration, and split editing for drivers returned by the earnings API; uses the shared kit, tokens, and dark-mode map.
 - [x] Loading, empty, error, and offline states are covered. No sample drivers, vehicles, map coordinates, or earnings are inserted.
 - [!] Backend gaps logged: Fleet partner sign-in role is not accepted by auth, owner-driven shift assignment is unavailable, and current driver split is omitted for drivers with no completed trip in the earnings period. These remain unimplemented client-side.
+
+# Vonix Business Merchant & Driver UI polish
+
+- [x] Preserved the existing live merchant order queue, store availability controls, menu sold-out management, courier dispatch, driver availability, incoming offers, active navigation, proof-of-delivery, and earnings flows; no duplicate workflow or placeholder data was added.
+- [x] Removed card shadows and tinted icon tiles from the shared partner workspace links, merchant/driver detail views, driver offer/navigation surfaces, and menu manager.
+- [x] Replaced merchant order-status palette literals with the shared light/dark-aware design tokens and aligned menu availability/error colors to tokens.
+- [x] Flattened the incoming-offer card inside its modal sheet to avoid nested cards; existing accept/reject actions and timeout behavior remain unchanged.
+- [x] Verified with TypeScript and diff checks. Targeted ESLint reports existing hook/purity errors outside the changed lines in the driver dashboard and partner detail screen.
+- [x] 21st.dev inspiration reviewed for delivery progress, courier tracking, and driver dashboard hierarchy; references were adapted to native Expo components and the existing design system.
