@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import { Animated, StyleSheet, View } from "react-native";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
 import type { Driver } from "@/type";
 
 export function DriverStatusCard({
@@ -15,7 +14,6 @@ export function DriverStatusCard({
   rematching?: boolean;
 }) {
   const { t } = useLanguage();
-  const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const [pulse] = useState(() => new Animated.Value(0));
@@ -103,15 +101,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   iconContainer: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: tokens.radii.inner,
-    backgroundColor: tokens.colors.soft,
   },
   pulseRing: {
     position: "absolute",
