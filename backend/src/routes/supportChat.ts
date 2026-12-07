@@ -1,10 +1,11 @@
 import { Prisma, Role, SupportTicketStatus } from "@prisma/client";
-import { randomInt, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { redis } from "../redis.js";
 import { formatSectorOrderNumber } from "../entityIds.js";
 import { ApiError } from "../errors.js";
 import { publishSupportEvent } from "../redis.js";
@@ -663,5 +664,190 @@ export async function supportChatRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     return { rating };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Guest support intake — unauthenticated, contact-gated, rate-limited */
+/* ------------------------------------------------------------------ */
+
+const guestIntakeSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120),
+    email: z.string().trim().email().max(200),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\+?[0-9][0-9\s\-()]{6,17}$/, "Enter a valid phone number."),
+    message: z.string().trim().min(1).max(2_000).optional(),
+  })
+  .strict();
+
+const guestMessageSchema = z
+  .object({
+    guestToken: z.string().trim().min(32).max(64),
+    message: z.string().trim().min(1).max(2_000),
+  })
+  .strict();
+
+const GUEST_RL_PER_HOUR = 5;
+const GUEST_MSG_RL_PER_HOUR = 30;
+
+async function guestRateLimit(
+  request: { ip: string },
+  scope: string,
+  limit: number,
+): Promise<void> {
+  const key = `support:guest:${scope}:${request.ip}`;
+  const count = await redis.incr(key);
+  if (count === 1) await redis.expire(key, 3600);
+  if (count > limit) {
+    throw new ApiError(429, "RATE_LIMITED", "Too many requests. Try again later.");
+  }
+}
+
+function guestTicketView(ticket: {
+  id: string;
+  referenceId: string;
+  status: string;
+  guestName: string | null;
+  assignedStaffName?: string | null;
+  assignedStaffCode?: string | null;
+  closedByStaffName?: string | null;
+}) {
+  return {
+    id: ticket.id,
+    referenceId: ticket.referenceId,
+    status: ticket.status,
+    guestName: ticket.guestName,
+    assignedStaffName: ticket.assignedStaffName ?? null,
+    assignedStaffCode: ticket.assignedStaffCode ?? null,
+    closedByStaffName: ticket.closedByStaffName ?? null,
+  };
+}
+
+async function guestBotReply(ticketId: string | null, userId: string, text: string) {
+  const intent = classifyIntent(text);
+  const shouldEscalate = ESCALATING.has(intent);
+  let reply = BOT_REPLIES[intent];
+  if (shouldEscalate) {
+    reply += "\n\nI've flagged this for our live support team — a human agent will pick it up shortly.";
+  }
+  await appendMessage({
+    ticketId, userId, author: "BOT", body: reply,
+    metadata: { intent, escalated: shouldEscalate, guest: true, aiAssisted: true },
+  });
+  if (ticketId && shouldEscalate) {
+    await prisma.supportTicket.update({
+      where: { id: ticketId },
+      data: { status: "IN_PROGRESS", updatedAt: new Date() },
+    });
+    void publishSupportEvent({
+      type: "support.ticket",
+      ticketId,
+      status: "IN_PROGRESS",
+      at: new Date().toISOString(),
+    });
+  }
+  return { reply, intent, escalated: shouldEscalate };
+}
+
+export async function guestSupportRoutes(app: FastifyInstance): Promise<void> {
+  // NOTE: no authenticate hook — guests are unauthenticated by design.
+  // Access is gated by the unguessable guestToken issued at intake.
+
+  app.post("/guest/intake", async (request) => {
+    await guestRateLimit(request, "intake", GUEST_RL_PER_HOUR);
+    const input = guestIntakeSchema.parse(request.body ?? {});
+    const message = input.message ? sanitizeChatText(input.message) : "";
+    const guestToken = randomBytes(32).toString("base64url");
+    const ticket = await prisma.supportTicket.create({
+      data: {
+        referenceId: await generateSupportReferenceId(),
+        customerId: null,
+        guestName: input.name,
+        guestEmail: input.email,
+        guestPhone: input.phone,
+        guestToken,
+        subject: `[GUEST] ${input.name} — ${input.email}`,
+        message: (message || "Guest support request").slice(0, 2_000),
+        status: "OPEN",
+      },
+    });
+    void publishSupportEvent({
+      type: "support.ticket",
+      ticketId: ticket.id,
+      status: "OPEN",
+      guest: true,
+      at: new Date().toISOString(),
+    });
+    const userId = `guest:${ticket.id}`;
+    if (message) {
+      await appendMessage({
+        ticketId: ticket.id, userId, author: "CUSTOMER", body: message,
+      });
+    }
+    const bot = await guestBotReply(ticket.id, "system", message || "hello");
+    return {
+      ticketId: ticket.id,
+      guestToken,
+      referenceId: ticket.referenceId,
+      reply: bot.reply,
+      intent: bot.intent,
+      escalated: bot.escalated,
+    };
+  });
+
+  app.post("/guest/message", async (request) => {
+    await guestRateLimit(request, "message", GUEST_MSG_RL_PER_HOUR);
+    const input = guestMessageSchema.parse(request.body ?? {});
+    const text = sanitizeChatText(input.message);
+    if (!text) throw new ApiError(400, "EMPTY_MESSAGE", "Message is empty.");
+    const ticket = await prisma.supportTicket.findUnique({
+      where: { guestToken: input.guestToken },
+      select: {
+        id: true, status: true, referenceId: true, guestName: true,
+      },
+    });
+    if (!ticket) {
+      throw new ApiError(404, "TICKET_NOT_FOUND", "Support conversation not found.");
+    }
+    if (["CLOSED", "RESOLVED", "EXPIRED"].includes(ticket.status)) {
+      throw new ApiError(409, "TICKET_CLOSED", "This conversation has ended.");
+    }
+    const userId = `guest:${ticket.id}`;
+    await appendMessage({
+      ticketId: ticket.id, userId, author: "CUSTOMER", body: text,
+    });
+    const bot = await guestBotReply(ticket.id, "system", text);
+    return {
+      ticket: guestTicketView(ticket),
+      reply: bot.reply,
+      intent: bot.intent,
+      escalated: bot.escalated,
+    };
+  });
+
+  app.get("/guest/ticket", async (request) => {
+    const { guestToken } = z
+      .object({ guestToken: z.string().trim().min(32).max(64) })
+      .parse(request.query ?? {});
+    const ticket = await prisma.supportTicket.findUnique({
+      where: { guestToken },
+      select: {
+        id: true, referenceId: true, status: true, guestName: true,
+        assignedStaffName: true, assignedStaffCode: true, closedByStaffName: true,
+      },
+    });
+    if (!ticket) {
+      throw new ApiError(404, "TICKET_NOT_FOUND", "Support conversation not found.");
+    }
+    const messages = await prisma.supportChatMessage.findMany({
+      where: { ticketId: ticket.id },
+      orderBy: { createdAt: "asc" },
+      take: 500,
+      select: { id: true, author: true, body: true, createdAt: true },
+    });
+    return { ticket: guestTicketView(ticket), messages };
   });
 }
