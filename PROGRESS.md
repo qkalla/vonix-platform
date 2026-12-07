@@ -157,3 +157,9 @@
 - [x] Flattened Moped/Cargo hero and Cargo add-on sections, removed tinted icon tiles from Moped and Welcome, flattened the post-ride summary inside its sheet, and tokenized Cargo specification text for dark mode.
 - [x] Preserved the existing Cargo mover range (0–2); the requested third mover remains blocked on server contract and pricing support and is recorded in `BACKEND_NEEDS.md`.
 - [x] 21st.dev ride, delivery-tracking, and authentication references were reviewed previously and adapted to native Expo patterns for this pass.
+
+# Standalone Release verification after Pass 2
+
+- [x] Built the existing `Vonix` Release scheme with an embedded `main.jsbundle`, installed `live.vonixride.app`, and launched it on the connected iPhone 15 Pro.
+- [x] Built the existing `VonixBusiness` Release scheme with an embedded `main.jsbundle`, installed `live.vonixride.business`, and launched it on the same device.
+- [x] Kept native identity/signing settings unchanged; both custom DerivedData paths are gitignored.
