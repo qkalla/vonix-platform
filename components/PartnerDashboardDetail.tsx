@@ -513,7 +513,10 @@ function WorkspaceContent({
           <MetricCard
             label="Passenger rating"
             value={
-              driver.driver.rating === null || driver.driver.rating === undefined
+              driver.driver.rating === null ||
+              driver.driver.rating === undefined ||
+              !Number.isFinite(driver.driver.rating) ||
+              driver.driver.rating <= 0
                 ? "Not available"
                 : `${driver.driver.rating.toFixed(2)} / 5`
             }

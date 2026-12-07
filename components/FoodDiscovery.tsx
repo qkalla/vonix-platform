@@ -135,7 +135,9 @@ export function FoodDiscovery({
                     </Text>
                   ) : null}
                 </View>
-                {restaurant.rating !== null && Number.isFinite(restaurant.rating) ? (
+                {restaurant.rating !== null &&
+                Number.isFinite(restaurant.rating) &&
+                restaurant.rating > 0 ? (
                   <View style={styles.rating}>
                     <Ionicons name="star" size={12} color={tokens.colors.blue} />
                     <Text style={styles.ratingText}>

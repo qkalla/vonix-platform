@@ -1087,10 +1087,15 @@ export function OrderTrackingCard({
                   {order.courierProfile.fullName}
                 </Text>
                 <View style={styles.courierMeta}>
-                  <Ionicons name="star" size={13} color="#D4A017" />
-                  <Text style={[styles.courierMetaText, { color: palette.muted }]}>
-                    {order.courierProfile.rating.toFixed(1)}
-                  </Text>
+                  {Number.isFinite(order.courierProfile.rating) &&
+                  order.courierProfile.rating > 0 ? (
+                    <>
+                      <Ionicons name="star" size={13} color="#D4A017" />
+                      <Text style={[styles.courierMetaText, { color: palette.muted }]}>
+                        {order.courierProfile.rating.toFixed(1)}
+                      </Text>
+                    </>
+                  ) : null}
                   {order.courierProfile.vehicleType ? (
                     <Text style={[styles.courierMetaText, { color: palette.muted }]}>
                       {order.courierProfile.vehicleType.replaceAll("_", " ")}

@@ -266,7 +266,9 @@ const NavigateCard = ({
                     {bookingState.driver.vehicle}
                   </Text>
                 </View>
-                {bookingState.driver.rating !== null ? (
+                {bookingState.driver.rating !== null &&
+                Number.isFinite(bookingState.driver.rating) &&
+                bookingState.driver.rating > 0 ? (
                   <View style={styles.driverRating}>
                     <Ionicons name="star" size={14} color={tokens.colors.blue} />
                     <Text style={[styles.driverRatingText, { color: tokens.colors.blue }]}>

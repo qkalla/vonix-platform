@@ -301,7 +301,9 @@ export default function AccountScreen() {
                         color={tokens.colors.textMuted}
                       />
                     </Pressable>
-                    {typeof profile?.rating === "number" ? (
+                    {typeof profile?.rating === "number" &&
+                    Number.isFinite(profile.rating) &&
+                    profile.rating > 0 ? (
                       <View style={styles.ratingInline}>
                         <Ionicons name="star" size={14} color={tokens.colors.warning} />
                         <AppText variant="caption" weight="medium" tabular>

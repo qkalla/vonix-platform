@@ -237,7 +237,9 @@ function DriverProfileContent() {
             <Text style={styles.name}>{dashboard.driver.name}</Text>
             <Text style={styles.vehicle}>{dashboard.driver.vehicle}</Text>
             {dashboard.driver.rating !== undefined &&
-            dashboard.driver.rating !== null ? (
+            dashboard.driver.rating !== null &&
+            Number.isFinite(dashboard.driver.rating) &&
+            dashboard.driver.rating > 0 ? (
               <View style={styles.rating}>
                 <Ionicons name="star" size={15} color={tokens.colors.blue} />
                 <Text style={styles.ratingText}>{dashboard.driver.rating.toFixed(1)}</Text>
