@@ -1032,8 +1032,12 @@ model DispatchAdminAudit {
 model SupportTicket {
   id              String              @id @default(cuid())
   referenceId     String              @unique
-  customerId      String
-  customer        User                @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customerId      String?
+  customer        User?               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  guestName       String?
+  guestEmail      String?
+  guestPhone      String?
+  guestToken      String?             @unique
   assignedAgentId String?
   assignedAgent   User?               @relation("SupportTicketAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
   assignedStaffId   String?

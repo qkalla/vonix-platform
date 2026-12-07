@@ -225,7 +225,7 @@ import {
 } from "./security/aiSentinel.js";
 import { startSurgeEvaluator } from "./dispatch/surgeEngine.js";
 import { detectRiderDriverCollusion } from "./security/antiFraud.js";
-import { supportChatRoutes } from "./routes/supportChat.js";
+import { supportChatRoutes, guestSupportRoutes } from "./routes/supportChat.js";
 import { savedAddressesRoutes } from "./routes/savedAddresses.js";
 import {
   ballerineDocumentRoutes,
@@ -702,6 +702,7 @@ export function buildServer() {
   app.register(publicTrackingRoutes);
   app.register(partnerFleetStreamRoutes, { prefix: "/v1/partner" });
   app.register(supportChatRoutes, { prefix: "/v1/support" });
+  app.register(guestSupportRoutes, { prefix: "/v1/support" });
   for (const prefix of ["/api/trip", "/api/v1/trip", "/v1/trip"]) {
     app.register(tripChatRoutes, { prefix });
   }
