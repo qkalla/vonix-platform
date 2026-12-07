@@ -116,7 +116,18 @@ export async function searchRoutes(app: FastifyInstance) {
             OR mp."businessName" ILIKE ${prefix}
             OR mp."address" ILIKE ${pattern}
           )
-        ORDER BY mp."isSponsored" DESC, mp."businessName" ASC
+        ORDER BY
+          CASE
+            WHEN mp."isPinned" = true
+              AND (mp."pinnedUntil" IS NULL OR mp."pinnedUntil" > NOW())
+            THEN 0 ELSE 1
+          END,
+          CASE
+            WHEN mp."isPinned" = true
+              AND (mp."pinnedUntil" IS NULL OR mp."pinnedUntil" > NOW())
+            THEN mp."pinRank"
+          END ASC NULLS LAST,
+          mp."isSponsored" DESC, mp."businessName" ASC
         LIMIT 12
       `,
       prisma.$queryRaw<ItemRow[]>`

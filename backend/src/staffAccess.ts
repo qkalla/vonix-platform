@@ -24,6 +24,9 @@ export const ALL_STAFF_ROLES: Role[] = [
   Role.FINANCE_OPS,
   Role.GROWTH_PRICING,
   Role.SYSTEM_SRE,
+  Role.MARKETING_PROMO_MANAGER,
+  Role.KYC_ONBOARDING_OFFICER,
+  Role.OPERATIONS_DISPATCHER,
 ];
 
 export function isStaffRole(role: Role | string): boolean {

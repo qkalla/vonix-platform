@@ -7,6 +7,7 @@ import {
 } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { hashSecret } from "../security.js";
+import { decryptPII, encryptPII } from "../fieldCrypto.js";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { recordAdminAudit } from "../audit.js";
@@ -26,6 +27,7 @@ const READ_ROLES = [
   Role.FINANCE_OPS,
   Role.SUPPORT_AGENT,
   Role.FLEET_PARTNER_ADMIN,
+  Role.KYC_ONBOARDING_OFFICER,
 ] as const;
 
 const WRITE_ROLES = [
@@ -36,6 +38,7 @@ const WRITE_ROLES = [
   Role.LIVE_OPS_LEAD,
   Role.SUPERVISOR,
   Role.FINANCE_OPS,
+  Role.KYC_ONBOARDING_OFFICER,
 ] as const;
 
 const SUPER_ADMIN_ONLY = [Role.SUPER_ADMIN] as const;
@@ -85,7 +88,18 @@ const PARTNER_ROLE_MAP = {
   restaurant: Role.RESTAURANT_OWNER,
   retail_shop: Role.PHARMA_BEAUTY_OWNER,
   grocery_store: Role.GROCERY_OWNER,
+  pharmacy: Role.PHARMA_BEAUTY_OWNER,
+  shop: Role.PHARMA_BEAUTY_OWNER,
+  beauty: Role.PHARMA_BEAUTY_OWNER,
   fleet_partner: Role.FLEET_PARTNER_ADMIN,
+} as const;
+const MERCHANT_ROLE_CATEGORY = {
+  restaurant: CatalogCategory.FOOD,
+  grocery_store: CatalogCategory.GROCERY,
+  pharmacy: CatalogCategory.PHARMACY,
+  retail_shop: CatalogCategory.SHOP,
+  shop: CatalogCategory.SHOP,
+  beauty: CatalogCategory.BEAUTY,
 } as const;
 
 const DRIVER_PARTNER_ROLES = new Set([
@@ -114,6 +128,9 @@ const createAccountSchema = z
         "restaurant",
         "retail_shop",
         "grocery_store",
+        "pharmacy",
+        "shop",
+        "beauty",
         "fleet_partner",
       ])
       .optional(),
@@ -142,11 +159,70 @@ const createAccountSchema = z
     vehicleModel: z.string().trim().min(1).max(60).optional(),
     vehicleRegistration: z.string().trim().min(2).max(32).optional(),
     vehicleColor: z.string().trim().min(1).max(40).optional(),
+    vehicleYear: z.number().int().min(1990).max(2100).optional(),
     taxId: z.string().trim().min(3).max(32).optional(),
     fleetCapacity: z.number().int().min(0).max(100_000).optional(),
+    registrationDetails: z.object({
+      licenseNumber: z.string().trim().min(2).max(80).optional(),
+      licenseExpiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      businessLicenseNumber: z.string().trim().min(2).max(80).optional(),
+      openingHours: z.string().trim().min(3).max(1000).optional(),
+      cargoCapacityKg: z.number().int().min(1).max(100_000).optional(),
+      cargoCapacityM3: z.number().positive().max(10_000).optional(),
+    }).strict().optional(),
     reason: z.string().trim().min(5).max(500),
   })
-  .strict();
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.kind !== "partner") return;
+    if (!input.phone) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Partner accounts require a phone number in E.164 format.",
+        path: ["phone"],
+      });
+    }
+    if (!input.partnerRole) return;
+    const details = input.registrationDetails;
+    if (DRIVER_PARTNER_ROLES.has(input.partnerRole)) {
+      if (!input.vehicleType || !input.vehicleMake || !input.vehicleModel ||
+          !input.vehicleYear || !input.vehicleRegistration || !input.vehicleColor ||
+          !details?.licenseNumber || !details.licenseExpiresAt) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Driver accounts require license, expiry, vehicle type, make, model, year, color and plate details.",
+          path: ["registrationDetails"],
+        });
+      }
+      if (input.partnerRole === "cargo_driver" &&
+          (!details?.cargoCapacityKg || !details.cargoCapacityM3)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Cargo operators require both kg and m³ capacity.",
+          path: ["registrationDetails"],
+        });
+      }
+    } else if (input.partnerRole === "fleet_partner") {
+      if (!input.businessName || !input.taxId || !input.fleetCapacity) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Fleet accounts require company name, tax ID and fleet capacity.",
+          path: ["fleetCapacity"],
+        });
+      }
+    } else if (
+      !input.businessName ||
+      !input.taxId ||
+      !details?.businessLicenseNumber ||
+      !details.openingHours
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Merchant accounts require business name, tax ID, license number and opening hours.",
+        path: ["registrationDetails"],
+      });
+    }
+  });
 
 function requireStaff(request: FastifyRequest, roles: readonly Role[]): void {
   if (!request.user?.roles.some((role) => roles.includes(role))) {
@@ -175,6 +251,9 @@ const patchSchema = z
     category: z.enum(CatalogCategory).optional(),
     isSponsored: z.boolean().optional(),
     featuredRank: z.number().int().min(0).max(999).nullable().optional(),
+    isPinned: z.boolean().optional(),
+    pinRank: z.number().int().min(0).max(999).nullable().optional(),
+    pinnedUntil: z.string().datetime().nullable().optional(),
     acceptsOrders: z.boolean().optional(),
   })
   .strict();
@@ -297,6 +376,9 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
               verificationStatus: true,
               isSponsored: true,
               featuredRank: true,
+              isPinned: true,
+              pinRank: true,
+              pinnedUntil: true,
               acceptsOrders: true,
               createdAt: true,
               user: { select: userSelect },
@@ -354,6 +436,9 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         verificationStatus: m.verificationStatus,
         isSponsored: m.isSponsored,
         featuredRank: m.featuredRank,
+        isPinned: m.isPinned,
+        pinRank: m.pinRank,
+        pinnedUntil: m.pinnedUntil?.toISOString() ?? null,
         acceptsOrders: m.acceptsOrders,
         suspended: m.user.suspendedAt !== null,
         suspendedAt: m.user.suspendedAt?.toISOString() ?? null,
@@ -451,6 +536,9 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           verificationReason: true,
           isSponsored: true,
           featuredRank: true,
+          isPinned: true,
+          pinRank: true,
+          pinnedUntil: true,
           acceptsOrders: true,
           createdAt: true,
           user: { select: userSelect },
@@ -522,14 +610,52 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         select: { id: true },
       });
       if (!merchant) throw new ApiError(404, "NOT_FOUND", "Merchant not found.");
-      const { category, isSponsored, featuredRank, acceptsOrders } = input;
-      const data: Record<string, unknown> = {};
+      const {
+        category,
+        isSponsored,
+        featuredRank,
+        isPinned,
+        pinRank,
+        pinnedUntil,
+        acceptsOrders,
+      } = input;
+      const data: Prisma.MerchantProfileUpdateInput = {};
       if (category !== undefined) data.category = category;
       if (isSponsored !== undefined) data.isSponsored = isSponsored;
       if (featuredRank !== undefined) data.featuredRank = featuredRank;
+      if (isPinned !== undefined) {
+        data.isPinned = isPinned;
+        data.pinnedById = isPinned ? request.user.sub : null;
+        data.pinnedAt = isPinned ? new Date() : null;
+        if (!isPinned) {
+          data.pinRank = null;
+          data.pinnedUntil = null;
+        }
+      }
+      if (pinRank !== undefined) data.pinRank = pinRank;
+      if (pinnedUntil !== undefined) {
+        data.pinnedUntil = pinnedUntil ? new Date(pinnedUntil) : null;
+      }
       if (acceptsOrders !== undefined) data.acceptsOrders = acceptsOrders;
       if (Object.keys(data).length) {
         await prisma.merchantProfile.update({ where: { id: merchant.id }, data });
+        if (isPinned !== undefined || pinRank !== undefined || pinnedUntil !== undefined) {
+          await recordAdminAudit(request, {
+            action:
+              isPinned === false
+                ? "merchant.unpin"
+                : isPinned === true
+                  ? "merchant.pin"
+                  : "merchant.pin.update",
+            entityType: "MerchantProfile",
+            entityId: merchant.id,
+            metadata: {
+              ...(isPinned !== undefined ? { isPinned } : {}),
+              ...(pinRank !== undefined ? { pinRank } : {}),
+              ...(pinnedUntil !== undefined ? { pinnedUntil } : {}),
+            },
+          });
+        }
       }
       return { updated: true };
     }
@@ -657,7 +783,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         : null,
       createdByStaffDepartment: staffDepartment,
     };
-    const verifiedAt = new Date();
+    const now = new Date();
 
     if (input.kind === "consumer") {
       const user = await prisma.user.create({
@@ -669,8 +795,8 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           firstName: input.firstName,
           lastName: input.lastName,
           roles: [Role.CLIENT],
-          emailVerifiedAt: verifiedAt,
-          phoneVerifiedAt: input.phone ? verifiedAt : null,
+          emailVerifiedAt: now,
+          phoneVerifiedAt: input.phone ? now : null,
           verificationStatus: "VERIFIED",
           clientProfile: { create: {} },
           ...provenance,
@@ -683,8 +809,6 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         entityId: user.id,
         metadata: {
           kind: "consumer",
-          email,
-          reason: input.reason,
           staffDepartment,
           registeredSource: "OPS_STAFF",
         },
@@ -698,6 +822,16 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
     }
     const role = PARTNER_ROLE_MAP[partnerRole];
     const isDriver = DRIVER_PARTNER_ROLES.has(partnerRole);
+    const registrationDetails = {
+      ...input.registrationDetails,
+      ...(input.taxId ? { taxId: input.taxId } : {}),
+      ...(input.fleetCapacity !== undefined
+        ? { fleetCapacity: input.fleetCapacity }
+        : {}),
+    };
+    const registrationDetailsEncrypted = encryptPII(
+      JSON.stringify(registrationDetails),
+    );
     if (isDriver) {
       const user = await prisma.user.create({
         data: {
@@ -708,18 +842,20 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           firstName: input.firstName,
           lastName: input.lastName,
           roles: [role],
-          emailVerifiedAt: verifiedAt,
-          phoneVerifiedAt: input.phone ? verifiedAt : null,
-          verificationStatus: "VERIFIED",
+          emailVerifiedAt: now,
+          phoneVerifiedAt: input.phone ? now : null,
+          verificationStatus: "UNVERIFIED",
+          opsRegistrationDetailsEncrypted: registrationDetailsEncrypted,
           driverProfile: {
             create: {
-              isVerified: true,
-              verificationStatus: "VERIFIED",
-              partnerAgreementAcceptedAt: verifiedAt,
+              isVerified: false,
+              verificationStatus: "UNVERIFIED",
+              partnerAgreementAcceptedAt: now,
               partnerAgreementVersion: "OPS_STAFF",
               ...(input.vehicleType ? { vehicleType: input.vehicleType } : {}),
               ...(input.vehicleMake ? { vehicleMake: input.vehicleMake } : {}),
               ...(input.vehicleModel ? { vehicleModel: input.vehicleModel } : {}),
+              ...(input.vehicleYear ? { vehicleYear: input.vehicleYear } : {}),
               ...(input.vehicleRegistration
                 ? { vehicleRegistration: input.vehicleRegistration }
                 : {}),
@@ -737,8 +873,6 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         metadata: {
           kind: "partner",
           partnerRole,
-          email,
-          reason: input.reason,
           staffDepartment,
         },
       });
@@ -754,33 +888,42 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           "Fleet company name is required for fleet partner accounts.",
         );
       }
-      const fleet = await prisma.fleetPartner.create({
-        data: {
-          name: input.businessName,
-          contactName: `${input.firstName} ${input.lastName}`.trim(),
-          phone: input.phone ?? null,
-          email,
-          ...(input.fleetCapacity !== undefined
-            ? { fleetCapacity: input.fleetCapacity }
-            : {}),
-        },
-      });
-      const user = await prisma.user.create({
-        data: {
-          accountId: `VNX-OPS${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
-          email,
-          ...(input.phone ? { phone: input.phone } : {}),
-          passwordHash: await hashSecret(input.password),
-          firstName: input.firstName,
-          lastName: input.lastName,
-          roles: [role],
-          emailVerifiedAt: verifiedAt,
-          phoneVerifiedAt: input.phone ? verifiedAt : null,
-          verificationStatus: "VERIFIED",
-          fleetPartnerId: fleet.id,
-          ...provenance,
-        },
-        select: { id: true, accountId: true, email: true, roles: true },
+      const passwordHash = await hashSecret(input.password);
+      const { fleet, user } = await prisma.$transaction(async (tx) => {
+        const fleet = await tx.fleetPartner.create({
+          data: {
+            name: input.businessName!,
+            contactName: `${input.firstName} ${input.lastName}`.trim(),
+            phone: input.phone ?? null,
+            email,
+            taxRegistrationNumber: encryptPII(input.taxId!),
+            verificationStatus: "UNVERIFIED",
+            isVerified: false,
+            isActive: false,
+            ...(input.fleetCapacity !== undefined
+              ? { fleetCapacity: input.fleetCapacity }
+              : {}),
+          },
+        });
+        const user = await tx.user.create({
+          data: {
+            accountId: `VNX-OPS${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+            email,
+            ...(input.phone ? { phone: input.phone } : {}),
+            passwordHash,
+            firstName: input.firstName,
+            lastName: input.lastName,
+            roles: [role],
+            emailVerifiedAt: now,
+            phoneVerifiedAt: input.phone ? now : null,
+            verificationStatus: "UNVERIFIED",
+            opsRegistrationDetailsEncrypted: registrationDetailsEncrypted,
+            fleetPartnerId: fleet.id,
+            ...provenance,
+          },
+          select: { id: true, accountId: true, email: true, roles: true },
+        });
+        return { fleet, user };
       });
       await recordAdminAudit(request, {
         action: "account.create_staff",
@@ -789,9 +932,6 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         metadata: {
           kind: "partner",
           partnerRole,
-          fleetName: input.businessName,
-          email,
-          reason: input.reason,
           staffDepartment,
         },
       });
@@ -812,12 +952,12 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         "Business name, category, address and coordinates are required for merchant accounts.",
       );
     }
-    const category =
-      partnerRole === "restaurant"
-        ? CatalogCategory.FOOD
-        : partnerRole === "grocery_store"
-          ? CatalogCategory.GROCERY
-          : input.category;
+    const category = MERCHANT_ROLE_CATEGORY[
+      partnerRole as keyof typeof MERCHANT_ROLE_CATEGORY
+    ];
+    if (!category) {
+      throw new ApiError(400, "INVALID_PARTNER_ROLE", "Unsupported merchant role.");
+    }
     const user = await prisma.user.create({
       data: {
         accountId: `VNX-OPS${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
@@ -827,9 +967,10 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         firstName: input.firstName,
         lastName: input.lastName,
         roles: [role],
-        emailVerifiedAt: verifiedAt,
-        phoneVerifiedAt: input.phone ? verifiedAt : null,
-        verificationStatus: "VERIFIED",
+        emailVerifiedAt: now,
+        phoneVerifiedAt: input.phone ? now : null,
+        verificationStatus: "UNVERIFIED",
+        opsRegistrationDetailsEncrypted: registrationDetailsEncrypted,
         merchantProfile: {
           create: {
             businessName: input.businessName,
@@ -837,11 +978,20 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
             address: input.address,
             latitude: input.latitude,
             longitude: input.longitude,
-            ...(input.taxId ? { taxRegistrationNumber: input.taxId } : {}),
-            isVerified: true,
-            verificationStatus: "VERIFIED",
-            acceptsOrders: true,
-            serviceAgreementAcceptedAt: verifiedAt,
+            ...(input.taxId
+              ? { taxRegistrationNumber: encryptPII(input.taxId) }
+              : {}),
+            ...(input.registrationDetails?.openingHours
+              ? {
+                  storeSettings: {
+                    openingHours: input.registrationDetails.openingHours,
+                  } as Prisma.InputJsonValue,
+                }
+              : {}),
+            isVerified: false,
+            verificationStatus: "UNVERIFIED",
+            acceptsOrders: false,
+            serviceAgreementAcceptedAt: now,
             serviceAgreementVersion: "OPS_STAFF",
           },
         },
@@ -856,10 +1006,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       metadata: {
         kind: "partner",
         partnerRole,
-        businessName: input.businessName,
         category,
-        email,
-        reason: input.reason,
         staffDepartment,
       },
     });

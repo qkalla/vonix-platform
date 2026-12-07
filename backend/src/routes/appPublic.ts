@@ -42,10 +42,25 @@ function toFeaturedBanner(banner: {
 
 const ANNOUNCEMENT_PLACEMENTS = [
   "POPUP",
+  "POPUP_MODAL",
   "HOME_HEADER",
+  "MAIN_HOME_BANNER",
+  "SERVICE_OPENING_HEADER",
+  "VERTICAL_PROMO_STRIP",
   "FOOD_HEADER",
   "MARKET_HEADER",
   "SPONSORED_TOP_RESULT",
+] as const;
+const PROMOTION_SERVICES = [
+  "ALL",
+  "RIDE",
+  "MOPED",
+  "CARGO",
+  "RESTAURANT",
+  "GROCERY",
+  "PHARMACY",
+  "SHOP",
+  "BEAUTY",
 ] as const;
 
 const announcementQuerySchema = z
@@ -56,6 +71,7 @@ const announcementQuerySchema = z
       .default("ALL"),
     type: z.enum(["POPUP", "BANNER", "PUSH"]).optional(),
     placement: z.enum(ANNOUNCEMENT_PLACEMENTS).optional(),
+    service: z.enum(PROMOTION_SERVICES).optional(),
   })
   .strict();
 
@@ -87,6 +103,7 @@ export async function listLocalizedActiveAnnouncements(
   type?: "POPUP" | "BANNER" | "PUSH",
   options?: {
     placement?: string | undefined;
+    service?: string | undefined;
     userId?: string | null | undefined;
     deviceId?: string | null | undefined;
   },
@@ -97,6 +114,12 @@ export async function listLocalizedActiveAnnouncements(
       isActive: true,
       startsAt: { lte: now },
       OR: [{ endsAt: null }, { endsAt: { gte: now } }],
+      AND: [
+        { OR: [{ segment: "ALL" }, { segment }] },
+        ...(options?.service
+          ? [{ OR: [{ service: options.service }, { service: "ALL" }, { service: null }] }]
+          : []),
+      ],
       ...(type ? { type } : {}),
       ...(options?.placement ? { placement: options.placement } : {}),
     },
@@ -112,25 +135,26 @@ export async function listLocalizedActiveAnnouncements(
   // user/device inside a rolling 24h window.
   const windowStart = new Date(now.getTime() - FREQUENCY_WINDOW_MS);
   const hasIdentity = Boolean(options?.userId || options?.deviceId);
-  const capped = await Promise.all(
-    rows.map(async (row) => {
-      if (row.frequencyCap <= 0 || !hasIdentity) return row;
-      const hits = await prisma.announcementFrequencyHit.count({
+  const frequencyHits = hasIdentity && rows.length
+    ? await prisma.announcementFrequencyHit.groupBy({
+        by: ["announcementId"],
         where: {
-          announcementId: row.id,
+          announcementId: { in: rows.map((row) => row.id) },
           shownAt: { gte: windowStart },
           OR: [
             ...(options?.userId ? [{ userId: options.userId }] : []),
             ...(options?.deviceId ? [{ deviceId: options.deviceId }] : []),
           ],
         },
-      });
-      return hits < row.frequencyCap ? row : null;
-    }),
+        _count: { _all: true },
+      })
+    : [];
+  const hitsByAnnouncement = new Map(
+    frequencyHits.map((hit) => [hit.announcementId, hit._count._all]),
   );
-  return capped
-    .filter((row): row is NonNullable<typeof row> => row !== null)
-    .filter((row) => row.segment === "ALL" || row.segment === segment)
+  return rows
+    .filter((row) => !hasIdentity || row.frequencyCap <= 0 ||
+      (hitsByAnnouncement.get(row.id) ?? 0) < row.frequencyCap)
     .map((row) => {
       const pick = (
         en: string,
@@ -146,9 +170,14 @@ export async function listLocalizedActiveAnnouncements(
         id: row.id,
         type: row.type,
         placement: row.placement,
+        service: row.service,
+        merchantId: row.merchantId,
         title: pick(row.titleEn, row.titleHy, row.titleRu, row.titleFr),
         body: pick(row.bodyEn, row.bodyHy, row.bodyRu, row.bodyFr),
         imageUrl: row.bannerImageUrl ?? row.imageUrl,
+        badgeText: row.badgeText,
+        promoCode: row.promoCode,
+        accentColor: row.accentColor,
         ctaLabel: row.ctaLabel,
         ctaRoute: row.ctaRoute,
         frequencyCap: row.frequencyCap,
@@ -164,6 +193,7 @@ export async function listLocalizedActiveAnnouncements(
           : null,
         startsAt: row.startsAt,
         endsAt: row.endsAt,
+        priority: row.priority,
       };
     });
 }
@@ -254,7 +284,7 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
       query.locale,
       query.segment,
       query.type,
-      { placement: query.placement, userId, deviceId },
+      { placement: query.placement, service: query.service, userId, deviceId },
     );
     return { announcements };
   });
@@ -303,9 +333,21 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
 
 export const promotionRoutes: FastifyPluginAsync = async (app) => {
   app.get("/active", async (request) => {
-    publicQuerySchema.parse(request.query ?? {});
-    const promos = await listPublicPromos();
-    return { promotions: promos, promos };
+    const query = announcementQuerySchema.parse(request.query ?? {});
+    const [userId, deviceId] = await Promise.all([
+      optionalUserId(request),
+      Promise.resolve(requestDeviceId(request)),
+    ]);
+    const [promos, campaigns] = await Promise.all([
+      listPublicPromos(),
+      listLocalizedActiveAnnouncements(
+        query.locale,
+        query.segment,
+        query.type,
+        { placement: query.placement, service: query.service, userId, deviceId },
+      ),
+    ]);
+    return { promotions: promos, promos, campaigns };
   });
 };
 

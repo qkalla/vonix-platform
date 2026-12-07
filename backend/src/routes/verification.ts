@@ -12,6 +12,8 @@ import { z } from "zod";
 import { env } from "../config.js";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
+import { decryptPII } from "../fieldCrypto.js";
+import { recordAdminAudit } from "../audit.js";
 import { isBallerineConfigured } from "../ballerine.js";
 import { assertStaffAccess } from "../staffAccess.js";
 import { sendUserPush } from "../push.js";
@@ -54,7 +56,6 @@ function sumsubSignature(
     .update(`${timestamp}${method.toUpperCase()}${path}${body}`)
     .digest("hex");
 }
-
 export async function verificationRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("preHandler", async (request) => {
     await app.authenticate(request);
@@ -86,6 +87,9 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
             documents: { select: { type: true, status: true } },
           },
         },
+        fleetPartner: {
+          select: { id: true, isVerified: true, verificationStatus: true },
+        },
       },
     });
     if (!user) {
@@ -94,14 +98,28 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
 
     const driver = user.driverProfile;
     const merchant = user.merchantProfile;
-    const applicationId = driver?.id ?? merchant?.id ?? user.id;
+    const fleet = user.fleetPartner;
+    const fleetDocuments = fleet
+      ? await prisma.partnerDocument.findMany({
+          where: { userId: user.id, kind: "OPS_ONBOARDING_SCAN" },
+          select: { kind: true, status: true },
+        })
+      : [];
+    const applicationId = driver?.id ?? merchant?.id ?? fleet?.id ?? user.id;
     const verificationStatus =
       driver?.verificationStatus ??
       merchant?.verificationStatus ??
+      fleet?.verificationStatus ??
       user.verificationStatus;
     const isVerified =
-      driver?.isVerified ?? merchant?.isVerified ?? false;
-    const documents = driver?.documents ?? merchant?.documents ?? [];
+      driver?.isVerified ?? merchant?.isVerified ?? fleet?.isVerified ?? false;
+    const documents =
+      driver?.documents ??
+      merchant?.documents ??
+      fleetDocuments.map((document) => ({
+        type: document.kind,
+        status: document.status,
+      }));
     const requiredTypes = driver
       ? [
           "GOVERNMENT_ID_FRONT",
@@ -116,6 +134,8 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
             "HEALTH_PERMIT",
             "OWNER_ID",
           ]
+          : fleet
+            ? ["OPS_ONBOARDING_SCAN"]
         : [];
     const submissionComplete =
       requiredTypes.length > 0 &&
@@ -129,6 +149,7 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
     let activationInProcess = false;
     if (
       submissionComplete &&
+      !fleet &&
       !isVerified &&
       !rejected &&
       verificationStatus !== VerificationStatus.ACTIVATION_IN_PROCESS &&
@@ -421,14 +442,14 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
 
 const manualApprovalSchema = z
   .object({
-    accountId: z.string().regex(/^VNX-(?:BIZ-)?[A-Z0-9]{5}$/),
+    accountId: z.string().regex(/^VNX-(?:(?:BIZ|OPS)-)?[A-Z0-9]{5}$/),
     verifiedByWorkerId: z.string().trim().min(1).max(64),
   })
   .strict();
 
 const manualRejectionSchema = z
   .object({
-    accountId: z.string().regex(/^VNX-(?:BIZ-)?[A-Z0-9]{5}$/),
+    accountId: z.string().regex(/^VNX-(?:(?:BIZ|OPS)-)?[A-Z0-9]{5}$/),
     verifiedByWorkerId: z.string().trim().min(1).max(64),
     reason: z.string().trim().min(3).max(500),
   })
@@ -458,7 +479,7 @@ const queueQuerySchema = z
   .object({
     q: z.string().trim().min(1).max(100).optional(),
     sector: z.string().trim().min(1).max(60).optional(),
-    kind: z.enum(["driver", "merchant"]).optional(),
+    kind: z.enum(["driver", "merchant", "fleet"]).optional(),
   })
   .strict();
 
@@ -468,6 +489,7 @@ const VERIFICATION_STAFF_ROLES = [
   Role.IN_OFFICE_VERIFIER,
   Role.KYC_OFFICER,
   Role.KYC_VERIFIER,
+  Role.KYC_ONBOARDING_OFFICER,
 ] as const;
 
 const FINANCE_STAFF_ROLES = [
@@ -509,10 +531,11 @@ const SENSITIVE_DRIVER_DOCUMENTS = new Set([
 
 const SENSITIVE_MERCHANT_DOCUMENTS = new Set(["OWNER_ID"]);
 
-function isSensitiveDocument(kind: "driver" | "merchant", type: string): boolean {
+function isSensitiveDocument(kind: "driver" | "merchant" | "fleet", type: string): boolean {
+  if (type === "OPS_ONBOARDING_SCAN") return false;
   return kind === "driver"
     ? SENSITIVE_DRIVER_DOCUMENTS.has(type)
-    : SENSITIVE_MERCHANT_DOCUMENTS.has(type);
+    : kind === "merchant" && SENSITIVE_MERCHANT_DOCUMENTS.has(type);
 }
 
 const MERCHANT_SECTOR_LABELS: Record<string, string> = {
@@ -567,6 +590,8 @@ async function findPartnerTarget(accountId: string) {
     select: {
       id: true,
       accountId: true,
+      registeredSource: true,
+      fleetPartnerId: true,
       driverProfile: { select: { id: true } },
       merchantProfile: { select: { id: true } },
     },
@@ -590,6 +615,8 @@ export async function adminVerificationRoutes(
         id: true,
         accountId: true,
         createdByStaffId: true,
+        registeredSource: true,
+        fleetPartnerId: true,
         driverProfile: { select: { id: true } },
         merchantProfile: { select: { id: true } },
       },
@@ -604,11 +631,14 @@ export async function adminVerificationRoutes(
         "The reviewer ID must match the authenticated administrator."
       );
     }
-    if (!target || (!target.driverProfile && !target.merchantProfile)) {
+    if (
+      !target ||
+      (!target.driverProfile && !target.merchantProfile && !target.fleetPartnerId)
+    ) {
       throw new ApiError(
         404,
         "PARTNER_ACCOUNT_NOT_FOUND",
-        "No driver or merchant account was found for this Account ID."
+        "No driver, merchant, or fleet account was found for this Account ID."
       );
     }
 
@@ -620,6 +650,22 @@ export async function adminVerificationRoutes(
         "FOUR_EYES_APPROVAL_REQUIRED",
         "You created this account and cannot approve its verification. Another KYC officer must review it."
       );
+    }
+    if (target.registeredSource === "OPS_STAFF") {
+      const submittedDocumentCount = await prisma.partnerDocument.count({
+        where: {
+          userId: target.id,
+          kind: "OPS_ONBOARDING_SCAN",
+          status: "PENDING_REVIEW",
+        },
+      });
+      if (submittedDocumentCount === 0) {
+        throw new ApiError(
+          409,
+          "KYC_DOCUMENTS_REQUIRED",
+          "At least one phone-scanned KYC document must be submitted before approval.",
+        );
+      }
     }
 
     // Per-officer daily approval cap (configurable on StaffProfile).
@@ -694,6 +740,25 @@ export async function adminVerificationRoutes(
           },
         });
       }
+      if (target.fleetPartnerId) {
+        await tx.fleetPartner.update({
+          where: { id: target.fleetPartnerId },
+          data: {
+            isVerified: true,
+            isActive: true,
+            verificationStatus: VerificationStatus.VERIFIED,
+            verificationReason: null,
+          },
+        });
+      }
+      await tx.partnerDocument.updateMany({
+        where: {
+          userId: target.id,
+          kind: "OPS_ONBOARDING_SCAN",
+          status: "PENDING_REVIEW",
+        },
+        data: { status: "APPROVED", reviewedAt: new Date() },
+      });
       await tx.verificationAudit.create({
         data: {
           subjectUserId: target.id,
@@ -745,18 +810,17 @@ export async function adminVerificationRoutes(
       select: { id: true, type: true, status: true, submittedAt: true },
       orderBy: { submittedAt: "asc" as const },
     };
-    const [drivers, merchants] = await Promise.all([
-      query.kind === "merchant"
+    const pendingStatuses = [
+      VerificationStatus.PENDING_REVIEW,
+      VerificationStatus.PENDING_OFFICE_VISIT,
+      VerificationStatus.UNVERIFIED,
+    ];
+    const [drivers, merchants, fleets] = await Promise.all([
+      query.kind === "merchant" || query.kind === "fleet"
         ? Promise.resolve([])
         : prisma.driverProfile.findMany({
         where: {
-          verificationStatus: {
-            in: [
-              VerificationStatus.PENDING_REVIEW,
-              VerificationStatus.PENDING_OFFICE_VISIT,
-              VerificationStatus.UNVERIFIED,
-            ],
-          },
+          verificationStatus: { in: pendingStatuses },
           user: searchFilter,
         },
         select: {
@@ -768,6 +832,7 @@ export async function adminVerificationRoutes(
           createdAt: true,
           user: {
             select: {
+              id: true,
               accountId: true,
               firstName: true,
               lastName: true,
@@ -781,17 +846,11 @@ export async function adminVerificationRoutes(
         orderBy: { createdAt: "asc" },
         take: 200,
       }),
-      query.kind === "driver"
+      query.kind === "driver" || query.kind === "fleet"
         ? Promise.resolve([])
         : prisma.merchantProfile.findMany({
         where: {
-          verificationStatus: {
-            in: [
-              VerificationStatus.PENDING_REVIEW,
-              VerificationStatus.PENDING_OFFICE_VISIT,
-              VerificationStatus.UNVERIFIED,
-            ],
-          },
+          verificationStatus: { in: pendingStatuses },
           user: searchFilter,
         },
         select: {
@@ -803,6 +862,7 @@ export async function adminVerificationRoutes(
           createdAt: true,
           user: {
             select: {
+              id: true,
               accountId: true,
               firstName: true,
               lastName: true,
@@ -816,9 +876,74 @@ export async function adminVerificationRoutes(
         orderBy: { createdAt: "asc" },
         take: 200,
       }),
+      query.kind === "driver" || query.kind === "merchant"
+        ? Promise.resolve([])
+        : prisma.fleetPartner.findMany({
+            where: {
+              verificationStatus: { in: pendingStatuses },
+              admins: {
+                some: {
+                  AND: [
+                    searchFilter,
+                    { verificationStatus: { in: pendingStatuses } },
+                    { roles: { has: Role.FLEET_PARTNER_ADMIN } },
+                  ],
+                },
+              },
+            },
+            select: {
+              id: true,
+              name: true,
+              sector: true,
+              isVerified: true,
+              verificationStatus: true,
+              createdAt: true,
+              admins: {
+                where: { roles: { has: Role.FLEET_PARTNER_ADMIN } },
+                select: {
+                  id: true,
+                  accountId: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true,
+                  phone: true,
+                },
+                take: 1,
+              },
+            },
+            orderBy: { createdAt: "asc" },
+            take: 200,
+          }),
     ]);
+    const partnerUserIds = [
+      ...drivers.map((profile) => profile.user.id),
+      ...merchants.map((profile) => profile.user.id),
+      ...fleets.flatMap((fleet) => fleet.admins.map((admin) => admin.id)),
+    ];
+    const partnerDocuments = partnerUserIds.length
+      ? await prisma.partnerDocument.findMany({
+          where: {
+            userId: { in: partnerUserIds },
+            kind: "OPS_ONBOARDING_SCAN",
+          },
+          select: {
+            id: true,
+            userId: true,
+            kind: true,
+            status: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: "asc" },
+        })
+      : [];
+    const opsDocumentsByUser = new Map<string, typeof partnerDocuments>();
+    for (const document of partnerDocuments) {
+      const current = opsDocumentsByUser.get(document.userId) ?? [];
+      current.push(document);
+      opsDocumentsByUser.set(document.userId, current);
+    }
     const withDocSensitivity = <T extends { type: string }>(
-      kind: "driver" | "merchant",
+      kind: "driver" | "merchant" | "fleet",
       docs: T[],
     ) =>
       docs.map((doc) => ({
@@ -847,7 +972,15 @@ export async function adminVerificationRoutes(
             verificationStatus: profile.verificationStatus,
             isVerified: profile.isVerified,
             submittedAt: profile.createdAt.toISOString(),
-            documents: withDocSensitivity("driver", profile.documents),
+            documents: withDocSensitivity("driver", [
+              ...profile.documents,
+              ...(opsDocumentsByUser.get(profile.user.id) ?? []).map((document) => ({
+                id: document.id,
+                type: document.kind,
+                status: document.status,
+                submittedAt: document.createdAt,
+              })),
+            ]),
           };
         }),
         ...merchants.map((profile) => ({
@@ -863,8 +996,43 @@ export async function adminVerificationRoutes(
           verificationStatus: profile.verificationStatus,
           isVerified: profile.isVerified,
           submittedAt: profile.createdAt.toISOString(),
-          documents: withDocSensitivity("merchant", profile.documents),
+          documents: withDocSensitivity("merchant", [
+            ...profile.documents,
+            ...(opsDocumentsByUser.get(profile.user.id) ?? []).map((document) => ({
+              id: document.id,
+              type: document.kind,
+              status: document.status,
+              submittedAt: document.createdAt,
+            })),
+          ]),
         })),
+        ...fleets.map((fleet) => {
+          const owner = fleet.admins[0];
+          return {
+            kind: "fleet" as const,
+            applicationId: fleet.id,
+            accountId: owner?.accountId ?? null,
+            name: fleet.name,
+            contact: owner?.email ?? owner?.phone ?? null,
+            sector: fleet.sector.replaceAll("_", " "),
+            tier: "Fleet Partner",
+            detail: fleet.sector,
+            verificationStatus: fleet.verificationStatus,
+            isVerified: fleet.isVerified,
+            submittedAt: fleet.createdAt.toISOString(),
+            documents: withDocSensitivity(
+              "fleet",
+              owner
+                ? (opsDocumentsByUser.get(owner.id) ?? []).map((document) => ({
+                    id: document.id,
+                    type: document.kind,
+                    status: document.status,
+                    submittedAt: document.createdAt,
+                  }))
+                : [],
+            ),
+          };
+        }),
       ]
         .filter(
           (item) =>
@@ -874,6 +1042,111 @@ export async function adminVerificationRoutes(
             ("category" in item && item.category === query.sector),
         )
         .sort((a, b) => a.submittedAt.localeCompare(b.submittedAt)),
+    };
+  });
+
+  app.get("/verification/accounts/:accountId/registration-details", async (request) => {
+    const reviewer = await requireAdmin(request);
+    const { accountId } = z
+      .object({ accountId: z.string().trim().min(1).max(64) })
+      .parse(request.params);
+    const user = await prisma.user.findUnique({
+      where: { accountId },
+      select: {
+        id: true,
+        accountId: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        roles: true,
+        verificationStatus: true,
+        opsRegistrationDetailsEncrypted: true,
+        driverProfile: {
+          select: {
+            vehicleType: true,
+            vehicleMake: true,
+            vehicleModel: true,
+            vehicleYear: true,
+            vehicleColor: true,
+            vehicleRegistration: true,
+          },
+        },
+        merchantProfile: {
+          select: {
+            businessName: true,
+            category: true,
+            address: true,
+            latitude: true,
+            longitude: true,
+          },
+        },
+        fleetPartner: {
+          select: { name: true, fleetCapacity: true },
+        },
+      },
+    });
+    if (!user) {
+      throw new ApiError(404, "ACCOUNT_NOT_FOUND", "Partner account not found.");
+    }
+    let registrationDetails: Record<string, unknown> | null = null;
+    if (user.opsRegistrationDetailsEncrypted) {
+      const plaintext = decryptPII(user.opsRegistrationDetailsEncrypted);
+      if (!plaintext) {
+        throw new ApiError(
+          500,
+          "REGISTRATION_DETAILS_UNAVAILABLE",
+          "The partner registration details could not be decrypted.",
+        );
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(plaintext);
+      } catch {
+        throw new ApiError(
+          500,
+          "REGISTRATION_DETAILS_INVALID",
+          "The partner registration details are invalid.",
+        );
+      }
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        throw new ApiError(
+          500,
+          "REGISTRATION_DETAILS_INVALID",
+          "The partner registration details are invalid.",
+        );
+      }
+      registrationDetails = parsed as Record<string, unknown>;
+    }
+    await recordAdminAudit(request, {
+      action: "partner_kyc.registration_details.view",
+      entityType: "User",
+      entityId: user.id,
+      metadata: {
+        accountId: user.accountId,
+        reviewerId: reviewer.id,
+        hasEncryptedRegistrationDetails: Boolean(user.opsRegistrationDetailsEncrypted),
+      },
+    });
+    return {
+      applicant: {
+        accountId: user.accountId,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        phone: user.phone,
+        roles: user.roles,
+        verificationStatus: user.verificationStatus,
+        driver: user.driverProfile,
+        merchant: user.merchantProfile,
+        fleet: user.fleetPartner
+          ? {
+              name: user.fleetPartner.name,
+              fleetCapacity: user.fleetPartner.fleetCapacity,
+            }
+          : null,
+      },
+      registrationDetails,
     };
   });
 
@@ -891,11 +1164,14 @@ export async function adminVerificationRoutes(
       );
     }
     const target = await findPartnerTarget(input.accountId);
-    if (!target || (!target.driverProfile && !target.merchantProfile)) {
+    if (
+      !target ||
+      (!target.driverProfile && !target.merchantProfile && !target.fleetPartnerId)
+    ) {
       throw new ApiError(
         404,
         "PARTNER_ACCOUNT_NOT_FOUND",
-        "No driver or merchant account was found for this Account ID."
+        "No driver, merchant, or fleet account was found for this Account ID."
       );
     }
     await prisma.$transaction(async (tx) => {
@@ -929,6 +1205,25 @@ export async function adminVerificationRoutes(
           },
         });
       }
+      if (target.fleetPartnerId) {
+        await tx.fleetPartner.update({
+          where: { id: target.fleetPartnerId },
+          data: {
+            isVerified: false,
+            isActive: false,
+            verificationStatus: VerificationStatus.REJECTED,
+            verificationReason: input.reason,
+          },
+        });
+      }
+      await tx.partnerDocument.updateMany({
+        where: {
+          userId: target.id,
+          kind: "OPS_ONBOARDING_SCAN",
+          status: "PENDING_REVIEW",
+        },
+        data: { status: "REJECTED", reviewedAt: new Date() },
+      });
       await tx.verificationAudit.create({
         data: {
           subjectUserId: target.id,
@@ -1121,6 +1416,8 @@ export async function adminVerificationRoutes(
       select: {
         id: true,
         accountId: true,
+        registeredSource: true,
+        fleetPartnerId: true,
         driverProfile: { select: { id: true } },
         merchantProfile: { select: { id: true } },
       },
@@ -1135,6 +1432,22 @@ export async function adminVerificationRoutes(
     const verified = status === VerificationStatus.VERIFIED;
     const rejected = status === VerificationStatus.REJECTED;
     const reason = input.reason ?? null;
+    if (verified && target.registeredSource === "OPS_STAFF") {
+      const submittedDocumentCount = await prisma.partnerDocument.count({
+        where: {
+          userId: target.id,
+          kind: "OPS_ONBOARDING_SCAN",
+          status: { in: ["PENDING_REVIEW", "APPROVED"] },
+        },
+      });
+      if (submittedDocumentCount === 0) {
+        throw new ApiError(
+          409,
+          "KYC_DOCUMENTS_REQUIRED",
+          "At least one phone-scanned KYC document must be submitted before approval.",
+        );
+      }
+    }
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: target.id },
@@ -1173,6 +1486,30 @@ export async function adminVerificationRoutes(
             isVerified: verified,
             verificationStatus: status,
             verificationReason: reason,
+          },
+        });
+      }
+      if (target.fleetPartnerId) {
+        await tx.fleetPartner.update({
+          where: { id: target.fleetPartnerId },
+          data: {
+            isVerified: verified,
+            isActive: verified,
+            verificationStatus: status,
+            verificationReason: reason,
+          },
+        });
+      }
+      if (verified || rejected) {
+        await tx.partnerDocument.updateMany({
+          where: {
+            userId: target.id,
+            kind: "OPS_ONBOARDING_SCAN",
+            status: "PENDING_REVIEW",
+          },
+          data: {
+            status: verified ? "APPROVED" : "REJECTED",
+            reviewedAt: new Date(),
           },
         });
       }

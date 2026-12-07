@@ -80,11 +80,15 @@ const HomeScreen = () => {
       list.filter(
         (a) =>
           a.placement === "HOME_HEADER" ||
+          a.placement === "MAIN_HOME_BANNER" ||
           (a.placement == null && a.type === "BANNER"),
       ),
     );
     const popups = list.filter(
-      (a) => a.placement === "POPUP" || (a.placement == null && a.type === "POPUP"),
+      (a) =>
+        a.placement === "POPUP" ||
+        a.placement === "POPUP_MODAL" ||
+        (a.placement == null && a.type === "POPUP"),
     );
     if (popups.length > 0) {
       const counts = await getAnnouncementViewCounts();

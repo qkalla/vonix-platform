@@ -59,7 +59,18 @@ const lookupNearbyMerchants: NearbyMerchantLookup = (lat, lng, radiusMeters) =>
           ${radiusMeters}
         )
       GROUP BY merchant."id", owner_user."firstName", owner_user."lastName", owner_user."phone"
-      ORDER BY merchant."isSponsored" DESC,
+      ORDER BY
+        CASE
+          WHEN merchant."isPinned" = true
+            AND (merchant."pinnedUntil" IS NULL OR merchant."pinnedUntil" > NOW())
+          THEN 0 ELSE 1
+        END,
+        CASE
+          WHEN merchant."isPinned" = true
+            AND (merchant."pinnedUntil" IS NULL OR merchant."pinnedUntil" > NOW())
+          THEN merchant."pinRank"
+        END ASC NULLS LAST,
+        merchant."isSponsored" DESC,
         merchant."featuredRank" ASC NULLS LAST,
         "completedOrders" DESC, "distanceMeters" ASC
       LIMIT 12

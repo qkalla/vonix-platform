@@ -30,6 +30,7 @@ const MARKETING_WRITE = [
   Role.SUPER_ADMIN,
   Role.ADMIN,
   Role.MARKETING_MANAGER,
+  Role.MARKETING_PROMO_MANAGER,
   Role.GROWTH_PRICING,
   Role.OPERATIONS_MANAGER,
   Role.LIVE_OPS_LEAD,
@@ -101,6 +102,7 @@ const workerUpdateSchema = z.object({
 const announcementSchema = z.object({
   type: z.enum(["POPUP", "BANNER", "PUSH"]),
   placement: z.enum(CAMPAIGN_PLACEMENTS).nullable().optional(),
+  service: z.enum(["ALL", "RIDE", "MOPED", "CARGO", "RESTAURANT", "GROCERY", "PHARMACY", "SHOP", "BEAUTY"]).nullable().optional(),
   merchantId: z.string().trim().min(4).max(64).nullable().optional(),
   bannerImageUrl: z.string().trim().min(8).max(400_000).nullable().optional(),
   themeStyle: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -113,6 +115,9 @@ const announcementSchema = z.object({
   bodyRu: z.string().max(2000).nullable().optional(),
   bodyFr: z.string().max(2000).nullable().optional(),
   imageUrl: z.url().max(1000).nullable().optional(),
+  badgeText: z.string().trim().max(50).nullable().optional(),
+  promoCode: z.string().trim().max(40).nullable().optional(),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
   ctaLabel: z.string().max(80).nullable().optional(),
   ctaRoute: z.string().max(200).nullable().optional(),
   segment: z.enum(SEGMENTS).optional(),
@@ -603,6 +608,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
       data: {
         type: input.type,
         placement: input.placement ?? null,
+        service: input.service ?? null,
         merchantId: input.merchantId ?? null,
         bannerImageUrl: input.bannerImageUrl ?? null,
         ...(input.themeStyle != null
@@ -617,6 +623,9 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
         bodyRu: input.bodyRu ?? null,
         bodyFr: input.bodyFr ?? null,
         imageUrl: input.imageUrl ?? null,
+        badgeText: input.badgeText ?? null,
+        promoCode: input.promoCode ?? null,
+        accentColor: input.accentColor ?? null,
         ctaLabel: input.ctaLabel ?? null,
         ctaRoute: input.ctaRoute ?? null,
         segment: input.segment ?? "ALL",
@@ -626,6 +635,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
         priority: input.priority ?? 0,
         isActive: input.isActive ?? true,
         createdById: request.user.sub,
+        updatedById: request.user.sub,
       },
     });
     await recordAdminAudit(request, {
@@ -644,6 +654,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     const data: Prisma.AnnouncementUpdateInput = {};
     if (patch.type !== undefined) data.type = patch.type;
     if (patch.placement !== undefined) data.placement = patch.placement;
+    if (patch.service !== undefined) data.service = patch.service;
     if (patch.merchantId !== undefined) {
       if (patch.merchantId) {
         const merchant = await prisma.merchantProfile.findUnique({
@@ -671,6 +682,184 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     if (patch.bodyRu !== undefined) data.bodyRu = patch.bodyRu;
     if (patch.bodyFr !== undefined) data.bodyFr = patch.bodyFr;
     if (patch.imageUrl !== undefined) data.imageUrl = patch.imageUrl;
+    if (patch.badgeText !== undefined) data.badgeText = patch.badgeText;
+    if (patch.promoCode !== undefined) data.promoCode = patch.promoCode;
+    if (patch.accentColor !== undefined) data.accentColor = patch.accentColor;
+    if (patch.ctaLabel !== undefined) data.ctaLabel = patch.ctaLabel;
+    if (patch.ctaRoute !== undefined) data.ctaRoute = patch.ctaRoute;
+    if (patch.segment !== undefined) data.segment = patch.segment;
+    if (patch.startsAt !== undefined) data.startsAt = new Date(patch.startsAt);
+    if (patch.endsAt !== undefined) {
+      data.endsAt = patch.endsAt ? new Date(patch.endsAt) : null;
+    }
+    if (patch.frequencyCap !== undefined) data.frequencyCap = patch.frequencyCap;
+    if (patch.priority !== undefined) data.priority = patch.priority;
+    if (patch.isActive !== undefined) data.isActive = patch.isActive;
+    data.updatedById = request.user.sub;
+    const row = await prisma.announcement.update({ where: { id }, data });
+    await recordAdminAudit(request, {
+      action: "announcement.update",
+      entityType: "Announcement",
+      entityId: id,
+      metadata: { changed: Object.keys(patch) },
+    });
+    return { announcement: row };
+  });
+
+  app.get("/promotions", async (request) => {
+    requireRoles(request, MARKETING_WRITE);
+    const now = new Date();
+    const campaigns = await prisma.announcement.findMany({
+      orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
+      take: 200,
+      include: {
+        merchant: { select: { id: true, businessName: true, category: true } },
+      },
+    });
+    const actorIds = [
+      ...new Set(
+        campaigns.flatMap((campaign) =>
+          [campaign.createdById, campaign.updatedById].filter(
+            (id): id is string => Boolean(id),
+          ),
+        ),
+      ),
+    ];
+    const actors = actorIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: actorIds } },
+          select: { id: true, firstName: true, lastName: true, email: true },
+        })
+      : [];
+    const actorsById = new Map(actors.map((actor) => [actor.id, actor]));
+    return {
+      campaigns: campaigns.map((campaign) => ({
+        ...campaign,
+        state: !campaign.isActive
+          ? "PAUSED"
+          : campaign.startsAt > now
+            ? "SCHEDULED"
+            : campaign.endsAt && campaign.endsAt <= now
+              ? "EXPIRED"
+              : "LIVE",
+        createdBy: campaign.createdById
+          ? actorsById.get(campaign.createdById) ?? null
+          : null,
+        updatedBy: campaign.updatedById
+          ? actorsById.get(campaign.updatedById) ?? null
+          : null,
+      })),
+    };
+  });
+
+  app.get("/promotions/merchants", async (request) => {
+    requireRoles(request, MARKETING_WRITE);
+    const merchants = await prisma.merchantProfile.findMany({
+      where: { isVerified: true, acceptsOrders: true },
+      orderBy: [{ businessName: "asc" }, { id: "asc" }],
+      take: 200,
+      select: { id: true, businessName: true, category: true },
+    });
+    return { merchants };
+  });
+
+  app.post("/promotions", async (request) => {
+    requireRoles(request, MARKETING_WRITE);
+    const input = announcementSchema.parse(request.body ?? {});
+    if (input.merchantId) {
+      const merchant = await prisma.merchantProfile.findUnique({
+        where: { id: input.merchantId },
+        select: { id: true },
+      });
+      if (!merchant) {
+        throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant not found.");
+      }
+    }
+    const row = await prisma.announcement.create({
+      data: {
+        type: input.type,
+        placement: input.placement ?? null,
+        service: input.service ?? null,
+        merchantId: input.merchantId ?? null,
+        bannerImageUrl: input.bannerImageUrl ?? null,
+        ...(input.themeStyle != null
+          ? { themeStyle: input.themeStyle as Prisma.InputJsonValue }
+          : {}),
+        titleEn: input.titleEn,
+        titleHy: input.titleHy ?? null,
+        titleRu: input.titleRu ?? null,
+        titleFr: input.titleFr ?? null,
+        bodyEn: input.bodyEn,
+        bodyHy: input.bodyHy ?? null,
+        bodyRu: input.bodyRu ?? null,
+        bodyFr: input.bodyFr ?? null,
+        imageUrl: input.imageUrl ?? null,
+        badgeText: input.badgeText ?? null,
+        promoCode: input.promoCode ?? null,
+        accentColor: input.accentColor ?? null,
+        ctaLabel: input.ctaLabel ?? null,
+        ctaRoute: input.ctaRoute ?? null,
+        segment: input.segment ?? "ALL",
+        startsAt: new Date(input.startsAt),
+        endsAt: input.endsAt ? new Date(input.endsAt) : null,
+        frequencyCap: input.frequencyCap ?? 3,
+        priority: input.priority ?? 0,
+        isActive: input.isActive ?? true,
+        createdById: request.user.sub,
+        updatedById: request.user.sub,
+      },
+    });
+    await recordAdminAudit(request, {
+      action: "promotion.create",
+      entityType: "Announcement",
+      entityId: row.id,
+      metadata: {
+        placement: row.placement,
+        service: row.service,
+        startsAt: row.startsAt.toISOString(),
+      },
+    });
+    return { campaign: row };
+  });
+
+  app.patch("/promotions/:id", async (request) => {
+    requireRoles(request, MARKETING_WRITE);
+    const { id } = z.object({ id: z.string().min(4).max(64) }).parse(request.params);
+    const patch = announcementSchema.partial().parse(request.body ?? {});
+    const data: Prisma.AnnouncementUpdateInput = { updatedById: request.user.sub };
+    if (patch.type !== undefined) data.type = patch.type;
+    if (patch.placement !== undefined) data.placement = patch.placement;
+    if (patch.service !== undefined) data.service = patch.service;
+    if (patch.merchantId !== undefined) {
+      if (patch.merchantId) {
+        const merchant = await prisma.merchantProfile.findUnique({
+          where: { id: patch.merchantId },
+          select: { id: true },
+        });
+        if (!merchant) {
+          throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant not found.");
+        }
+      }
+      data.merchant = patch.merchantId
+        ? { connect: { id: patch.merchantId } }
+        : { disconnect: true };
+    }
+    if (patch.bannerImageUrl !== undefined) data.bannerImageUrl = patch.bannerImageUrl;
+    if (patch.themeStyle !== undefined) {
+      data.themeStyle = patch.themeStyle as Prisma.InputJsonValue;
+    }
+    if (patch.titleEn !== undefined) data.titleEn = patch.titleEn;
+    if (patch.titleHy !== undefined) data.titleHy = patch.titleHy;
+    if (patch.titleRu !== undefined) data.titleRu = patch.titleRu;
+    if (patch.titleFr !== undefined) data.titleFr = patch.titleFr;
+    if (patch.bodyEn !== undefined) data.bodyEn = patch.bodyEn;
+    if (patch.bodyHy !== undefined) data.bodyHy = patch.bodyHy;
+    if (patch.bodyRu !== undefined) data.bodyRu = patch.bodyRu;
+    if (patch.bodyFr !== undefined) data.bodyFr = patch.bodyFr;
+    if (patch.imageUrl !== undefined) data.imageUrl = patch.imageUrl;
+    if (patch.badgeText !== undefined) data.badgeText = patch.badgeText;
+    if (patch.promoCode !== undefined) data.promoCode = patch.promoCode;
+    if (patch.accentColor !== undefined) data.accentColor = patch.accentColor;
     if (patch.ctaLabel !== undefined) data.ctaLabel = patch.ctaLabel;
     if (patch.ctaRoute !== undefined) data.ctaRoute = patch.ctaRoute;
     if (patch.segment !== undefined) data.segment = patch.segment;
@@ -683,12 +872,31 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     if (patch.isActive !== undefined) data.isActive = patch.isActive;
     const row = await prisma.announcement.update({ where: { id }, data });
     await recordAdminAudit(request, {
-      action: "announcement.update",
+      action: "promotion.update",
       entityType: "Announcement",
       entityId: id,
       metadata: { changed: Object.keys(patch) },
     });
-    return { announcement: row };
+    return { campaign: row };
+  });
+
+  app.delete("/promotions/:id", async (request) => {
+    requireRoles(request, MARKETING_WRITE);
+    const { id } = z.object({ id: z.string().min(4).max(64) }).parse(request.params);
+    const existing = await prisma.announcement.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new ApiError(404, "PROMOTION_NOT_FOUND", "Promotion not found.");
+    }
+    await prisma.announcement.delete({ where: { id } });
+    await recordAdminAudit(request, {
+      action: "promotion.delete",
+      entityType: "Announcement",
+      entityId: id,
+    });
+    return { deleted: true };
   });
 
   /* ================= Support agent performance (Admin/Super Admin only) ================= */

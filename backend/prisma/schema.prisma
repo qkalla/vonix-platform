@@ -189,6 +189,9 @@ enum Role {
   FINANCE_OPS
   GROWTH_PRICING
   SYSTEM_SRE
+  MARKETING_PROMO_MANAGER
+  KYC_ONBOARDING_OFFICER
+  OPERATIONS_DISPATCHER
 }
 
 enum VehicleType {
@@ -321,6 +324,7 @@ model User {
   createdByStaffDepartment String?
   verificationStatus       VerificationStatus        @default(UNVERIFIED)
   verificationReason       String?
+  opsRegistrationDetailsEncrypted String?
   isGuest                  Boolean                   @default(false)
   failedLoginCount         Int                       @default(0)
   lockedUntil              DateTime?
@@ -567,6 +571,14 @@ model MerchantProfile {
   acceptsOrders              Boolean                              @default(false)
   isSponsored                Boolean                              @default(false)
   featuredRank               Int?
+  isPinned                   Boolean                              @default(false)
+  pinRank                    Int?
+  pinnedUntil                DateTime?
+  priorityScore              Int                                  @default(0)
+  pinnedById                 String?
+  pinnedAt                   DateTime?
+  priorityUpdatedById        String?
+  priorityUpdatedAt          DateTime?
   serviceAgreementAcceptedAt DateTime?
   serviceAgreementVersion    String?
   storeSettings              Json?
@@ -587,6 +599,7 @@ model MerchantProfile {
   @@index([category])
   @@index([latitude, longitude])
   @@index([isVerified, acceptsOrders, isSponsored, featuredRank])
+  @@index([category, isVerified, acceptsOrders, isPinned, pinRank, priorityScore])
 }
 
 model MerchantBranch {
@@ -895,6 +908,7 @@ model CampaignBanner {
   promoCode      String?
   confetti       Boolean            @default(false)
   createdById    String?
+  updatedById    String?
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
@@ -1330,6 +1344,10 @@ model FleetPartner {
   phone                String?
   email                String?
   managerEmail         String?
+  taxRegistrationNumber String?
+  verificationStatus   VerificationStatus @default(UNVERIFIED)
+  isVerified           Boolean  @default(false)
+  verificationReason   String?
   payoutSharePercent   Int      @default(10)
   agencySharePercent   Int      @default(5)
   fleetCapacity        Int?
@@ -1559,9 +1577,9 @@ model StaffProfile {
 model Announcement {
   id             String   @id @default(cuid())
   type           String   // POPUP | BANNER | PUSH
-  // Campaign placement: POPUP | HOME_HEADER | FOOD_HEADER | MARKET_HEADER |
-  // SPONSORED_TOP_RESULT. Null falls back to legacy `type` behaviour.
+  // Campaign placement; null falls back to legacy `type` behaviour.
   placement      String?
+  service        String?
   merchantId     String?
   merchant       MerchantProfile? @relation(fields: [merchantId], references: [id], onDelete: SetNull)
   bannerImageUrl String?
@@ -1575,6 +1593,9 @@ model Announcement {
   bodyRu         String?
   bodyFr         String?
   imageUrl       String?
+  badgeText      String?
+  promoCode      String?
+  accentColor    String?
   ctaLabel       String?
   ctaRoute       String?
   segment        String   @default("ALL") // ALL | NEW_USERS | INACTIVE_14D | RIDERS | FOOD_CUSTOMERS
@@ -1587,12 +1608,14 @@ model Announcement {
   clicks         Int      @default(0)
   attributedOrdersCount Int @default(0)
   createdById    String?
+  updatedById      String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   frequencyHits  AnnouncementFrequencyHit[]
 
   @@index([type, isActive, startsAt])
   @@index([placement, isActive, startsAt])
+  @@index([placement, service, isActive, startsAt])
   @@index([merchantId])
 }
 
@@ -1665,6 +1688,9 @@ model PartnerDocument {
   userId          String
   kind            String
   r2Key           String
+  originalName    String?
+  contentType     String?
+  sizeBytes       Int?
   sha256          String?
   phash          String?
   tin             String?
@@ -1678,6 +1704,7 @@ model PartnerDocument {
   expiresAt       DateTime?
   scores          Json?
   status          String   @default("PENDING_REVIEW")
+  reviewedAt      DateTime?
   createdAt       DateTime @default(now())
 
   @@index([userId])

@@ -16,9 +16,12 @@ const STAFF_ROLES = {
   SUPPORT_AGENT: ["support", "operations", "orders", "auditlog"],
   OFFICE_MANAGER: ["staff", "offices", "workers", "auditlog"],
   OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog", "orders"],
+  OPERATIONS_DISPATCHER: ["operations", "maps", "fleet", "auditlog", "orders"],
   KYC_OFFICER: ["verification", "legal", "auditlog", "compliance"],
+  KYC_ONBOARDING_OFFICER: ["verification", "partners", "compliance", "auditlog"],
   KYC_VERIFIER: ["verification", "legal", "auditlog", "compliance"],
   MARKETING_MANAGER: ["promos", "announcements", "celebrations", "auditlog"],
+  MARKETING_PROMO_MANAGER: ["promos", "announcements", "auditlog"],
   LIVE_OPS_LEAD: ["operations", "maps", "system", "fleet", "auditlog", "orders", "offices", "workers", "announcements"],
   GROWTH_PRICING: ["pricing", "promos", "celebrations", "announcements", "auditlog"],
   SYSTEM_SRE: ["system", "remoteconfig", "maps", "auditlog"],
@@ -217,6 +220,7 @@ function verificationRow(item, reviewerId) {
       <td>${docs || '<span class="muted">none uploaded</span>'}</td>
       <td>${fmtDate(item.submittedAt)}</td>
       <td><div class="row-actions">
+        <button class="btn small ghost" data-act="registration">Application</button>
         <button class="btn small approve" data-act="approve">Approve</button>
         <button class="btn small reject" data-act="reject-toggle">Reject</button>
       </div>
@@ -246,12 +250,56 @@ function openDocumentViewer(docId) {
     .catch((err) => { img.alt = `Failed to load: ${err.message}`; });
 }
 
+async function openKycRegistrationDetails(accountId) {
+  let overlay = document.getElementById("kyc-registration-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "kyc-registration-overlay";
+    overlay.className = "drawer-overlay";
+    document.body.appendChild(overlay);
+  }
+  overlay.classList.remove("hidden");
+  overlay.innerHTML = `<div class="drawer"><div class="empty">Loading application details…</div></div>`;
+  overlay.onclick = (event) => {
+    if (event.target === overlay) overlay.classList.add("hidden");
+  };
+  try {
+    const data = await api(
+      `/admin/verification/accounts/${encodeURIComponent(accountId)}/registration-details`,
+    );
+    const drawer = overlay.querySelector(".drawer");
+    drawer.innerHTML = `
+      <div class="drawer-head">
+        <div><h3>Partner application</h3><span class="muted">${esc(accountId)}</span></div>
+        <button class="btn ghost small" id="kyc-registration-close">Close</button>
+      </div>
+      <div class="drawer-body"><pre id="kyc-registration-json" class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>`;
+    drawer.querySelector("#kyc-registration-json").textContent =
+      JSON.stringify(
+        {
+          applicant: data.applicant ?? null,
+          registrationDetails: data.registrationDetails ?? null,
+        },
+        null,
+        2,
+      );
+    drawer.querySelector("#kyc-registration-close").onclick = () =>
+      overlay.classList.add("hidden");
+  } catch (error) {
+    overlay.querySelector(".drawer").innerHTML =
+      `<div class="empty">${esc(error.message || "Could not load application details.")}</div>`;
+  }
+}
+
 function bindVerificationRows(root, reviewerId) {
   root.querySelectorAll("[data-doc]").forEach((chip) => {
     chip.addEventListener("click", () => openDocumentViewer(chip.dataset.doc));
   });
   root.querySelectorAll("tr[data-account]").forEach((row) => {
     const accountId = row.dataset.account;
+    row.querySelector('[data-act="registration"]').addEventListener("click", () => {
+      void openKycRegistrationDetails(accountId);
+    });
     row.querySelector('[data-act="approve"]').addEventListener("click", async (e) => {
       e.target.disabled = true;
       try {
@@ -300,7 +348,7 @@ function paintVerification(root, reviewerId) {
   bindVerificationRows(results, reviewerId);
 }
 
-async function openKycScanModal(root) {
+async function openKycScanModal(root, options = {}) {
   let overlay = document.getElementById("kyc-scan-overlay");
   if (!overlay) {
     overlay = document.createElement("div");
@@ -314,15 +362,22 @@ async function openKycScanModal(root) {
   try {
     const { token, pairingCode, scanPath, expiresAt } = await api("/admin/kyc/scan-sessions", {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify({
+        ...(options.targetUserId ? { targetUserId: options.targetUserId } : {}),
+        ...(options.note ? { note: options.note } : {}),
+      }),
     });
     const origin = location.origin;
     const url = `${origin}${scanPath}`;
+    const qr = await api(`/admin/kyc/scan-sessions/${encodeURIComponent(token)}/qr`, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
     overlay.querySelector(".drawer").innerHTML = `
       <h3 style="margin-bottom:8px">Scan KYC documents with phone</h3>
       <p class="muted" style="font-size:13px">Point the phone camera at this QR code. The phone will show a pairing code — approve it below before any uploads are accepted.</p>
       <div style="text-align:center;margin:12px 0">
-        <img src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(url)}" alt="KYC scan QR" style="border-radius:12px" />
+        <img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.svg)}" alt="KYC scan QR" style="border-radius:12px" />
       </div>
       <p class="muted" style="font-size:12px;word-break:break-all">${esc(url)}</p>
       <div style="text-align:center;margin:10px 0;padding:10px;border:2px dashed #4f8cff;border-radius:12px;background:rgba(79,140,255,.08)">
@@ -341,11 +396,15 @@ async function openKycScanModal(root) {
       <div id="kyc-finish-wrap" style="display:none;margin-top:10px">
         <button class="btn" id="kyc-finish" style="width:100%">Finish &amp; Burn Link</button>
       </div>
+      <div id="kyc-submit-wrap" style="display:none;margin-top:10px">
+        <button class="btn primary" id="kyc-submit" style="width:100%">Submit to KYC</button>
+      </div>
       <div id="kyc-extract-wrap" style="display:none;margin-top:10px">
         <button class="btn" id="kyc-extract" style="width:100%">Auto-Fill Profile from Scanned Docs</button>
         <pre id="kyc-extract-out" class="muted" style="display:none;font-size:11px;white-space:pre-wrap;background:rgba(127,127,127,.08);padding:8px;border-radius:8px;margin-top:8px"></pre>
       </div>`;
     let approved = false;
+    let extractedFields = {};
     const fileListHtml = (files) => files.map((f, i) =>
       `<div class="muted" style="font-size:12px;margin-top:4px">📄 ${esc(f.name)} (${Math.round((f.size || 0) / 1024)} KB) <a href="#" data-kycfile="${i}" style="color:#4f8cff">view</a></div>`).join("");
     const bindFileLinks = () => {
@@ -383,7 +442,9 @@ async function openKycScanModal(root) {
             ? `<div class="pill ok">Camera unlocked on phone — ${files.length} photo(s) received</div>${fileListHtml(files)}`
             : `<div class="pill ok">Camera unlocked on phone — waiting for photos…</div>`;
           bindFileLinks();
-          if (finishWrap) finishWrap.style.display = files.length ? "block" : "none";
+          if (finishWrap) finishWrap.style.display = files.length && !options.targetUserId ? "block" : "none";
+          const submitWrap = overlay.querySelector("#kyc-submit-wrap");
+          if (submitWrap) submitWrap.style.display = files.length && options.targetUserId ? "block" : "none";
           const extractWrap = overlay.querySelector("#kyc-extract-wrap");
           if (extractWrap) extractWrap.style.display = files.length ? "block" : "none";
           return;
@@ -427,13 +488,35 @@ async function openKycScanModal(root) {
         btn.disabled = true;
         btn.textContent = "Extracting…";
         const r = await api(`/admin/kyc/scan-sessions/${token}/extract`, { method: "POST", body: "{}" });
+        extractedFields = r.fields && typeof r.fields === "object" ? r.fields : {};
         out.style.display = "block";
-        out.textContent = JSON.stringify(r.fields || {}, null, 2) + "\n\n" + (r.note || "");
+        out.textContent = JSON.stringify(extractedFields, null, 2) + "\n\n" + (r.note || "");
       } catch (e) {
         if (out) { out.style.display = "block"; out.textContent = e.message; }
       } finally {
         btn.disabled = false;
         btn.textContent = "Auto-Fill Profile from Scanned Docs";
+      }
+    });
+    overlay.querySelector("#kyc-submit")?.addEventListener("click", async () => {
+      const btn = overlay.querySelector("#kyc-submit");
+      btn.disabled = true;
+      btn.textContent = "Submitting securely…";
+      try {
+        const result = await api(`/admin/kyc/scan-sessions/${token}/submit`, {
+          method: "POST",
+          body: JSON.stringify({ extractedFields }),
+        });
+        clearInterval(poll);
+        overlay.querySelector("#kyc-scan-status").innerHTML =
+          `<div class="pill ok">KYC submitted · ${Number(result.documentCount) || 0} document(s) · pending review</div>`;
+        overlay.querySelector("#kyc-submit-wrap").style.display = "none";
+        options.onSubmitted?.();
+      } catch (e) {
+        const box = overlay.querySelector("#kyc-scan-status");
+        if (box) box.innerHTML = `<div class="pill warn">${esc(e.message)}</div>`;
+        btn.disabled = false;
+        btn.textContent = "Submit to KYC";
       }
     });
     overlay.querySelector("#kyc-finish")?.addEventListener("click", async () => {
@@ -1832,6 +1915,22 @@ const STAFF_DEPARTMENT_LABELS = {
   ANALYST: "Read-Only Analyst",
 };
 
+function canCreateConsumerAccount() {
+  return staffRoles.includes("SUPER_ADMIN") ||
+    staffRoles.includes("ADMIN") ||
+    staffPermissions.includes("users:create") ||
+    staffDepartment === "OPERATIONS_MANAGEMENT" ||
+    staffDepartment === "USER_OPERATIONS";
+}
+
+function canCreatePartnerAccount() {
+  return staffRoles.includes("SUPER_ADMIN") ||
+    staffRoles.includes("ADMIN") ||
+    staffPermissions.includes("partners:create") ||
+    staffDepartment === "OPERATIONS_MANAGEMENT" ||
+    staffDepartment === "PARTNER_ONBOARDING";
+}
+
 function registrationSourceLabel(p) {
   if (p.registeredSource === "OPS_STAFF") {
     const who = p.createdByStaffName || "staff";
@@ -1870,6 +1969,8 @@ function paintPartners(root) {
         <td><span class="muted" style="font-size:12px">${esc(registrationSourceLabel(p))}</span></td>
         <td>${p.isSponsored ? '<span class="pill accent">sponsored</span>' : ""}
           ${p.featuredRank != null ? `<span class="pill">#${p.featuredRank}</span>` : ""}
+          ${p.isPinned && (!p.pinnedUntil || new Date(p.pinnedUntil) > new Date()) ? '<span class="pill ok">pinned</span>' : ""}
+          ${p.isPinned && p.pinRank != null ? `<span class="pill">pin #${p.pinRank}</span>` : ""}
           ${p.kind === "merchant" && !p.acceptsOrders ? '<span class="pill warn">orders off</span>' : ""}</td>
       </tr>`).join("")}
     </tbody></table></div>`;
@@ -1896,7 +1997,10 @@ async function renderPartners(root) {
       <input type="checkbox" id="partner-suspended" ${partnerQuery.suspended === "true" ? "checked" : ""} style="width:auto" />
       Show suspended only
     </label>
-    <button class="sector-tab" id="partner-create-toggle" style="margin-left:auto">+ Create account</button>
+    <div style="margin-left:auto;display:flex;gap:8px">
+      ${canCreateConsumerAccount() ? '<button class="sector-tab" id="partner-create-user">+ Create User</button>' : ""}
+      ${canCreatePartnerAccount() ? '<button class="sector-tab active" id="partner-create-business">+ Create Partner</button>' : ""}
+    </div>
     <div id="partner-create" class="card hidden"></div>
     <div id="partners-results"></div>`;
   root.innerHTML = "";
@@ -1927,15 +2031,14 @@ async function renderPartners(root) {
     partnerQuery.suspended = e.target.checked ? "true" : "";
     loadPartners(root).catch((err) => alert(err.message));
   });
-  toolbar.querySelector("#partner-create-toggle").addEventListener("click", () => {
-    const host = toolbar.querySelector("#partner-create");
-    if (host.classList.contains("hidden")) {
-      host.classList.remove("hidden");
-      renderCreateAccountForm(host, () => loadPartners(root).catch(() => {}));
-    } else {
-      host.classList.add("hidden");
-      host.innerHTML = "";
-    }
+  const createHost = toolbar.querySelector("#partner-create");
+  toolbar.querySelector("#partner-create-user")?.addEventListener("click", () => {
+    createHost.classList.remove("hidden");
+    renderCreateAccountForm(createHost, () => loadPartners(root).catch(() => {}), "consumer", root);
+  });
+  toolbar.querySelector("#partner-create-business")?.addEventListener("click", () => {
+    createHost.classList.remove("hidden");
+    renderCreateAccountForm(createHost, () => loadPartners(root).catch(() => {}), "partner", root);
   });
 
   try {
@@ -1949,186 +2052,211 @@ async function renderPartners(root) {
 /* ---------- Staff-assisted account creation ---------- */
 
 const PARTNER_ROLE_OPTIONS = [
-  ["ride_driver", "Ride driver"],
-  ["cargo_driver", "Cargo driver"],
+  ["ride_driver", "Driver — Ride"],
   ["moped_courier", "Moped courier"],
+  ["cargo_driver", "Driver — Cargo"],
   ["restaurant", "Restaurant"],
-  ["retail_shop", "Retail / Pharmacy / Beauty"],
   ["grocery_store", "Grocery store"],
-  ["fleet_partner", "Fleet partner (sub-fleet)"],
+  ["pharmacy", "Pharmacy"],
+  ["shop", "Retail shop"],
+  ["beauty", "Beauty merchant"],
+  ["fleet_partner", "Fleet owner"],
 ];
 const DRIVER_ROLES = new Set(["ride_driver", "cargo_driver", "moped_courier"]);
 const FLEET_ROLES = new Set(["fleet_partner"]);
+const MERCHANT_ROLES = new Set(["restaurant", "grocery_store", "pharmacy", "shop", "beauty"]);
 
-function renderCreateAccountForm(host, onCreated) {
-  const isAdmin =
-    staffRoles.includes("SUPER_ADMIN") || staffRoles.includes("ADMIN");
-  const canConsumer =
-    isAdmin ||
-    staffPermissions.includes("users:create") ||
-    staffDepartment === "OPERATIONS_MANAGEMENT" ||
-    staffDepartment === "USER_OPERATIONS";
-  const canPartner =
-    isAdmin ||
-    staffPermissions.includes("partners:create") ||
-    staffDepartment === "OPERATIONS_MANAGEMENT" ||
-    staffDepartment === "PARTNER_ONBOARDING";
+function renderCreateAccountForm(host, onCreated, kind, root) {
+  const canCreate = kind === "consumer"
+    ? canCreateConsumerAccount()
+    : canCreatePartnerAccount();
+  if (!canCreate) {
+    host.innerHTML = `<div class="empty">Your role cannot create this account type.</div>`;
+    return;
+  }
   host.innerHTML = `
-    <h3 style="margin-bottom:10px">Create verified account</h3>
-    ${!canConsumer || !canPartner
-      ? `<div class="form-note" style="margin-bottom:8px">Your department (${esc(STAFF_DEPARTMENT_LABELS[staffDepartment] || staffDepartment || "none")}) can only create ${canConsumer && !canPartner ? "consumer" : canPartner && !canConsumer ? "partner" : "—"} accounts.</div>`
-      : ""}
+    <h3 style="margin-bottom:6px">${kind === "consumer" ? "Create user" : "Create partner"}</h3>
+    ${kind === "partner" ? '<p class="muted" style="margin:0 0 12px">Partner accounts remain unverified until documents are submitted and approved by a separate KYC officer.</p>' : ""}
     <div id="ca-error" class="empty hidden" style="color:var(--bad,#e5484d);margin-bottom:8px"></div>
+    <input id="ca-kind" type="hidden" value="${kind}" />
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
-      <label class="muted" style="font-size:12px">Type
-        <select id="ca-kind" class="drawer-input" style="margin-top:4px">
-          <option value="consumer" ${canConsumer ? "" : "disabled"}>Consumer</option>
-          <option value="partner" ${canPartner ? "" : "disabled"}>Business / Partner</option>
-        </select></label>
-      <label class="muted" style="font-size:12px">Partner role
+      ${kind === "partner" ? `<label class="muted" style="font-size:12px">Partner role
         <select id="ca-role" class="drawer-input" style="margin-top:4px">
           ${PARTNER_ROLE_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
-        </select></label>
+        </select></label>` : ""}
       <label class="muted" style="font-size:12px">First name
-        <input id="ca-first" class="drawer-input" style="margin-top:4px" /></label>
+        <input id="ca-first" class="drawer-input" style="margin-top:4px" autocomplete="given-name" /></label>
       <label class="muted" style="font-size:12px">Last name
-        <input id="ca-last" class="drawer-input" style="margin-top:4px" /></label>
+        <input id="ca-last" class="drawer-input" style="margin-top:4px" autocomplete="family-name" /></label>
       <label class="muted" style="font-size:12px">Email
-        <input id="ca-email" type="email" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px">Phone (E.164, optional)
-        <input id="ca-phone" class="drawer-input" style="margin-top:4px" placeholder="+37499123456" /></label>
+        <input id="ca-email" type="email" class="drawer-input" style="margin-top:4px" autocomplete="email" /></label>
+      <label class="muted" style="font-size:12px">Phone${kind === "partner" ? "" : " (optional)"}
+        <input id="ca-phone" class="drawer-input" style="margin-top:4px" placeholder="+37499123456" autocomplete="tel" /></label>
       <label class="muted" style="font-size:12px">Password (min 12, mixed)
-        <input id="ca-pass" type="password" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px" id="ca-biz-wrap">Business name
+        <input id="ca-pass" type="password" class="drawer-input" style="margin-top:4px" autocomplete="new-password" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-biz-wrap">Business / company name
         <input id="ca-biz" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px" id="ca-cat-wrap">Category
+      <label class="muted" style="font-size:12px;display:none" id="ca-cat-wrap">Category
         <select id="ca-cat" class="drawer-input" style="margin-top:4px">
-          <option value="">—</option>
           ${MERCHANT_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join("")}
         </select></label>
-      <label class="muted" style="font-size:12px" id="ca-addr-wrap">Address
+      <label class="muted" style="font-size:12px;display:none" id="ca-addr-wrap">Store address
         <input id="ca-addr" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px" id="ca-lat-wrap">Latitude
-        <input id="ca-lat" class="drawer-input" style="margin-top:4px" placeholder="40.1792" /></label>
-      <label class="muted" style="font-size:12px" id="ca-lng-wrap">Longitude
-        <input id="ca-lng" class="drawer-input" style="margin-top:4px" placeholder="44.4991" /></label>
-      <label class="muted" style="font-size:12px" id="ca-veh-wrap">Vehicle type
+      <label class="muted" style="font-size:12px;display:none" id="ca-lat-wrap">Latitude
+        <input id="ca-lat" type="number" step="any" class="drawer-input" style="margin-top:4px" placeholder="40.1792" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-lng-wrap">Longitude
+        <input id="ca-lng" type="number" step="any" class="drawer-input" style="margin-top:4px" placeholder="44.5151" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-veh-wrap">Vehicle type
         <select id="ca-veh" class="drawer-input" style="margin-top:4px">
-          <option value="">—</option>
           ${VEHICLE_TYPES.map((v) => `<option value="${v}">${v}</option>`).join("")}
         </select></label>
-      <label class="muted" style="font-size:12px" id="ca-plate-wrap">Plate / registration
+      <label class="muted" style="font-size:12px;display:none" id="ca-plate-wrap">Plate / registration
         <input id="ca-plate" class="drawer-input" style="margin-top:4px" placeholder="07 AB 123" /></label>
-      <label class="muted" style="font-size:12px" id="ca-make-wrap">Vehicle make / model
-        <input id="ca-make" class="drawer-input" style="margin-top:4px" placeholder="Yamaha / Toyota…" /></label>
-      <label class="muted" style="font-size:12px" id="ca-color-wrap">Vehicle color
-        <input id="ca-color" class="drawer-input" style="margin-top:4px" placeholder="White" /></label>
-      <label class="muted" style="font-size:12px" id="ca-fleetcap-wrap">Fleet capacity (vehicles)
-        <input id="ca-fleetcap" type="number" min="0" class="drawer-input" style="margin-top:4px" placeholder="e.g. 25" /></label>
-      <label class="muted" style="font-size:12px" id="ca-tax-wrap">Tax ID (TIN)
-        <input id="ca-tax" class="drawer-input" style="margin-top:4px" placeholder="05700000" /></label>
-      <label class="muted" style="font-size:12px;grid-column:1/-1">Reason (required, logged to audit)
-        <input id="ca-reason" class="drawer-input" style="margin-top:4px" placeholder="e.g. Walk-in merchant onboarding at Yerevan office" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-make-wrap">Vehicle make
+        <input id="ca-make" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-model-wrap">Vehicle model
+        <input id="ca-model" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-year-wrap">Vehicle year
+        <input id="ca-year" type="number" min="1990" max="2100" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-color-wrap">Vehicle color
+        <input id="ca-color" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-license-wrap">License number
+        <input id="ca-license" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-license-expiry-wrap">License expiry
+        <input id="ca-license-expiry" type="date" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-cargo-kg-wrap">Cargo capacity (kg)
+        <input id="ca-cargo-kg" type="number" min="1" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-cargo-m3-wrap">Cargo capacity (m³)
+        <input id="ca-cargo-m3" type="number" min="0.1" step="0.1" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-fleetcap-wrap">Fleet capacity (vehicles)
+        <input id="ca-fleetcap" type="number" min="1" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-tax-wrap">Tax ID (TIN)
+        <input id="ca-tax" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-business-license-wrap">Business license number
+        <input id="ca-business-license" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none;grid-column:1/-1" id="ca-hours-wrap">Opening hours
+        <textarea id="ca-hours" class="drawer-input" rows="2" style="margin-top:4px" placeholder="Mon-Fri 09:00-18:00; Sat 10:00-16:00"></textarea></label>
+      <label class="muted" style="font-size:12px;grid-column:1/-1">Reason
+        <input id="ca-reason" class="drawer-input" style="margin-top:4px" placeholder="Walk-in onboarding at Yerevan office" /></label>
     </div>
     <div style="margin-top:10px;display:flex;gap:8px">
-      <button class="sector-tab active" id="ca-submit">Create verified account</button>
+      <button class="sector-tab active" id="ca-submit">${kind === "consumer" ? "Create user" : "Create partner and start KYC"}</button>
       <button class="sector-tab" id="ca-cancel">Cancel</button>
     </div>`;
 
   const $ = (id) => host.querySelector(`#${id}`);
   const syncVisibility = () => {
-    const kind = $("#ca-kind").value;
+    if (kind !== "partner") return;
     const role = $("#ca-role").value;
-    const isPartner = kind === "partner";
-    const isFleet = isPartner && FLEET_ROLES.has(role);
-    const isMerchant = isPartner && !DRIVER_ROLES.has(role) && !isFleet;
-    const isDriver = isPartner && DRIVER_ROLES.has(role);
-    $("#ca-role").closest("label").style.display = isPartner ? "" : "none";
-    // Fleet partners reuse the business-name field (company name) plus office address.
-    for (const id of ["ca-biz-wrap", "ca-addr-wrap", "ca-lat-wrap", "ca-lng-wrap"]) {
+    const isFleet = FLEET_ROLES.has(role);
+    const isMerchant = MERCHANT_ROLES.has(role);
+    const isDriver = DRIVER_ROLES.has(role);
+    for (const id of ["ca-biz-wrap", "ca-tax-wrap"]) {
       $(`#${id}`).style.display = isMerchant || isFleet ? "" : "none";
     }
-    const bizLabel = $("#ca-biz-wrap")?.querySelector("label");
-    if (bizLabel) bizLabel.firstChild.textContent = isFleet ? "Fleet company name " : "Business name ";
-    $("#ca-cat-wrap").style.display = isMerchant ? "" : "none";
-    $("#ca-fleetcap-wrap").style.display = isFleet ? "" : "none";
-    $("#ca-tax-wrap").style.display = isMerchant || isFleet ? "" : "none";
-    for (const id of ["ca-veh-wrap", "ca-plate-wrap", "ca-make-wrap", "ca-color-wrap"]) {
+    for (const id of ["ca-cat-wrap", "ca-addr-wrap", "ca-lat-wrap", "ca-lng-wrap", "ca-business-license-wrap", "ca-hours-wrap"]) {
+      $(`#${id}`).style.display = isMerchant ? "" : "none";
+    }
+    for (const id of ["ca-veh-wrap", "ca-plate-wrap", "ca-make-wrap", "ca-model-wrap", "ca-year-wrap", "ca-color-wrap", "ca-license-wrap", "ca-license-expiry-wrap"]) {
       $(`#${id}`).style.display = isDriver ? "" : "none";
     }
+    for (const id of ["ca-cargo-kg-wrap", "ca-cargo-m3-wrap"]) {
+      $(`#${id}`).style.display = role === "cargo_driver" ? "" : "none";
+    }
+    $("#ca-fleetcap-wrap").style.display = isFleet ? "" : "none";
+    const category = {
+      restaurant: "FOOD",
+      grocery_store: "GROCERY",
+      pharmacy: "PHARMACY",
+      shop: "SHOP",
+      beauty: "BEAUTY",
+    }[role];
+    if (category) $("#ca-cat").value = category;
+    const defaultVehicle = role === "moped_courier" ? "MOPED" : role === "cargo_driver" ? "VAN" : "CAR";
+    $("#ca-veh").value = defaultVehicle;
   };
-  $("#ca-kind").addEventListener("change", syncVisibility);
-  $("#ca-role").addEventListener("change", syncVisibility);
-  if (!canConsumer && $("#ca-kind").value === "consumer") $("#ca-kind").value = "partner";
-  if (!canPartner && $("#ca-kind").value === "partner") $("#ca-kind").value = "consumer";
-  syncVisibility();
+  if (kind === "partner") {
+    $("#ca-role").addEventListener("change", syncVisibility);
+    syncVisibility();
+  }
   $("#ca-cancel").addEventListener("click", () => {
     host.classList.add("hidden");
     host.innerHTML = "";
   });
   $("#ca-submit").addEventListener("click", async () => {
+    const submit = $("#ca-submit");
     const err = $("#ca-error");
     err.classList.add("hidden");
     const body = {
-      kind: $("#ca-kind").value,
+      kind,
       email: $("#ca-email").value.trim(),
       password: $("#ca-pass").value,
       firstName: $("#ca-first").value.trim(),
       lastName: $("#ca-last").value.trim(),
       reason: $("#ca-reason").value.trim(),
     };
-    if ($("#ca-kind").value === "partner") body.partnerRole = $("#ca-role").value;
-    const phone = $("#ca-phone").value.trim();
-    if (phone) body.phone = phone;
-    if ($("#ca-kind").value === "partner" && FLEET_ROLES.has(body.partnerRole)) {
-      body.businessName = $("#ca-biz").value.trim();
-      const tax = $("#ca-tax").value.trim();
-      if (tax) body.taxId = tax;
-      body.address = $("#ca-addr").value.trim();
-      const flat = parseFloat($("#ca-lat").value);
-      const flng = parseFloat($("#ca-lng").value);
-      if (Number.isFinite(flat)) body.latitude = flat;
-      if (Number.isFinite(flng)) body.longitude = flng;
-      const capacity = parseInt($("#ca-fleetcap").value, 10);
-      if (Number.isFinite(capacity) && capacity >= 0) body.fleetCapacity = capacity;
-    }
-    if ($("#ca-kind").value === "partner" && DRIVER_ROLES.has(body.partnerRole)) {
-      const veh = $("#ca-veh").value;
-      if (veh) body.vehicleType = veh;
-      const plate = $("#ca-plate").value.trim();
-      if (plate) body.vehicleRegistration = plate;
-      const make = $("#ca-make").value.trim();
-      if (make) {
-        const [vehicleMake, ...rest] = make.split(" ");
-        body.vehicleMake = vehicleMake;
-        if (rest.length) body.vehicleModel = rest.join(" ");
+    if ($("#ca-phone").value.trim()) body.phone = $("#ca-phone").value.trim();
+    if (kind === "partner") {
+      body.partnerRole = $("#ca-role").value;
+      const registrationDetails = {};
+      if (DRIVER_ROLES.has(body.partnerRole)) {
+        body.vehicleType = $("#ca-veh").value;
+        body.vehicleRegistration = $("#ca-plate").value.trim();
+        body.vehicleMake = $("#ca-make").value.trim();
+        body.vehicleModel = $("#ca-model").value.trim();
+        body.vehicleYear = Number($("#ca-year").value);
+        body.vehicleColor = $("#ca-color").value.trim();
+        registrationDetails.licenseNumber = $("#ca-license").value.trim();
+        registrationDetails.licenseExpiresAt = $("#ca-license-expiry").value;
+        if (body.partnerRole === "cargo_driver") {
+          registrationDetails.cargoCapacityKg = Number($("#ca-cargo-kg").value);
+          registrationDetails.cargoCapacityM3 = Number($("#ca-cargo-m3").value);
+        }
+      } else {
+        body.businessName = $("#ca-biz").value.trim();
+        body.taxId = $("#ca-tax").value.trim();
+        if (FLEET_ROLES.has(body.partnerRole)) {
+          body.fleetCapacity = Number($("#ca-fleetcap").value);
+        } else {
+          body.category = $("#ca-cat").value;
+          body.address = $("#ca-addr").value.trim();
+          const latitude = Number($("#ca-lat").value);
+          const longitude = Number($("#ca-lng").value);
+          if (Number.isFinite(latitude)) body.latitude = latitude;
+          if (Number.isFinite(longitude)) body.longitude = longitude;
+          registrationDetails.businessLicenseNumber = $("#ca-business-license").value.trim();
+          registrationDetails.openingHours = $("#ca-hours").value.trim();
+        }
       }
-      const color = $("#ca-color").value.trim();
-      if (color) body.vehicleColor = color;
+      body.registrationDetails = registrationDetails;
+      if (!body.phone) {
+        err.textContent = "Partner phone number is required.";
+        err.classList.remove("hidden");
+        return;
+      }
     }
-    if ($("#ca-kind").value === "partner" && !DRIVER_ROLES.has(body.partnerRole)) {
-      body.businessName = $("#ca-biz").value.trim();
-      if ($("#ca-cat").value) body.category = $("#ca-cat").value;
-      body.address = $("#ca-addr").value.trim();
-      const tax = $("#ca-tax").value.trim();
-      if (tax) body.taxId = tax;
-      const lat = parseFloat($("#ca-lat").value);
-      const lng = parseFloat($("#ca-lng").value);
-      if (Number.isFinite(lat)) body.latitude = lat;
-      if (Number.isFinite(lng)) body.longitude = lng;
-    }
+    submit.disabled = true;
     try {
       const result = await api("/admin/partners/create-account", {
         method: "POST",
         body: JSON.stringify(body),
       });
-      alert(`Account created\n${result.kind}: ${result.account.email} (${result.account.accountId})`);
       host.classList.add("hidden");
       host.innerHTML = "";
-      onCreated();
+      if (kind === "partner") {
+        openKycScanModal(root, {
+          targetUserId: result.account.id,
+          note: `OPS onboarding ${body.partnerRole}`,
+          onSubmitted: onCreated,
+        });
+      } else {
+        alert(`User created: ${result.account.email} (${result.account.accountId})`);
+        onCreated();
+      }
     } catch (e) {
       err.textContent = e.message || "Could not create the account.";
       err.classList.remove("hidden");
+      submit.disabled = false;
     }
   });
 }
@@ -2188,8 +2316,11 @@ function renderDrawer(overlay, kind, id, p) {
   } else if (kind === "merchant") {
     editFields = `
       ${fieldRow("Category", selectControl("category", MERCHANT_CATEGORIES, p.category))}
-      ${fieldRow("Sponsored", `<label class="drawer-check"><input type="checkbox" name="isSponsored" ${p.isSponsored ? "checked" : ""} /> Pinned to top of client feeds</label>`)}
+      ${fieldRow("Sponsored", `<label class="drawer-check"><input type="checkbox" name="isSponsored" ${p.isSponsored ? "checked" : ""} /> Sponsored placement</label>`)}
       ${fieldRow("Featured rank", textControl("featuredRank", p.featuredRank ?? "", "lower = higher (blank = unranked)"))}
+      ${fieldRow("Store pin", `<label class="drawer-check"><input type="checkbox" name="isPinned" ${p.isPinned ? "checked" : ""} /> Pin ahead of organic results</label>`)}
+      ${fieldRow("Pin rank", textControl("pinRank", p.pinRank ?? "", "lower = higher (blank = default)"))}
+      ${fieldRow("Pin expiry", `<input type="datetime-local" name="pinnedUntil" class="drawer-input" value="${esc(p.pinnedUntil ? new Date(new Date(p.pinnedUntil).getTime() - new Date(p.pinnedUntil).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "")}" />`)}
       ${fieldRow("Accepting orders", `<label class="drawer-check"><input type="checkbox" name="acceptsOrders" ${p.acceptsOrders !== false ? "checked" : ""} /> Visible & dispatchable</label>`)}`;
   }
 
@@ -2245,11 +2376,14 @@ function renderDrawer(overlay, kind, id, p) {
       try {
         const form = overlay.querySelector(".drawer-form");
         const body = {};
-        const NULLABLE_NUM = new Set(["vehicleYear", "featuredRank"]);
+        const NULLABLE_NUM = new Set(["vehicleYear", "featuredRank", "pinRank"]);
+        const NULLABLE_DATE = new Set(["pinnedUntil"]);
         const NULLABLE_TXT = new Set(["vehicleMake", "vehicleModel", "vehicleColor"]);
         form.querySelectorAll("input[name], select[name]").forEach((el) => {
           if (el.type === "checkbox") {
             body[el.name] = el.checked;
+          } else if (NULLABLE_DATE.has(el.name)) {
+            body[el.name] = el.value ? new Date(el.value).toISOString() : null;
           } else if (el.value !== "") {
             body[el.name] = NULLABLE_NUM.has(el.name) ? Number(el.value) : el.value;
           } else if (NULLABLE_NUM.has(el.name) || NULLABLE_TXT.has(el.name)) {
@@ -2850,9 +2984,48 @@ async function renderPricing(root) {
 /* ---------- Promotions ---------- */
 
 async function renderPromos(root) {
-  root.innerHTML = `<div class="card"><h3 style="margin-bottom:10px">Promo codes</h3>
+  const merchantOptions = await loadMerchantOptions();
+  root.innerHTML = `<div class="card"><h2 style="margin-bottom:6px">Campaigns &amp; promotions</h2>
+    <p class="muted" style="margin:0 0 12px">Schedule localized ads and offers for customer app placements. Pausing takes effect immediately; scheduled and expired states follow the server clock.</p>
+    <div id="campaigns-results" class="empty">Loading campaigns…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px" id="campaign-form-title">Create campaign</h3>
+      <div class="drawer-form">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">
+          <label>Placement<select id="campaign-placement" class="drawer-input">
+            ${ANN_PLACEMENTS.map((p) => `<option value="${p}">${esc(ANN_PLACEMENT_LABELS[p])}</option>`).join("")}
+          </select></label>
+          <label>Target service<select id="campaign-service" class="drawer-input">
+            ${["ALL","RIDE","MOPED","CARGO","RESTAURANT","GROCERY","PHARMACY","SHOP","BEAUTY"].map((s) => `<option value="${s}">${s === "ALL" ? "All services" : s}</option>`).join("")}
+          </select></label>
+          <label>Target store<select id="campaign-merchant" class="drawer-input">
+            <option value="">All stores</option>
+            ${merchantOptions.map((m) => `<option value="${esc(m.id)}">${esc(m.businessName || m.name || m.id)}</option>`).join("")}
+          </select></label>
+          <label>Priority<input id="campaign-priority" type="number" min="0" max="100" value="10" class="drawer-input" /></label>
+          <label>Promo badge<input id="campaign-badge" maxlength="50" class="drawer-input" placeholder="Free delivery" /></label>
+          <label>Promo code<input id="campaign-code" maxlength="40" class="drawer-input" placeholder="WELCOME" /></label>
+          <label>Accent color<input id="campaign-accent" type="color" value="#2563EB" class="drawer-input" /></label>
+          <label>Banner image URL<input id="campaign-image" class="drawer-input" placeholder="https://…" /></label>
+          <label>Starts<input id="campaign-start" type="datetime-local" class="drawer-input" /></label>
+          <label>Ends (optional)<input id="campaign-end" type="datetime-local" class="drawer-input" /></label>
+          <label>Frequency cap / 24h<input id="campaign-cap" type="number" min="1" max="100" value="3" class="drawer-input" /></label>
+          <label>CTA route<input id="campaign-route" class="drawer-input" placeholder="/services/food" /></label>
+          <label>CTA label<input id="campaign-cta" maxlength="80" class="drawer-input" /></label>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:8px">
+          ${["En","Ru","Hy","Fr"].map((locale) => `<div>
+            <label>Title (${locale.toUpperCase()})<input id="campaign-title-${locale.toLowerCase()}" maxlength="200" class="drawer-input" /></label>
+            <label>Copy (${locale.toUpperCase()})<textarea id="campaign-body-${locale.toLowerCase()}" maxlength="2000" rows="2" class="drawer-input"></textarea></label>
+          </div>`).join("")}
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn primary" id="campaign-save">Publish campaign</button>
+          <button class="btn ghost" id="campaign-reset" type="button">Clear form</button>
+        </div>
+      </div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Promo codes</h3>
     <div id="promos-results" class="empty">Loading…</div></div>
-    <div class="card"><h3 style="margin-bottom:10px">Create promo</h3>
+    <div class="card"><h3 style="margin-bottom:10px">Create promo code</h3>
       <div class="drawer-form">
         <div style="display:flex;gap:8px">
           <input id="promo-code" class="drawer-input" placeholder="CODE" style="text-transform:uppercase" />
@@ -2872,8 +3045,100 @@ async function renderPromos(root) {
         </div>
         <button class="btn primary" id="promo-add">Create promo</button>
       </div></div>`;
+  const campaignResults = root.querySelector("#campaigns-results");
   const results = root.querySelector("#promos-results");
-  const load = async () => {
+  let campaigns = [];
+  let editingCampaignId = null;
+  const clearCampaignForm = () => {
+    editingCampaignId = null;
+    root.querySelector("#campaign-form-title").textContent = "Create campaign";
+    root.querySelector("#campaign-save").textContent = "Publish campaign";
+    root.querySelector("#campaign-priority").value = "10";
+    root.querySelector("#campaign-cap").value = "3";
+    root.querySelector("#campaign-accent").value = "#2563EB";
+    root.querySelector("#campaign-start").value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    root.querySelector("#campaign-end").value = "";
+    root.querySelector("#campaign-placement").value = "MAIN_HOME_BANNER";
+    root.querySelector("#campaign-service").value = "ALL";
+    root.querySelector("#campaign-merchant").value = "";
+    root.querySelector("#campaign-badge").value = "";
+    root.querySelector("#campaign-code").value = "";
+    root.querySelector("#campaign-image").value = "";
+    root.querySelector("#campaign-route").value = "";
+    root.querySelector("#campaign-cta").value = "";
+    for (const locale of ["en", "ru", "hy", "fr"]) {
+      root.querySelector(`#campaign-title-${locale}`).value = "";
+      root.querySelector(`#campaign-body-${locale}`).value = "";
+    }
+  };
+  const loadCampaigns = async () => {
+    const data = await api("/admin/promotions");
+    campaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
+    campaignResults.className = "";
+    campaignResults.innerHTML = campaigns.length ? `<table>
+      <thead><tr><th>Campaign</th><th>Placement / target</th><th>Schedule</th><th>Performance</th><th>Owner / updated by</th><th>State</th><th>Actions</th></tr></thead>
+      <tbody>${campaigns.map((c) => {
+        const ctr = Number(c.impressions) > 0 ? `${((Number(c.clicks || 0) / Number(c.impressions)) * 100).toFixed(1)}%` : "—";
+        const owner = c.createdBy?.email || [c.createdBy?.firstName, c.createdBy?.lastName].filter(Boolean).join(" ") || "—";
+        const updater = c.updatedBy?.email || [c.updatedBy?.firstName, c.updatedBy?.lastName].filter(Boolean).join(" ") || "—";
+        return `<tr>
+          <td><strong>${esc(c.titleEn)}</strong><br/><span class="muted">${esc(c.badgeText || c.promoCode || "")}</span></td>
+          <td>${esc(ANN_PLACEMENT_LABELS[c.placement] || c.placement || "—")}<br/><span class="muted">${esc(c.service || "ALL")}${c.merchantId ? ` · store ${esc(c.merchantId)}` : ""}</span></td>
+          <td>${fmtDate(c.startsAt)}<br/>${c.endsAt ? `→ ${fmtDate(c.endsAt)}` : "No end date"}</td>
+          <td>${Number(c.impressions || 0).toLocaleString()} views · ${Number(c.clicks || 0).toLocaleString()} clicks (${ctr})<br/><span class="muted">${Number(c.attributedOrdersCount || 0).toLocaleString()} orders</span></td>
+          <td>${esc(owner)}<br/><span class="muted">Updated: ${esc(updater)}</span></td>
+          <td><span class="pill ${c.state === "LIVE" ? "ok" : c.state === "PAUSED" ? "bad" : "warn"}">${esc(c.state || "—")}</span></td>
+          <td style="white-space:nowrap">
+            <button class="btn small ghost" data-campaign-edit="${esc(c.id)}">Edit</button>
+            <button class="btn small ghost" data-campaign-toggle="${esc(c.id)}|${c.isActive ? 0 : 1}">${c.isActive ? "Pause" : "Publish"}</button>
+            <button class="btn small reject" data-campaign-delete="${esc(c.id)}">Delete</button>
+          </td></tr>`;
+      }).join("")}</tbody></table>` : `<div class="empty">No campaigns are configured.</div>`;
+    campaignResults.querySelectorAll("[data-campaign-edit]").forEach((button) => {
+      button.onclick = () => {
+        const campaign = campaigns.find((item) => item.id === button.dataset.campaignEdit);
+        if (!campaign) return;
+        editingCampaignId = campaign.id;
+        root.querySelector("#campaign-form-title").textContent = "Edit campaign";
+        root.querySelector("#campaign-save").textContent = "Save campaign";
+        root.querySelector("#campaign-placement").value = campaign.placement || "MAIN_HOME_BANNER";
+        root.querySelector("#campaign-service").value = campaign.service || "ALL";
+        root.querySelector("#campaign-merchant").value = campaign.merchantId || "";
+        root.querySelector("#campaign-priority").value = String(campaign.priority ?? 10);
+        root.querySelector("#campaign-cap").value = String(campaign.frequencyCap ?? 3);
+        root.querySelector("#campaign-badge").value = campaign.badgeText || "";
+        root.querySelector("#campaign-code").value = campaign.promoCode || "";
+        root.querySelector("#campaign-accent").value = campaign.accentColor || "#2563EB";
+        root.querySelector("#campaign-image").value = campaign.bannerImageUrl || "";
+        root.querySelector("#campaign-start").value = campaign.startsAt ? new Date(new Date(campaign.startsAt).getTime() - new Date(campaign.startsAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
+        root.querySelector("#campaign-end").value = campaign.endsAt ? new Date(new Date(campaign.endsAt).getTime() - new Date(campaign.endsAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
+        root.querySelector("#campaign-route").value = campaign.ctaRoute || "";
+        root.querySelector("#campaign-cta").value = campaign.ctaLabel || "";
+        for (const locale of ["en", "ru", "hy", "fr"]) {
+          const suffix = locale[0].toUpperCase() + locale.slice(1);
+          root.querySelector(`#campaign-title-${locale}`).value = campaign[`title${suffix}`] || "";
+          root.querySelector(`#campaign-body-${locale}`).value = campaign[`body${suffix}`] || "";
+        }
+        root.querySelector("#campaign-form-title").scrollIntoView({ behavior: "smooth" });
+      };
+    });
+    campaignResults.querySelectorAll("[data-campaign-toggle]").forEach((button) => {
+      button.onclick = async () => {
+        const [id, active] = button.dataset.campaignToggle.split("|");
+        await api(`/admin/promotions/${id}`, { method: "PATCH", body: JSON.stringify({ isActive: active === "1" }) });
+        await loadCampaigns();
+      };
+    });
+    campaignResults.querySelectorAll("[data-campaign-delete]").forEach((button) => {
+      button.onclick = async () => {
+        if (!confirm("Delete this campaign and its frequency history?")) return;
+        await api(`/admin/promotions/${button.dataset.campaignDelete}`, { method: "DELETE" });
+        if (editingCampaignId === button.dataset.campaignDelete) clearCampaignForm();
+        await loadCampaigns();
+      };
+    });
+  };
+  const loadPromoCodes = async () => {
     const data = await api("/admin/promos");
     const promos = data.promos || [];
     results.className = "";
@@ -2891,10 +3156,56 @@ async function renderPromos(root) {
       b.onclick = async () => {
         const [id, active] = b.dataset.promoToggle.split("|");
         await api(`/admin/promos/${id}`, { method: "PATCH", body: JSON.stringify({ isActive: active === "1" }) });
-        load();
+        loadPromoCodes();
       };
     });
   };
+  root.querySelector("#campaign-save").onclick = async () => {
+    const value = (id) => root.querySelector(id).value.trim();
+    try {
+      const currentCampaign = editingCampaignId
+        ? campaigns.find((campaign) => campaign.id === editingCampaignId)
+        : null;
+      const placement = value("#campaign-placement");
+      const start = value("#campaign-start");
+      if (!start) throw new Error("Campaign start date is required.");
+      const body = {
+        type: ["POPUP", "POPUP_MODAL"].includes(placement) ? "POPUP" : "BANNER",
+        placement,
+        service: value("#campaign-service"),
+        merchantId: value("#campaign-merchant") || null,
+        priority: Number(value("#campaign-priority")),
+        frequencyCap: Number(value("#campaign-cap")),
+        badgeText: value("#campaign-badge") || null,
+        promoCode: value("#campaign-code") || null,
+        accentColor: value("#campaign-accent") || null,
+        bannerImageUrl: value("#campaign-image") || null,
+        ctaRoute: value("#campaign-route") || null,
+        ctaLabel: value("#campaign-cta") || null,
+        startsAt: new Date(start).toISOString(),
+        endsAt: value("#campaign-end") ? new Date(value("#campaign-end")).toISOString() : null,
+        isActive: currentCampaign ? currentCampaign.isActive : true,
+        titleEn: value("#campaign-title-en"),
+        titleRu: value("#campaign-title-ru") || null,
+        titleHy: value("#campaign-title-hy") || null,
+        titleFr: value("#campaign-title-fr") || null,
+        bodyEn: value("#campaign-body-en"),
+        bodyRu: value("#campaign-body-ru") || null,
+        bodyHy: value("#campaign-body-hy") || null,
+        bodyFr: value("#campaign-body-fr") || null,
+      };
+      if (editingCampaignId) {
+        await api(`/admin/promotions/${editingCampaignId}`, { method: "PATCH", body: JSON.stringify(body) });
+      } else {
+        await api("/admin/promotions", { method: "POST", body: JSON.stringify(body) });
+      }
+      clearCampaignForm();
+      await loadCampaigns();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+  root.querySelector("#campaign-reset").onclick = clearCampaignForm;
   root.querySelector("#promo-add").onclick = async () => {
     try {
       const val = (id) => root.querySelector(id).value;
@@ -2911,10 +3222,11 @@ async function renderPromos(root) {
           endsAt: new Date(val("#promo-end")).toISOString(),
         }),
       });
-      load();
+      loadPromoCodes();
     } catch (err) { alert(err.message); }
   };
-  await load();
+  clearCampaignForm();
+  await Promise.all([loadCampaigns(), loadPromoCodes()]);
 }
 
 /* ---------- Sub-fleets ---------- */
@@ -3034,6 +3346,9 @@ async function renderStaff(root) {
     ["OPERATIONS_AGENT", "Operations agent"], ["SUPERVISOR", "Supervisor"],
     ["IN_OFFICE_VERIFIER", "In-office verifier"], ["FINANCE_MANAGER", "Finance manager"],
     ["SUPPORT_AGENT", "Support agent"],
+    ["OPERATIONS_DISPATCHER", "Operations dispatcher"],
+    ["KYC_ONBOARDING_OFFICER", "KYC onboarding officer"],
+    ["MARKETING_PROMO_MANAGER", "Marketing / promo manager"],
   ];
   const departmentOptions = [
     ["", "— No department —"],
@@ -3598,19 +3913,19 @@ async function renderWorkers(root) {
 }
 
 /* ================= Announcements ================= */
-const ANN_PLACEMENTS = ["POPUP","HOME_HEADER","FOOD_HEADER","MARKET_HEADER","SPONSORED_TOP_RESULT"];
-const ANN_PLACEMENT_LABELS = { POPUP: "Popup", HOME_HEADER: "Main Home Header", FOOD_HEADER: "Food Header", MARKET_HEADER: "Market Header", SPONSORED_TOP_RESULT: "Sponsored #1 Merchant" };
+const ANN_PLACEMENTS = ["POPUP_MODAL","MAIN_HOME_BANNER","SERVICE_OPENING_HEADER","VERTICAL_PROMO_STRIP","SPONSORED_TOP_RESULT","POPUP","HOME_HEADER","FOOD_HEADER","MARKET_HEADER"];
+const ANN_PLACEMENT_LABELS = { POPUP_MODAL: "Popup modal", MAIN_HOME_BANNER: "Main home banner", SERVICE_OPENING_HEADER: "Service opening header", VERTICAL_PROMO_STRIP: "Vertical promo strip", POPUP: "Legacy popup", HOME_HEADER: "Legacy home header", FOOD_HEADER: "Legacy food header", MARKET_HEADER: "Legacy market header", SPONSORED_TOP_RESULT: "Sponsored store result" };
 
 async function loadMerchantOptions() {
   try {
-    const { partners } = await api("/admin/partners?kind=merchant");
-    return (partners || partners?.items || []).filter((p) => p.id);
+    const { merchants } = await api("/admin/promotions/merchants");
+    return Array.isArray(merchants) ? merchants.filter((merchant) => merchant.id) : [];
   } catch { return []; }
 }
 
 async function renderAnnouncements(root) {
   root.innerHTML = `<div class="empty">Loading announcements…</div>`;
-  const canWrite = staffRoles.some((r) => ["SUPER_ADMIN","ADMIN","MARKETING_MANAGER","OPERATIONS_MANAGER"].includes(r));
+  const canWrite = staffRoles.some((r) => ["SUPER_ADMIN","ADMIN","MARKETING_MANAGER","MARKETING_PROMO_MANAGER","OPERATIONS_MANAGER"].includes(r));
   try {
     const [{ announcements }, merchants] = await Promise.all([api("/admin/announcements"), loadMerchantOptions()]);
     const merchantOpts = `<option value="">— none —</option>${merchants.map((m) => `<option value="${esc(m.id)}">${esc(m.businessName || m.name || m.id)}</option>`).join("")}`;

@@ -1,8 +1,16 @@
 # Vonix Backend Needs
 
-Items discovered during the UI redesign that require backend endpoints, payload fields, or protected service updates. No backend or protected `services/` files are modified in `ui-redesign`; features without backend support remain hidden behind thin adapters and never fake data or success.
+Items discovered during the UI redesign that require backend endpoints, payload fields, or protected service updates. The OPS campaign, store-priority, and partner-onboarding items listed first are implemented in the current worktree but require migration deployment; the remaining entries are outstanding. Features without backend support remain hidden behind thin adapters and never fake data or success.
 
 No API keys, secrets, credentials, database URLs, or environment values belong in this document.
+
+## Implemented in the OPS campaigns and onboarding flow
+
+- **Campaign administration and public delivery**: OPS can create, edit, pause, and delete scheduled, localized `Announcement` campaigns through `/v1/admin/promotions`. `/v1/app/announcements` and the additive `campaigns` field on `/v1/promotions/active` return campaigns filtered by placement, service, schedule, segment, and server-side frequency caps. Existing promo-code fields on `/v1/promotions/active` are preserved.
+- **Store pinning**: Merchant profiles have OPS-managed pin state, rank, optional expiry, and actor attribution. The restaurant/storefront, nearby-merchant, and merchant-search listings rank active pins before sponsored/organic results while retaining their existing service, verification, distance, and relevance filters.
+- **Staff-assisted partner KYC**: OPS account creation requires partner phone numbers and captures role-specific registration fields encrypted at rest. New partner profiles remain unverified and non-dispatchable until a private phone-scanned KYC submission enters the verification queue. Fleet partners follow the same pending-review and approval/rejection lifecycle.
+- **Sensitive registration review**: KYC staff can retrieve decrypted registration/OCR details only through the authenticated verification endpoint; each view is audit logged. Private scanned documents remain in the KYC vault, and QR generation is same-origin/local rather than sending bearer scan URLs to a third-party service.
+- **Deployment requirement**: Apply `backend/prisma/migrations/20261218140000_ops_promotions_and_partner_kyc` before deploying the new backend routes.
 
 ## Authentication & Account
 

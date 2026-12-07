@@ -9,10 +9,20 @@ import { ApiError } from "../errors.js";
 import { assertStaffAccess } from "../staffAccess.js";
 import { recordAdminAudit } from "../audit.js";
 import { inspectUpload } from "../uploadGuard.js";
-import { decryptBytes, encryptBytes } from "../fieldCrypto.js";
-import { createKycSignedDownload, putKycVaultObject } from "../media/r2.js";
+import {
+  decryptBytes,
+  decryptPII,
+  encryptBytes,
+  encryptPII,
+} from "../fieldCrypto.js";
+import {
+  createKycSignedDownload,
+  KYC_VAULT_PREFIX,
+  putKycVaultObject,
+} from "../media/r2.js";
 import { redis } from "../redis.js";
 import { Role } from "@prisma/client";
+import QRCode from "qrcode";
 
 const SCAN_TTL_MS = 10 * 60 * 1000;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -29,6 +39,7 @@ const KYC_STAFF = [
   Role.ADMIN,
   Role.KYC_OFFICER,
   Role.KYC_VERIFIER,
+  Role.KYC_ONBOARDING_OFFICER,
   Role.IN_OFFICE_VERIFIER,
   Role.OPERATIONS_MANAGER,
 ] as const;
@@ -45,6 +56,27 @@ const createSessionSchema = z
     note: z.string().trim().max(300).optional(),
   })
   .strict();
+
+const ocrFieldsSchema = z.object({
+  firstName: z.string().max(100).nullable().optional(),
+  lastName: z.string().max(100).nullable().optional(),
+  birthDate: z.string().max(20).nullable().optional(),
+  driverLicenseNumber: z.string().max(80).nullable().optional(),
+  licenseExpiresAt: z.string().max(20).nullable().optional(),
+  vehicleMakeModel: z.string().max(120).nullable().optional(),
+  vehicleColor: z.string().max(60).nullable().optional(),
+  plateNumber: z.string().max(40).nullable().optional(),
+  businessName: z.string().max(160).nullable().optional(),
+  ownerFirstName: z.string().max(100).nullable().optional(),
+  ownerLastName: z.string().max(100).nullable().optional(),
+  tinHvhh: z.string().max(40).nullable().optional(),
+  businessAddress: z.string().max(300).nullable().optional(),
+}).strict();
+
+const submitKycSchema = z.object({
+  extractedFields: ocrFieldsSchema.optional(),
+}).strict();
+const scanQrSchema = z.object({ url: z.string().url().max(2048) }).strict();
 
 const pushTokenSchema = z
   .object({ token: z.string().trim().min(10).max(200) })
@@ -209,6 +241,27 @@ type ScanSession = NonNullable<
   Awaited<ReturnType<typeof prisma.kycScanSession.findUnique>>
 >;
 
+type ScanFileMetadata = {
+  objectKey: string;
+  name?: string;
+  mime?: string;
+  size?: number;
+};
+
+function isScanFileMetadata(value: unknown): value is ScanFileMetadata {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const file = value as Record<string, unknown>;
+  return (
+    typeof file.objectKey === "string" &&
+    (file.name === undefined || typeof file.name === "string") &&
+    (file.mime === undefined || typeof file.mime === "string") &&
+    (file.size === undefined ||
+      (typeof file.size === "number" && Number.isFinite(file.size)))
+  );
+}
+
 async function getSessionByToken(token: string): Promise<ScanSession> {
   const session = await prisma.kycScanSession.findUnique({ where: { token } });
   if (!session) {
@@ -294,6 +347,44 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
       scanPath: `/kyc-scan/${session.token}`,
       expiresAt: session.expiresAt,
     };
+  });
+
+  app.post("/kyc/scan-sessions/:token/qr", async (request) => {
+    requireKycStaff(request);
+    const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
+    const { url } = scanQrSchema.parse(request.body ?? {});
+    const scanUrl = new URL(url);
+    const forwardedHost = request.headers["x-forwarded-host"];
+    const hostHeader = Array.isArray(forwardedHost)
+      ? forwardedHost[0]
+      : forwardedHost ?? request.headers.host;
+    const forwardedProto = request.headers["x-forwarded-proto"];
+    const protocol = Array.isArray(forwardedProto)
+      ? forwardedProto[0]?.split(",")[0]?.trim()
+      : forwardedProto?.split(",")[0]?.trim();
+    const originHeader = request.headers.origin;
+    const requestOrigin =
+      typeof originHeader === "string"
+        ? z.string().url().safeParse(originHeader)
+        : hostHeader
+          ? z.string().url().safeParse(`${protocol ?? "https"}://${hostHeader}`)
+          : null;
+    if (
+      !requestOrigin?.success ||
+      scanUrl.origin !== new URL(requestOrigin.data).origin ||
+      scanUrl.pathname !== `/kyc-scan/${token}` ||
+      scanUrl.search ||
+      scanUrl.hash
+    ) {
+      throw new ApiError(400, "INVALID_SCAN_URL", "The QR code URL must point to this scan session on this site.");
+    }
+    const svg = await QRCode.toString(scanUrl.toString(), {
+      type: "svg",
+      width: 240,
+      margin: 2,
+      color: { dark: "#0F172A", light: "#FFFFFF" },
+    });
+    return { svg };
   });
 
   app.get("/kyc/scan-sessions/:token", async (request) => {
@@ -541,6 +632,223 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
       fields,
       editable: true,
       note: "Review and correct fields before applying — OCR output is a suggestion only.",
+    };
+  });
+
+  app.post("/kyc/scan-sessions/:token/submit", async (request) => {
+    requireKycStaff(request);
+    const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
+    const input = submitKycSchema.parse(request.body ?? {});
+    const session = await expireIfNeeded(await getSessionByToken(token));
+    if (session.status !== "APPROVED") {
+      throw new ApiError(
+        409,
+        "SCAN_NOT_READY",
+        "Approve the phone and upload documents before submitting this KYC application.",
+      );
+    }
+    if (!session.targetUserId) {
+      throw new ApiError(
+        409,
+        "KYC_TARGET_REQUIRED",
+        "This scan session is not linked to a partner account.",
+      );
+    }
+    const rawFiles = Array.isArray(session.files) ? session.files : [];
+    const files = rawFiles.filter(isScanFileMetadata);
+    if (files.length === 0 || files.length !== rawFiles.length) {
+      throw new ApiError(400, "NO_FILES", "Upload at least one valid document first.");
+    }
+
+    const target = await prisma.user.findUnique({
+      where: { id: session.targetUserId },
+      select: {
+        id: true,
+        accountId: true,
+        roles: true,
+        opsRegistrationDetailsEncrypted: true,
+        driverProfile: { select: { id: true } },
+        merchantProfile: { select: { id: true } },
+        fleetPartnerId: true,
+      },
+    });
+    if (
+      !target ||
+      (!target.driverProfile && !target.merchantProfile && !target.fleetPartnerId)
+    ) {
+      throw new ApiError(
+        404,
+        "PARTNER_ACCOUNT_NOT_FOUND",
+        "The linked partner account no longer exists.",
+      );
+    }
+
+    let registrationDetails: Record<string, unknown> = {};
+    if (target.opsRegistrationDetailsEncrypted) {
+      const plaintext = decryptPII(target.opsRegistrationDetailsEncrypted);
+      if (!plaintext) {
+        throw new ApiError(
+          500,
+          "REGISTRATION_DETAILS_UNAVAILABLE",
+          "The partner registration details could not be decrypted.",
+        );
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(plaintext);
+      } catch {
+        throw new ApiError(
+          500,
+          "REGISTRATION_DETAILS_INVALID",
+          "The stored partner registration details are invalid.",
+        );
+      }
+      if (
+        typeof parsed !== "object" ||
+        parsed === null ||
+        Array.isArray(parsed)
+      ) {
+        throw new ApiError(
+          500,
+          "REGISTRATION_DETAILS_INVALID",
+          "The stored partner registration details are invalid.",
+        );
+      }
+      registrationDetails = parsed as Record<string, unknown>;
+    }
+
+    const extractedFields = Object.fromEntries(
+      Object.entries(input.extractedFields ?? {}).filter(
+        ([, value]) => typeof value === "string" && value.trim().length > 0,
+      ),
+    );
+    const permanentFiles = await Promise.all(
+      files.map(async (file) => {
+        let objectKey = file.objectKey;
+        if (objectKey.startsWith("kyc-scan-local/")) {
+          const suffix = objectKey.slice("kyc-scan-local/".length);
+          const sessionPrefix = `${session.id}/`;
+          const fileName = suffix.startsWith(sessionPrefix)
+            ? suffix.slice(sessionPrefix.length)
+            : "";
+          if (!fileName || fileName.includes("/") || fileName.includes("..")) {
+            throw new ApiError(422, "INVALID_SCAN_FILE", "A scanned file reference is invalid.");
+          }
+          const encrypted = await readFile(join(scanRoot, session.id, fileName));
+          const durableKey = `${KYC_VAULT_PREFIX}/${target.id}/ops/${session.id}/${randomUUID()}.enc`;
+          const stored = await putKycVaultObject({
+            key: durableKey,
+            body: encrypted,
+            contentType: "application/octet-stream",
+          });
+          if (!stored) {
+            throw new ApiError(
+              503,
+              "KYC_STORAGE_UNAVAILABLE",
+              "Private document storage is required to submit KYC.",
+            );
+          }
+          objectKey = stored;
+        }
+        if (!objectKey.startsWith(`${KYC_VAULT_PREFIX}/`)) {
+          throw new ApiError(
+            422,
+            "INVALID_SCAN_FILE",
+            "Scanned documents must be stored in the private KYC vault.",
+          );
+        }
+        return {
+          userId: target.id,
+          kind: "OPS_ONBOARDING_SCAN",
+          r2Key: objectKey,
+          originalName: file.name ?? null,
+          contentType: file.mime ?? null,
+          sizeBytes: file.size ?? null,
+          status: "PENDING_REVIEW",
+        };
+      }),
+    );
+
+    const submittedAt = new Date();
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.kycScanSession.updateMany({
+        where: {
+          id: session.id,
+          targetUserId: target.id,
+          status: "APPROVED",
+        },
+        data: {
+          status: "COMPLETED",
+          completedAt: submittedAt,
+          uploadKey: null,
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new ApiError(
+          409,
+          "SCAN_ALREADY_SUBMITTED",
+          "This scan session has already been submitted or closed.",
+        );
+      }
+      await tx.partnerDocument.createMany({ data: permanentFiles });
+      await tx.user.update({
+        where: { id: target.id },
+        data: {
+          verificationStatus: "PENDING_REVIEW",
+          verificationReason: null,
+          opsRegistrationDetailsEncrypted: encryptPII(
+            JSON.stringify({
+              ...registrationDetails,
+              ocrExtractedFields: extractedFields,
+            }),
+          ),
+        },
+      });
+      if (target.driverProfile) {
+        await tx.driverProfile.update({
+          where: { id: target.driverProfile.id },
+          data: {
+            isVerified: false,
+            isOnline: false,
+            verificationStatus: "PENDING_REVIEW",
+          },
+        });
+      }
+      if (target.merchantProfile) {
+        await tx.merchantProfile.update({
+          where: { id: target.merchantProfile.id },
+          data: {
+            isVerified: false,
+            acceptsOrders: false,
+            verificationStatus: "PENDING_REVIEW",
+          },
+        });
+      }
+      if (target.fleetPartnerId) {
+        await tx.fleetPartner.update({
+          where: { id: target.fleetPartnerId },
+          data: {
+            isVerified: false,
+            isActive: false,
+            verificationStatus: "PENDING_REVIEW",
+          },
+        });
+      }
+    });
+    await recordAdminAudit(request, {
+      action: "partner_kyc.submit",
+      entityType: "User",
+      entityId: target.id,
+      metadata: {
+        documentCount: permanentFiles.length,
+        extractedFieldNames: Object.keys(extractedFields),
+        roles: target.roles,
+      },
+    });
+    return {
+      accountId: target.accountId,
+      verificationStatus: "PENDING_REVIEW",
+      documentCount: permanentFiles.length,
     };
   });
 

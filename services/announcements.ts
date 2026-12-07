@@ -7,18 +7,38 @@ const DISMISSED_SPONSOR_KEY = "vonix.dismissedSponsorBanner.v1";
 
 export type AnnouncementPlacement =
   | "POPUP"
+  | "POPUP_MODAL"
+  | "MAIN_HOME_BANNER"
+  | "SERVICE_OPENING_HEADER"
+  | "VERTICAL_PROMO_STRIP"
   | "HOME_HEADER"
   | "FOOD_HEADER"
   | "MARKET_HEADER"
   | "SPONSORED_TOP_RESULT";
 
+export type AnnouncementService =
+  | "ALL"
+  | "RIDE"
+  | "MOPED"
+  | "CARGO"
+  | "RESTAURANT"
+  | "GROCERY"
+  | "PHARMACY"
+  | "SHOP"
+  | "BEAUTY";
+
 export type LiveAnnouncement = {
   id: string;
   type: "POPUP" | "BANNER" | "PUSH";
   placement: AnnouncementPlacement | null;
+  service: AnnouncementService | null;
+  merchantId: string | null;
   title: string;
   body: string;
   imageUrl: string | null;
+  badgeText: string | null;
+  promoCode: string | null;
+  accentColor: string | null;
   ctaLabel: string | null;
   ctaRoute: string | null;
   frequencyCap: number;
@@ -73,11 +93,27 @@ function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
       : "BANNER";
   const placement =
     raw.placement === "POPUP" ||
+    raw.placement === "POPUP_MODAL" ||
+    raw.placement === "MAIN_HOME_BANNER" ||
+    raw.placement === "SERVICE_OPENING_HEADER" ||
+    raw.placement === "VERTICAL_PROMO_STRIP" ||
     raw.placement === "HOME_HEADER" ||
     raw.placement === "FOOD_HEADER" ||
     raw.placement === "MARKET_HEADER" ||
     raw.placement === "SPONSORED_TOP_RESULT"
       ? raw.placement
+      : null;
+  const service =
+    raw.service === "ALL" ||
+    raw.service === "RIDE" ||
+    raw.service === "MOPED" ||
+    raw.service === "CARGO" ||
+    raw.service === "RESTAURANT" ||
+    raw.service === "GROCERY" ||
+    raw.service === "PHARMACY" ||
+    raw.service === "SHOP" ||
+    raw.service === "BEAUTY"
+      ? raw.service
       : null;
   const merchant =
     isRecord(raw.merchant) && typeof raw.merchant.id === "string"
@@ -98,9 +134,14 @@ function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
     id: raw.id,
     type,
     placement,
+    service,
+    merchantId: typeof raw.merchantId === "string" ? raw.merchantId : null,
     title: raw.title,
     body: raw.body,
     imageUrl: typeof raw.imageUrl === "string" && raw.imageUrl.trim() ? raw.imageUrl.trim() : null,
+    badgeText: typeof raw.badgeText === "string" && raw.badgeText.trim() ? raw.badgeText.trim() : null,
+    promoCode: typeof raw.promoCode === "string" && raw.promoCode.trim() ? raw.promoCode.trim() : null,
+    accentColor: typeof raw.accentColor === "string" && /^#[\da-f]{6}$/i.test(raw.accentColor) ? raw.accentColor : null,
     ctaLabel: typeof raw.ctaLabel === "string" && raw.ctaLabel.trim() ? raw.ctaLabel.trim() : null,
     ctaRoute: typeof raw.ctaRoute === "string" && raw.ctaRoute.trim() ? raw.ctaRoute.trim() : null,
     frequencyCap:
@@ -117,10 +158,16 @@ function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
 export async function fetchActiveAnnouncements(
   locale: AppLanguage,
   placement?: AnnouncementPlacement,
+  service?: AnnouncementService,
 ): Promise<LiveAnnouncement[]> {
   try {
     const params = new URLSearchParams({ locale });
     if (placement) params.set("placement", placement);
+    if (service) {
+      params.set("service", service);
+    } else if (placement === "FOOD_HEADER") {
+      params.set("service", "RESTAURANT");
+    }
     const res = await api.get<{ announcements?: unknown[] }>(
       `/app/announcements?${params.toString()}`,
       { authenticated: false, retryOnUnauthorized: false },

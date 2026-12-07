@@ -60,6 +60,22 @@ function isFoodRetailShop(businessName: string): boolean {
   return FOOD_RETAIL_NAME.test(businessName);
 }
 
+function campaignTargetsMerchant(
+  service: string | null,
+  merchant: Pick<MerchantRow, "category" | "businessName">,
+): boolean {
+  if (!service || service === "ALL") return true;
+  const merchantService =
+    merchant.category === CatalogCategory.FOOD
+      ? "RESTAURANT"
+      : merchant.category === CatalogCategory.GROCERY ||
+          (merchant.category === CatalogCategory.SHOP &&
+            isFoodRetailShop(merchant.businessName))
+        ? "GROCERY"
+        : merchant.category;
+  return service === merchantService;
+}
+
 function publicStoreCategory(category: CatalogCategory, businessName: string) {
   if (category === CatalogCategory.FOOD) {
     return { category: "restaurant" as const };
@@ -89,6 +105,11 @@ type MerchantRow = {
   latitude: CoordinateValue;
   longitude: CoordinateValue;
   isSponsored: boolean;
+  isPinned: boolean;
+  pinRank: number | null;
+  pinnedUntil: Date | null;
+  featuredRank: number | null;
+  priorityScore: number;
   imageUrl: string | null;
   acceptsOrders: boolean;
   storeSettings: Prisma.JsonValue;
@@ -118,6 +139,11 @@ const merchantSelect = {
   latitude: true,
   longitude: true,
   isSponsored: true,
+  isPinned: true,
+  pinRank: true,
+  pinnedUntil: true,
+  featuredRank: true,
+  priorityScore: true,
   imageUrl: true,
   acceptsOrders: true,
   storeSettings: true,
@@ -196,6 +222,12 @@ function toRestaurantPayload(
         : undefined;
     })(),
     isSponsored: merchant.isSponsored || sponsoredCampaignId !== null,
+    isPinned:
+      merchant.isPinned &&
+      (merchant.pinnedUntil === null || merchant.pinnedUntil > new Date()),
+    pinRank: merchant.pinRank,
+    featuredRank: merchant.featuredRank,
+    priorityScore: merchant.priorityScore,
     ...(sponsoredCampaignId ? { sponsoredCampaignId } : {}),
     rating: 0,
     distanceMeters,
@@ -283,6 +315,9 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
           },
           select: merchantSelect,
           orderBy: [
+            { isPinned: "desc" },
+            { pinRank: { sort: "asc", nulls: "last" } },
+            { priorityScore: "desc" },
             { isSponsored: "desc" },
             { featuredRank: { sort: "asc", nulls: "last" } },
             { businessName: "asc" },
@@ -301,25 +336,38 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
           },
           orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
           take: 10,
-          select: { id: true, merchantId: true },
+          select: { id: true, merchantId: true, service: true },
         }),
       ]);
-      const campaignByMerchant = new Map<string, string>();
-      for (const campaign of sponsoredCampaigns) {
-        if (campaign.merchantId && !campaignByMerchant.has(campaign.merchantId)) {
-          campaignByMerchant.set(campaign.merchantId, campaign.id);
-        }
-      }
-      const byId = new Map(merchants.map((m) => [m.id, m]));
+      const byId = new Map(merchants.map((merchant) => [merchant.id, merchant]));
       // Fetch sponsored merchants missing from the main page so the #1 slot
       // is guaranteed even when they rank beyond the default take.
-      const missingIds = [...campaignByMerchant.keys()].filter((id) => !byId.has(id));
+      const missingIds = [
+        ...new Set(
+          sponsoredCampaigns
+            .map((campaign) => campaign.merchantId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ].filter((id) => !byId.has(id));
       if (missingIds.length) {
         const extra = await prisma.merchantProfile.findMany({
           where: { id: { in: missingIds }, isVerified: true, acceptsOrders: true },
           select: merchantSelect,
         });
-        for (const m of extra) byId.set(m.id, m);
+        for (const merchant of extra) byId.set(merchant.id, merchant);
+      }
+      const campaignByMerchant = new Map<string, string>();
+      for (const campaign of sponsoredCampaigns) {
+        const merchant = campaign.merchantId
+          ? byId.get(campaign.merchantId)
+          : undefined;
+        if (
+          merchant &&
+          campaignTargetsMerchant(campaign.service, merchant) &&
+          !campaignByMerchant.has(merchant.id)
+        ) {
+          campaignByMerchant.set(merchant.id, campaign.id);
+        }
       }
       const payloads = [...byId.values()].map((merchant) =>
         toRestaurantPayload(
@@ -332,6 +380,17 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
         const sa = a.sponsoredCampaignId ? 0 : 1;
         const sb = b.sponsoredCampaignId ? 0 : 1;
         if (sa !== sb) return sa - sb;
+        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+        const rankA = a.pinRank ?? Number.MAX_SAFE_INTEGER;
+        const rankB = b.pinRank ?? Number.MAX_SAFE_INTEGER;
+        if (rankA !== rankB) return rankA - rankB;
+        if (a.isSponsored !== b.isSponsored) return a.isSponsored ? -1 : 1;
+        const featuredA = a.featuredRank ?? Number.MAX_SAFE_INTEGER;
+        const featuredB = b.featuredRank ?? Number.MAX_SAFE_INTEGER;
+        if (featuredA !== featuredB) return featuredA - featuredB;
+        if (a.priorityScore !== b.priorityScore) {
+          return b.priorityScore - a.priorityScore;
+        }
         return 0;
       });
       const result = { restaurants: payloads.slice(0, 100) };

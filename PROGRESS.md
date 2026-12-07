@@ -163,3 +163,14 @@
 - [x] Built the existing `Vonix` Release scheme with an embedded `main.jsbundle`, installed `live.vonixride.app`, and launched it on the connected iPhone 15 Pro.
 - [x] Built the existing `VonixBusiness` Release scheme with an embedded `main.jsbundle`, installed `live.vonixride.business`, and launched it on the same device.
 - [x] Kept native identity/signing settings unchanged; both custom DerivedData paths are gitignored.
+
+# OPS campaigns, store priority, and partner KYC
+
+- [x] Added localized, scheduled campaign CRUD with actor attribution, placement/service targeting, campaign metrics, frequency caps, and an additive public campaign payload that preserves existing promo-code response fields.
+- [x] Added expiring, ranked merchant pins to OPS partner management and applied pin ordering to storefront, nearby, and search results without removing existing relevance or geographic constraints.
+- [x] Added encrypted role-specific OPS registration data, partner phone validation, a same-origin QR flow, private document submission, audit-logged KYC detail retrieval, and queue/approval/rejection handling for drivers, merchants, and fleet partners.
+- [x] Wired home, food, and market announcement surfaces to their campaign placements and service targets; replaced the third-party QR image request with backend-generated SVG.
+- [x] `npx tsc --noEmit -p tsconfig.json`, backend TypeScript build, Prisma validation, and OPS dashboard JavaScript syntax check pass.
+- [!] Targeted backend tests exposed existing environment/test-fixture failures (database access denied, JWT test-key configuration, and a stale nearby response assertion); campaign/role-focused tests passed.
+- [x] Built both standalone Release apps with embedded `main.jsbundle`, installed `live.vonixride.app` and `live.vonixride.business` on the connected iPhone 15 Pro, confirmed both bundle IDs are installed, and successfully invoked launch for each.
+- [ ] Apply migration `20261218140000_ops_promotions_and_partner_kyc` to the deployment database before enabling the new backend flow.

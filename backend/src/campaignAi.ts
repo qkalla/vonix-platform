@@ -11,7 +11,11 @@ import { z } from "zod";
 
 export const CAMPAIGN_PLACEMENTS = [
   "POPUP",
+  "POPUP_MODAL",
   "HOME_HEADER",
+  "MAIN_HOME_BANNER",
+  "SERVICE_OPENING_HEADER",
+  "VERTICAL_PROMO_STRIP",
   "FOOD_HEADER",
   "MARKET_HEADER",
   "SPONSORED_TOP_RESULT",
@@ -50,7 +54,11 @@ type Locale = (typeof LOCALES)[number];
 
 const PLACEMENT_CTA: Record<CampaignPlacement, Record<Locale, string>> = {
   POPUP: { en: "Learn more", ru: "Подробнее", hy: "Դիտել", fr: "En savoir plus" },
+  POPUP_MODAL: { en: "Learn more", ru: "Подробнее", hy: "Դիտել", fr: "En savoir plus" },
   HOME_HEADER: { en: "Shop now", ru: "Смотреть", hy: "Դիտել", fr: "Voir" },
+  MAIN_HOME_BANNER: { en: "Explore Vonix", ru: "Смотреть", hy: "Դիտել", fr: "Découvrir" },
+  SERVICE_OPENING_HEADER: { en: "Continue", ru: "Продолжить", hy: "Շարունակել", fr: "Continuer" },
+  VERTICAL_PROMO_STRIP: { en: "Browse offers", ru: "Смотреть", hy: "Դիտել", fr: "Voir les offres" },
   FOOD_HEADER: { en: "Order food", ru: "Заказать еду", hy: "Պատվիրել", fr: "Commander" },
   MARKET_HEADER: { en: "Browse market", ru: "В магазин", hy: "Խանութ", fr: "Voir le marché" },
   SPONSORED_TOP_RESULT: { en: "Visit store", ru: "В магазин", hy: "Դիտել", fr: "Voir la boutique" },
@@ -58,7 +66,11 @@ const PLACEMENT_CTA: Record<CampaignPlacement, Record<Locale, string>> = {
 
 const PLACEMENT_ROUTE: Record<CampaignPlacement, string> = {
   POPUP: "/(tabs)",
+  POPUP_MODAL: "/(tabs)",
   HOME_HEADER: "/(tabs)",
+  MAIN_HOME_BANNER: "/(tabs)",
+  SERVICE_OPENING_HEADER: "/(tabs)",
+  VERTICAL_PROMO_STRIP: "/services/food",
   FOOD_HEADER: "/services/food",
   MARKET_HEADER: "/services/markets",
   SPONSORED_TOP_RESULT: "/store/merchant",

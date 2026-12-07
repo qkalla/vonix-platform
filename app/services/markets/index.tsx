@@ -144,8 +144,11 @@ export default function MarketsScreen() {
           setHeaderBanners(
             list.filter(
               (a) =>
-                a.placement === "MARKET_HEADER" ||
-                (a.placement == null && a.type === "BANNER"),
+                (a.placement === "MARKET_HEADER" ||
+                  (a.placement == null && a.type === "BANNER")) &&
+                (a.service === null ||
+                  a.service === "ALL" ||
+                  ["GROCERY", "PHARMACY", "SHOP", "BEAUTY"].includes(a.service)),
             ),
           );
         }
