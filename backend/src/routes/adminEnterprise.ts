@@ -15,6 +15,7 @@ import { ApiError } from "../errors.js";
 import { getZoneConditions } from "../geoConditions.js";
 import { publishSupportEvent } from "../redis.js";
 import { assertStaffAccess } from "../staffAccess.js";
+import { assertRefundAllowed } from "../staffRbac.js";
 
 const ALL_STAFF = [
   Role.ADMIN,
@@ -361,6 +362,11 @@ export async function adminEnterpriseRoutes(app: FastifyInstance): Promise<void>
     const result = await prisma.$transaction(async (tx) => {
       const ticket = await tx.supportTicket.findUnique({ where: { id: ticketId } });
       if (!ticket) throw new ApiError(404, "NOT_FOUND", "Ticket not found.");
+      assertRefundAllowed(
+        request,
+        input.refundAmd ?? 0,
+        Boolean(ticket.escalatedTo),
+      );
       const updated = await tx.supportTicket.update({
         where: { id: ticketId },
         data: { status: input.status, resolution: input.resolution },

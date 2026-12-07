@@ -1,4 +1,6 @@
 import { OrderStatus, Role, SettlementParty } from "@prisma/client";
+import { monitorEventLoopDelay } from "node:perf_hooks";
+import os from "node:os";
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
@@ -231,13 +233,28 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
   app.get("/system/health", async (request) => {
     requireStaff(request);
     const started = Date.now();
-    const [db, redisPing] = await Promise.all([
+    // Event-loop lag sampled over the health-check window.
+    const loopMonitor = monitorEventLoopDelay({ resolution: 20 });
+    loopMonitor.enable();
+    const [db, redisPing, redisInfo] = await Promise.all([
       prisma.$queryRaw`SELECT 1`.then(() => ({ ok: true, ms: Date.now() - started })).catch((e) => ({
         ok: false, ms: Date.now() - started, error: e instanceof Error ? e.name : "DB_ERROR",
       })),
-      redis.ping().then(() => ({ ok: true })).catch(() => ({ ok: false })),
+      (() => {
+        const t0 = Date.now();
+        return redis.ping().then(() => ({ ok: true, latencyMs: Date.now() - t0 })).catch(() => ({ ok: false, latencyMs: null }));
+      })(),
+      redis.info("memory").then((info) => {
+        const used = /used_memory:(\d+)/.exec(info)?.[1];
+        return { ok: true, usedMemoryMb: used ? Math.round(Number(used) / 1024 / 1024) : null };
+      }).catch(() => ({ ok: false, usedMemoryMb: null })),
     ]);
+    await new Promise((r) => setTimeout(r, 50));
+    loopMonitor.disable();
+    const loopLagMs = Math.round(loopMonitor.mean / 1e6);
+    loopMonitor.reset();
     const mem = process.memoryUsage();
+    const totalMemMb = Math.round(os.totalmem() / 1024 / 1024);
     return {
       status: db.ok && redisPing.ok ? "ok" : "degraded",
       uptimeSeconds: Math.floor(process.uptime()),
@@ -245,12 +262,17 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
       components: {
         api: { ok: true, latencyMs: Date.now() - started },
         database: db,
-        redis: { ...redisPing, latencyMs: null },
+        redis: { ...redisPing, ...redisInfo },
         eventStreams: { activeSseClients: activeFleetStreamClients() },
       },
       resources: {
+        cpuLoad: os.loadavg().map((v) => Math.round(v * 100) / 100),
+        cpuCount: os.cpus().length,
+        ramUsedMb: Math.round(mem.rss / 1024 / 1024),
+        ramTotalMb: totalMemMb,
+        ramPct: Math.round((mem.rss / os.totalmem()) * 100),
         heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
-        rssMb: Math.round(mem.rss / 1024 / 1024),
+        eventLoopLagMs: loopLagMs,
         node: process.version,
       },
       failSafe: {

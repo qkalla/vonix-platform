@@ -16,7 +16,8 @@ import { Role } from "@prisma/client";
 
 const SCAN_TTL_MS = 10 * 60 * 1000;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const SCAN_RL_LIMIT = 10; // requests per minute per IP on public scan endpoints
+const SCAN_RL_LIMIT = 10; // requests per minute per IP on page open + uploads
+const SCAN_STATUS_RL_LIMIT = 60; // lightweight status polls every 2-3s for 10 min
 const SCAN_RL_WINDOW_SECONDS = 60;
 const SCAN_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const scanRoot = fileURLToPath(
@@ -81,18 +82,21 @@ function generatePairingCode(): string {
   return `${n.slice(0, 3)}-${n.slice(3)}`;
 }
 
-/** Strict 10 req/min per-IP throttle on the public scan surface. */
-async function assertScanRateLimit(request: FastifyRequest): Promise<void> {
-  const key = `kycscan:rl:${scanClientIp(request)}`;
+/** Per-IP throttle on the public scan surface; status polls get a higher budget. */
+async function assertScanRateLimit(
+  request: FastifyRequest,
+  limit: number,
+): Promise<void> {
+  const key = `kycscan:rl:${limit}:${scanClientIp(request)}`;
   const count = await redis.incr(key);
   if (count === 1) await redis.expire(key, SCAN_RL_WINDOW_SECONDS);
-  if (count > SCAN_RL_LIMIT) {
+  if (count > limit) {
     throw new ApiError(429, "RATE_LIMITED", "Too many requests. Try again in a minute.");
   }
 }
 
 function scanPageHtml(token: string): string {
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vonix KYC Scan</title>
 <style>
 body{font-family:-apple-system,sans-serif;max-width:520px;margin:24px auto;padding:0 16px;color:#111;background:#fff}
@@ -277,6 +281,7 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
       expiresAt: session.expiresAt,
       files: session.files ?? [],
       deviceInfo: session.deviceInfo ?? null,
+      phoneOpenedAt: session.phoneOpenedAt,
       approvedAt: session.approvedAt,
       completedAt: session.completedAt,
       createdAt: session.createdAt,
@@ -392,6 +397,7 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
         completedAt: true,
         createdAt: true,
         deviceInfo: true,
+        phoneOpenedAt: true,
         targetUser: { select: { accountId: true, firstName: true, lastName: true } },
       },
     });
@@ -402,13 +408,35 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
 /** Public phone-capture page + upload (no auth — token + pairing + device lock). */
 export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("onRequest", async (request) => {
-    await assertScanRateLimit(request);
+    // Phones poll /status every 2-3s for up to 10 min — give that endpoint a
+    // 60/min budget while page opens and uploads stay at a strict 10/min.
+    const isStatusPoll = /\/kyc-scan\/[^/?]+\/status(?:\?|$)/.test(request.url);
+    await assertScanRateLimit(
+      request,
+      isStatusPoll ? SCAN_STATUS_RL_LIMIT : SCAN_RL_LIMIT,
+    );
   });
+
+  // iOS Safari auto-requests these on page load — answer cleanly instead of
+  // letting them fall through to the 404 mismatch logger.
+  for (const iconPath of [
+    "/favicon.ico",
+    "/apple-touch-icon.png",
+    "/apple-touch-icon-precomposed.png",
+  ]) {
+    app.get(iconPath, async (_request, reply) => reply.code(204).send());
+  }
 
   app.get("/kyc-scan/:token", async (request, reply) => {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
-    await getSessionByToken(token);
-    reply.type("text/html");
+    const session = await expireIfNeeded(await getSessionByToken(token));
+    if (!session.phoneOpenedAt) {
+      await prisma.kycScanSession.update({
+        where: { id: session.id },
+        data: { phoneOpenedAt: new Date() },
+      });
+    }
+    reply.header("content-type", "text/html; charset=utf-8");
     return scanPageHtml(token);
   });
 
@@ -423,13 +451,14 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
     // First phone check-in registers the device fingerprint while pending.
     if (
       session.status === "PENDING_APPROVAL" &&
-      !session.deviceFingerprint
+      (!session.deviceFingerprint || !session.phoneOpenedAt)
     ) {
       session = await prisma.kycScanSession.update({
         where: { id: session.id },
         data: {
-          deviceFingerprint: deviceFingerprint(request),
-          deviceInfo: deviceInfo(request) as never,
+          deviceFingerprint: session.deviceFingerprint ?? deviceFingerprint(request),
+          deviceInfo: (session.deviceInfo ?? deviceInfo(request)) as never,
+          phoneOpenedAt: session.phoneOpenedAt ?? new Date(),
         },
       });
     }

@@ -163,6 +163,7 @@ import { merchantGraphqlRoutes } from "./routes/merchantGraphql.js";
 import { nearbyMerchantRoutes } from "./routes/nearbyMerchants.js";
 import { orderRoutes } from "./routes/orders.js";
 import { tripChatRoutes } from "./routes/tripChat.js";
+import { requireAdminView } from "./staffRbac.js";
 import { loyaltyRoutes } from "./routes/loyalty.js";
 import { placesRoutes } from "./routes/places.js";
 import { requestRoutes } from "./routes/requests.js";
@@ -489,6 +490,12 @@ export function buildServer() {
     if (isPublicApiPath(request.method, request.url)) return;
     await app.authenticate(request);
     request.authenticatedByHook = true;
+  });
+
+  // Strict per-view RBAC for the VONIX OPS surface — runs after auth so
+  // request.user.roles is populated for both Bearer and cookie sessions.
+  app.addHook("preHandler", async (request) => {
+    requireAdminView(request);
   });
 
   app.addHook("preValidation", async (request) => {
