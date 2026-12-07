@@ -18,13 +18,13 @@ export const campaignWindowSchema = z.object({
 
 export function localizedCampaignCopy(input: {
   titleEn: string;
-  titleHy?: string | null;
-  titleRu?: string | null;
-  titleFr?: string | null;
+  titleHy?: string | null | undefined;
+  titleRu?: string | null | undefined;
+  titleFr?: string | null | undefined;
   bodyEn: string;
-  bodyHy?: string | null;
-  bodyRu?: string | null;
-  bodyFr?: string | null;
+  bodyHy?: string | null | undefined;
+  bodyRu?: string | null | undefined;
+  bodyFr?: string | null | undefined;
 }) {
   const titleEn = input.titleEn.trim();
   const bodyEn = input.bodyEn.trim();

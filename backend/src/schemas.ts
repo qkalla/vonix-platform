@@ -168,11 +168,16 @@ const normalizedRideStopsSchema = z.preprocess(
 
 const longitudeSchema = z.number().finite().min(-180).max(180);
 const latitudeSchema = z.number().finite().min(-90).max(90);
+const QUOTE_REQUIRED_ORDER_TYPES: ReadonlySet<OrderType> = new Set([
+  OrderType.RIDE,
+  OrderType.EXPRESS_MOPED,
+  OrderType.CARGO,
+]);
 export const orderCreateSchema = orderCreateBaseSchema.extend({
   stops: normalizedRideStopsSchema,
 }).strict().superRefine((value, context) => {
   if (
-    [OrderType.RIDE, OrderType.EXPRESS_MOPED, OrderType.CARGO].includes(value.type) &&
+    QUOTE_REQUIRED_ORDER_TYPES.has(value.type) &&
     !value.quoteId
   ) {
     context.addIssue({

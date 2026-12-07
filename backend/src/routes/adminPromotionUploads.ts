@@ -15,6 +15,7 @@ const MARKETING_ROLES = [
   Role.OPERATIONS_MANAGER,
   Role.LIVE_OPS_LEAD,
 ] as const;
+const MARKETING_ROLE_SET: ReadonlySet<Role> = new Set(MARKETING_ROLES);
 const MAX_UPLOAD_BYTES = MEDIA_KINDS.campaign.maxBytes;
 const FORMAT_BY_MIME = {
   "image/jpeg": ["jpeg", "jpg"],
@@ -28,7 +29,7 @@ export async function adminPromotionUploadRoutes(
   app.addHook("preHandler", async (request) => {
     await app.authenticate(request);
     await assertStaffAccess(request);
-    if (!request.user.roles.some((role) => MARKETING_ROLES.includes(role))) {
+    if (!request.user.roles.some((role) => MARKETING_ROLE_SET.has(role))) {
       throw new ApiError(403, "FORBIDDEN", "Marketing access is required.");
     }
   });
