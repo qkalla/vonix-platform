@@ -915,6 +915,19 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
               vehicleColor: true,
               vehicleRegistration: true,
               rating: true,
+              activeFleetVehicle: {
+                select: {
+                  makeModel: true,
+                  color: true,
+                  plateNumber: true,
+                  vehicleClass: true,
+                },
+              },
+              fleetAssignment: {
+                select: {
+                  fleetPartner: { select: { name: true } },
+                },
+              },
               user: {
                 select: { firstName: true, lastName: true, phone: true },
               },
@@ -1035,16 +1048,23 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
               vehicleMake: order.driver.vehicleMake,
               vehicleModel: order.driver.vehicleModel,
               vehicleYear: order.driver.vehicleYear,
-              vehicleColor: order.driver.vehicleColor,
+              vehicleColor:
+                order.driver.activeFleetVehicle?.color ?? order.driver.vehicleColor,
               vehicleMakeModel:
-                [
+                order.driver.activeFleetVehicle?.makeModel ??
+                ([
                   order.driver.vehicleYear,
                   order.driver.vehicleMake,
                   order.driver.vehicleModel,
                 ]
                   .filter((v) => v != null && String(v).trim() !== "")
-                  .join(" ") || null,
-              plateNumber: order.driver.vehicleRegistration,
+                  .join(" ") || null),
+              vehicleClass:
+                order.driver.activeFleetVehicle?.vehicleClass ?? null,
+              plateNumber:
+                order.driver.activeFleetVehicle?.plateNumber ?? order.driver.vehicleRegistration,
+              fleetCompanyName: order.driver.fleetAssignment?.fleetPartner.name ?? null,
+              driverPhoto: null,
               vehicleRegistration: order.driver.vehicleRegistration,
             },
           }
@@ -1128,6 +1148,19 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
             vehicleColor: true,
             vehicleRegistration: true,
             rating: true,
+            activeFleetVehicle: {
+              select: {
+                makeModel: true,
+                color: true,
+                plateNumber: true,
+                vehicleClass: true,
+              },
+            },
+            fleetAssignment: {
+              select: {
+                fleetPartner: { select: { name: true } },
+              },
+            },
             user: {
               select: { firstName: true, lastName: true, phone: true },
             },
@@ -1278,16 +1311,23 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
               vehicleMake: order.driver.vehicleMake,
               vehicleModel: order.driver.vehicleModel,
               vehicleYear: order.driver.vehicleYear,
-              vehicleColor: order.driver.vehicleColor,
+              vehicleColor:
+                order.driver.activeFleetVehicle?.color ?? order.driver.vehicleColor,
               vehicleMakeModel:
-                [
+                order.driver.activeFleetVehicle?.makeModel ??
+                ([
                   order.driver.vehicleYear,
                   order.driver.vehicleMake,
                   order.driver.vehicleModel,
                 ]
                   .filter((v) => v != null && String(v).trim() !== "")
-                  .join(" ") || null,
-              plateNumber: order.driver.vehicleRegistration,
+                  .join(" ") || null),
+              vehicleClass:
+                order.driver.activeFleetVehicle?.vehicleClass ?? null,
+              plateNumber:
+                order.driver.activeFleetVehicle?.plateNumber ?? order.driver.vehicleRegistration,
+              fleetCompanyName: order.driver.fleetAssignment?.fleetPartner.name ?? null,
+              driverPhoto: null,
               vehicleRegistration: order.driver.vehicleRegistration,
             },
           }

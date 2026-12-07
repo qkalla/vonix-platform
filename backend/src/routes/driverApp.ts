@@ -180,6 +180,8 @@ const driverSelect = {
   locationRecordedAt: true,
   rating: true,
   completedTrips: true,
+  activeFleetVehicleId: true,
+  fleetAssignment: { select: { fleetPartnerId: true } },
   user: { select: { id: true, firstName: true, lastName: true, roles: true } },
 } satisfies Prisma.DriverProfileSelect;
 
@@ -1729,6 +1731,28 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
         "CASH_SETTLEMENT_REQUIRED",
         "Settle your outstanding cash commission before going online.",
       );
+    }
+    // Fleet drivers must lock a vehicle shift before going online so the
+    // exact car/moped/truck is bound to their active shift.
+    if (online) {
+      const hasFleetVehicles =
+        driver.fleetAssignment !== null ||
+        (await prisma.fleetVehicle.count({
+          where: { soloDriverId: driver.id, isActive: true },
+        })) > 0;
+      if (hasFleetVehicles && !driver.activeFleetVehicleId) {
+        const activeShift = await prisma.driverVehicleShift.findFirst({
+          where: { driverProfileId: driver.id, status: "ACTIVE" },
+          select: { id: true },
+        });
+        if (!activeShift) {
+          throw new ApiError(
+            409,
+            "VEHICLE_SHIFT_REQUIRED",
+            "Select your vehicle (Go Online → Choose vehicle) before coming online.",
+          );
+        }
+      }
     }
     if (
       online &&

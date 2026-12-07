@@ -89,6 +89,7 @@ export async function partnerPortalRoutes(app: FastifyInstance): Promise<void> {
       select: {
         id: true, businessName: true, category: true, verificationStatus: true,
         isSponsored: true, featuredRank: true, acceptsOrders: true,
+        address: true, latitude: true, longitude: true,
         branches: {
           select: { id: true, name: true, address: true, isActive: true },
         },

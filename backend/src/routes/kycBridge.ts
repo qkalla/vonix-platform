@@ -277,6 +277,8 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
     const input = createSessionSchema.parse(request.body ?? {});
     const session = await prisma.kycScanSession.create({
       data: {
+        // 256-bit non-guessable token — never a sequential/internal ID.
+        token: randomBytes(32).toString("base64url"),
         staffUserId: request.user.sub,
         targetUserId: input.targetUserId ?? null,
         note: input.note ?? null,
@@ -565,6 +567,15 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
   });
 }
 
+/** Terminal sessions are burned — every subsequent public hit gets 410. */
+const SCAN_TERMINAL_STATUSES = new Set(["COMPLETED", "EXPIRED", "REJECTED", "BURNED"]);
+
+function assertScanSessionLive(session: ScanSession): void {
+  if (SCAN_TERMINAL_STATUSES.has(session.status)) {
+    throw new ApiError(410, "SCAN_SESSION_BURNED", "This scan session has been closed.");
+  }
+}
+
 /** Public phone-capture page + upload (no auth — token + pairing + device lock). */
 export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("onRequest", async (request) => {
@@ -575,6 +586,15 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
       request,
       isStatusPoll ? SCAN_STATUS_RL_LIMIT : SCAN_RL_LIMIT,
     );
+  });
+
+  app.addHook("onSend", async (request, reply) => {
+    reply.header("x-content-type-options", "nosniff");
+    reply.header(
+      "content-security-policy",
+      "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+    );
+    reply.header("referrer-policy", "no-referrer");
   });
 
   // iOS Safari auto-requests these on page load — answer cleanly instead of
@@ -590,6 +610,11 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
   app.get("/kyc-scan/:token", async (request, reply) => {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
     const session = await expireIfNeeded(await getSessionByToken(token));
+    if (SCAN_TERMINAL_STATUSES.has(session.status)) {
+      reply.code(410);
+      reply.header("content-type", "text/html; charset=utf-8");
+      return "<!doctype html><html><body style='font-family:sans-serif;text-align:center;padding:40px'><h2>Link expired</h2><p>This scan session has been closed. Ask the operator for a new QR code.</p></body></html>";
+    }
     // Instant check-in: stamp phoneOpenedAt + device fingerprint the moment
     // the HTML page is requested — before the first /status poll lands.
     if (!session.phoneOpenedAt || !session.deviceInfo) {
@@ -610,6 +635,7 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
   app.get("/kyc-scan/:token/status", async (request) => {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
     let session = await expireIfNeeded(await getSessionByToken(token));
+    assertScanSessionLive(session);
     const secondsLeft = Math.max(
       0,
       Math.floor((session.expiresAt.getTime() - Date.now()) / 1000),
@@ -650,6 +676,7 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
   app.post("/kyc-scan/:token/files", async (request) => {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
     const session = await expireIfNeeded(await getSessionByToken(token));
+    assertScanSessionLive(session);
     assertUploadAllowed(request, session);
 
     const parts = request.files();
@@ -713,6 +740,7 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
   app.post("/kyc-scan/:token/finish", async (request) => {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
     const session = await expireIfNeeded(await getSessionByToken(token));
+    assertScanSessionLive(session);
     assertUploadAllowed(request, session);
     const files = Array.isArray(session.files) ? session.files : [];
     if (files.length === 0) {

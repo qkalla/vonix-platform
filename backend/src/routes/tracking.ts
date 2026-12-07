@@ -31,6 +31,7 @@ export async function trackingRoutes(app: FastifyInstance): Promise<void> {
       where: { id: orderId },
       select: {
         customerId: true,
+        recipientUserId: true,
         driver: { select: { userId: true } },
         merchant: { select: { userId: true } },
       },
@@ -38,6 +39,7 @@ export async function trackingRoutes(app: FastifyInstance): Promise<void> {
     if (!order) throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     const allowed =
       order.customerId === request.user.sub ||
+      order.recipientUserId === request.user.sub ||
       order.driver?.userId === request.user.sub ||
       order.merchant?.userId === request.user.sub;
     if (!allowed && !request.user.roles.includes("ADMIN")) {
