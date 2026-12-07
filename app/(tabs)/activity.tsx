@@ -2,7 +2,6 @@ import {
   AppText as Text,
   BottomSheet,
   Divider,
-  EmptyState,
   PrimaryButton,
   SecondaryButton,
 } from "@/components/ui";
@@ -10,7 +9,7 @@ import { MonogramTile } from "@/components/commerce/StoreMedia";
 import { formatAmd } from "@/services/orderTotals";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   RefreshControl,
   ScrollView,
@@ -58,6 +57,7 @@ import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
 import { useAuthState } from "@/services/authState";
 import { requireSignIn } from "@/services/authGuard";
+import { OfflineNotice, ScreenState } from "@/components/ui/kit";
 import {
   cancelBooking,
   cancelCustomerOrder,
@@ -129,9 +129,12 @@ export default function Activity() {
   const destination = useSelector(selectDestination);
   const quote = useSelector(selectQuote);
   const [serverHistory, setServerHistory] = useState<UnifiedHistoryEntry[]>([]);
-  const [activeFoodOrders, setActiveFoodOrders] = useState<FoodOrder[]>([]);
+  const [foodOrderHistory, setFoodOrderHistory] = useState<FoodOrder[]>([]);
   const [activeServerOrders, setActiveServerOrders] = useState<CustomerOrderSummary[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
+  const [historyError, setHistoryError] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const refreshVersionRef = useRef(0);
   const [tab, setTab] = useState<"active" | "past">("active");
   const [selectedEntry, setSelectedEntry] = useState<UnifiedHistoryEntry | null>(null);
   const [cancellingRide, setCancellingRide] = useState(false);
@@ -139,6 +142,14 @@ export default function Activity() {
   const router = useRouter();
   const dispatch = useDispatch();
   const auth = useAuthState();
+  const activeFoodOrders = useMemo(
+    () =>
+      foodOrderHistory.filter(
+        (order) =>
+          !order.serviceType && ACTIVE_FOOD_ORDER_STATUSES.has(order.status),
+      ),
+    [foodOrderHistory],
+  );
   const isActiveRide = Boolean(
     booking.requestId &&
       booking.requestStatus &&
@@ -173,44 +184,50 @@ export default function Activity() {
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
+      const isCurrentRefresh = () =>
+        !cancelled && refreshVersion === refreshVersionRef.current;
       if (auth.status !== "signedIn" || connectionState !== "online") {
+        if (connectionState === "offline") setRefreshing(false);
         return () => {
           cancelled = true;
         };
       }
+      let failedRequests = 0;
+      setHistoryError(false);
       void Promise.resolve()
         .then(() => {
-          if (cancelled) return;
+          if (!isCurrentRefresh()) return;
           setRefreshing(true);
           return Promise.all([
             fetchServerTripHistory()
               .then((trips) => {
-                if (!cancelled && trips.length) {
+                if (isCurrentRefresh() && trips.length) {
                   dispatch(mergeStoredTripHistory(trips));
                 }
               })
               .catch((cause: unknown) => {
+                failedRequests += 1;
                 console.warn("Could not load server trip history.", cause);
               }),
             fetchUnifiedOrderHistory()
               .then((entries) => {
-                if (!cancelled) setServerHistory(entries);
+                if (isCurrentRefresh()) setServerHistory(entries);
               })
               .catch((cause: unknown) => {
+                failedRequests += 1;
                 console.warn("Could not load unified order history.", cause);
               }),
             getCustomerFoodOrderHistory()
               .then((orders) => {
-                if (!cancelled) {
-                  setActiveFoodOrders(
-                    orders.filter((o) => ACTIVE_FOOD_ORDER_STATUSES.has(o.status)),
-                  );
-                }
+                if (isCurrentRefresh()) setFoodOrderHistory(orders);
               })
-              .catch(() => undefined),
+              .catch((cause: unknown) => {
+                failedRequests += 1;
+                console.warn("Could not load active food orders.", cause);
+              }),
             getCustomerOrders()
               .then((orders) => {
-                if (!cancelled) {
+                if (isCurrentRefresh()) {
                   setActiveServerOrders(
                     orders.filter(
                       (order) =>
@@ -220,33 +237,55 @@ export default function Activity() {
                   );
                 }
               })
-              .catch(() => undefined),
+              .catch((cause: unknown) => {
+                failedRequests += 1;
+                console.warn("Could not load active customer orders.", cause);
+              }),
           ]).then(async () => {
+            if (isCurrentRefresh()) setHistoryError(failedRequests === 4);
             // Reconcile the locally persisted active trip with the server —
             // a ride cancelled or completed while the app was closed must
             // not stay stuck under "Active".
-            if (cancelled || !isActiveRide || !booking.requestId) return;
+            if (!isCurrentRefresh() || !isActiveRide || !booking.requestId) return;
             try {
               const status = await fetchOrderStatus(booking.requestId);
-              if (cancelled || !isTerminalOrderStatus(status)) return;
+              if (!isCurrentRefresh() || !isTerminalOrderStatus(status)) return;
               dispatch(resetBooking());
               const entries = await fetchUnifiedOrderHistory();
-              if (!cancelled) setServerHistory(entries);
+              if (isCurrentRefresh()) setServerHistory(entries);
             } catch {
               // offline or order not visible — keep the local state
             }
           });
         })
         .finally(() => {
-          if (!cancelled) {
+          if (isCurrentRefresh()) {
             setRefreshing(false);
           }
         });
       return () => {
         cancelled = true;
       };
-    }, [auth.status, connectionState, dispatch, isActiveRide, booking.requestId]),
+    }, [
+      auth.status,
+      connectionState,
+      dispatch,
+      isActiveRide,
+      booking.requestId,
+      refreshVersion,
+    ]),
   );
+
+  const handleRefresh = useCallback(async () => {
+    if (connectionState !== "online") {
+      await retry();
+      return;
+    }
+    setRefreshing(true);
+    const nextVersion = refreshVersionRef.current + 1;
+    refreshVersionRef.current = nextVersion;
+    setRefreshVersion(nextVersion);
+  }, [connectionState, retry]);
 
   const handleCancelActiveRide = useCallback(async () => {
     const requestId = booking.requestId;
@@ -337,6 +376,10 @@ export default function Activity() {
   }, [serverHistory, history]);
 
   const pastHistory = useMemo(() => displayHistory.slice(0, 20), [displayHistory]);
+  const hasActiveOrders = Boolean(
+    activeOrder || visibleServerOrders.length || activeFoodOrders.length,
+  );
+  const hasPastOrders = pastHistory.length > 0;
 
   const entryServiceLabel = (entry: UnifiedHistoryEntry): string => {
     if (entry.kind === "store") {
@@ -376,7 +419,20 @@ export default function Activity() {
     }
   };
 
+  const foodOrderForEntry = (entry: UnifiedHistoryEntry): FoodOrder | undefined =>
+    entry.kind === "store"
+      ? foodOrderHistory.find((order) => order.id === entry.id)
+      : undefined;
+
+  const foodOrderItemSummary = (entry: UnifiedHistoryEntry): string | null => {
+    const items = foodOrderForEntry(entry)?.items;
+    return items?.length
+      ? items.slice(0, 3).map((item) => `${item.quantity} × ${item.name}`).join(", ")
+      : null;
+  };
+
   const shareReceipt = async (entry: UnifiedHistoryEntry) => {
+    const foodOrder = foodOrderForEntry(entry);
     const locale =
       language === "ru"
         ? "ru-RU"
@@ -390,6 +446,15 @@ export default function Activity() {
       `${entryServiceLabel(entry)}`,
       `${t("booking.pickup")}: ${entry.originLabel}`,
       `${t("booking.dropoff")}: ${entry.destinationLabel}`,
+      ...(foodOrder?.items?.map(
+        (item) => `${item.quantity} × ${item.name}`,
+      ) ?? []),
+      ...(foodOrder?.receiptLines?.map(
+        (line) => `${line.label}: ${formatAmd(line.amountAmd)}`,
+      ) ?? []),
+      ...(entry.fareAmd > 0
+        ? [`${t("checkout.total")}: ${formatAmd(entry.fareAmd)}`]
+        : []),
       `${t("activity.receiptDate")}: ${new Date(entry.timestamp).toLocaleString(locale)}`,
       `${t("activity.receiptReference")}: ${entry.id}`,
       t("activity.receiptDisclaimer"),
@@ -402,23 +467,6 @@ export default function Activity() {
     }
   };
 
-  const handleReorder = (entry: UnifiedHistoryEntry) => {
-    selectionHaptic();
-    if (entry.kind === "store") {
-      if (entry.storeCategory === "grocery") {
-        router.push("/services/markets");
-      } else if (entry.storeCategory === "pharmacy") {
-        router.push("/services/pharmacy");
-      } else if (entry.storeCategory === "shop" || entry.storeCategory === "beauty") {
-        router.push("/services/shops");
-      } else {
-        router.push("/services/restaurants");
-      }
-    } else {
-      router.push("/" as never);
-    }
-  };
-
   if (auth.status !== "signedIn") {
     return <SafeAreaView edges={["top"]} style={styles.screen} />;
   }
@@ -427,6 +475,7 @@ export default function Activity() {
     <SafeAreaView edges={["top"]} style={styles.screen}>
       <StatusBar style={darkMode ? "light" : "dark"} />
       <ScreenHeader title={t("activity.title")} />
+      <OfflineNotice />
 
       <View style={styles.tabBar}>
         <TouchableOpacity
@@ -454,12 +503,45 @@ export default function Activity() {
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => void retry()} />
+          <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
         }
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {tab === "active" ? (
+          <ScreenState
+            loading={!hasActiveOrders && (refreshing || connectionState === "checking")}
+            error={
+              !refreshing &&
+              !hasActiveOrders &&
+              (historyError || connectionState === "offline")
+                ? {
+                    title: t("activity.title"),
+                    description: t("food.ordersUnavailable"),
+                    onRetry: handleRefresh,
+                    retryLabel: t("connectivity.retry"),
+                  }
+                : null
+            }
+            empty={
+              !refreshing &&
+              !historyError &&
+              connectionState === "online" &&
+              !hasActiveOrders
+                ? {
+                    icon: "receipt-outline",
+                    title: t("orders.noActive"),
+                    description: t("activity.noTrips"),
+                    action: (
+                      <PrimaryButton
+                        label={t("food.hubTitle")}
+                        onPress={() => router.push("/services/restaurants")}
+                      />
+                    ),
+                  }
+                : null
+            }
+          >
           <>
             {activeOrder ? (
               <View>
@@ -525,23 +607,37 @@ export default function Activity() {
               </TapScale>
             ))}
 
-            {!activeOrder && !isActiveRide && activeFoodOrders.length === 0 && visibleServerOrders.length === 0 ? (
-              <EmptyState
-                icon="receipt-outline"
-                title={t("orders.noActive")}
-                description={t("activity.noTrips")}
-                action={
-                  <PrimaryButton
-                    label={t("food.hubTitle")}
-                    onPress={() => router.push("/services/restaurants")}
-                  />
-                }
-              />
-            ) : null}
           </>
+          </ScreenState>
         ) : (
-          pastHistory.length ? (
-            pastHistory.map((entry) => (
+          <ScreenState
+            loading={!hasPastOrders && (refreshing || connectionState === "checking")}
+            error={
+              !refreshing &&
+              !hasPastOrders &&
+              (historyError || connectionState === "offline")
+                ? {
+                    title: t("activity.title"),
+                    description: t("food.ordersUnavailable"),
+                    onRetry: handleRefresh,
+                    retryLabel: t("connectivity.retry"),
+                  }
+                : null
+            }
+            empty={
+              !refreshing &&
+              !historyError &&
+              connectionState === "online" &&
+              !hasPastOrders
+                ? {
+                    icon: "time-outline",
+                    title: t("orders.noPast"),
+                    description: t("activity.completedList"),
+                  }
+                : null
+            }
+          >
+            {pastHistory.map((entry) => (
               <TouchableOpacity
                 key={entry.id}
                 accessibilityRole="button"
@@ -582,6 +678,11 @@ export default function Activity() {
                   {entry.kind === "store" ? (
                     <Text numberOfLines={1} style={styles.tripStatus}>
                       {entryStatusLabel(entry)}
+                    </Text>
+                  ) : null}
+                  {foodOrderItemSummary(entry) ? (
+                    <Text numberOfLines={2} style={styles.tripLocation}>
+                      {foodOrderItemSummary(entry)}
                     </Text>
                   ) : null}
                   <Text numberOfLines={1} style={styles.tripLocation}>
@@ -625,7 +726,7 @@ export default function Activity() {
                     </TouchableOpacity>
                     <TouchableOpacity
                       accessibilityRole="button"
-                      accessibilityLabel="Discussion"
+                      accessibilityLabel={t("tripChat.title")}
                       onPress={() => {
                         selectionHaptic();
                         router.push(
@@ -643,32 +744,11 @@ export default function Activity() {
                         {t("tripChat.title")}
                       </Text>
                     </TouchableOpacity>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel="Reorder"
-                      onPress={() => handleReorder(entry)}
-                      style={[styles.receiptAction, { backgroundColor: tokens.colors.blueSoft }]}
-                    >
-                      <Ionicons
-                        name="repeat-outline"
-                        size={15}
-                        color={tokens.colors.blue}
-                      />
-                      <Text style={[styles.receiptActionText, { color: tokens.colors.blue, fontWeight: "700" }]}>
-                        Reorder
-                      </Text>
-                    </TouchableOpacity>
                   </View>
                 </View>
               </TouchableOpacity>
-            ))
-          ) : (
-            <EmptyState
-              icon="time-outline"
-              title={t("orders.noPast")}
-              description={t("activity.completedList")}
-            />
-          )
+            ))}
+          </ScreenState>
         )}
         <Text style={styles.disclaimer}>
           {t("activity.sessionNote")}
@@ -695,6 +775,27 @@ export default function Activity() {
             <Text variant="bodyCompact" style={{ color: tokens.colors.textMuted }}>
               {selectedEntry.destinationLabel}
             </Text>
+            {foodOrderForEntry(selectedEntry)?.items?.map((item, index) => (
+              <View
+                key={`${item.id ?? item.name}-${item.quantity}-${index}`}
+                style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
+              >
+                <Text
+                  variant="bodyCompact"
+                  style={{ color: tokens.colors.text, flex: 1 }}
+                  numberOfLines={2}
+                >
+                  {`${item.quantity} × ${item.name}`}
+                </Text>
+                <Text
+                  variant="bodyCompact"
+                  tabular
+                  style={{ color: tokens.colors.textMuted }}
+                >
+                  {formatAmd(item.quantity * item.unitPriceAmd)}
+                </Text>
+              </View>
+            ))}
             {selectedEntry.fareAmd ? (
               <>
                 <Divider />
@@ -708,24 +809,10 @@ export default function Activity() {
                 </View>
               </>
             ) : null}
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
-              <View style={{ flex: 1 }}>
-                <SecondaryButton
-                  label={t("activity.shareReceipt")}
-                  onPress={() => void shareReceipt(selectedEntry)}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <PrimaryButton
-                  label={t("orders.reorder")}
-                  onPress={() => {
-                    const target = selectedEntry;
-                    setSelectedEntry(null);
-                    handleReorder(target);
-                  }}
-                />
-              </View>
-            </View>
+            <SecondaryButton
+              label={t("activity.shareReceipt")}
+              onPress={() => void shareReceipt(selectedEntry)}
+            />
           </View>
         ) : null}
       </BottomSheet>

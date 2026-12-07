@@ -52,6 +52,7 @@ No API keys, secrets, credentials, database URLs, or environment values belong i
 
 ## UI Features Hidden Pending Backend Fields
 
+- **Order-history cart restoration**: A safe reorder needs stable `menuItemId`, `quantity`, and selected add-on IDs for each historical line, plus current item availability. History's normalized client entry only has order-level merchant/location/status/total fields; don't recreate a cart from names or historical prices.
 - **Tip UI**: Not implemented. Backend has no `tipAmd` field on checkout payload and no `POST /orders/:id/tip` endpoint. Tip rows/chips are omitted from CheckoutScreen.
 - **Self pick-up UI**: Not implemented. Backend has no `supportsPickup` field on store detail and no pickup-mode checkout flow. Only delivery mode is shown; pickup toggle is omitted.
 - **Cursor pagination**: Activity/order history uses client-side slicing (20 items/page) because the API only supports `limit`, not cursor-based pagination. Backend should support `cursor`/`nextCursor` for efficient history scrolling.
