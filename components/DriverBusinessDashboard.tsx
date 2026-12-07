@@ -84,6 +84,7 @@ import {
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { PartnerDashboardLinks } from "@/components/PartnerDashboardLinks";
+import { OfflineNotice, ScreenState } from "@/components/ui/kit";
 import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import { MobilityArtwork } from "@/components/MobilityArtwork";
 import { NavigationArrowMarker } from "@/components/map/NavigationArrowMarker";
@@ -3111,6 +3112,7 @@ export function DriverDashboardScreen({
         buttonMode="none"
       />
       <BusinessDemoBanner />
+      <OfflineNotice />
 
       <ScrollView
         contentContainerStyle={[
@@ -3126,11 +3128,15 @@ export function DriverDashboardScreen({
         }
         showsVerticalScrollIndicator={false}
       >
+        {error && dashboard ? (
+          <Text accessibilityRole="alert" style={styles.navigationError}>
+            {error}
+          </Text>
+        ) : null}
         {loading ? (
-          <View style={styles.loadingPanel}>
-            <ActivityIndicator color={tokens.colors.blue} size="large" />
-            <Text style={styles.loadingText}>{t("driver.loading")}</Text>
-          </View>
+          <ScreenState loading loadingRows={5}>
+            {null}
+          </ScreenState>
         ) : dashboard ? (
           <>
             <View
@@ -3853,8 +3859,18 @@ export function DriverDashboardScreen({
                   {dashboard.recentTrips.length}
                 </Text>
               </View>
-              {dashboard.recentTrips.length ? (
-                dashboard.recentTrips.map((trip) => (
+              <ScreenState
+                empty={
+                  dashboard.recentTrips.length === 0
+                    ? {
+                        title: t("driver.recentTrips"),
+                        description: t("driver.completedTrips"),
+                        icon: "receipt-outline",
+                      }
+                    : null
+                }
+              >
+                {dashboard.recentTrips.map((trip) => (
                   <View key={trip.requestId} style={styles.tripCard}>
                     <View style={styles.tripIcon}>
                       <MobilityArtwork
@@ -3878,33 +3894,24 @@ export function DriverDashboardScreen({
                     </View>
                     <Text style={styles.tripFare}>{formatAmd(trip.fareAmd)}</Text>
                   </View>
-                ))
-              ) : (
-                <View style={styles.emptyHistory}>
-                  <Text style={styles.emptyHistoryText}>
-                    {t("driver.completedTrips")}
-                  </Text>
-                </View>
-              )}
+                ))}
+              </ScreenState>
             </View>
           </>
         ) : (
-          <View style={styles.loadingPanel}>
-            <Text style={styles.sectionTitle}>{t("driver.unavailable")}</Text>
-            <Text style={styles.emptyText}>
-              {error ?? t("driver.authorized")}
-            </Text>
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={() => {
+          <ScreenState
+            error={{
+              title: t("driver.unavailable"),
+              description: error ?? t("driver.authorized"),
+              onRetry: () => {
                 setLoading(true);
-                void refreshDashboard();
-              }}
-              style={styles.primaryButton}
-            >
-              <Text style={styles.primaryButtonText}>{t("driver.retry")}</Text>
-            </TouchableOpacity>
-          </View>
+                return refreshDashboard();
+              },
+              retryLabel: t("driver.retry"),
+            }}
+          >
+            {null}
+          </ScreenState>
         )}
       </ScrollView>
       {dashboard?.activeJob ? (
@@ -4831,17 +4838,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   scrollContentWithActiveJob: {
     paddingBottom: 112,
   },
-  loadingPanel: {
-    minHeight: 220,
-    padding: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-  },
-  loadingText: {
-    color: tokens.colors.muted,
-    fontSize: 14,
-  },
   availabilityCard: {
     minHeight: 80,
     paddingHorizontal: 18,
@@ -5390,15 +5386,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     color: tokens.colors.text,
     fontSize: 13,
     fontWeight: "700",
-  },
-  emptyHistory: {
-    padding: 16,
-    borderRadius: 14,
-    backgroundColor: tokens.colors.surface,
-  },
-  emptyHistoryText: {
-    color: tokens.colors.muted,
-    fontSize: 12,
   },
   signInWrap: {
     flex: 1,
