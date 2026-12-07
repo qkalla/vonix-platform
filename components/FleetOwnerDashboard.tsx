@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import {
@@ -69,6 +70,7 @@ export function FleetOwnerDashboard() {
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [data, setData] = useState<FleetDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -174,9 +176,21 @@ export function FleetOwnerDashboard() {
       setOperationError("Sign out could not be completed. Please try again.");
     }
   };
+  const vehicleByDriver = new Map(
+    (data?.mapVehicles ?? []).map((mapVehicle) => [
+      mapVehicle.driverId,
+      mapVehicle.vehicle,
+    ] as const),
+  );
 
   return (
-    <AppScreen scroll contentStyle={styles.content}>
+    <AppScreen
+      scroll
+      contentStyle={[
+        styles.content,
+        { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+      ]}
+    >
       <OfflineNotice style={styles.offlineNotice} />
       <View style={styles.header}>
         <View style={styles.headerCopy}>
@@ -252,6 +266,15 @@ export function FleetOwnerDashboard() {
                     />
                   ))}
                 </VonixMap>
+                <View pointerEvents="none" style={styles.mapLivePill}>
+                  <View style={styles.mapLiveDot} />
+                  <AppText variant="captionSmall" weight="bold">
+                    {data.overview.stats.onlineNow} online
+                  </AppText>
+                  <AppText variant="captionSmall" tone="muted">
+                    · {data.overview.stats.activeOrders} active
+                  </AppText>
+                </View>
                 {data.mapVehicles.length === 0 ? (
                   <View pointerEvents="none" style={styles.mapEmpty}>
                     <AppText variant="caption" tone="muted">
@@ -383,6 +406,13 @@ export function FleetOwnerDashboard() {
                         </AppText>
                       </View>
                       <View style={styles.statusInline}>
+                        {vehicleByDriver.get(driver.driverId)?.plateNumber ? (
+                          <PlateBadge
+                            plateNumber={
+                              vehicleByDriver.get(driver.driverId)?.plateNumber ?? ""
+                            }
+                          />
+                        ) : null}
                         <View
                           style={[
                             styles.statusDot,
@@ -626,12 +656,32 @@ const createStyles = (tokens: DesignTokens) =>
       gap: tokens.spacing.xxs,
     },
     mapFrame: {
-      height: 248,
+      height: 280,
       overflow: "hidden",
       borderRadius: tokens.radii.card,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: tokens.colors.border,
       backgroundColor: tokens.colors.surfaceMuted,
+    },
+    mapLivePill: {
+      position: "absolute",
+      top: tokens.spacing.sm,
+      left: tokens.spacing.sm,
+      minHeight: tokens.sizes.smallButtonHeight,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.xs,
+      paddingHorizontal: tokens.spacing.sm,
+      borderRadius: tokens.radii.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
+    },
+    mapLiveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: tokens.radii.pill,
+      backgroundColor: tokens.colors.success,
     },
     mapEmpty: {
       position: "absolute",

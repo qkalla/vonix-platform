@@ -207,3 +207,12 @@
 - [x] Standardized restaurant, market, and retail listings on full-width store cards; surfaced active OPS pin state and retained real cover/logo imagery and rating thresholds.
 - [x] Added focus, foreground, and pull-to-refresh catalog refreshes using `cache: "no-store"`; guarded startup `/v1/orders` sync from guest or unauthenticated sessions.
 - [x] Added cache-bypass and merchant-pin regression tests; client/backend TypeScript checks and the complete food-ordering test suite pass.
+
+# Unified Vonix Business partner screens (3.1)
+
+- [x] Added a Yerevan map-first driver cockpit with live earnings/demand status, a safe-area-aware draggable work panel, and a persistent online/offline action; active-trip navigation now uses a full-width draggable details sheet.
+- [x] Added real order-age labels and selectable 10/15/25/40-minute prep times to the merchant queue; the chosen time is sent through the existing merchant endpoint. Existing Catalog and Request Courier routes remain available through the partner workspace.
+- [x] Expanded the fleet live map and surfaced server-returned vehicle plates beside matching driver shift rows; existing earnings and revenue-split data remain server-authoritative.
+- [!] Fleet payout history is not supplied by the partner fleet API; the gap is recorded in `BACKEND_NEEDS.md` and no payout rows are fabricated.
+- [x] Client and backend TypeScript checks pass; the focused restaurant service test passes. The broader business-flow Jest suite is blocked by an unregistered Firebase native module in the Jest runtime.
+- [x] Reviewed 21st.dev order-queue and fleet-dashboard references and adapted their hierarchy to native Vonix components.

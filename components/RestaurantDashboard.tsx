@@ -2,7 +2,7 @@ import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, LayoutAnimation, RefreshControl, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { PartnerDashboardLinks } from "@/components/PartnerDashboardLinks";
@@ -22,6 +22,11 @@ import { fetchStoreProfile } from "@/services/storeProfile";
 
 const amd = (value: number) =>
   `${new Intl.NumberFormat("hy-AM", { maximumFractionDigits: 0 }).format(value)} ֏`;
+
+function formatOrderAge(createdAt: string, now: number): string {
+  const ageMinutes = Math.max(0, Math.floor((now - Date.parse(createdAt)) / 60_000));
+  return ageMinutes === 0 ? "just now" : `${ageMinutes} min ago`;
+}
 
 const statusTitle: Record<RestaurantOrder["status"], string> = {
   incoming: "New order",
@@ -49,6 +54,7 @@ export function RestaurantDashboard() {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
+  const insets = useSafeAreaInsets();
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [storeStatus, setStoreStatus] = useState<StoreStatus | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -56,6 +62,8 @@ export function RestaurantDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [actionOrder, setActionOrder] = useState("");
   const [error, setError] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const [prepMinutesByOrder, setPrepMinutesByOrder] = useState<Record<string, number>>({});
   const [orderFilter, setOrderFilter] =
     useState<(typeof orderFilters)[number][0]>("all");
   const filteredOrders = dashboard?.orders.filter(
@@ -123,6 +131,7 @@ export function RestaurantDashboard() {
 
   useEffect(() => {
     const interval = setInterval(() => {
+      setNow(Date.now());
       void fetchRestaurantDashboard()
         .then((data) => setDashboard(data))
         .catch((cause: unknown) => {
@@ -164,11 +173,19 @@ export function RestaurantDashboard() {
     }
   };
 
-  const updateOrder = async (order: RestaurantOrder, action: "accept" | "ready") => {
+  const updateOrder = async (
+    order: RestaurantOrder,
+    action: "accept" | "ready",
+    prepMinutes = 15,
+  ) => {
     setActionOrder(order.id);
     setError("");
     try {
-      const updated = await updateRestaurantOrder(order.id, action);
+      const updated = await updateRestaurantOrder(
+        order.id,
+        action,
+        action === "accept" ? prepMinutes : undefined,
+      );
       setDashboard((current) => current
         ? {
             ...current,
@@ -192,7 +209,10 @@ export function RestaurantDashboard() {
       <BusinessDemoBanner />
       <OfflineNotice />
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, 16) + 12 },
+        ]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void refresh(true)} />
         }
@@ -387,13 +407,60 @@ export function RestaurantDashboard() {
                       <Text style={styles.amount}>{amd(order.totalAmd)}</Text>
                     </View>
                     <Text style={styles.orderItems}>{order.itemSummary}</Text>
+                    <Text style={styles.orderAge}>
+                      Placed {formatOrderAge(order.createdAt, now)}
+                    </Text>
                     <Text style={styles.body}>{order.deliveryAddress}</Text>
                     {order.status === "incoming" ? (
-                      <ActionButton
-                        busy={actionOrder === order.id}
-                        label="Accept order"
-                        onPress={() => void updateOrder(order, "accept")}
-                      />
+                      <>
+                        <View style={styles.prepSelector}>
+                          <Text style={styles.prepLabel}>Preparation time</Text>
+                          <View style={styles.prepChoices}>
+                            {[10, 15, 25, 40].map((minutes) => {
+                              const selected =
+                                (prepMinutesByOrder[order.id] ?? 15) === minutes;
+                              return (
+                                <TouchableOpacity
+                                  key={minutes}
+                                  accessibilityRole="button"
+                                  accessibilityState={{ selected }}
+                                  disabled={actionOrder === order.id}
+                                  onPress={() =>
+                                    setPrepMinutesByOrder((current) => ({
+                                      ...current,
+                                      [order.id]: minutes,
+                                    }))
+                                  }
+                                  style={[
+                                    styles.prepChoice,
+                                    selected && styles.prepChoiceSelected,
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.prepChoiceText,
+                                      selected && styles.prepChoiceTextSelected,
+                                    ]}
+                                  >
+                                    {minutes} min
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        </View>
+                        <ActionButton
+                          busy={actionOrder === order.id}
+                          label={`Accept · ${prepMinutesByOrder[order.id] ?? 15} min`}
+                          onPress={() =>
+                            void updateOrder(
+                              order,
+                              "accept",
+                              prepMinutesByOrder[order.id] ?? 15,
+                            )
+                          }
+                        />
+                      </>
                     ) : order.status === "preparing" ? (
                       <ActionButton
                         busy={actionOrder === order.id}
@@ -711,6 +778,21 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   orderStatusText: { fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight, fontWeight: "700" },
   amount: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   orderItems: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "700" },
+  orderAge: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontVariant: ["tabular-nums"] },
+  prepSelector: { gap: tokens.spacing.xs },
+  prepLabel: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  prepChoices: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.xs },
+  prepChoice: {
+    minHeight: tokens.sizes.touchTarget,
+    justifyContent: "center",
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+  },
+  prepChoiceSelected: { borderColor: tokens.colors.primary, backgroundColor: tokens.colors.primarySoft },
+  prepChoiceText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  prepChoiceTextSelected: { color: tokens.colors.primary },
   action: {
     minHeight: 52,
     alignItems: "center",

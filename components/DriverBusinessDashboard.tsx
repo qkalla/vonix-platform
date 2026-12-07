@@ -10,7 +10,7 @@ import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { ActivityIndicator, Modal, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, RefreshControl, Share, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Modal, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, RefreshControl, Share, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -85,6 +85,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { PartnerDashboardLinks } from "@/components/PartnerDashboardLinks";
 import { OfflineNotice, ScreenState } from "@/components/ui/kit";
+import { InteractiveSheet } from "@/components/InteractiveSheet";
 import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import { MobilityArtwork } from "@/components/MobilityArtwork";
 import { NavigationArrowMarker } from "@/components/map/NavigationArrowMarker";
@@ -1074,6 +1075,8 @@ export function DriverDashboardScreen({
   const dispatch = useDispatch<AppDispatch>();
   const navigationMinimized = useSelector(selectDriverNavigationMinimized);
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const sheetHeight = Math.max(360, windowHeight - insets.top - insets.bottom);
   const playControlChime = useCallback(() => {
     playVonixOrderChime();
   }, []);
@@ -2898,7 +2901,12 @@ export function DriverDashboardScreen({
             <Ionicons name="locate-outline" size={21} color={tokens.colors.text} />
           </TouchableOpacity>
 
-          <View style={styles.navigationBottomCard}>
+          <InteractiveSheet
+            height={Math.min(sheetHeight, 660)}
+            bottomInset={Math.max(insets.bottom, 16) + 12}
+            initialSnap={1}
+            visibleFractions={[0.28, 0.56, 0.88]}
+          >
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityState={{ expanded: tripDetailsExpanded }}
@@ -2956,11 +2964,7 @@ export function DriverDashboardScreen({
               </View>
             </TouchableOpacity>
             {tripDetailsExpanded ? (
-              <ScrollView
-                style={styles.tripDetailsScroll}
-                contentContainerStyle={styles.navigationTripDetails}
-                showsVerticalScrollIndicator={false}
-              >
+              <View style={styles.navigationTripDetails}>
                 <View style={styles.tripAddressRow}>
                   <View style={styles.tripPickupDot} />
                   <View style={styles.tripAddressCopy}>
@@ -3013,7 +3017,7 @@ export function DriverDashboardScreen({
                     <Text style={styles.cancelTripLabel}>Cancel ride</Text>
                   </TouchableOpacity>
                 ) : null}
-              </ScrollView>
+              </View>
             ) : null}
             {visibleNavigationError ? (
               <Text accessibilityRole="alert" style={styles.navigationError}>
@@ -3062,7 +3066,7 @@ export function DriverDashboardScreen({
                 </Text>
               </View>
             )}
-          </View>
+          </InteractiveSheet>
         </View>
         <PickupQrScanner
           key={pickupScannerOrderId ?? "closed"}
@@ -3108,6 +3112,14 @@ export function DriverDashboardScreen({
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+      {!dashboard?.activeJob ? (
+        <VonixMap
+          darkMode={darkMode}
+          initialCenter={{ lat: 40.1792, lng: 44.5151 }}
+          initialZoom={12.5}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
       <StatusBar style={darkMode ? "light" : "dark"} />
       <ScreenHeader
         title={t("driver.businessTitle")}
@@ -3116,19 +3128,41 @@ export function DriverDashboardScreen({
       <BusinessDemoBanner />
       <OfflineNotice />
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          dashboard?.activeJob && styles.scrollContentWithActiveJob,
-        ]}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => void refreshDashboard(true)}
-            tintColor={tokens.colors.blue}
-          />
+      {!dashboard?.activeJob && dashboard ? (
+        <View style={styles.cockpitLivePill}>
+          <Text style={styles.cockpitPillValue}>
+            {formatAmd(dashboard.earningsTodayAmd)}
+          </Text>
+          <Text style={styles.cockpitPillLabel}>
+            Today · {zoneStatus
+              ? `${zoneStatus.unassignedOrders} open orders · ${zoneStatus.zone}`
+              : "Demand syncing"}
+          </Text>
+        </View>
+      ) : null}
+
+      <InteractiveSheet
+        height={sheetHeight}
+        bottomInset={
+          dashboard?.activeJob
+            ? Math.max(insets.bottom, 16) + 76
+            : Math.max(insets.bottom, 16) + 72
         }
-        showsVerticalScrollIndicator={false}
+        initialSnap={0}
+        visibleFractions={[0.48, 0.76, 0.94]}
+        scrollProps={{
+          contentContainerStyle: [
+            styles.scrollContent,
+            dashboard?.activeJob && styles.scrollContentWithActiveJob,
+          ],
+          refreshControl: (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void refreshDashboard(true)}
+              tintColor={tokens.colors.blue}
+            />
+          ),
+        }}
       >
         {error && dashboard ? (
           <Text accessibilityRole="alert" style={styles.navigationError}>
@@ -3174,26 +3208,28 @@ export function DriverDashboardScreen({
                     : t("driver.goOnline")}
                 </Text>
               </View>
-              <Switch
-                accessibilityHint={
-                  dashboard.driver.online
-                    ? t("driver.available")
-                    : t("driver.goOnline")
-                }
-                accessibilityLabel={t("driver.availability")}
-                accessibilityState={{
-                  checked: dashboard.driver.online,
-                  disabled: availabilityBusy,
-                }}
-                disabled={availabilityBusy}
-                onValueChange={(value) => {
-                  selectionHaptic();
-                  void handleAvailability(value);
-                }}
-                thumbColor={tokens.colors.white}
-                trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
-                value={dashboard.driver.online}
-              />
+              {dashboard.activeJob ? (
+                <Switch
+                  accessibilityHint={
+                    dashboard.driver.online
+                      ? t("driver.available")
+                      : t("driver.goOnline")
+                  }
+                  accessibilityLabel={t("driver.availability")}
+                  accessibilityState={{
+                    checked: dashboard.driver.online,
+                    disabled: availabilityBusy,
+                  }}
+                  disabled={availabilityBusy}
+                  onValueChange={(value) => {
+                    selectionHaptic();
+                    void handleAvailability(value);
+                  }}
+                  thumbColor={tokens.colors.white}
+                  trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
+                  value={dashboard.driver.online}
+                />
+              ) : null}
             </View>
             <Text style={styles.mutedNote}>
               Verification: {dashboard.driver.verificationStatus.replace(/_/g, " ")}
@@ -3915,7 +3951,34 @@ export function DriverDashboardScreen({
             {null}
           </ScreenState>
         )}
-      </ScrollView>
+      </InteractiveSheet>
+      {dashboard && !dashboard.activeJob ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={t("driver.availability")}
+          accessibilityState={{
+            checked: dashboard.driver.online,
+            disabled: availabilityBusy,
+          }}
+          disabled={availabilityBusy}
+          onPress={() => {
+            selectionHaptic();
+            void handleAvailability(!dashboard.driver.online);
+          }}
+          style={[
+            styles.cockpitAvailabilityAction,
+            { bottom: Math.max(insets.bottom, 16) + 12 },
+          ]}
+        >
+          {availabilityBusy ? (
+            <ActivityIndicator color={tokens.colors.onPrimary} />
+          ) : (
+            <Text style={styles.cockpitAvailabilityActionLabel}>
+              {t(dashboard.driver.online ? "driver.offline" : "driver.online")}
+            </Text>
+          )}
+        </TouchableOpacity>
+      ) : null}
       {dashboard?.activeJob ? (
         <TouchableOpacity
           accessibilityRole="button"
@@ -4235,14 +4298,15 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   navigationHud: {
     position: "absolute",
-    left: 14,
-    right: 14,
+    left: 0,
+    right: 0,
     justifyContent: "space-between",
   },
   navigationTopRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 9,
+    paddingHorizontal: 14,
   },
   navigationBackButton: {
     width: 46,
@@ -4359,8 +4423,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   activeJobReturnLabel: { color: tokens.colors.blue, fontSize: 10, fontWeight: "700" },
   navigationRecenter: {
     position: "absolute",
-    right: 1,
-    bottom: 174,
+    right: 15,
+    top: 174,
     width: 48,
     height: 48,
     alignItems: "center",
@@ -4369,16 +4433,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-  },
-  navigationBottomCard: {
-    position: "relative",
-    gap: 10,
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
-    overflow: "hidden",
   },
   tripSummaryToggle: {
     position: "relative",
@@ -4393,11 +4447,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     height: 20,
     alignItems: "center",
     justifyContent: "center",
-  },
-  tripDetailsScroll: {
-    maxHeight: 230,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: tokens.colors.border,
   },
   navigationTripDetails: {
     gap: 10,
@@ -4809,6 +4858,46 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     padding: 16,
     paddingBottom: 32,
     gap: 12,
+  },
+  cockpitLivePill: {
+    alignSelf: "flex-end",
+    maxWidth: "92%",
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    gap: 2,
+  },
+  cockpitPillValue: {
+    color: tokens.colors.text,
+    fontSize: 16,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  cockpitPillLabel: {
+    color: tokens.colors.muted,
+    fontSize: 10,
+    lineHeight: 14,
+  },
+  cockpitAvailabilityAction: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    minHeight: 54,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.primary,
+    zIndex: 20,
+  },
+  cockpitAvailabilityActionLabel: {
+    color: tokens.colors.onPrimary,
+    fontSize: 15,
+    fontWeight: "700",
   },
   scrollContentWithActiveJob: {
     paddingBottom: 112,
