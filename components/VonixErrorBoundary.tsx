@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { AppText, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { useTokens } from "@/components/ui/useTokens";
+import { persistErrorDiagnostic } from "@/services/errorHandler";
 
 /**
  * Branded runtime error boundary. Keeps a crash from showing a raw red/dead
@@ -20,6 +21,7 @@ class ErrorGuard extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
+    persistErrorDiagnostic(error, false, info.componentStack ?? undefined);
     if (__DEV__) {
       console.error(
         `[VonixErrorBoundary] ${error.message}\nComponent stack:\n${info.componentStack || "(unavailable)"}`,
