@@ -96,6 +96,7 @@ const titles: Record<PartnerDashboardView, string> = {
   promotions: "Promotions",
   reviews: "Customer reviews",
   profile: "Store profile",
+  courierDispatch: "Request courier",
 };
 
 const viewsByRole: Record<WorkspaceRole, readonly PartnerDashboardView[]> = {

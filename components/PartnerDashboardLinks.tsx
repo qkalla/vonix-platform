@@ -20,7 +20,8 @@ export type PartnerDashboardView =
   | "staff"
   | "promotions"
   | "reviews"
-  | "profile";
+  | "profile"
+  | "courierDispatch";
 
 type LinkItem = {
   label: string;
@@ -45,6 +46,7 @@ const courierLinks: readonly LinkItem[] = [
 ];
 
 const merchantLinks: readonly LinkItem[] = [
+  { label: "Request courier", icon: "bicycle-outline", view: "courierDispatch" },
   { label: "Analytics", icon: "stats-chart-outline", view: "analytics" },
   { label: "Catalog", icon: "albums-outline", view: "catalog" },
   { label: "Promotions", icon: "pricetag-outline", view: "promotions" },
@@ -70,6 +72,10 @@ export function PartnerDashboardLinks({
         : driverLinks;
 
   const open = (view: PartnerDashboardView) => {
+    if (view === "courierDispatch") {
+      router.push("/courier-dispatch");
+      return;
+    }
     if (view === "catalog" && (role === "shop" || role === "restaurant")) {
       router.push("/restaurant-manager");
       return;

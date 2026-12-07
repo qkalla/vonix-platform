@@ -366,6 +366,12 @@ function ThemedNavigation() {
           ) : null}
           {IS_BUSINESS_APP ? (
             <Stack.Screen
+              name="courier-dispatch"
+              options={{ headerShown: false }}
+            />
+          ) : null}
+          {IS_BUSINESS_APP ? (
+            <Stack.Screen
               name="moped"
               options={{ headerShown: false, gestureEnabled: false }}
             />
