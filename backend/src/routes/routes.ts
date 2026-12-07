@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import { env } from "../config.js";
-import { calculateFare } from "../fare.js";
+import { calculateFare, cargoAddOnFareAmd } from "../fare.js";
 import { calculatePricingReceipt } from "../pricing.js";
 import { ApiError } from "../errors.js";
 import { redis } from "../redis.js";
@@ -237,10 +237,21 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
     const rideSurge = zonePricing
       ? { multiplier: zonePricing.totalMultiplier, rushOffsetAmd: 0 }
       : demandSurge;
+    const cargoAddOns =
+      fareService === "cargo" ? input.cargoDetails : undefined;
+    const addOnFareAmd = cargoAddOns
+      ? cargoAddOnFareAmd(cargoAddOns)
+      : 0;
     const fare = calculateFare({
       service: fareService,
       ...(fareService === "taxi"
         ? { rideClass: input.rideClass ?? "start" }
+        : {}),
+      ...(cargoAddOns
+        ? {
+            cargoVehicleClass: cargoAddOns.vehicleClass,
+            cargoAddOnFareAmd: addOnFareAmd,
+          }
         : {}),
       distanceMeters: candidate.distance,
       durationSeconds: adjustedDurationSeconds,
@@ -296,6 +307,7 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
       ...(input.deliveryCapacity
         ? { deliveryCapacity: input.deliveryCapacity }
         : {}),
+      ...(cargoAddOns ? { cargoDetails: cargoAddOns } : {}),
       ...(input.rideClass ? { rideClass: input.rideClass } : {}),
       origin: input.origin,
       stops: input.stops ?? [],

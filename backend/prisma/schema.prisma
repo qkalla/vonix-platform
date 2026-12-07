@@ -218,6 +218,7 @@ enum DriverDocumentStatus {
 enum VerificationStatus {
   UNVERIFIED
   PENDING_REVIEW
+  PENDING_OFFICE_VISIT
   ACTIVATION_IN_PROCESS
   VERIFIED
   REJECTED
@@ -1523,4 +1524,62 @@ model LegalDocument {
 
   @@unique([kind, version, locale])
   @@index([kind, locale, publishedAt])
+}
+
+model DocumentForensicReport {
+  id             String   @id @default(cuid())
+  userId         String
+  kind           String
+  sha256         String?
+  phash          String?
+  tin            String?
+  plateNumber    String?
+  flags          String[] @default([])
+  riskScore      Int      @default(0)
+  status         String   @default("PENDING_REVIEW")
+  engineDecision String?
+  receiptId      String?
+  createdAt      DateTime @default(now())
+
+  @@index([userId])
+  @@index([sha256])
+  @@index([status])
+}
+
+model OfficeVisitBooking {
+  id        String   @id @default(cuid())
+  userId    String
+  officeId  String?
+  slotStart DateTime
+  slotEnd   DateTime
+  qrToken   String   @unique
+  status    String   @default("BOOKED") // BOOKED | SCANNED | COMPLETED | CANCELLED
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([slotStart])
+}
+
+model PartnerDocument {
+  id              String   @id @default(cuid())
+  userId          String
+  kind            String
+  r2Key           String
+  sha256          String?
+  phash          String?
+  tin             String?
+  plateNumber     String?
+  legalEntityType String?
+  licenseNumber   String?
+  iban            String?
+  idramPhone      String?
+  engineDecision  String?
+  receiptId       String?
+  scores          Json?
+  status          String   @default("PENDING_REVIEW")
+  createdAt       DateTime @default(now())
+
+  @@index([userId])
+  @@index([status])
+  @@index([sha256])
 }

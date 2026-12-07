@@ -6,6 +6,7 @@ import {
 } from "./pricing.js";
 
 export type FareService = "taxi" | "moped" | "cargo";
+export type CargoVehicleClass = "small_van" | "medium_truck" | "heavy_mover";
 export type RideFareClass =
   | "start"
   | "comfort"
@@ -78,6 +79,53 @@ const FARE_RATES: Record<FareService | RideFareClass, FareRate> = {
   },
 };
 
+/**
+ * Armenia cargo fleet pricing: each vehicle class has its own base +
+ * per-km + per-minute formula so Small Van, Box Truck and Heavy Mover
+ * quotes are always distinct. Rates reflect Yerevan operating costs.
+ */
+export const CARGO_VEHICLE_RATES: Record<CargoVehicleClass, FareRate> = {
+  // Ford Transit Connect / Renault Kangoo — up to 700 kg payload.
+  small_van: {
+    baseAmd: 1500,
+    perKmAmd: 260,
+    perMinuteAmd: 45,
+    minimumAmd: 2500,
+  },
+  // Mercedes-Benz Sprinter / GAZelle Next — up to 1.5 t payload.
+  medium_truck: {
+    baseAmd: 2800,
+    perKmAmd: 400,
+    perMinuteAmd: 65,
+    minimumAmd: 4800,
+  },
+  // Hyundai HD78 / Isuzu NPR — up to 3.5 t payload.
+  heavy_mover: {
+    baseAmd: 4500,
+    perKmAmd: 600,
+    perMinuteAmd: 95,
+    minimumAmd: 8500,
+  },
+};
+
+export const CARGO_LOADER_SURCHARGE_AMD: Record<0 | 1 | 2, number> = {
+  0: 0,
+  1: 2500,
+  2: 4500,
+};
+export const CARGO_PACKING_SURCHARGE_AMD = 1500;
+
+export function cargoAddOnFareAmd(input: {
+  movers?: number;
+  packingMaterials?: boolean;
+}): number {
+  const movers = input.movers === 1 || input.movers === 2 ? input.movers : 0;
+  return (
+    CARGO_LOADER_SURCHARGE_AMD[movers] +
+    (input.packingMaterials ? CARGO_PACKING_SURCHARGE_AMD : 0)
+  );
+}
+
 export const MAX_SURGE_MULTIPLIER = 1.5;
 const PEAK_SURGE_MULTIPLIER = 1.25;
 export const HIGH_DEMAND_OFFSET_AMD = 400;
@@ -125,6 +173,8 @@ export function getSurgeMultiplier(at: Date): number {
 export function calculateFare(input: {
   service: FareService;
   rideClass?: RideFareClass;
+  cargoVehicleClass?: CargoVehicleClass;
+  cargoAddOnFareAmd?: number;
   distanceMeters: number;
   durationSeconds: number;
   at: Date;
@@ -144,12 +194,18 @@ export function calculateFare(input: {
   const beforeSurge = calculateBaseFare({
     service: input.service,
     ...(input.rideClass ? { rideClass: input.rideClass } : {}),
+    ...(input.cargoVehicleClass
+      ? { cargoVehicleClass: input.cargoVehicleClass }
+      : {}),
     distanceMeters: input.distanceMeters,
     durationSeconds: input.durationSeconds,
   });
-  const fareAmd = roundFareAmd(
-    beforeSurge * surgeMultiplier + rushOffsetAmd,
-  );
+  const addOnFareAmd =
+    input.service === "cargo" ? input.cargoAddOnFareAmd ?? 0 : 0;
+  const fareAmd =
+    roundFareAmd(
+      beforeSurge * surgeMultiplier + rushOffsetAmd,
+    ) + addOnFareAmd;
   const commissionRate =
     input.service === "taxi"
       ? RIDE_PLATFORM_COMMISSION_RATE
@@ -170,6 +226,7 @@ export function calculateFare(input: {
 export function calculateBaseFare(input: {
   service: FareService;
   rideClass?: RideFareClass;
+  cargoVehicleClass?: CargoVehicleClass;
   distanceMeters: number;
   durationSeconds: number;
 }): number {
@@ -183,6 +240,15 @@ export function calculateBaseFare(input: {
   }
   if (input.service === "moped") {
     return calculateMopedDeliveryFare(input.distanceMeters / 1_000);
+  }
+  if (input.service === "cargo") {
+    const rate = CARGO_VEHICLE_RATES[input.cargoVehicleClass ?? "small_van"];
+    return Math.max(
+      rate.minimumAmd,
+      rate.baseAmd +
+        (input.distanceMeters / 1_000) * rate.perKmAmd +
+        (input.durationSeconds / 60) * rate.perMinuteAmd,
+    );
   }
   const fareClass =
     input.service === "taxi" ? input.rideClass ?? "start" : input.service;

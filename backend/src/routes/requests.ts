@@ -37,6 +37,11 @@ type StoredQuote = {
     packageWeightKg?: number;
     packageDimensionsCm?: { length: number; width: number; height: number };
   };
+  cargoDetails?: {
+    vehicleClass: "small_van" | "medium_truck" | "heavy_mover";
+    movers: 0 | 1 | 2;
+    packingMaterials: boolean;
+  };
   fareAmd: number;
   welcomeDiscountAmd?: number;
   promoDiscountAmd?: number;
@@ -106,6 +111,23 @@ function sameDeliveryCapacity(
   return JSON.stringify(expected) === JSON.stringify(normalizedReceived);
 }
 
+function sameCargoDetails(
+  expected: StoredQuote["cargoDetails"],
+  received: unknown,
+): boolean {
+  const details =
+    typeof received === "object" && received !== null && !Array.isArray(received)
+      ? received as Record<string, unknown>
+      : null;
+  if (details?.service !== "cargo") return expected === undefined;
+  return (
+    expected !== undefined &&
+    expected.vehicleClass === details.vehicleClass &&
+    expected.movers === details.movers &&
+    expected.packingMaterials === details.packingMaterials
+  );
+}
+
 function orderTypeForService(service: StoredQuote["service"]): OrderType {
   if (service === "moped") return OrderType.EXPRESS_MOPED;
   if (service === "cargo") return OrderType.CARGO;
@@ -169,7 +191,9 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
       !sameStops(quote.stops, input.stops) ||
       quote.scheduledPickupAt !== input.scheduledPickupAt ||
       (quote.service === "moped" &&
-        !sameDeliveryCapacity(quote.deliveryCapacity, input.deliveryDetails))
+        !sameDeliveryCapacity(quote.deliveryCapacity, input.deliveryDetails)) ||
+      (quote.service === "cargo" &&
+        !sameCargoDetails(quote.cargoDetails, input.deliveryDetails))
     ) {
       throw new ApiError(
         409,
