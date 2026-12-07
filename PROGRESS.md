@@ -185,3 +185,10 @@
 - [x] `npx tsc --noEmit -p tsconfig.json`, backend `npx tsc --noEmit`, admin JavaScript syntax, diff checks, and campaign validation tests (2/2) pass.
 - [!] `backend/test/partnerAuth.test.ts` has 3/4 passing cases; its remaining route-registration assertion expects `/v1/partner/auth/demo-session`, which the current partner-auth plugin does not expose. This expectation is unrelated to the OPS onboarding changes.
 - [ ] Apply migration `20261218140000_ops_promotions_and_partner_kyc` to the deployment database before enabling the new backend flow.
+
+# Unified OPS upgrade — customer ride sheets (2.2)
+
+- [x] Reused the native spring-animated sheet on active trip tracking with three drag snaps and safe-area-aware content.
+- [x] Added three-point interactive ride, Moped, and Cargo booking sheets; compact ride tariff tiles, a floating route ETA/distance pill, and expanded ride amenities/actions.
+- [x] Retained existing quote selection, booking submission, payment, ride preferences, map pinpointing, and delivery offer behavior; no API or pricing contract changes.
+- [x] Client and backend TypeScript checks pass; locked-fare regression suites pass (20 tests); `git diff --check` passes.

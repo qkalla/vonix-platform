@@ -7,12 +7,13 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, LayoutAnimation, ScrollView, StyleSheet, TextInput, TouchableOpacity, UIManager, View } from "react-native";
+import { ActivityIndicator, Animated, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { DriverStatusCard } from "@/components/DriverStatusCard";
 import SearchBar, { type SearchTarget } from "@/components/SearchBar";
 import { ServicePicker, type ServiceFilter, serviceTypeForFilter } from "@/components/ServicePicker";
+import { RideVehicleArtwork, type RideVehicleType } from "@/components/RideVehicleArtwork";
 import { VehicleOptionCard } from "@/components/VehicleOptionCard";
 import { RideOptionsSheet } from "@/components/RideOptionsSheet";
 import { RouteStopsSheet } from "@/components/RouteStopsSheet";
@@ -123,6 +124,20 @@ const RIDE_FILTERS = [
   "business",
 ] as const;
 
+const rideVehicleTypeForFilter = (filter: ServiceFilter): RideVehicleType => {
+  switch (filter) {
+    case "comfort":
+    case "comfort_plus":
+    case "multi_place":
+    case "business":
+      return filter;
+    case "select":
+      return "electro";
+    default:
+      return "start";
+  }
+};
+
 const rideFareClassForFilter = (filter: ServiceFilter): RideFareClass =>
   filter === "select"
     ? "electro"
@@ -157,24 +172,37 @@ export function ServiceBookingScreen({
   const [windowHeight] = useState(() => Dimensions.get("window").height);
   const [rideContentHeight, setRideContentHeight] = useState(0);
   const [confirmFooterHeight, setConfirmFooterHeight] = useState(0);
-  const [deliverySheetExpanded, setDeliverySheetExpanded] = useState(true);
   const maxRideSheetHeight = Math.round(windowHeight * 0.68);
   const measuredRideSheetHeight =
     rideContentHeight + confirmFooterHeight + insets.bottom + 1;
   const isDeliveryBooking =
     !isRide && (requestedService === "moped" || requestedService === "cargo");
-  const collapsedDeliverySheetHeight = Math.round(windowHeight * 0.5);
-  const expandedDeliverySheetHeight = Math.round(windowHeight * 0.82);
-  const sheetHeight = isRide
-    ? Math.min(
-        maxRideSheetHeight,
-        Math.max(measuredRideSheetHeight, insets.bottom + 96),
+  const defaultBookingSheetHeight = isRide
+    ? Math.max(
+        Math.round(windowHeight * 0.34),
+        Math.min(
+          maxRideSheetHeight,
+          Math.max(measuredRideSheetHeight, insets.bottom + 96),
+        ),
       )
-    : isDeliveryBooking
-      ? deliverySheetExpanded
-        ? expandedDeliverySheetHeight
-        : collapsedDeliverySheetHeight
-      : Math.round(windowHeight * 0.4);
+    : Math.round(windowHeight * 0.58);
+  const sheetSnapHeights = [
+    Math.round(windowHeight * 0.34),
+    defaultBookingSheetHeight,
+    Math.round(windowHeight * 0.82),
+  ] as const;
+  const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1 | 2>(
+    isRide ? 1 : 2,
+  );
+  const deliverySheetExpanded = bookingSheetSnap === 2;
+  const sheetHeight = sheetSnapHeights[bookingSheetSnap];
+  const [sheetHeightAnimated] = useState(() => new Animated.Value(sheetHeight));
+  const sheetHeightRef = useRef(sheetHeight);
+  const sheetSnapHeightsRef = useRef(sheetSnapHeights);
+  sheetSnapHeightsRef.current = sheetSnapHeights;
+  const setBookingSheetSnap = (snap: 0 | 1 | 2) => {
+    setBookingSheetSnapState(snap);
+  };
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
   const stops = useSelector(selectRouteStops);
@@ -226,26 +254,41 @@ export function ServiceBookingScreen({
     selectionHaptic();
     void setStoredPaymentMethod(method);
   };
-  const setDeliverySheetSnap = (expanded: boolean) => {
-    if (Platform.OS === "android") {
-      UIManager.setLayoutAnimationEnabledExperimental?.(true);
-    }
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.spring);
-    setDeliverySheetExpanded((current) =>
-      current === expanded ? current : expanded,
-    );
-  };
+  const setDeliverySheetSnap = (expanded: boolean) =>
+    setBookingSheetSnap(expanded ? 2 : 1);
+  const sheetDragStartHeight = useRef(sheetHeight);
   const [sheetHandlePanHandlers] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_event, gestureState) =>
         Math.abs(gestureState.dy) > 5 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
+      onPanResponderGrant: () => {
+        sheetDragStartHeight.current = sheetHeightRef.current;
+      },
+      onPanResponderMove: (_event, gestureState) => {
+        const [collapsedHeight, , expandedHeight] = sheetSnapHeightsRef.current;
+        const nextHeight = Math.max(
+          collapsedHeight,
+          Math.min(expandedHeight, sheetDragStartHeight.current - gestureState.dy),
+        );
+        sheetHeightRef.current = nextHeight;
+        sheetHeightAnimated.setValue(nextHeight);
+      },
       onPanResponderRelease: (_event, gestureState) => {
-        if (gestureState.dy < -18 || gestureState.vy < -0.5) {
-          setDeliverySheetSnap(true);
-        } else if (gestureState.dy > 18 || gestureState.vy > 0.5) {
-          setDeliverySheetSnap(false);
-        }
+        const heights = sheetSnapHeightsRef.current;
+        const projectedHeight = Math.max(
+          heights[0],
+          Math.min(heights[2], sheetHeightRef.current - gestureState.vy * 110),
+        );
+        const target = heights.reduce(
+          (nearest, height, index) =>
+            Math.abs(height - projectedHeight) <
+            Math.abs(heights[nearest] - projectedHeight)
+              ? index
+              : nearest,
+          0,
+        );
+        setBookingSheetSnap(target as 0 | 1 | 2);
       },
     }).panHandlers,
   );
@@ -300,6 +343,16 @@ export function ServiceBookingScreen({
   const pinpoint = useMapPinpoint();
   const pinpointSheetHeight = Math.round(windowHeight * 0.34);
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
+  useEffect(() => {
+    sheetHeightRef.current = activeSheetHeight;
+    Animated.spring(sheetHeightAnimated, {
+      toValue: activeSheetHeight,
+      damping: 24,
+      stiffness: 220,
+      mass: 0.85,
+      useNativeDriver: false,
+    }).start();
+  }, [activeSheetHeight, sheetHeightAnimated]);
   const [cameraFocus, setCameraFocus] = useState<{
     location: Coordinate;
     key: string;
@@ -1023,21 +1076,21 @@ export function ServiceBookingScreen({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.keyboardContainer}
       >
-        <View
+        <Animated.View
           pointerEvents="auto"
           style={[
             styles.sheet,
             searchFocused && styles.expandedSearchSheet,
             {
-              height: searchFocused ? undefined : activeSheetHeight,
+              height: searchFocused ? undefined : sheetHeightAnimated,
               paddingTop: searchFocused ? insets.top + 6 : 0,
-              paddingBottom: insets.bottom,
+              paddingBottom: Math.max(insets.bottom, 16) + 12,
               backgroundColor: tokens.colors.surface,
             },
             uiDark && styles.darkSheet,
           ]}
         >
-          {isDeliveryBooking && !searchFocused && !pinpoint.active ? (
+          {!searchFocused && !pinpoint.active ? (
             <View
               accessibilityLabel={t("booking.deliveryOptionsHandle")}
               accessibilityActions={[
@@ -1054,22 +1107,24 @@ export function ServiceBookingScreen({
               {...sheetHandlePanHandlers}
               onAccessibilityAction={(event) => {
                 if (event.nativeEvent.actionName === "increment") {
-                  setDeliverySheetSnap(true);
+                  setBookingSheetSnap(Math.min(2, bookingSheetSnap + 1) as 0 | 1 | 2);
                 } else if (event.nativeEvent.actionName === "decrement") {
-                  setDeliverySheetSnap(false);
+                  setBookingSheetSnap(Math.max(0, bookingSheetSnap - 1) as 0 | 1 | 2);
                 }
               }}
               accessibilityValue={{
                 min: 0,
-                max: 1,
-                now: deliverySheetExpanded ? 1 : 0,
+                max: 2,
+                now: bookingSheetSnap,
               }}
               style={styles.sheetGrabberArea}
             >
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityState={{ expanded: deliverySheetExpanded }}
-                onPress={() => setDeliverySheetSnap(!deliverySheetExpanded)}
+                accessibilityState={{ expanded: bookingSheetSnap === 2 }}
+                onPress={() =>
+                  setBookingSheetSnap(bookingSheetSnap === 2 ? 1 : 2)
+                }
                 style={styles.sheetGrabberButton}
               >
                 <View style={[styles.sheetGrabber, uiDark && styles.sheetGrabberDark]} />
@@ -1415,6 +1470,90 @@ export function ServiceBookingScreen({
             etaMinutes={estimatedEtaMinutes}
           />
         ) : null}
+        {isRide && bookingSheetSnap === 2 ? (
+          <View style={styles.expandedRideDetails}>
+            <View style={styles.expandedRideHeader}>
+              <RideVehicleArtwork
+                type={rideVehicleTypeForFilter(selectedFilter)}
+                photorealistic
+                transparent
+                style={styles.expandedRideArtwork}
+              />
+              <Text style={styles.expandedRideTitle} numberOfLines={1}>
+                {selectedCategoryLabel}
+              </Text>
+            </View>
+            <View style={styles.rideAmenityRow}>
+              <TouchableOpacity
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: rideOptions.childSeat }}
+                onPress={() =>
+                  setRideOptions((current) => ({
+                    ...current,
+                    childSeat: !current.childSeat,
+                  }))
+                }
+                style={[
+                  styles.rideAmenityChip,
+                  rideOptions.childSeat && styles.rideAmenityChipSelected,
+                ]}
+              >
+                <Text style={styles.rideAmenityText}>
+                  {rideOptions.childSeat ? "✓ " : "+ "}
+                  {t("rideOptions.childSeat")}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: rideOptions.petTransport }}
+                onPress={() =>
+                  setRideOptions((current) => ({
+                    ...current,
+                    petTransport: !current.petTransport,
+                  }))
+                }
+                style={[
+                  styles.rideAmenityChip,
+                  rideOptions.petTransport && styles.rideAmenityChipSelected,
+                ]}
+              >
+                <Text style={styles.rideAmenityText}>
+                  {rideOptions.petTransport ? "✓ " : "+ "}
+                  {t("rideOptions.pet")}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.expandedRideActions}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setRideOptionsVisible(true)}
+                style={styles.expandedRideAction}
+              >
+                <Text style={styles.expandedRideActionText}>
+                  {t("rideOptions.instructions")} ›
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => {
+                  if (!rideOptions.bookForSomeoneElse) {
+                    setRideOptions((current) => ({
+                      ...current,
+                      bookForSomeoneElse: true,
+                      passengerPhone: current.passengerPhone || "+374",
+                    }));
+                  }
+                  setRideOptionsVisible(true);
+                }}
+                style={styles.expandedRideAction}
+              >
+                <Text style={styles.expandedRideActionText}>
+                  {t("rideOptions.bookForSomeone")} ›
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
           </ScrollView>
         ) : null}
         {!searchFocused && !pinpoint.active ? (
@@ -1625,10 +1764,27 @@ export function ServiceBookingScreen({
                 {t(`payment.${paymentMethod}`)}
               </Text>
             </TouchableOpacity>
+            {isRide ? (
+              <TouchableOpacity
+                accessibilityLabel={t("rideOptions.title")}
+                accessibilityRole="button"
+                onPress={() => setRideOptionsVisible(true)}
+                style={[
+                  styles.rideOptionsButton,
+                  uiDark && styles.paymentButtonDark,
+                ]}
+              >
+                <Ionicons
+                  name="options-outline"
+                  size={19}
+                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+                />
+              </TouchableOpacity>
+            ) : null}
             </View>
           </View>
         ) : null}
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
       <PlaceCard
         allowStop={stops.length < 6}
@@ -1784,7 +1940,7 @@ export function ServiceBookingScreen({
 }
 
 const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
-  confirmTouch: { flex: 1 },
+  confirmTouch: { flex: 1, minWidth: 0 },
   entranceNoteRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1893,6 +2049,65 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     gap: tokens.spacing.sm,
   },
+  expandedRideDetails: {
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.sm,
+    paddingTop: tokens.spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.colors.border,
+  },
+  expandedRideHeader: {
+    minHeight: 76,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.md,
+  },
+  expandedRideArtwork: { width: 140, height: 74 },
+  expandedRideTitle: {
+    flex: 1,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.sectionTitle.fontSize,
+    fontWeight: "700",
+  },
+  rideAmenityRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: tokens.spacing.xs,
+  },
+  rideAmenityChip: {
+    minHeight: 38,
+    justifyContent: "center",
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+  },
+  rideAmenityChipSelected: {
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.primarySoft,
+  },
+  rideAmenityText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  expandedRideActions: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: tokens.spacing.md,
+  },
+  expandedRideAction: {
+    flex: 1,
+    minHeight: 40,
+    justifyContent: "center",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.colors.border,
+  },
+  expandedRideActionText: {
+    color: tokens.colors.blue,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
   promoRow: {
     marginBottom: 8,
   },
@@ -1952,6 +2167,16 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.blue,
     fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
+  },
+  rideOptionsButton: {
+    width: 44,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: tokens.radii.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   paymentOverlay: {
     flex: 1,

@@ -473,13 +473,13 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffCard: {
     position: "relative",
     overflow: "visible",
-    width: 122,
+    width: 98,
     minHeight: 118,
     paddingHorizontal: 8,
     paddingTop: 8,
     paddingBottom: 9,
     borderRadius: 16,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.white,
   },
@@ -508,7 +508,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: 16,
   },
   tariffArtwork: {
-    height: 68,
+    height: 58,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 4,
@@ -516,8 +516,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffImage: {
     position: "relative",
     overflow: "visible",
-    width: 106,
-    height: 64,
+    width: 86,
+    height: 54,
   },
   tariffEtaInline: {
     color: tokens.colors.textMuted,

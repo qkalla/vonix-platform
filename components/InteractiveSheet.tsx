@@ -1,11 +1,9 @@
-import React, { type ReactNode, useEffect, useMemo, useRef } from "react";
+import React, { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import {
-  Gesture,
-  GestureDetector,
-} from "react-native-gesture-handler";
-import {
+  Animated,
   Keyboard,
   KeyboardAvoidingView,
+  PanResponder,
   Platform,
   ScrollView,
   StyleSheet,
@@ -13,34 +11,31 @@ import {
   View,
   type ScrollViewProps,
 } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from "react-native-reanimated";
-import { runOnJS } from "react-native-worklets";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { impactHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 
+type SheetSnap = 0 | 1 | 2;
+type SnapFractions =
+  | readonly [number, number]
+  | readonly [number, number, number];
+
 type Props = {
   height: number;
-  initialSnap?: 0 | 1;
+  initialSnap?: SheetSnap;
   bottomInset?: number;
-  onSnapChange?: (snap: 0 | 1) => void;
+  onSnapChange?: (snap: SheetSnap) => void;
   onVisibleHeightChange?: (visibleHeight: number) => void;
   mapInteracting?: boolean;
-  /** Visible fraction of `height` at snap 0 (compact) and snap 1 (expanded). */
-  visibleFractions?: readonly [number, number];
+  /** Visible fraction of `height` at each snap, from compact to expanded. */
+  visibleFractions?: SnapFractions;
   handleColor?: string;
   children: ReactNode;
   scrollProps?: ScrollViewProps;
 };
 
-const spring = { damping: 25, stiffness: 220, mass: 0.8 };
+const spring = { damping: 25, stiffness: 220, mass: 0.8, useNativeDriver: true };
 
-/* Gesture worklets update shared values on the UI thread. */
-/* eslint-disable react-hooks/immutability */
 export function InteractiveSheet({
   height,
   initialSnap = 0,
@@ -56,166 +51,131 @@ export function InteractiveSheet({
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
-  const snapTranslations = useMemo(
-    () =>
-      visibleFractions
-        ? ([
-            height * (1 - visibleFractions[0]),
-            height * (1 - visibleFractions[1]),
-          ] as const)
-        : ([height * 0.55, height * 0.15] as const),
-    [height, visibleFractions],
-  );
-  const minimumTranslation = snapTranslations[1];
-  const maximumTranslation = snapTranslations[0];
-  const initialTranslation = snapTranslations[initialSnap];
-  const translateY = useSharedValue(initialTranslation);
-  const gestureStart = useSharedValue(initialTranslation);
-  const previousHeight = useSharedValue(height);
-  const heightReportCounter = useSharedValue(0);
+  const snapTranslations = useMemo(() => {
+    const fractions = visibleFractions ?? [0.35, 0.62, 0.86];
+    return fractions.map((fraction) => height * (1 - fraction));
+  }, [height, visibleFractions]);
+  const safeInitialSnap = Math.min(initialSnap, snapTranslations.length - 1);
+  const translateY = useRef(new Animated.Value(snapTranslations[safeInitialSnap])).current;
+  const position = useRef(snapTranslations[safeInitialSnap]);
+  const activeSnap = useRef(safeInitialSnap);
+  const previousHeight = useRef(height);
   const previousMapInteracting = useRef(mapInteracting);
+  const visibleHeightReportCount = useRef(0);
 
-  useEffect(() => {
-    if (previousHeight.value === height) return;
-    const scale = height / Math.max(1, previousHeight.value);
-    const nextPosition = Math.max(
-      minimumTranslation,
-      Math.min(maximumTranslation, translateY.value * scale),
-    );
-    translateY.value = nextPosition;
-    gestureStart.value = nextPosition;
-    previousHeight.value = height;
-    onVisibleHeightChange?.(height - nextPosition);
-  }, [
-    gestureStart,
-    height,
-    maximumTranslation,
-    minimumTranslation,
-    onVisibleHeightChange,
-    previousHeight,
-    translateY,
-  ]);
-
-  useEffect(() => {
-    if (previousMapInteracting.current === mapInteracting) return;
-    previousMapInteracting.current = mapInteracting;
-    const targetIndex = mapInteracting ? 0 : 1;
-    const target = snapTranslations[targetIndex];
-    translateY.value = withSpring(target, spring);
-    onSnapChange?.(targetIndex);
+  const animateToSnap = useCallback((index: number) => {
+    const boundedIndex = Math.max(0, Math.min(snapTranslations.length - 1, index));
+    const target = snapTranslations[boundedIndex];
+    activeSnap.current = boundedIndex;
+    position.current = target;
+    Animated.spring(translateY, { ...spring, toValue: target }).start();
+    onSnapChange?.(boundedIndex as SheetSnap);
     onVisibleHeightChange?.(height - target);
   }, [
     height,
-    mapInteracting,
     onSnapChange,
     onVisibleHeightChange,
-    previousMapInteracting,
     snapTranslations,
     translateY,
   ]);
 
-  const panGesture = useMemo(
+  useEffect(() => {
+    if (previousHeight.current === height) return;
+    const scale = height / Math.max(1, previousHeight.current);
+    const nextPosition = Math.max(
+      snapTranslations[snapTranslations.length - 1],
+      Math.min(snapTranslations[0], position.current * scale),
+    );
+    position.current = nextPosition;
+    previousHeight.current = height;
+    translateY.setValue(nextPosition);
+    onVisibleHeightChange?.(height - nextPosition);
+  }, [height, onVisibleHeightChange, snapTranslations, translateY]);
+
+  useEffect(() => {
+    if (previousMapInteracting.current === mapInteracting) return;
+    previousMapInteracting.current = mapInteracting;
+    animateToSnap(mapInteracting ? 0 : snapTranslations.length - 1);
+  }, [animateToSnap, mapInteracting, snapTranslations.length]);
+
+  const panResponder = useMemo(
     () =>
-      Gesture.Pan()
-        .activeOffsetY([-8, 8])
-        .onStart(() => {
-          gestureStart.value = translateY.value;
-        })
-        .onUpdate((event) => {
-          translateY.value = Math.max(
-            minimumTranslation,
-            Math.min(maximumTranslation, gestureStart.value + event.translationY),
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_event, gestureState) =>
+          Math.abs(gestureState.dy) > 4 &&
+          Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
+        onPanResponderMove: (_event, gestureState) => {
+          const nextPosition = Math.max(
+            snapTranslations[snapTranslations.length - 1],
+            Math.min(
+              snapTranslations[0],
+              position.current + gestureState.dy,
+            ),
           );
+          translateY.setValue(nextPosition);
           if (
             onVisibleHeightChange &&
-            (heightReportCounter.value += 1) % 4 === 0
+            visibleHeightReportCount.current++ % 4 === 0
           ) {
-            runOnJS(onVisibleHeightChange)(height - translateY.value);
+            onVisibleHeightChange(height - nextPosition);
           }
-        })
-        .onEnd((event) => {
-          runOnJS(impactHaptic)();
-          const projected = Math.max(
-            minimumTranslation,
-            Math.min(maximumTranslation, translateY.value + event.velocityY * 0.12),
+        },
+        onPanResponderRelease: (_event, gestureState) => {
+          const currentPosition = Math.max(
+            snapTranslations[snapTranslations.length - 1],
+            Math.min(
+              snapTranslations[0],
+              position.current + gestureState.dy,
+            ),
           );
-          const currentIndex = snapTranslations.reduce(
+          position.current = currentPosition;
+          impactHaptic();
+          const projected = Math.max(
+            snapTranslations[snapTranslations.length - 1],
+            Math.min(
+              snapTranslations[0],
+              currentPosition + gestureState.vy * 110,
+            ),
+          );
+          const nearestIndex = snapTranslations.reduce(
             (nearest, candidate, index) =>
-              Math.abs(candidate - translateY.value) <
-              Math.abs(snapTranslations[nearest] - translateY.value)
+              Math.abs(candidate - projected) <
+              Math.abs(snapTranslations[nearest] - projected)
                 ? index
                 : nearest,
             0,
           );
-          const directionalIndex =
-            Math.abs(event.velocityY) > 450
+          const targetIndex =
+            Math.abs(gestureState.vy) > 0.55
               ? Math.max(
                   0,
                   Math.min(
                     snapTranslations.length - 1,
-                    currentIndex + (event.velocityY > 0 ? -1 : 1),
+                    activeSnap.current + (gestureState.vy > 0 ? -1 : 1),
                   ),
                 )
-              : null;
-          const target =
-            directionalIndex === null
-              ? snapTranslations.reduce((nearest, candidate) =>
-                  Math.abs(candidate - projected) <
-                  Math.abs(nearest - projected)
-                    ? candidate
-                    : nearest,
-                )
-              : snapTranslations[directionalIndex];
-          const targetIndex = snapTranslations.indexOf(target);
-          if (targetIndex >= 0 && onSnapChange) {
-            runOnJS(onSnapChange)(targetIndex as 0 | 1);
-          }
-          if (onVisibleHeightChange) {
-            runOnJS(onVisibleHeightChange)(height - target);
-          }
-          translateY.value = withSpring(target, spring);
-        }),
-    [
-      gestureStart,
-      maximumTranslation,
-      minimumTranslation,
-      snapTranslations,
-      translateY,
-      onSnapChange,
-      height,
-      heightReportCounter,
-      onVisibleHeightChange,
-    ],
+              : nearestIndex;
+          animateToSnap(targetIndex);
+        },
+      }),
+    [animateToSnap, height, onVisibleHeightChange, snapTranslations, translateY],
   );
-
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
 
   const toggleSnap = () => {
     impactHaptic();
-    const currentIndex = snapTranslations.reduce(
-      (nearest, candidate, index) =>
-        Math.abs(candidate - translateY.value) <
-        Math.abs(snapTranslations[nearest] - translateY.value)
-          ? index
-          : nearest,
-      0,
+    animateToSnap(
+      activeSnap.current >= snapTranslations.length - 1
+        ? 0
+        : activeSnap.current + 1,
     );
-    const target = snapTranslations[Math.min(currentIndex + 1, 1)];
-    if (onSnapChange) {
-      onSnapChange(Math.min(currentIndex + 1, 1) as 0 | 1);
-    }
-    onVisibleHeightChange?.(height - target);
-    translateY.value = withSpring(target, spring);
   };
 
   return (
     <Animated.View
       style={[
         styles.sheet,
-        { height, bottom: 0 },
-        sheetStyle,
+        { height, bottom: 0, transform: [{ translateY }] },
       ]}
     >
       <View
@@ -230,9 +190,22 @@ export function InteractiveSheet({
         ]}
       />
       <View style={styles.sheetTopBar}>
-        <GestureDetector gesture={panGesture}>
+        <View
+          accessibilityLabel="Drag to resize trip options"
+          accessibilityRole="adjustable"
+          accessibilityActions={[
+            { name: "increment", label: "Expand" },
+            { name: "decrement", label: "Collapse" },
+          ]}
+          onAccessibilityAction={(event) => {
+            const direction = event.nativeEvent.actionName === "increment" ? 1 : -1;
+            animateToSnap(activeSnap.current + direction);
+          }}
+          {...panResponder.panHandlers}
+          style={styles.handleArea}
+        >
           <TouchableOpacity
-            accessibilityLabel="Drag to resize trip options"
+            accessibilityLabel="Change trip sheet size"
             accessibilityRole="button"
             onPress={toggleSnap}
             style={styles.handleArea}
@@ -244,7 +217,7 @@ export function InteractiveSheet({
               ]}
             />
           </TouchableOpacity>
-        </GestureDetector>
+        </View>
       </View>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -286,13 +259,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     shadowRadius: 20,
     elevation: 14,
     overflow: "hidden",
-  },
-  ambientAccent: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 150,
   },
   handleArea: {
     flex: 1,

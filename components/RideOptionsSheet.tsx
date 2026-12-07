@@ -2,7 +2,7 @@ import { AppText as Text } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { selectionHaptic } from "@/services/haptics";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
@@ -33,6 +33,10 @@ export function RideOptionsSheet({
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const [showPassenger, setShowPassenger] = useState(value.bookForSomeoneElse);
+
+  useEffect(() => {
+    setShowPassenger(value.bookForSomeoneElse);
+  }, [value.bookForSomeoneElse]);
 
   const toggle = (key: "childSeat" | "petTransport" | "bookForSomeoneElse") => {
     const nextValue = !value[key];

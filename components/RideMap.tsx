@@ -742,108 +742,66 @@ export function RideMap({
           </View>
         </View>
       ) : null}
-      {showMetrics && (liveTrip ? Boolean(driverRoute) : Boolean(quote)) ? (
+      {showMetrics &&
+      (liveTrip ? Boolean(driverRoute) : Boolean(quote)) &&
+      (liveTrip ? Boolean(driverRoute) : durationMinutes !== null) ? (
         <View
-          accessibilityLabel={t("map.metrics")}
+          accessibilityLabel={`${t("map.routeTime")}: ${
+            liveTrip && driverRoute
+              ? `~${Math.max(
+                  1,
+                  Math.ceil(
+                    (driverRouteProgress?.remainingDurationSeconds ??
+                      driverRoute.durationSeconds) / 60,
+                  ),
+                )}`
+              : `~${durationMinutes}`
+          } min`}
           style={[
-            styles.metrics,
+            styles.routeEtaPill,
             forceDarkMap && {
               backgroundColor: tokens.colors.surface,
               borderColor: tokens.colors.border,
             },
           ]}
         >
-          <View style={styles.metric}>
-            <Text
-              style={[
-                styles.metricValue,
-                forceDarkMap && { color: tokens.colors.text },
-              ]}
-            >
-              {liveTrip && driverRoute
-                ? `${formatMetricDistance(
-                    driverRouteProgress?.remainingDistanceMeters ??
-                      driverRoute.distanceMeters,
-                  )} remaining`
-                : `${((quote?.distanceMeters ?? 0) / 1_000).toFixed(1)} km`}
-            </Text>
-            <Text
-              style={[
-                styles.metricLabel,
-                forceDarkMap && { color: tokens.colors.muted },
-              ]}
-            >
-              {t("map.distance")}
-            </Text>
-            <Dialog
-              visible={locationNoticeVisible}
-              title={t("map.locationUnavailable")}
-              description={t("map.locationPermission")}
-              onClose={() => setLocationNoticeVisible(false)}
-            >
-              <PrimaryButton label="OK" onPress={() => setLocationNoticeVisible(false)} />
-            </Dialog>
-          </View>
-          <View style={styles.metricDivider} />
-          <View style={styles.metric}>
-            <Text
-              style={[
-                styles.metricValue,
-                forceDarkMap && { color: tokens.colors.text },
-              ]}
-            >
-              {liveTrip && driverRoute
-                ? `~${Math.max(
-                    1,
-                    Math.ceil(
-                      (driverRouteProgress?.remainingDurationSeconds ??
-                        driverRoute.durationSeconds) / 60,
-                    ),
-                  )} min`
-                : `~${durationMinutes} min`}
-            </Text>
-            <Text
-              style={[
-                styles.metricLabel,
-                forceDarkMap && { color: tokens.colors.muted },
-              ]}
-            >
-              {liveTrip
-                ? "Driver route"
-                : trafficDelayMinutes !== null && trafficDelayMinutes > 0
-                  ? `${t("map.traffic")} +${trafficDelayMinutes} min`
-                  : durationMinutes !== null
-                    ? t("booking.arrivalAt").replace(
-                        "{time}",
-                        new Intl.DateTimeFormat(undefined, {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        }).format(new Date(Date.now() + durationMinutes * 60_000)),
-                      )
-                    : t("map.routeTime")}
-            </Text>
-          </View>
-          <View style={styles.metricDivider} />
-          <View style={styles.metric}>
-            <Text
-              style={[
-                styles.metricValue,
-                forceDarkMap && { color: tokens.colors.text },
-              ]}
-            >
-              {quote ? `${quote.estimatedFare ? "≈ " : ""}${amd(quote.fareAmd)}` : "—"}
-            </Text>
-            <Text
-              style={[
-                styles.metricLabel,
-                forceDarkMap && { color: tokens.colors.muted },
-              ]}
-            >
-              {t("map.liveFare")}
-            </Text>
-          </View>
+          <Ionicons name="time-outline" size={16} color={tokens.colors.blue} />
+          <Text
+            style={[
+              styles.routeEtaText,
+              forceDarkMap && { color: tokens.colors.text },
+            ]}
+            numberOfLines={1}
+          >
+            {liveTrip && driverRoute
+              ? `~${Math.max(
+                  1,
+                  Math.ceil(
+                    (driverRouteProgress?.remainingDurationSeconds ??
+                      driverRoute.durationSeconds) / 60,
+                  ),
+                )} min`
+              : `~${durationMinutes} min`}
+          </Text>
+          <View style={styles.routeEtaDivider} />
+          <Text style={styles.routeEtaDistance} numberOfLines={1}>
+            {formatMetricDistance(
+              liveTrip && driverRoute
+                ? driverRouteProgress?.remainingDistanceMeters ??
+                    driverRoute.distanceMeters
+                : quote?.distanceMeters ?? 0,
+            )}
+          </Text>
         </View>
       ) : null}
+      <Dialog
+        visible={locationNoticeVisible}
+        title={t("map.locationUnavailable")}
+        description={t("map.locationPermission")}
+        onClose={() => setLocationNoticeVisible(false)}
+      >
+        <PrimaryButton label="OK" onPress={() => setLocationNoticeVisible(false)} />
+      </Dialog>
     </View>
   );
 }
@@ -920,35 +878,34 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     right: 0,
     alignItems: "center",
   },
-  metrics: {
+  routeEtaPill: {
     position: "absolute",
     top: 100,
-    left: tokens.spacing.md,
     right: tokens.spacing.md,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-around",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.spacing.sm,
-    borderRadius: tokens.radii.card,
+    borderRadius: tokens.radii.pill,
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
   },
-  metric: { alignItems: "center", gap: tokens.spacing.xxs },
-  metricValue: {
+  routeEtaText: {
     color: tokens.colors.text,
-    fontSize: tokens.typography.captionSmall.fontSize,
+    fontSize: tokens.typography.caption.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  metricLabel: {
+  routeEtaDistance: {
     color: tokens.colors.muted,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
-  metricDivider: {
+  routeEtaDivider: {
     width: StyleSheet.hairlineWidth,
-    height: 32,
+    height: 16,
     backgroundColor: tokens.colors.border,
   },
   placeGradeCard: {
