@@ -248,7 +248,7 @@ export default function RestaurantsScreen() {
       }
     }
     if (activeChips.has("open")) {
-      list = list.filter((r) => r.isOpen !== false);
+      list = list.filter((r) => r.isOpen === true);
     }
     if (activeChips.has("free_delivery")) {
       list = list.filter((r) => r.deliveryFeeAmd === 0);
@@ -257,9 +257,7 @@ export default function RestaurantsScreen() {
       list = list.filter((r) => Boolean(r.promoBadge) || r.deliveryFeeAmd === 0);
     }
     if (activeChips.has("fastest")) {
-      list.sort(
-        (a, b) => (a.deliveryMinutes || 30) - (b.deliveryMinutes || 30),
-      );
+      list.sort((a, b) => a.deliveryMinutes - b.deliveryMinutes);
     }
     return list;
   }, [restaurants, searchQuery, cuisineFilter, activeChips]);
@@ -267,7 +265,7 @@ export default function RestaurantsScreen() {
   const fastStores = useMemo(
     () =>
       visibleRestaurants
-        .filter((r) => r.isOpen !== false && r.deliveryMinutes > 0 && r.deliveryMinutes <= 20)
+        .filter((r) => r.isOpen === true && r.deliveryMinutes > 0 && r.deliveryMinutes <= 20)
         .slice(0, 6),
     [visibleRestaurants],
   );

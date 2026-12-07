@@ -146,13 +146,13 @@ export default function UnifiedSearchScreen() {
               name: r.name,
               category: r.retailCategory ?? r.category,
               imageUrl: r.photoUrl ?? null,
-              open: r.isOpen !== false,
+              open: r.isOpen === true,
               verified: true,
               distanceKm:
                 typeof r.distanceMeters === "number"
                   ? r.distanceMeters / 1000
                   : null,
-              etaMinutes: r.deliveryMinutes || 25,
+              etaMinutes: r.deliveryMinutes,
               latitude: r.nearestBranch?.location.lat ?? 40.1792,
               longitude: r.nearestBranch?.location.lng ?? 44.4991,
             }));
@@ -395,6 +395,10 @@ export default function UnifiedSearchScreen() {
                 <SectionHeader title="Stores" />
                 {merchants.map((m) => {
                   const photo = resolvePhotoUrl(m.imageUrl);
+                  const eta =
+                    typeof m.etaMinutes === "number" && m.etaMinutes > 0
+                      ? ` · ${m.etaMinutes} min`
+                      : "";
                   return (
                     <TapScale
                       key={m.id}
@@ -431,7 +435,7 @@ export default function UnifiedSearchScreen() {
                           numberOfLines={1}
                           style={{ color: tokens.colors.textMuted, marginTop: 2 }}
                         >
-                          {`${m.category} · ${m.etaMinutes || 25} min`}
+                          {`${m.category}${eta}`}
                         </Text>
                       </View>
                       <Ionicons

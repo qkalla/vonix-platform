@@ -97,6 +97,7 @@
 - [x] Tests: api mocks updated (registerGuestSessionRecovery), stale vonixApi driver-payload expectation fixed; jest api/auth/vonixApi/globalRoutes/deliveryBooking/authGuard suites pass; tsc 0 errors
 - [x] Order tracking resilience subflow: pause order polling and driver-location subscription while offline or backgrounded; keep last-known order/location visible, show the shared reconnect banner, and refresh immediately on reconnect/foreground
 - [x] Checkout quote-integrity subflow: show no local item/fee/total estimates, require a server quote before submission, expose quote failures with retry, and require shopper confirmation after a refreshed quote; stale-quote errors never auto-retry order creation
+- [x] Commerce discovery data-integrity subflow: remove fabricated ETA/fee fallbacks from store, market, pharmacy, shop, and search surfaces; hide unknown delivery fees and store availability rather than presenting them as known
 - [x] Orders screen state subflow: add shared loading skeletons, offline recovery notice, visible fetch errors, and a refresh action that actually reloads history; include the server total in shared receipt summaries
 - [x] Rating integrity subflow: hide zero and non-finite ratings across customer ride/store/tracking and driver profile/partner detail surfaces; no placeholder score is shown
 - [x] Post-ride rating input subflow: start without a preselected score, require an explicit 1–5 star choice before submitting, and omit issue/compliment tags until selected

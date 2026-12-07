@@ -246,7 +246,7 @@ export default function MarketsScreen() {
     }
 
     if (activeChips.has("open")) {
-      list = list.filter((m) => m.isOpen !== false);
+      list = list.filter((m) => m.isOpen === true);
     }
     if (activeChips.has("free_delivery")) {
       list = list.filter((m) => m.deliveryFeeAmd === 0);
@@ -263,7 +263,7 @@ export default function MarketsScreen() {
       );
     }
     if (activeChips.has("fastest")) {
-      list.sort((a, b) => (a.deliveryMinutes || 30) - (b.deliveryMinutes || 30));
+      list.sort((a, b) => a.deliveryMinutes - b.deliveryMinutes);
     }
     return list;
   }, [markets, selectedCategory, activeChips, searchQuery]);
@@ -271,7 +271,7 @@ export default function MarketsScreen() {
   const popularMarkets = useMemo(
     () =>
       visibleMarkets
-        .filter((m) => m.isOpen !== false)
+        .filter((m) => m.isOpen === true)
         .slice(0, 8),
     [visibleMarkets],
   );
@@ -279,7 +279,7 @@ export default function MarketsScreen() {
   const fastMarkets = useMemo(
     () =>
       visibleMarkets.filter(
-        (m) => m.isOpen !== false && m.deliveryMinutes > 0 && m.deliveryMinutes <= 20,
+        (m) => m.isOpen === true && m.deliveryMinutes > 0 && m.deliveryMinutes <= 20,
       ),
     [visibleMarkets],
   );
@@ -666,7 +666,7 @@ export default function MarketsScreen() {
                           numberOfLines={1}
                           style={{ color: tokens.colors.textMuted, fontSize: 11 }}
                         >
-                          {`${market.deliveryMinutes || 25} min`}
+                          {`${market.deliveryMinutes} min`}
                         </Text>
                       </TouchableOpacity>
                     ))}

@@ -215,7 +215,7 @@ export default function PharmacyScreen() {
         storeCategory: primaryPharmacy.category,
         retailCategory: primaryPharmacy.retailCategory ?? "pharmacy",
         items: existing,
-        deliveryMinutes: primaryPharmacy.deliveryMinutes || 25,
+        deliveryMinutes: primaryPharmacy.deliveryMinutes,
       });
       if (nextDraft) {
         await saveDraftBasket(nextDraft);
@@ -243,7 +243,7 @@ export default function PharmacyScreen() {
         storeCategory: primaryPharmacy.category,
         retailCategory: primaryPharmacy.retailCategory ?? "pharmacy",
         items: nextItems,
-        deliveryMinutes: primaryPharmacy.deliveryMinutes || 25,
+        deliveryMinutes: primaryPharmacy.deliveryMinutes,
       });
       if (nextDraft) {
         await saveDraftBasket(nextDraft);

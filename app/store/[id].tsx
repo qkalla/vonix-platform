@@ -294,7 +294,7 @@ export default function StoreScreen() {
         storeCategory: store.category,
         retailCategory: store.retailCategory ?? null,
         items: existing,
-        deliveryMinutes: store.deliveryMinutes || 30,
+        deliveryMinutes: store.deliveryMinutes,
       });
       if (nextDraft) {
         await saveDraftBasket(nextDraft);
@@ -315,7 +315,7 @@ export default function StoreScreen() {
         storeCategory: store.category,
         retailCategory: store.retailCategory ?? null,
         items: nextItems,
-        deliveryMinutes: store.deliveryMinutes || 30,
+        deliveryMinutes: store.deliveryMinutes,
       });
       if (nextDraft) {
         await saveDraftBasket(nextDraft);
@@ -467,8 +467,9 @@ export default function StoreScreen() {
   }
 
   const isOpen = store.isOpen !== false;
+  const hasAvailability = typeof store.isOpen === "boolean";
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
-  const etaMin = store.deliveryMinutes > 0 ? store.deliveryMinutes : 25;
+  const etaMin = store.deliveryMinutes;
   const isGridRetail =
     store.category === "grocery" || Boolean(store.retailCategory);
   const isEditorialRetail =
@@ -484,6 +485,16 @@ export default function StoreScreen() {
   const remainingForFree = Math.max(0, freeThreshold - currentSubtotal);
   const freeProgressRatio =
     freeThreshold > 0 ? Math.min(1, currentSubtotal / freeThreshold) : 0;
+  const collapsedHeaderMeta = [
+    `${etaMin} min`,
+    typeof store.deliveryFeeAmd === "number"
+      ? store.deliveryFeeAmd === 0
+        ? t("food.freeDelivery")
+        : formatAmd(store.deliveryFeeAmd)
+      : null,
+  ]
+    .filter((value): value is string => value !== null)
+    .join(" · ");
 
   return (
     <SafeAreaView
@@ -734,32 +745,34 @@ export default function StoreScreen() {
                   tabular
                   style={{ color: tokens.colors.text }}
                 >
-                  {`${etaMin}-${etaMin + 10} min`}
+                  {`${etaMin} min`}
                 </Text>
               </View>
 
-              <View
-                style={[
-                  styles.infoPill,
-                  { backgroundColor: tokens.colors.surfaceMuted },
-                ]}
-              >
-                <Text
-                  variant="captionSmall"
-                  weight="semibold"
-                  tabular
-                  style={{
-                    color:
-                      store.deliveryFeeAmd === 0
-                        ? tokens.colors.success
-                        : tokens.colors.text,
-                  }}
+              {typeof store.deliveryFeeAmd === "number" ? (
+                <View
+                  style={[
+                    styles.infoPill,
+                    { backgroundColor: tokens.colors.surfaceMuted },
+                  ]}
                 >
-                  {store.deliveryFeeAmd === 0
-                    ? t("food.freeDelivery")
-                    : `${t("checkout.deliveryFee")} ${formatAmd(store.deliveryFeeAmd ?? 500)}`}
-                </Text>
-              </View>
+                  <Text
+                    variant="captionSmall"
+                    weight="semibold"
+                    tabular
+                    style={{
+                      color:
+                        store.deliveryFeeAmd === 0
+                          ? tokens.colors.success
+                          : tokens.colors.text,
+                    }}
+                  >
+                    {store.deliveryFeeAmd === 0
+                      ? t("food.freeDelivery")
+                      : `${t("checkout.deliveryFee")} ${formatAmd(store.deliveryFeeAmd)}`}
+                  </Text>
+                </View>
+              ) : null}
 
               {store.minimumOrderAmd > 0 ? (
                 <View
@@ -780,33 +793,34 @@ export default function StoreScreen() {
               ) : null}
             </View>
 
-            {/* Status pill */}
-            <View
-              style={[
-                styles.statusPill,
-                {
-                  backgroundColor: isOpen
-                    ? tokens.colors.successSoft
-                    : tokens.colors.dangerSoft,
-                },
-              ]}
-            >
-              <Text
-                variant="captionSmall"
-                weight="semibold"
-                style={{
-                  color: isOpen ? tokens.colors.success : tokens.colors.danger,
-                }}
+            {hasAvailability ? (
+              <View
+                style={[
+                  styles.statusPill,
+                  {
+                    backgroundColor: isOpen
+                      ? tokens.colors.successSoft
+                      : tokens.colors.dangerSoft,
+                  },
+                ]}
               >
-                {isOpen
-                  ? store.closesAt
-                    ? t("food.openUntil").replace("{time}", store.closesAt)
-                    : t("food.openNow")
-                  : store.opensAt
-                    ? t("food.closedOpens").replace("{time}", store.opensAt)
-                    : t("food.storeClosed")}
-              </Text>
-            </View>
+                <Text
+                  variant="captionSmall"
+                  weight="semibold"
+                  style={{
+                    color: isOpen ? tokens.colors.success : tokens.colors.danger,
+                  }}
+                >
+                  {isOpen
+                    ? store.closesAt
+                      ? t("food.openUntil").replace("{time}", store.closesAt)
+                      : t("food.openNow")
+                    : store.opensAt
+                      ? t("food.closedOpens").replace("{time}", store.opensAt)
+                      : t("food.storeClosed")}
+                </Text>
+              </View>
+            ) : null}
 
             {/* In-store free-delivery progress bar when applicable */}
             {showFreeDeliveryBar ? (
@@ -1177,11 +1191,7 @@ export default function StoreScreen() {
               numberOfLines={1}
               style={[styles.collapsedHeaderSub, { color: brandTint }]}
             >
-              {`${etaMin} min · ${
-                store.deliveryFeeAmd === 0
-                  ? t("food.freeDelivery")
-                  : formatAmd(store.deliveryFeeAmd ?? 500)
-              }`}
+              {collapsedHeaderMeta}
             </Text>
           </View>
           <TouchableOpacity

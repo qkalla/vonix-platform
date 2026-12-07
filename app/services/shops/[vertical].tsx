@@ -215,7 +215,7 @@ export default function ShopsVerticalScreen() {
         storeCategory: primaryShop.category,
         retailCategory: primaryShop.retailCategory ?? verticalDef?.id ?? null,
         items: existing,
-        deliveryMinutes: primaryShop.deliveryMinutes || 35,
+        deliveryMinutes: primaryShop.deliveryMinutes,
       });
       if (nextDraft) {
         await saveDraftBasket(nextDraft);
@@ -236,7 +236,7 @@ export default function ShopsVerticalScreen() {
         storeCategory: primaryShop.category,
         retailCategory: primaryShop.retailCategory ?? verticalDef?.id ?? null,
         items: nextItems,
-        deliveryMinutes: primaryShop.deliveryMinutes || 35,
+        deliveryMinutes: primaryShop.deliveryMinutes,
       });
       if (nextDraft) {
         await saveDraftBasket(nextDraft);
