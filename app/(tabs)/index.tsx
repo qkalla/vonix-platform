@@ -86,9 +86,10 @@ const HomeScreen = () => {
     );
     const popups = list.filter(
       (a) =>
-        a.placement === "POPUP" ||
-        a.placement === "POPUP_MODAL" ||
-        (a.placement == null && a.type === "POPUP"),
+        (a.placement === "POPUP" ||
+          a.placement === "POPUP_MODAL" ||
+          (a.placement == null && a.type === "POPUP")) &&
+        Boolean(a.imageUrl?.trim()),
     );
     if (popups.length > 0) {
       const counts = await getAnnouncementViewCounts();

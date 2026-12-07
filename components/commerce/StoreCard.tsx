@@ -40,6 +40,7 @@ export function StoreCard({
   const isRail = variant === "rail";
   const isCompact = isGrid || isRail;
   const isOpen = store.isOpen !== false;
+  const hasCoverImage = Boolean(store.coverImageUrl || store.photoAsset);
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMinutes =
     Number.isFinite(store.deliveryMinutes) && store.deliveryMinutes > 0
@@ -91,15 +92,30 @@ export function StoreCard({
       ]}
     >
       <View style={styles.coverContainer}>
-        <StoreCover
-          name={store.name}
-          photoUrl={store.photoUrl}
-          photoAsset={store.photoAsset}
-          aspectRatio={16 / 9}
-          radius={16}
-          isOpen={isOpen}
-          opensAt={store.opensAt}
-        />
+        {hasCoverImage ? (
+          <StoreCover
+            name={store.name}
+            photoUrl={store.coverImageUrl}
+            photoAsset={store.photoAsset}
+            aspectRatio={16 / 9}
+            radius={16}
+            isOpen={isOpen}
+            opensAt={store.opensAt}
+          />
+        ) : (
+          <View
+            style={[
+              styles.logoFallback,
+              { backgroundColor: tokens.colors.surfaceMuted },
+            ]}
+          >
+            <StoreLogo
+              name={store.name}
+              photoUrl={store.photoUrl}
+              size={68}
+            />
+          </View>
+        )}
 
         {/* Top-left discount badge when active */}
         {store.promoBadge ? (
@@ -136,6 +152,31 @@ export function StoreCard({
               style={{ color: tokens.colors.surface, fontSize: 11 }}
             >
               {t("food.sponsored")}
+            </Text>
+          </View>
+        ) : null}
+        {store.isPinned ? (
+          <View
+            style={[
+              styles.promoPill,
+              {
+                backgroundColor: tokens.colors.text,
+                top: store.promoBadge
+                  ? sponsoredCampaignId
+                    ? 58
+                    : 34
+                  : sponsoredCampaignId
+                    ? 34
+                    : 10,
+              },
+            ]}
+          >
+            <Text
+              variant="captionSmall"
+              weight="bold"
+              style={{ color: tokens.colors.surface, fontSize: 11 }}
+            >
+              {t("food.pinned")}
             </Text>
           </View>
         ) : null}
@@ -182,14 +223,15 @@ export function StoreCard({
           </View>
         ) : null}
 
-        <View style={styles.logoAnchor}>
-          <StoreLogo
-            name={store.name}
-            photoUrl={store.photoUrl}
-            photoAsset={store.photoAsset}
-            size={48}
-          />
-        </View>
+        {hasCoverImage ? (
+          <View style={styles.logoAnchor}>
+            <StoreLogo
+              name={store.name}
+              photoUrl={store.photoUrl}
+              size={48}
+            />
+          </View>
+        ) : null}
       </View>
 
       <View style={isCompact ? styles.bodyCompact : styles.body}>
@@ -277,6 +319,14 @@ const styles = StyleSheet.create({
   coverContainer: {
     position: "relative",
     width: "100%",
+  },
+  logoFallback: {
+    width: "100%",
+    aspectRatio: 16 / 9,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
   },
   promoPill: {
     position: "absolute",

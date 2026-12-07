@@ -11,6 +11,7 @@ export type PromoCode = {
   code: string;
   title: string;
   subtitle: string;
+  imageUrl?: string | null;
   discountType: "percent" | "fixed_amd" | "free_delivery";
   discountValue: number; // percent (0-100) or AMD amount
   minOrderAmd?: number;
@@ -280,6 +281,9 @@ function isPromoCode(value: unknown): value is PromoCode {
     text(value.code) &&
     text(value.title) &&
     typeof value.subtitle === "string" &&
+    (value.imageUrl === undefined ||
+      value.imageUrl === null ||
+      typeof value.imageUrl === "string") &&
     typeof value.discountType === "string" &&
     DISCOUNT_TYPES.has(value.discountType) &&
     finiteNumber(value.discountValue) &&

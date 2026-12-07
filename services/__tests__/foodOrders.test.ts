@@ -226,7 +226,7 @@ describe("Vonix food ordering API", () => {
     );
   });
 
-  it("accepts live stores alongside the bundled grocery catalog", async () => {
+  it("accepts live stores alongside the bundled retail catalog", async () => {
     const restaurants = [
       ...Array.from({ length: 5 }, (_, index) =>
         restaurant(`y-${index}`, "Yerevan"),
@@ -242,21 +242,12 @@ describe("Vonix food ordering API", () => {
     expect(result.restaurants).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: "y-0" })]),
     );
-    expect(result.restaurants).toHaveLength(12);
-    expect(
-      result.restaurants.filter(({ category }) => category === "grocery"),
-    ).toMatchObject([
-      expect.objectContaining({
-        id: "yerevan-city-grocery",
-        name: "Երևան Սիթի",
-        photoAsset: expect.anything(),
-      }),
-      expect.objectContaining({
-        id: "sas-grocery",
-        name: "SAS սուպերմարկետ",
-        photoAsset: expect.anything(),
-      }),
-    ]);
+    expect(result.restaurants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "yerevan-city-grocery", category: "grocery" }),
+        expect.objectContaining({ id: "sas-grocery", category: "grocery" }),
+      ]),
+    );
     expect(String(jest.mocked(fetch).mock.calls[0]?.[0])).toContain(
       "languageCode=hy",
     );
@@ -291,32 +282,48 @@ describe("Vonix food ordering API", () => {
     );
   });
 
-  it("returns ten restaurants and two branded Yerevan grocers when the catalog API is offline", async () => {
+  it("preserves active OPS pin state from the store catalog", async () => {
+    jest.spyOn(globalThis, "fetch").mockResolvedValue(
+      responseFor({
+        restaurants: [{ ...restaurant("pinned-store", "Yerevan"), isPinned: true }],
+      }),
+    );
+
+    const result = await getCuratedRestaurants("en");
+
+    expect(result.restaurants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "pinned-store", isPinned: true }),
+      ]),
+    );
+  });
+
+  it("bypasses HTTP caching when refreshing the live store catalog", async () => {
+    const fetchSpy = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(responseFor({ restaurants: [] }));
+
+    await getCuratedRestaurants("en", undefined, undefined, { fresh: true });
+
+    expect(fetchSpy.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ cache: "no-store" }),
+    );
+  });
+
+  it("returns the bundled restaurant and retail catalog when the API is offline", async () => {
     jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network unavailable"));
 
     const result = await getCuratedRestaurants("hy");
 
     expect(result.source).toBe("bundled_catalog");
-    expect(result.restaurants).toHaveLength(12);
-    expect(
-      result.restaurants.filter(
-        ({ region, category }) => region === "Yerevan" && category === "restaurant",
-      ),
-    ).toHaveLength(5);
-    expect(
-      result.restaurants.filter(
-        ({ region, category }) =>
-          region === "Regional Armenia" && category === "restaurant",
-      ),
-    ).toHaveLength(5);
-    expect(
-      result.restaurants.filter(({ category }) => category === "grocery"),
-    ).toHaveLength(2);
-    expect(result.restaurants[0]).toMatchObject({
-      name: "Լավաշ",
-      town: "Yerevan",
-      category: "restaurant",
-    });
+    expect(result.restaurants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "lavash-yerevan", category: "restaurant" }),
+        expect.objectContaining({ id: "yerevan-city-grocery", category: "grocery" }),
+        expect.objectContaining({ id: "sas-grocery", category: "grocery" }),
+      ]),
+    );
+    expect(result.restaurants.some((store) => Boolean(store.retailCategory))).toBe(true);
   });
 
   it("parses the nearest active branch selected by the storefront API", async () => {
@@ -375,7 +382,7 @@ describe("Vonix food ordering API", () => {
     });
   });
 
-  it("shows bundled grocery stores when no live merchants are registered", async () => {
+  it("shows bundled grocery merchants when no live stores are registered", async () => {
     jest.spyOn(globalThis, "fetch").mockResolvedValue(
       responseFor({ restaurants: [] }),
     );
@@ -383,8 +390,12 @@ describe("Vonix food ordering API", () => {
     const result = await getCuratedRestaurants("en");
 
     expect(result.source).toBe("network");
-    expect(result.restaurants).toHaveLength(2);
-    expect(result.restaurants.every(({ category }) => category === "grocery")).toBe(true);
+    expect(result.restaurants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "yerevan-city-grocery", category: "grocery" }),
+        expect.objectContaining({ id: "sas-grocery", category: "grocery" }),
+      ]),
+    );
   });
 
   it("returns localized menu items with server-priced add-on selectors", async () => {
@@ -451,17 +462,17 @@ describe("Vonix food ordering API", () => {
         })),
       ]),
     });
-    await expect(getCuratedRestaurants("en")).resolves.toEqual({
-      source: "offline_cache",
-      restaurants: [
-        ...restaurants.map((item) => ({
-          ...item,
-          category: "restaurant",
-        })),
+    const cached = await getCuratedRestaurants("en");
+    expect(cached.source).toBe("offline_cache");
+    expect(cached.restaurants).toEqual(
+      expect.arrayContaining([
+        ...restaurants.map((item) =>
+          expect.objectContaining({ id: item.id, category: "restaurant" }),
+        ),
         expect.objectContaining({ id: "yerevan-city-grocery", category: "grocery" }),
         expect.objectContaining({ id: "sas-grocery", category: "grocery" }),
-      ],
-    });
+      ]),
+    );
   });
 
   it("requires a fresh valid quote and submits its ID with the order payload", async () => {

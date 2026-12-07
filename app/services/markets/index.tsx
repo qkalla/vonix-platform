@@ -37,10 +37,11 @@ import { ensureRemoteConfig, syncAppConfigFromBackend } from "@/services/promoti
 import { useAppTheme } from "@/services/theme";
 import { selectDestination } from "@/store/vonixSlices";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AppState,
   Image,
   Platform,
   RefreshControl,
@@ -94,14 +95,6 @@ function dedupeAddressLabel(raw: string): string {
   return unique.join(", ");
 }
 
-function chunkPairs<T>(items: T[]): T[][] {
-  const rows: T[][] = [];
-  for (let i = 0; i < items.length; i += 2) {
-    rows.push(items.slice(i, i + 2));
-  }
-  return rows;
-}
-
 function marketMatchesCategory(store: FoodRestaurant, cat: MarketCategory): boolean {
   const haystack = [
     store.name,
@@ -130,6 +123,7 @@ export default function MarketsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [markets, setMarkets] = useState<FoodRestaurant[]>([]);
+  const [promoBanners, setPromoBanners] = useState<LiveAnnouncement[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [activeChips, setActiveChips] = useState<Set<MarketFilterChip>>(new Set());
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
@@ -188,10 +182,23 @@ export default function MarketsScreen() {
         setError(null);
         await ensureRemoteConfig();
         void syncAppConfigFromBackend();
-        const catalog = await getCuratedRestaurants(
-          language,
-          undefined,
-          deliveryPlace?.location,
+        const [catalog, announcements] = await Promise.all([
+          getCuratedRestaurants(language, undefined, deliveryPlace?.location, {
+            fresh: isRefresh,
+          }),
+          fetchActiveAnnouncements(language),
+        ]);
+        setPromoBanners(
+          announcements.filter(
+            (announcement) =>
+              announcement.placement === "VERTICAL_PROMO_STRIP" &&
+              Boolean(announcement.imageUrl?.trim()) &&
+              (announcement.service === null ||
+                announcement.service === "ALL" ||
+                ["GROCERY", "PHARMACY", "SHOP", "BEAUTY"].includes(
+                  announcement.service,
+                )),
+          ),
         );
         const filtered = catalog.restaurants.filter(isGroceryMarketStore);
         setMarkets(
@@ -213,8 +220,17 @@ export default function MarketsScreen() {
     [deliveryPlace, language, liveOriginLabel, t],
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      void loadMarkets(true);
+    }, [loadMarkets]),
+  );
+
   useEffect(() => {
-    void Promise.resolve().then(() => loadMarkets());
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void loadMarkets(true);
+    });
+    return () => subscription.remove();
   }, [loadMarkets]);
 
   const toggleChip = useCallback((chip: MarketFilterChip) => {
@@ -431,12 +447,8 @@ export default function MarketsScreen() {
         <AnnouncementBannerStrip announcements={headerBanners} />
 
         {/* Top vibrant promo story cards */}
-        {showCuratedRails ? (
-          <MarketplacePromos
-            vertical="magasins"
-            onQuickFilter={(filter) => toggleChip(filter)}
-          />
-        ) : null}
+        <AnnouncementBannerStrip announcements={promoBanners} />
+        <MarketplacePromos vertical="magasins" />
 
         {/* Categories are limited to verticals represented by the live catalog. */}
         <ScrollView
@@ -756,20 +768,15 @@ export default function MarketsScreen() {
 
               <SectionHeader title={t("food.storesNearYou")} />
               <View style={styles.gridStack}>
-                {chunkPairs(visibleMarkets).map((pair, idx) => (
-                  <View key={`market-row-${idx}`} style={styles.gridRow}>
-                    {pair.map((market) => (
-                      <StoreCard
-                        key={market.id}
-                        variant="grid"
-                        store={market}
-                        isFavorite={favorites.has(market.id)}
-                        onToggleFavorite={toggleFavorite}
-                        onPress={openMarket}
-                      />
-                    ))}
-                    {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
-                  </View>
+                {visibleMarkets.map((market) => (
+                  <StoreCard
+                    key={market.id}
+                    variant="full"
+                    store={market}
+                    isFavorite={favorites.has(market.id)}
+                    onToggleFavorite={toggleFavorite}
+                    onPress={openMarket}
+                  />
                 ))}
               </View>
             </>
@@ -902,10 +909,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   gridStack: {
-    gap: 12,
-  },
-  gridRow: {
-    flexDirection: "row",
-    gap: 12,
+    gap: 18,
   },
 });

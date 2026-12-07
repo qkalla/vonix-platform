@@ -32,10 +32,11 @@ import {
 import { useAppTheme } from "@/services/theme";
 import { selectDestination } from "@/store/vonixSlices";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AppState,
   Image,
   Platform,
   RefreshControl,
@@ -77,6 +78,7 @@ export default function ShopsScreen() {
           language,
           undefined,
           deliveryPlace?.location,
+          { fresh: isRefresh },
         );
         const filtered = applySponsoredConfig(
           catalog.restaurants.filter(
@@ -101,11 +103,20 @@ export default function ShopsScreen() {
         setRefreshing(false);
       }
     },
-    [language],
+    [deliveryPlace, language, liveOriginLabel, t],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadShops(true);
+    }, [loadShops]),
   );
 
   useEffect(() => {
-    void loadShops();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void loadShops(true);
+    });
+    return () => subscription.remove();
   }, [loadShops]);
 
   const visibleShops = useMemo(() => {

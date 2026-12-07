@@ -32,6 +32,7 @@ import {
   getCustomerOrders,
   isActiveCustomerOrder,
 } from "@/services/vonixApi";
+import { getAuthState, isExplicitlySignedOut } from "@/services/authState";
 
 const historyPersistence = createListenerMiddleware<VonixRootState>();
 
@@ -194,6 +195,15 @@ export async function reconcileActiveTripWithServer(): Promise<void> {
  */
 export async function syncActiveOrderState(): Promise<void> {
   await reconcileActiveTripWithServer().catch(() => undefined);
+  const auth = getAuthState();
+  if (
+    auth.status !== "signedIn" ||
+    auth.isGuest ||
+    auth.deactivated ||
+    isExplicitlySignedOut()
+  ) {
+    return;
+  }
   try {
     const orders = await getCustomerOrders(20);
     const hasActive = orders.some((order) =>

@@ -45,6 +45,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AppState,
   Image,
   Platform,
   RefreshControl,
@@ -102,6 +103,7 @@ export default function ShopsVerticalScreen() {
           language,
           undefined,
           deliveryPlace?.location,
+          { fresh: isRefresh },
         );
         const filtered = sortStoresByArea(
           catalog.restaurants.filter((r) => r.retailCategory === verticalDef?.id),
@@ -127,11 +129,20 @@ export default function ShopsVerticalScreen() {
         setRefreshing(false);
       }
     },
-    [language, verticalDef],
+    [deliveryPlace, language, liveOriginLabel, t, verticalDef],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadVertical(true);
+    }, [loadVertical]),
   );
 
   useEffect(() => {
-    void loadVertical();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void loadVertical(true);
+    });
+    return () => subscription.remove();
   }, [loadVertical]);
 
   // Beauty hub filter chips rendered ONLY when matching sections exist

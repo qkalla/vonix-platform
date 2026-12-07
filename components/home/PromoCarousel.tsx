@@ -40,34 +40,15 @@ type HeroSlide = {
   action:
     | { kind: "promo"; code: string; vertical: PromoCode["appliesTo"] }
     | { kind: "announcement"; announcement: LiveAnnouncement }
-    | { kind: "points" }
     | { kind: "route"; route: string };
 };
 
 const AUTO_ROTATE_MS = 5000;
 
-function getPromoArtwork(vertical: string): ImageSourcePropType {
-  switch (vertical) {
-    case "restaurants":
-      return require("@/assets/categories/food/pizza.png");
-    case "magasins":
-      return require("@/assets/categories/market/dairy.png");
-    case "delivery":
-      return require("@/assets/3d/delivery_moped.png");
-    case "ride":
-      return require("@/assets/3d/ride_start.png");
-    case "cargo":
-      return require("@/assets/3d/cargo_xl_van_cutout.png");
-    default:
-      return require("@/assets/categories/food/burgers.png");
-  }
-}
-
 export function PromoCarousel({
   promos,
   announcements = [],
   onPromoPress,
-  onPointsPress,
   onNavigate,
 }: Props) {
   const tokens = useTokens();
@@ -81,29 +62,40 @@ export function PromoCarousel({
   const CARD_GAP = 12;
 
   const slides = useMemo<HeroSlide[]>(() => {
-    const announcementSlides: HeroSlide[] = announcements
-      .filter((a) => a.type === "BANNER")
-      .map((a, idx) => ({
+    const announcementsWithPhotos = announcements.filter(
+      (announcement): announcement is LiveAnnouncement & { imageUrl: string } =>
+        announcement.type === "BANNER" &&
+        typeof announcement.imageUrl === "string" &&
+        announcement.imageUrl.trim().length > 0,
+    );
+    const promosWithPhotos = promos.filter(
+      (promo): promo is PromoCode & { imageUrl: string } =>
+        typeof promo.imageUrl === "string" && promo.imageUrl.trim().length > 0,
+    );
+    const announcementSlides: HeroSlide[] = announcementsWithPhotos.map(
+      (a, idx) => ({
         id: `ann-${a.id}`,
         eyebrow: "FEATURED",
         title: a.title,
         subtitle: a.body,
         ctaLabel: a.ctaLabel ?? "Explore",
-        image: a.imageUrl
-          ? ({ uri: a.imageUrl } as ImageSourcePropType)
-          : getPromoArtwork(idx % 2 === 0 ? "restaurants" : "magasins"),
-        gradient: idx % 2 === 0 ? ["#0047CC", "#0066FF"] : ["#1E1B4B", "#4F46E5"],
+        image: { uri: a.imageUrl },
+        gradient:
+          idx % 2 === 0
+            ? ["#0047CC", "#0066FF"]
+            : ["#1E1B4B", "#4F46E5"],
         badgeIcon: "megaphone-outline",
         action: { kind: "announcement", announcement: a },
-      }));
+      }),
+    );
 
-    const promoSlides: HeroSlide[] = promos.map((promo, idx) => ({
+    const promoSlides: HeroSlide[] = promosWithPhotos.map((promo, idx) => ({
       id: `promo-${promo.code}`,
       eyebrow: promo.code,
       title: promo.title,
       subtitle: promo.subtitle,
       ctaLabel: "Apply",
-      image: getPromoArtwork(promo.appliesTo),
+      image: { uri: promo.imageUrl },
       gradient:
         idx % 2 === 0
           ? ["#0047CC", "#0066FF"]
@@ -112,53 +104,7 @@ export function PromoCarousel({
       action: { kind: "promo", code: promo.code, vertical: promo.appliesTo },
     }));
 
-    const pointsSlide: HeroSlide = {
-      id: "vonix-points-milestone",
-      eyebrow: "VONIX POINTS · 10 ORDERS",
-      title: "Earn Points & Cashback",
-      subtitle: "Collect Vonix Points on every order and unlock milestone rewards.",
-      ctaLabel: "View points",
-      image: require("@/assets/3d/ride_start.png"),
-      gradient: ["#003EB3", "#0066FF"],
-      badgeIcon: "sparkles",
-      action: { kind: "points" },
-    };
-
-    const foodEditorialSlide: HeroSlide = {
-      id: "editorial-food-deals",
-      eyebrow: "FOOD & RESTAURANTS",
-      title: "Top Yerevan Kitchens",
-      subtitle: "Fresh meals delivered hot with real-time order tracking.",
-      ctaLabel: "Explore Food",
-      image: require("@/assets/categories/food/burgers.png"),
-      gradient: ["#0F172A", "#2563EB"],
-      badgeIcon: "restaurant",
-      action: { kind: "route", route: "/services/restaurants" },
-    };
-
-    const marketsEditorialSlide: HeroSlide = {
-      id: "editorial-market-deals",
-      eyebrow: "MARKETS & GROCERIES",
-      title: "Daily Groceries Fast",
-      subtitle: "Produce, dairy, bakery & pharmacy items delivered to your door.",
-      ctaLabel: "Shop Markets",
-      image: require("@/assets/categories/market/vegetables.png"),
-      gradient: ["#065F46", "#059669"],
-      badgeIcon: "basket",
-      action: { kind: "route", route: "/services/markets" },
-    };
-
-    const combined = [...announcementSlides, ...promoSlides];
-    if (combined.length > 0) {
-      return [
-        combined[0],
-        pointsSlide,
-        ...combined.slice(1),
-        foodEditorialSlide,
-        marketsEditorialSlide,
-      ];
-    }
-    return [pointsSlide, foodEditorialSlide, marketsEditorialSlide];
+    return [...announcementSlides, ...promoSlides];
   }, [announcements, promos]);
 
   const scrollToIndex = useCallback(
@@ -209,9 +155,7 @@ export function PromoCarousel({
   const handleSlidePress = useCallback(
     (slide: HeroSlide) => {
       selectionHaptic();
-      if (slide.action.kind === "points") {
-        onPointsPress?.();
-      } else if (slide.action.kind === "announcement") {
+      if (slide.action.kind === "announcement") {
         const { announcement } = slide.action;
         trackAnnouncementClick(announcement.id);
         if (announcement.ctaRoute) {
@@ -225,7 +169,7 @@ export function PromoCarousel({
         onPromoPress?.(code, vertical);
       }
     },
-    [onNavigate, onPointsPress, onPromoPress],
+    [onNavigate, onPromoPress],
   );
 
   if (slides.length === 0) return null;

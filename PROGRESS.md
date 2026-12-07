@@ -199,3 +199,11 @@
 - [x] Restricted Markets to grocery merchants and grocery departments; Pharmacy, Beauty, Salon, and Fashion remain isolated in their own verticals.
 - [x] Added a compact first-real-product-photo thumbnail to store section tabs; sections without a product image remain text-only.
 - [x] Added regression coverage for grocery department/merchant isolation; client and backend TypeScript checks and focused tests pass.
+
+# Unified OPS upgrade — photographic promotions and live marketplace refresh (2.4)
+
+- [x] Kept OPS photo-backed vertical promo strips visible across category/filter selections; removed synthetic fallback deals and editorial slides when no real campaign content is available.
+- [x] Updated POPUP_MODAL to require campaign photography, use a photo-hero/content layout, and place the dismiss control below the card with safe-area spacing.
+- [x] Standardized restaurant, market, and retail listings on full-width store cards; surfaced active OPS pin state and retained real cover/logo imagery and rating thresholds.
+- [x] Added focus, foreground, and pull-to-refresh catalog refreshes using `cache: "no-store"`; guarded startup `/v1/orders` sync from guest or unauthenticated sessions.
+- [x] Added cache-bypass and merchant-pin regression tests; client/backend TypeScript checks and the complete food-ordering test suite pass.

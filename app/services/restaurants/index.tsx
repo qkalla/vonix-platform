@@ -9,6 +9,7 @@ import {
 } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
+import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
 import { CommerceOfflineBanner, StoreListSkeleton } from "@/components/commerce/Skeletons";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { OrderAgainShelf } from "@/components/OrderAgainShelf";
@@ -19,6 +20,10 @@ import {
   getCuratedRestaurants,
   type FoodRestaurant,
 } from "@/services/foodOrders";
+import {
+  fetchActiveAnnouncements,
+  type LiveAnnouncement,
+} from "@/services/announcements";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { formatAmd } from "@/services/orderTotals";
@@ -31,11 +36,12 @@ import { fetchUnifiedSearch, type SearchItem } from "@/services/search";
 import { useAppTheme } from "@/services/theme";
 import { selectDestination } from "@/store/vonixSlices";
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Image,
   Platform,
   RefreshControl,
@@ -83,14 +89,6 @@ function dedupeAddressLabel(raw: string): string {
   return unique.join(", ");
 }
 
-function chunkPairs<T>(items: T[]): T[][] {
-  const rows: T[][] = [];
-  for (let i = 0; i < items.length; i += 2) {
-    rows.push(items.slice(i, i + 2));
-  }
-  return rows;
-}
-
 function storeMatchesCategory(store: FoodRestaurant, cat: CuisineCategory): boolean {
   const haystack = [
     store.name,
@@ -119,6 +117,7 @@ export default function RestaurantsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restaurants, setRestaurants] = useState<FoodRestaurant[]>([]);
+  const [promoBanners, setPromoBanners] = useState<LiveAnnouncement[]>([]);
   const [cuisineFilter, setCuisineFilter] = useState<string | null>(
     cuisine ?? null,
   );
@@ -135,10 +134,21 @@ export default function RestaurantsScreen() {
         setError(null);
         await ensureRemoteConfig();
         void syncAppConfigFromBackend();
-        const catalog = await getCuratedRestaurants(
-          language,
-          undefined,
-          deliveryPlace?.location,
+        const [catalog, announcements] = await Promise.all([
+          getCuratedRestaurants(language, undefined, deliveryPlace?.location, {
+            fresh: isRefresh,
+          }),
+          fetchActiveAnnouncements(language),
+        ]);
+        setPromoBanners(
+          announcements.filter(
+            (announcement) =>
+              announcement.placement === "VERTICAL_PROMO_STRIP" &&
+              Boolean(announcement.imageUrl?.trim()) &&
+              (announcement.service === null ||
+                announcement.service === "ALL" ||
+                announcement.service === "RESTAURANT"),
+          ),
         );
         const filtered = applySponsoredConfig(
           catalog.restaurants.filter((r) => r.category === "restaurant"),
@@ -164,8 +174,17 @@ export default function RestaurantsScreen() {
     [deliveryPlace, language, liveOriginLabel, t],
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      void loadCatalog(true);
+    }, [loadCatalog]),
+  );
+
   useEffect(() => {
-    void Promise.resolve().then(() => loadCatalog());
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void loadCatalog(true);
+    });
+    return () => subscription.remove();
   }, [loadCatalog]);
 
   useEffect(() => {
@@ -413,12 +432,8 @@ export default function RestaurantsScreen() {
         />
 
         {/* Top vibrant promo story cards */}
-        {showCuratedRails ? (
-          <MarketplacePromos
-            vertical="restaurants"
-            onQuickFilter={(filter) => toggleChip(filter)}
-          />
-        ) : null}
+        <AnnouncementBannerStrip announcements={promoBanners} />
+        <MarketplacePromos vertical="restaurants" />
 
         {/* Full horizontal 3D category rail with single-line labels */}
         <ScrollView
@@ -693,20 +708,15 @@ export default function RestaurantsScreen() {
                   }
                 />
                 <View style={styles.gridStack}>
-                  {chunkPairs(visibleRestaurants).map((pair, idx) => (
-                    <View key={`rest-row-${idx}`} style={styles.gridRow}>
-                      {pair.map((store) => (
-                        <StoreCard
-                          key={store.id}
-                          variant="grid"
-                          store={store}
-                          isFavorite={favorites.has(store.id)}
-                          onToggleFavorite={toggleFavorite}
-                          onPress={openStore}
-                        />
-                      ))}
-                      {pair.length === 1 ? <View style={{ flex: 1 }} /> : null}
-                    </View>
+                  {visibleRestaurants.map((store) => (
+                    <StoreCard
+                      key={store.id}
+                      variant="full"
+                      store={store}
+                      isFavorite={favorites.has(store.id)}
+                      onToggleFavorite={toggleFavorite}
+                      onPress={openStore}
+                    />
                   ))}
                 </View>
               </View>
@@ -795,11 +805,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   gridStack: {
-    gap: 12,
-  },
-  gridRow: {
-    flexDirection: "row",
-    gap: 12,
+    gap: 18,
   },
   searchHeaderRow: {
     flexDirection: "row",

@@ -170,7 +170,11 @@ export async function fetchActiveAnnouncements(
     }
     const res = await api.get<{ announcements?: unknown[] }>(
       `/app/announcements?${params.toString()}`,
-      { authenticated: false, retryOnUnauthorized: false },
+      {
+        authenticated: false,
+        retryOnUnauthorized: false,
+        cache: "no-store",
+      },
     );
     const list = Array.isArray(res.announcements) ? res.announcements : [];
     return list

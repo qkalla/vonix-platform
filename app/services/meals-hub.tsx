@@ -226,7 +226,6 @@ export default function MealsHubScreen() {
             <SectionHeader title={t("food.promotions")} />
             <MarketplacePromos
               vertical="restaurants"
-              onQuickFilter={() => router.push("/services/restaurants" as never)}
             />
           </View>
 

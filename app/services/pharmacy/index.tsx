@@ -46,6 +46,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AppState,
   Image,
   Platform,
   RefreshControl,
@@ -113,6 +114,7 @@ export default function PharmacyScreen() {
           language,
           undefined,
           deliveryPlace?.location,
+          { fresh: isRefresh },
         );
         const filtered = sortStoresByArea(
           catalog.restaurants.filter((r) => r.retailCategory === "pharmacy"),
@@ -141,8 +143,17 @@ export default function PharmacyScreen() {
     [language],
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      void loadPharmacy(true);
+    }, [loadPharmacy]),
+  );
+
   useEffect(() => {
-    void loadPharmacy();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void loadPharmacy(true);
+    });
+    return () => subscription.remove();
   }, [loadPharmacy]);
 
   const visibleProducts = useMemo(() => {

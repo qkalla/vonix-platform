@@ -1,9 +1,9 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useMemo, useState } from "react";
-import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AppState, Image, RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSelector } from "react-redux";
 import { StatusBar } from "expo-status-bar";
@@ -21,10 +21,9 @@ import {
 import { selectDestination } from "@/store/vonixSlices";
 import { SHOP_VERTICALS, getShopVertical, matchShopVertical, type ShopVerticalId } from "@/constants/shopCatalog";
 import { resolveStorefrontCategories, getActivityDefinition } from "@/constants/activityCategories";
-import { getIconForText } from "@/constants/categoryIcons";
-import { storeRatingLabel } from "@/services/storePresentation";
 import type { ImageSourcePropType } from "react-native";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
+import { StoreCard as CommerceStoreCard } from "@/components/commerce/StoreCard";
 
 type RetailCategory = ShopVerticalId | "grocery" | "all";
 
@@ -58,8 +57,10 @@ export default function RetailServiceScreen() {
   const [selectedCategory, setSelectedCategory] = useState<RetailCategory>("all");
   const [stores, setStores] = useState<FoodRestaurant[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [catalogTerms, setCatalogTerms] = useState<string[]>([]);
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set());
 
   // A vertical passed in the route always wins over the local selection.
   const verticalParam: RetailCategory | null = isShopVerticalId(vertical) ? vertical : null;
@@ -71,32 +72,58 @@ export default function RetailServiceScreen() {
       ? null
       : getShopVertical(activeCategory);
 
-  // Load the curated store list once per language / delivery location.
-  useEffect(() => {
-    const controller = new AbortController();
-    let cancelled = false;
-    getCuratedRestaurants(language, controller.signal, deliveryLocation)
-      .then((result) => {
-        if (cancelled) return;
-        const shops = result.restaurants.filter(
+  const loadStores = useCallback(
+    async (fresh = false, signal?: AbortSignal) => {
+      try {
+        if (!fresh) setLoading(true);
+        const result = await getCuratedRestaurants(
+          language,
+          signal,
+          deliveryLocation,
+          { fresh },
+        );
+        if (signal?.aborted) return;
+        const availableStores = result.restaurants.filter(
           (store) => store.category === "grocery" || Boolean(store.retailCategory),
         );
-        setStores(shops);
-        setLoadFailed(!shops.length);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (cancelled) return;
+        setStores(availableStores);
+        setLoadFailed(false);
+      } catch {
+        if (signal?.aborted) return;
         setLoadFailed(true);
-        setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-    // Coordinates are primitives so the effect only re-runs on real movement.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [language, deliveryLocation?.lat, deliveryLocation?.lng]);
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [deliveryLocation, language],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const controller = new AbortController();
+      void loadStores(true, controller.signal);
+      return () => controller.abort();
+    }, [loadStores]),
+  );
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void loadStores(true);
+    });
+    return () => subscription.remove();
+  }, [loadStores]);
+
+  const toggleFavorite = useCallback((storeId: string) => {
+    setFavorites((previous) => {
+      const next = new Set(previous);
+      if (next.has(storeId)) next.delete(storeId);
+      else next.add(storeId);
+      return next;
+    });
+  }, []);
 
   const filteredStores = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
@@ -244,6 +271,16 @@ export default function RetailServiceScreen() {
         })}
       </ScrollView>
       <ScrollView
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void loadStores(true);
+            }}
+            tintColor={tokens.colors.blue}
+          />
+        }
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -290,9 +327,6 @@ export default function RetailServiceScreen() {
         {loading ? (
           <View style={styles.grid}>
             <View style={styles.skeletonImage} />
-            <View style={styles.skeletonImage} />
-            <View style={styles.skeletonImage} />
-            <View style={styles.skeletonImage} />
           </View>
         ) : loadFailed ? (
           <View style={styles.emptyState}>
@@ -303,7 +337,12 @@ export default function RetailServiceScreen() {
           <View style={styles.grid}>
             {filteredStores.map((store) => (
               <View key={store.id} style={styles.gridCell}>
-                <StoreCard store={store} onPress={openStore} />
+                <CommerceStoreCard
+                  store={store}
+                  onPress={openStore}
+                  isFavorite={favorites.has(store.id)}
+                  onToggleFavorite={toggleFavorite}
+                />
               </View>
             ))}
           </View>
@@ -318,110 +357,6 @@ export default function RetailServiceScreen() {
       </ScrollView>
     </SafeAreaView>
     </SectionIntroTransition>
-  );
-}
-
-function StoreCard({
-  store,
-  onPress,
-}: {
-  store: FoodRestaurant;
-  onPress: (store: FoodRestaurant) => void;
-}) {
-  const tokens = useTokens();
-  const styles = createStyles(tokens);
-  const [imageLoading, setImageLoading] = useState(Boolean(store.photoUrl));
-  const [imageUnavailable, setImageUnavailable] = useState(false);
-  const [favorite, setFavorite] = useState(false);
-  const vertical = store.retailCategory ? getShopVertical(store.retailCategory) : undefined;
-  // One district only — dedupe town/region so the label never repeats itself.
-  const district = useMemo(() => {
-    const parts = [store.town, store.region]
-      .map((value) => value?.trim())
-      .filter((value): value is string => Boolean(value));
-    const unique = [...new Set(parts)];
-    if (unique.length === 1) return unique[0];
-    return unique[unique.length - 1] ?? null;
-  }, [store.region, store.town]);
-  const distance = store.distanceMeters === undefined
-    ? null
-    : store.distanceMeters < 1000
-      ? `${Math.round(store.distanceMeters)} m`
-      : `${(store.distanceMeters / 1000).toFixed(1)} km`;
-  const details = [
-    vertical?.label ?? (store.retailCategory === "grocery" ? "Grocery" : null),
-    distance,
-  ].filter(Boolean).join(" · ");
-  const fallbackIcon = vertical?.icon ?? getIconForText(store.name, details);
-
-  return (
-    <TapScale
-      accessibilityLabel={`${store.name}${storeRatingLabel(store) ? `, ${storeRatingLabel(store)} stars` : ""}`}
-      haptic={false}
-      onPress={() => onPress(store)}
-      scaleTo={0.98}
-      style={styles.storeCard}
-    >
-      <View style={styles.storeImage}>
-        {imageLoading && store.photoUrl ? <View style={styles.storeSkeleton} /> : null}
-        {store.photoUrl && !imageUnavailable ? (
-          <Image
-            accessible={false}
-            source={{ uri: store.photoUrl }}
-            resizeMode="cover"
-            onLoadEnd={() => setImageLoading(false)}
-            onError={() => {
-              setImageLoading(false);
-              setImageUnavailable(true);
-            }}
-            style={StyleSheet.absoluteFill}
-          />
-        ) : store.photoAsset && !imageUnavailable ? (
-          <Image accessible={false} source={store.photoAsset} resizeMode="cover" onError={() => setImageUnavailable(true)} style={StyleSheet.absoluteFill} />
-        ) : (
-          <View style={styles.storePlaceholder}>
-            {fallbackIcon ? (
-              <Image accessible={false} source={fallbackIcon} resizeMode="contain" style={styles.storeFallbackIcon} />
-            ) : (
-              <Text style={styles.storeInitial}>{store.name.trim().charAt(0).toLocaleUpperCase()}</Text>
-            )}
-          </View>
-        )}
-        {store.deliveryMinutes > 0 ? (
-          <View style={styles.deliveryTimePill}>
-            <Text style={styles.deliveryTimeText}>〜{store.deliveryMinutes} min</Text>
-          </View>
-        ) : null}
-        <TapScale
-          accessibilityLabel={favorite ? "Remove favorite" : "Add favorite"}
-          haptic={false}
-          onPress={() => setFavorite((value) => !value)}
-          style={styles.favoriteButton}
-        >
-          <Ionicons name={favorite ? "heart" : "heart-outline"} size={17} color={favorite ? tokens.colors.danger : tokens.colors.text} />
-        </TapScale>
-      </View>
-      <Text numberOfLines={1} style={styles.storeName}>{store.name}</Text>
-      {(() => {
-        const ratingLabel = storeRatingLabel(store);
-        return (
-          <View style={styles.storeMetaRow}>
-            {ratingLabel ? (
-              <>
-                <Ionicons name="star" size={12} color={tokens.colors.textMuted} />
-                <Text style={styles.storeMeta}>{ratingLabel}</Text>
-              </>
-            ) : null}
-            {details ? (
-              <Text numberOfLines={1} style={styles.storeMeta}>
-                {ratingLabel ? `· ${details}` : details}
-              </Text>
-            ) : null}
-          </View>
-        );
-      })()}
-      {district ? <Text numberOfLines={1} style={styles.storeDistrict}>{district}</Text> : null}
-    </TapScale>
   );
 }
 
@@ -448,8 +383,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.cardTitle.fontSize, fontWeight: "600" },
   seeAll: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.sm },
-  gridCell: { width: "48.2%" },
+  grid: { flexDirection: "column", gap: tokens.spacing.md },
+  gridCell: { width: "100%" },
   pillRow: { gap: tokens.spacing.xs, paddingRight: tokens.spacing.md },
   pill: {
     minHeight: 32,
@@ -465,22 +400,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderColor: tokens.colors.blue,
   },
   pillText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  storeCard: { gap: tokens.spacing.xxs },
-  storeMetaRow: { flexDirection: "row", alignItems: "center", gap: 3 },
-  storeFallbackIcon: { width: 44, height: 44 },
-  storeImage: { width: "100%", aspectRatio: 16 / 10, position: "relative", borderRadius: tokens.radii.photo, overflow: "hidden", backgroundColor: tokens.colors.surfaceMuted },
-  storeSkeleton: { ...StyleSheet.absoluteFill, backgroundColor: tokens.colors.surfaceMuted },
-  storePlaceholder: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.surfaceMuted },
-  storeInitial: { color: tokens.colors.textMuted, fontSize: 40, fontWeight: "600" },
-  deliveryTimePill: { position: "absolute", top: tokens.spacing.sm, left: tokens.spacing.sm, paddingHorizontal: tokens.spacing.sm, paddingVertical: tokens.spacing.xxs, borderRadius: tokens.radii.button, backgroundColor: tokens.colors.surface },
-  deliveryTimeText: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  favoriteButton: { position: "absolute", top: tokens.spacing.sm, right: tokens.spacing.sm, width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surface },
-  storeName: { marginTop: tokens.spacing.xs, color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  storeMeta: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
-  storeDistrict: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
   skeletonImage: {
-    width: "48.2%",
-    aspectRatio: 16 / 10,
+    width: "100%",
+    aspectRatio: 16 / 9,
     borderRadius: tokens.radii.photo,
     backgroundColor: tokens.colors.surfaceMuted,
   },

@@ -16,6 +16,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export function AnnouncementPopupModal({
   announcement,
@@ -26,8 +27,10 @@ export function AnnouncementPopupModal({
 }) {
   const tokens = useTokens();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
-  if (!announcement) return null;
+  const imageUrl = announcement?.imageUrl?.trim();
+  if (!announcement || !imageUrl) return null;
 
   const handleCta = () => {
     selectionHaptic();
@@ -48,77 +51,71 @@ export function AnnouncementPopupModal({
       <View style={styles.backdrop}>
         <View
           style={[
-            styles.card,
+            styles.contentWrap,
             {
-              backgroundColor: tokens.colors.surface,
-              borderColor: tokens.colors.border,
+              paddingTop: Math.max(insets.top, 16),
+              paddingBottom: Math.max(insets.bottom, 16),
             },
           ]}
         >
-          <View style={styles.visualHeader}>
-            {announcement.imageUrl ? (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: tokens.colors.surface,
+                borderColor: tokens.colors.border,
+              },
+            ]}
+          >
+            <View style={styles.visualHeader}>
               <Image
-                source={{ uri: announcement.imageUrl }}
+                source={{ uri: imageUrl }}
                 resizeMode="cover"
                 style={StyleSheet.absoluteFill}
               />
-            ) : (
               <LinearGradient
-                colors={["#0047CC", "#0066FF"]}
+                colors={["rgba(15,23,42,0.08)", "rgba(15,23,42,0.55)"]}
                 start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
+                end={{ x: 0, y: 1 }}
                 style={StyleSheet.absoluteFill}
               />
-            )}
-            <LinearGradient
-              colors={["rgba(15,23,42,0.08)", "rgba(15,23,42,0.55)"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 0, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
+            </View>
 
-            {!announcement.imageUrl ? (
-              <View style={styles.heroIconBadge}>
-                <Ionicons name="sparkles" size={28} color="#FFFFFF" />
+            <View style={styles.body}>
+              <Text
+                variant="cardTitle"
+                weight="bold"
+                style={{ color: tokens.colors.text }}
+              >
+                {announcement.title}
+              </Text>
+              <Text
+                variant="bodyCompact"
+                style={{ color: tokens.colors.textMuted, marginTop: 8, lineHeight: 20 }}
+              >
+                {announcement.body}
+              </Text>
+
+              <View style={styles.actions}>
+                <PrimaryButton
+                  label={announcement.ctaLabel ?? "Explore"}
+                  onPress={handleCta}
+                />
               </View>
-            ) : null}
-
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Close announcement"
-              hitSlop={10}
-              onPress={() => {
-                selectionHaptic();
-                onDismiss();
-              }}
-              style={styles.closeCircle}
-            >
-              <Ionicons name="close" size={18} color="#0F172A" />
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.body}>
-            <Text
-              variant="cardTitle"
-              weight="bold"
-              style={{ color: tokens.colors.text }}
-            >
-              {announcement.title}
-            </Text>
-            <Text
-              variant="bodyCompact"
-              style={{ color: tokens.colors.textMuted, marginTop: 8, lineHeight: 20 }}
-            >
-              {announcement.body}
-            </Text>
-
-            <View style={styles.actions}>
-              <PrimaryButton
-                label={announcement.ctaLabel ?? "Explore"}
-                onPress={handleCta}
-              />
             </View>
           </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Close announcement"
+            hitSlop={10}
+            onPress={() => {
+              selectionHaptic();
+              onDismiss();
+            }}
+            style={styles.closeCircle}
+          >
+            <Ionicons name="close" size={18} color="#0F172A" />
+          </TouchableOpacity>
         </View>
       </View>
     </Modal>
@@ -133,17 +130,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 24,
   },
+  contentWrap: {
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   card: {
     width: "100%",
     maxWidth: 360,
     borderRadius: 22,
     borderWidth: 1,
     overflow: "hidden",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.25,
-    shadowRadius: 24,
-    elevation: 12,
   },
   visualHeader: {
     height: 164,
@@ -152,22 +149,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  heroIconBadge: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: "rgba(255,255,255,0.22)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
   closeCircle: {
-    position: "absolute",
-    top: 12,
-    right: 12,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "rgba(255,255,255,0.94)",
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    marginTop: 16,
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
   },

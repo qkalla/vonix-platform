@@ -43,6 +43,8 @@ export type FoodRestaurant = {
   sponsoredCampaignId?: string;
   /** Dashboard-controlled sponsored ordering (lower = shown earlier). */
   sponsoredRank?: number;
+  /** Active OPS pin; expired pins are normalized to false by the API. */
+  isPinned?: boolean;
   /** Emerald promo badge (e.g. "-20%") shown on cards; only set when the
    * merchant/catalog actually advertises an offer. */
   promoBadge?: string;
@@ -723,6 +725,7 @@ function parseRestaurant(value: unknown): FoodRestaurant {
     ...(text(item.sponsoredCampaignId)
       ? { sponsoredCampaignId: item.sponsoredCampaignId }
       : {}),
+    ...(typeof item.isPinned === "boolean" ? { isPinned: item.isPinned } : {}),
     ...(typeof item.sponsoredRank === "number" &&
     Number.isFinite(item.sponsoredRank) &&
     item.sponsoredRank >= 0
@@ -795,6 +798,7 @@ export async function getCuratedRestaurants(
   language: AppLanguage,
   signal?: AbortSignal,
   deliveryLocation?: DynamicGeoPoint,
+  options?: { fresh?: boolean },
 ): Promise<FoodCatalogResult> {
   const cacheKey = deliveryLocation
     ? `restaurants-${language}-${deliveryLocation.lat.toFixed(3)}-${deliveryLocation.lng.toFixed(3)}`
@@ -808,7 +812,10 @@ export async function getCuratedRestaurants(
     }
     response = await request(
       `/v1/food/restaurants?${query.toString()}`,
-      { signal },
+      {
+        signal,
+        ...(options?.fresh ? { cache: "no-store" } : {}),
+      },
     );
   } catch (cause) {
     if (signal?.aborted) throw cause;
