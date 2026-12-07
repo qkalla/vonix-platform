@@ -1,7 +1,8 @@
 import { AppText as Text } from "@/components/ui";
 import React from "react";
 import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator, Keyboard, Platform, ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Keyboard, Linking, Platform, ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
+import { useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useCurrentLocation } from "@/hooks/useCurrentLocation";
@@ -71,6 +72,7 @@ const NavigateCard = ({
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const dispatch = useDispatch<AppDispatch>();
+  const router = useRouter();
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
   const service = useSelector(selectService);
@@ -300,15 +302,39 @@ const NavigateCard = ({
                   icon="call-outline"
                   label={t("booking.callDriver")}
                   darkMode={darkMode}
-                  disabled
-                  hint={t("booking.contactUnavailable")}
+                  disabled={!bookingState.driver.phone}
+                  hint={
+                    bookingState.driver.phone
+                      ? undefined
+                      : t("booking.contactUnavailable")
+                  }
+                  onPress={
+                    bookingState.driver.phone
+                      ? () =>
+                          void Linking.openURL(
+                            `tel:${bookingState.driver!.phone}`,
+                          ).catch(() => undefined)
+                      : undefined
+                  }
                 />
                 <DriverAction
                   icon="chatbubble-ellipses-outline"
                   label={t("booking.chat")}
                   darkMode={darkMode}
-                  disabled
-                  hint={t("booking.contactUnavailable")}
+                  disabled={!bookingState.requestId}
+                  hint={
+                    bookingState.requestId
+                      ? undefined
+                      : t("booking.contactUnavailable")
+                  }
+                  onPress={
+                    bookingState.requestId
+                      ? () =>
+                          router.push(
+                            `/trip-chat?orderId=${encodeURIComponent(bookingState.requestId!)}` as never,
+                          )
+                      : undefined
+                  }
                 />
                 <DriverAction
                   icon="share-social-outline"

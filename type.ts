@@ -80,6 +80,10 @@ export type Driver = {
   name: string;
   vehicle: string;
   vehicleRegistration?: string | null;
+  vehicleMakeModel?: string | null;
+  vehicleColor?: string | null;
+  plateNumber?: string | null;
+  phone?: string | null;
   rating: number | null;
   serviceTier?: VehicleServiceTier | null;
 };

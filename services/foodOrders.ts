@@ -220,7 +220,14 @@ export function foodOrderTimelineTranslationKey(
 export type CourierProfile = {
   fullName: string;
   rating: number;
+  phone?: string | null;
   vehicleType?: string | null;
+  vehicleMake?: string | null;
+  vehicleModel?: string | null;
+  vehicleYear?: number | null;
+  vehicleColor?: string | null;
+  vehicleMakeModel?: string | null;
+  plateNumber?: string | null;
   vehicleRegistration?: string | null;
 };
 
@@ -1002,20 +1009,50 @@ function parseCourierProfile(value: unknown): CourierProfile {
       typeof profile.vehicleType !== "string") ||
     (profile.vehicleRegistration !== null &&
       profile.vehicleRegistration !== undefined &&
-      typeof profile.vehicleRegistration !== "string")
+      typeof profile.vehicleRegistration !== "string") ||
+    (profile.phone !== null &&
+      profile.phone !== undefined &&
+      typeof profile.phone !== "string") ||
+    (profile.vehicleMake !== null &&
+      profile.vehicleMake !== undefined &&
+      typeof profile.vehicleMake !== "string") ||
+    (profile.vehicleModel !== null &&
+      profile.vehicleModel !== undefined &&
+      typeof profile.vehicleModel !== "string") ||
+    (profile.vehicleYear !== null &&
+      profile.vehicleYear !== undefined &&
+      typeof profile.vehicleYear !== "number") ||
+    (profile.vehicleColor !== null &&
+      profile.vehicleColor !== undefined &&
+      typeof profile.vehicleColor !== "string") ||
+    (profile.vehicleMakeModel !== null &&
+      profile.vehicleMakeModel !== undefined &&
+      typeof profile.vehicleMakeModel !== "string") ||
+    (profile.plateNumber !== null &&
+      profile.plateNumber !== undefined &&
+      typeof profile.plateNumber !== "string")
   ) {
     throw new Error("Food service returned an invalid courier profile.");
   }
+  const optionalString = (key: string) =>
+    typeof profile[key] === "string" || profile[key] === null
+      ? { [key]: profile[key] as string | null }
+      : {};
   return {
     fullName: profile.fullName,
     rating: profile.rating,
-    ...(typeof profile.vehicleType === "string" || profile.vehicleType === null
-      ? { vehicleType: profile.vehicleType }
+    ...optionalString("phone"),
+    ...optionalString("vehicleType"),
+    ...optionalString("vehicleMake"),
+    ...optionalString("vehicleModel"),
+    ...(typeof profile.vehicleYear === "number" ||
+    profile.vehicleYear === null
+      ? { vehicleYear: profile.vehicleYear as number | null }
       : {}),
-    ...(typeof profile.vehicleRegistration === "string" ||
-    profile.vehicleRegistration === null
-      ? { vehicleRegistration: profile.vehicleRegistration }
-      : {}),
+    ...optionalString("vehicleColor"),
+    ...optionalString("vehicleMakeModel"),
+    ...optionalString("plateNumber"),
+    ...optionalString("vehicleRegistration"),
   };
 }
 

@@ -784,7 +784,11 @@ export function getBookingStatus(
           latitude: number | null;
           longitude: number | null;
           rating: number;
-          user: { firstName: string; lastName: string };
+          fullName?: string | null;
+          phone?: string | null;
+          vehicleMakeModel?: string | null;
+          plateNumber?: string | null;
+          user: { firstName: string; lastName: string; phone?: string | null };
         };
       };
     }>(`/orders/${encodeURIComponent(requestId)}`);
@@ -818,6 +822,10 @@ export function getBookingStatus(
         (typeof assignedDriver.vehicleYear !== "number" ||
           !Number.isInteger(assignedDriver.vehicleYear))) ||
       (assignedDriver.vehicleColor != null && typeof assignedDriver.vehicleColor !== "string") ||
+      (assignedDriver.plateNumber != null && typeof assignedDriver.plateNumber !== "string") ||
+      (assignedDriver.vehicleMakeModel != null && typeof assignedDriver.vehicleMakeModel !== "string") ||
+      (assignedDriver.phone != null && typeof assignedDriver.phone !== "string") ||
+      (assignedDriver.user.phone != null && typeof assignedDriver.user.phone !== "string") ||
       !Number.isFinite(assignedDriver.rating) ||
       (assignedDriver.vehicleType !== null &&
         !assignedDriver.vehicleType.trim())
@@ -839,6 +847,16 @@ export function getBookingStatus(
       vehicleParts.length > 0
         ? vehicleParts.join(" · ")
         : (assignedDriver.vehicleType ?? "Vehicle details unavailable");
+    const plateNumber =
+      typeof assignedDriver.plateNumber === "string" &&
+      assignedDriver.plateNumber.trim() !== ""
+        ? assignedDriver.plateNumber
+        : assignedDriver.vehicleRegistration;
+    const vehicleMakeModel =
+      typeof assignedDriver.vehicleMakeModel === "string" &&
+      assignedDriver.vehicleMakeModel.trim() !== ""
+        ? assignedDriver.vehicleMakeModel
+        : null;
     return {
       status,
       driver: {
@@ -846,6 +864,21 @@ export function getBookingStatus(
         name,
         vehicle: vehicleLabel,
         vehicleRegistration: assignedDriver.vehicleRegistration,
+        vehicleMakeModel,
+        vehicleColor:
+          typeof assignedDriver.vehicleColor === "string" &&
+          assignedDriver.vehicleColor.trim() !== ""
+            ? assignedDriver.vehicleColor
+            : null,
+        plateNumber,
+        phone:
+          typeof assignedDriver.phone === "string" &&
+          assignedDriver.phone.trim() !== ""
+            ? assignedDriver.phone
+            : typeof assignedDriver.user.phone === "string" &&
+                assignedDriver.user.phone.trim() !== ""
+              ? assignedDriver.user.phone
+              : null,
         rating: assignedDriver.rating,
         serviceTier: parseServiceTier(assignedDriver.serviceTier),
       },
