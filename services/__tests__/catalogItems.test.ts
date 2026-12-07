@@ -38,6 +38,31 @@ describe("customerFacingMenu", () => {
     expect(result).toEqual({ items: [realItem], unavailable: false });
   });
 
+  it("hides raw locale labels and removes raw optional catalog fields", () => {
+    const rawFields = {
+      ...item("raw-fields", "Armenian coffee", "en"),
+      sectionName: "ru",
+      brand: "fr",
+    };
+
+    expect(
+      customerFacingMenu({
+        source: "network",
+        items: [item("raw-name", "hy", "Localized title missing"), rawFields],
+      }),
+    ).toEqual({
+      items: [
+        {
+          ...rawFields,
+          description: "",
+          sectionName: undefined,
+          brand: undefined,
+        },
+      ],
+      unavailable: false,
+    });
+  });
+
   it("distinguishes a truly empty live menu from unavailable fallback data", () => {
     expect(
       customerFacingMenu({ source: "network", items: [] }),

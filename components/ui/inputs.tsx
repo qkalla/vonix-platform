@@ -541,15 +541,15 @@ const createInputStyles = (tokens: DesignTokens) =>
       borderWidth: 1.5,
     },
     searchBar: {
-      minHeight: tokens.sizes.searchHeight,
+      minHeight: tokens.sizes.inputHeight,
       flexDirection: "row",
       alignItems: "center",
       gap: tokens.spacing.sm,
       paddingHorizontal: tokens.spacing.md,
       borderWidth: 1,
       borderColor: tokens.colors.border,
-      borderRadius: tokens.radii.input,
-      backgroundColor: tokens.colors.surfaceMuted,
+      borderRadius: tokens.radii.search,
+      backgroundColor: tokens.colors.surface,
     },
     searchInput: {
       flex: 1,

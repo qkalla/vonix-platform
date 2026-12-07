@@ -21,7 +21,10 @@ import {
   CommerceOfflineBanner,
   StorefrontSkeleton,
 } from "@/components/commerce/Skeletons";
-import { customerFacingMenu } from "@/components/commerce/catalogItems";
+import {
+  customerFacingMenu,
+  isRawLocaleKey,
+} from "@/components/commerce/catalogItems";
 import {
   formatRatingDisplay,
   StoreCover,
@@ -53,7 +56,6 @@ import { formatAmd } from "@/services/orderTotals";
 import { useAppTheme } from "@/services/theme";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -128,7 +130,11 @@ export default function StoreScreen() {
       setLoading(true);
       setError(null);
       const catalog = await getCuratedRestaurants(language);
-      const found = catalog.restaurants.find((r) => r.id === id) ?? null;
+      const found =
+        catalog.restaurants.find(
+          (restaurant) =>
+            restaurant.id === id && !isRawLocaleKey(restaurant.name),
+        ) ?? null;
       setStore(found);
       if (!found) {
         setError(t("food.storeNotFound"));
@@ -219,7 +225,9 @@ export default function StoreScreen() {
   const sections = useMemo<SectionGroup[]>(() => {
     const map = new Map<string, FoodMenuItem[]>();
     for (const item of filteredMenu) {
-      const sec = item.sectionName?.trim() || "Menu";
+      const sectionName = item.sectionName?.trim();
+      const sec =
+        sectionName && !isRawLocaleKey(sectionName) ? sectionName : "Menu";
       const arr = map.get(sec) ?? [];
       arr.push(item);
       map.set(sec, arr);
@@ -477,7 +485,7 @@ export default function StoreScreen() {
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMin =
     Number.isFinite(store.deliveryMinutes) && store.deliveryMinutes > 0
-      ? store.deliveryMinutes
+      ? Math.round(store.deliveryMinutes)
       : null;
   const isGridRetail =
     store.category === "grocery" || Boolean(store.retailCategory);
@@ -495,7 +503,7 @@ export default function StoreScreen() {
   const freeProgressRatio =
     freeThreshold > 0 ? Math.min(1, currentSubtotal / freeThreshold) : 0;
   const collapsedHeaderMeta = [
-    etaMin !== null ? `${etaMin} min` : null,
+    etaMin !== null ? `${etaMin}–${etaMin + 10} min` : null,
     typeof store.deliveryFeeAmd === "number"
       ? store.deliveryFeeAmd === 0
         ? t("food.freeDelivery")
@@ -532,7 +540,7 @@ export default function StoreScreen() {
                 name={store.name}
                 photoUrl={store.coverImageUrl ?? store.photoUrl}
                 photoAsset={store.photoAsset}
-                aspectRatio={16 / 9}
+                height={220}
                 radius={0}
                 isOpen={isOpen}
                 opensAt={store.opensAt}
@@ -577,30 +585,13 @@ export default function StoreScreen() {
               </View>
             </SafeAreaView>
 
-            {/* Bottom gradient overlay for text legibility */}
-            <LinearGradient
-              colors={["transparent", "rgba(0,0,0,0.5)"]}
-              start={{ x: 0, y: 0.4 }}
-              end={{ x: 0, y: 1 }}
-              style={styles.coverGradient}
-              pointerEvents="none"
-            />
-
-            {/* Rating badge — top-right overlay on photo */}
-            {ratingLabel ? (
-              <View style={styles.coverRatingBadge}>
-                <Ionicons name="star" size={12} color="#F59E0B" />
-                <Text style={styles.coverRatingText}>{ratingLabel}</Text>
-              </View>
-            ) : null}
-
-            {/* 48px circular logo overlapping bottom-left by 24px */}
+            {/* Circular store mark overlaps the full-bleed cover. */}
             <View style={styles.logoOverlap}>
               <StoreLogo
                 name={store.name}
                 photoUrl={store.photoUrl}
                 photoAsset={store.photoAsset}
-                size={48}
+                size={64}
               />
             </View>
           </View>
@@ -735,73 +726,51 @@ export default function StoreScreen() {
               </ScrollView>
             ) : null}
 
-            {/* 3 info pills */}
+            {/* Store facts stay flat and read as one line. */}
             <View style={styles.infoPillsRow}>
-              {etaMin !== null ? (
-                <View
-                  style={[
-                    styles.infoPill,
-                    { backgroundColor: tokens.colors.surfaceMuted },
-                  ]}
-                >
-                  <Ionicons
-                    name="time-outline"
-                    size={14}
-                    color={tokens.colors.text}
-                  />
-                  <Text
-                    variant="captionSmall"
-                    weight="semibold"
-                    tabular
-                    style={{ color: tokens.colors.text }}
-                  >
-                    {`${etaMin} min`}
-                  </Text>
-                </View>
-              ) : null}
-
-              {typeof store.deliveryFeeAmd === "number" ? (
-                <View
-                  style={[
-                    styles.infoPill,
-                    { backgroundColor: tokens.colors.surfaceMuted },
-                  ]}
-                >
-                  <Text
-                    variant="captionSmall"
-                    weight="semibold"
-                    tabular
-                    style={{
-                      color:
-                        store.deliveryFeeAmd === 0
-                          ? tokens.colors.success
-                          : tokens.colors.text,
-                    }}
-                  >
-                    {store.deliveryFeeAmd === 0
-                      ? t("food.freeDelivery")
-                      : `${t("checkout.deliveryFee")} ${formatAmd(store.deliveryFeeAmd)}`}
-                  </Text>
-                </View>
-              ) : null}
-
-              {store.minimumOrderAmd > 0 ? (
-                <View
-                  style={[
-                    styles.infoPill,
-                    { backgroundColor: tokens.colors.surfaceMuted },
-                  ]}
-                >
-                  <Text
-                    variant="captionSmall"
-                    weight="semibold"
-                    tabular
-                    style={{ color: tokens.colors.text }}
-                  >
-                    {t("food.minOrder").replace("{amount}", formatAmd(store.minimumOrderAmd))}
-                  </Text>
-                </View>
-              ) : null}
+              {[
+                etaMin !== null ? `${etaMin}–${etaMin + 10} min` : null,
+                typeof store.deliveryFeeAmd === "number"
+                  ? store.deliveryFeeAmd === 0
+                    ? t("food.freeDelivery")
+                    : `${t("checkout.deliveryFee")} ${formatAmd(store.deliveryFeeAmd)}`
+                  : null,
+                store.minimumOrderAmd > 0
+                  ? t("food.minOrder").replace(
+                      "{amount}",
+                      formatAmd(store.minimumOrderAmd),
+                    )
+                  : null,
+              ]
+                .filter((fact): fact is string => Boolean(fact))
+                .map((fact, index) => (
+                  <React.Fragment key={`${index}-${fact}`}>
+                    {index > 0 ? (
+                      <Text
+                        variant="captionSmall"
+                        style={{
+                          color: tokens.colors.textSubtle,
+                          marginHorizontal: 6,
+                        }}
+                      >
+                        ·
+                      </Text>
+                    ) : null}
+                    <Text
+                      variant="captionSmall"
+                      weight="semibold"
+                      tabular
+                      style={{
+                        color:
+                          fact === t("food.freeDelivery")
+                            ? tokens.colors.success
+                            : tokens.colors.text,
+                      }}
+                    >
+                      {fact}
+                    </Text>
+                  </React.Fragment>
+                ))}
             </View>
 
             {hasAvailability ? (
@@ -1053,7 +1022,11 @@ export default function StoreScreen() {
                   onPress={() => scrollToSection(sec.title)}
                   style={[
                     styles.tabItem,
-                    active && { backgroundColor: tokens.colors.primary },
+                    {
+                      borderBottomColor: active
+                        ? tokens.colors.primary
+                        : tokens.colors.transparent,
+                    },
                   ]}
                 >
                   <Text
@@ -1061,7 +1034,7 @@ export default function StoreScreen() {
                     weight={active ? "semibold" : "medium"}
                     style={{
                       color: active
-                        ? "#FFFFFF"
+                        ? tokens.colors.primary
                         : tokens.colors.textMuted,
                     }}
                   >
@@ -1317,7 +1290,7 @@ const styles = StyleSheet.create({
   coverWrap: {
     position: "relative",
     width: "100%",
-    aspectRatio: 16 / 9,
+    height: 220,
     overflow: "hidden",
   },
   freeDeliveryCard: {
@@ -1341,30 +1314,6 @@ const styles = StyleSheet.create({
     height: "100%",
     borderRadius: 3,
   },
-  coverGradient: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: "60%",
-  },
-  coverRatingBadge: {
-    position: "absolute",
-    top: 56,
-    right: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 20,
-  },
-  coverRatingText: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "700",
-  },
   floatingBar: {
     position: "absolute",
     top: 0,
@@ -1387,20 +1336,15 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 255, 255, 0.92)",
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 3,
   },
   logoOverlap: {
     position: "absolute",
     left: 20,
-    bottom: -24,
+    bottom: -32,
   },
   headerMeta: {
     paddingHorizontal: 20,
-    paddingTop: 34,
+    paddingTop: 42,
     paddingBottom: 12,
   },
   titleRow: {
@@ -1445,16 +1389,8 @@ const styles = StyleSheet.create({
   infoPillsRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
-    marginTop: 12,
-  },
-  infoPill: {
-    flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 9999,
+    marginTop: 12,
   },
   statusPill: {
     alignSelf: "flex-start",
@@ -1480,21 +1416,16 @@ const styles = StyleSheet.create({
   },
   stickyTabsRow: {
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 8,
+    paddingVertical: 0,
+    gap: 16,
   },
   tabItem: {
-    paddingHorizontal: 16,
-    paddingVertical: 7,
-    borderRadius: 20,
+    paddingHorizontal: 4,
+    paddingTop: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 2,
     alignItems: "center",
     justifyContent: "center",
-  },
-  tabUnderline: {
-    width: "100%",
-    height: 2,
-    borderRadius: 1,
-    marginTop: 10,
   },
   menuBody: {
     paddingHorizontal: 20,

@@ -28,10 +28,6 @@ import {
 import { sortStoresByArea } from "@/constants/yerevanCatalog";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import {
-  CATEGORY_VISUAL_CONTAINER_STYLE,
-  CATEGORY_VISUAL_IMAGE_STYLE,
-} from "@/services/categoryVisuals";
-import {
   getCuratedRestaurants,
   type FoodRestaurant,
 } from "@/services/foodOrders";
@@ -45,14 +41,12 @@ import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Image,
   Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
-  type ImageSourcePropType,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MARKET_FLUENT_CATEGORIES, fluentLabelKey } from "@/constants/fluentCategories";
@@ -61,7 +55,6 @@ import { useSelector } from "react-redux";
 type MarketCategory = {
   id: string;
   labelKey: string;
-  icon: ImageSourcePropType;
   keywords: string[];
 };
 
@@ -69,7 +62,6 @@ const MARKET_CATEGORIES: readonly MarketCategory[] =
   MARKET_FLUENT_CATEGORIES.map((cat) => ({
     id: cat.id,
     labelKey: fluentLabelKey("market", cat.id),
-    icon: cat.icon,
     keywords: cat.keywords,
   }));
 
@@ -268,6 +260,14 @@ export default function MarketsScreen() {
     return list;
   }, [markets, selectedCategory, activeChips, searchQuery]);
 
+  const availableMarketCategories = useMemo(
+    () =>
+      MARKET_CATEGORIES.filter((category) =>
+        markets.some((market) => marketMatchesCategory(market, category)),
+      ),
+    [markets],
+  );
+
   const popularMarkets = useMemo(
     () =>
       visibleMarkets
@@ -435,107 +435,33 @@ export default function MarketsScreen() {
           />
         ) : null}
 
-        {/* Smooth horizontal 3D category strip with single-line labels */}
+        {/* Categories are limited to verticals represented by the live catalog. */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.categoryRail}
         >
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={t("food.cat.all")}
+          <Chip
+            label={t("food.cat.all")}
+            selected={!selectedCategory}
             onPress={() => {
               selectionHaptic();
               setSelectedCategory(null);
             }}
-            style={styles.categoryItem}
-            activeOpacity={0.8}
-          >
-            <View
-              style={[
-                styles.allCircle,
-                {
-                  backgroundColor: !selectedCategory
-                    ? tokens.colors.primarySoft
-                    : tokens.colors.surfaceMuted,
-                },
-              ]}
-            >
-              <Ionicons
-                name="grid-outline"
-                size={26}
-                color={!selectedCategory ? tokens.colors.primary : tokens.colors.textMuted}
-              />
-            </View>
-            <Text
-              variant="captionSmall"
-              weight={!selectedCategory ? "semibold" : "medium"}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-              style={{
-                color: !selectedCategory ? tokens.colors.primary : tokens.colors.text,
-                marginTop: 6,
-              }}
-            >
-              {t("food.cat.all")}
-            </Text>
-            <View
-              style={[
-                styles.categoryUnderline,
-                {
-                  backgroundColor: !selectedCategory
-                    ? tokens.colors.primary
-                    : "transparent",
-                },
-              ]}
-            />
-          </TouchableOpacity>
-
-          {MARKET_CATEGORIES.map((cat) => {
+          />
+          {availableMarketCategories.map((cat) => {
             const selected = selectedCategory === cat.id;
             const label = t(cat.labelKey);
             return (
-              <TouchableOpacity
+              <Chip
                 key={cat.id}
-                accessibilityRole="button"
-                accessibilityLabel={label}
+                label={label}
+                selected={selected}
                 onPress={() => {
                   selectionHaptic();
                   setSelectedCategory(selected ? null : cat.id);
                 }}
-                style={styles.categoryItem}
-                activeOpacity={0.8}
-              >
-                <View style={[styles.categoryVisualWrap, CATEGORY_VISUAL_CONTAINER_STYLE]}>
-                  <Image
-                    source={cat.icon}
-                    resizeMode="contain"
-                    style={CATEGORY_VISUAL_IMAGE_STYLE}
-                  />
-                </View>
-                <Text
-                  variant="captionSmall"
-                  weight={selected ? "semibold" : "medium"}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                  style={{
-                    color: selected ? tokens.colors.primary : tokens.colors.text,
-                    marginTop: 6,
-                  }}
-                >
-                  {label}
-                </Text>
-                <View
-                  style={[
-                    styles.categoryUnderline,
-                    {
-                      backgroundColor: selected
-                        ? tokens.colors.primary
-                        : "transparent",
-                    },
-                  ]}
-                />
-              </TouchableOpacity>
+              />
             );
           })}
         </ScrollView>
@@ -886,30 +812,7 @@ const styles = StyleSheet.create({
   categoryRail: {
     paddingTop: 14,
     paddingBottom: 8,
-    gap: 12,
-  },
-  categoryItem: {
-    width: 82,
-    alignItems: "center",
-  },
-  allCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  categoryVisualWrap: {
-    width: 56,
-    height: 56,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  categoryUnderline: {
-    width: 28,
-    height: 2.5,
-    borderRadius: 2,
-    marginTop: 4,
+    gap: 8,
   },
   filterChipsRow: {
     paddingVertical: 10,

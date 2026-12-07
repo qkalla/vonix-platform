@@ -1,5 +1,6 @@
 import {
   AppText as Text,
+  Chip,
   Dialog,
   EmptyState,
   ErrorState,
@@ -8,7 +9,6 @@ import {
   SectionHeader,
   StickyCartBar,
 } from "@/components/ui";
-import { TapScale } from "@/components/ui/VonixMotion";
 import {
   ItemBottomSheet,
   type ItemSheetSelection,
@@ -22,7 +22,6 @@ import { customerFacingMenu } from "@/components/commerce/catalogItems";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
-import { getCategoryIcon } from "@/constants/categoryIcons";
 import { sortStoresByArea } from "@/constants/yerevanCatalog";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import { selectDestination } from "@/store/vonixSlices";
@@ -47,7 +46,6 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Image,
   Platform,
   RefreshControl,
   ScrollView,
@@ -55,15 +53,6 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-
-const PHARMACY_CATEGORIES = [
-  { id: "pain", label: "Pain & Fever", section: "Pain & Fever" },
-  { id: "coldflu", label: "Cold & Flu", section: "Cold & Allergy" },
-  { id: "vitamins", label: "Vitamins", section: "Vitamins" },
-  { id: "firstaid", label: "First Aid", section: "First Aid" },
-  { id: "allergy", label: "Allergy", section: "Cold & Allergy" },
-  { id: "skincare", label: "Skincare", section: "Skincare" },
-] as const;
 
 export default function PharmacyScreen() {
   const { language, t } = useLanguage();
@@ -90,6 +79,17 @@ export default function PharmacyScreen() {
   );
 
   const primaryPharmacy = pharmacies[0] ?? null;
+
+  const productSections = useMemo(() => {
+    const sections = new Map<string, string>();
+    for (const product of products) {
+      const section = product.sectionName?.trim();
+      if (!section || /^(en|ru|hy|fr)$/i.test(section)) continue;
+      const key = section.toLowerCase();
+      if (!sections.has(key)) sections.set(key, section);
+    }
+    return Array.from(sections.values());
+  }, [products]);
 
   const refreshBaskets = useCallback(async () => {
     const all = await loadDraftBaskets();
@@ -146,13 +146,10 @@ export default function PharmacyScreen() {
   const visibleProducts = useMemo(() => {
     let list = products;
     if (selectedCategory) {
-      const cat = PHARMACY_CATEGORIES.find((c) => c.id === selectedCategory);
-      if (cat) {
-        list = list.filter(
-          (p) =>
-            (p.sectionName ?? "").toLowerCase() === cat.section.toLowerCase(),
-        );
-      }
+      list = list.filter(
+        (p) =>
+          (p.sectionName ?? "").toLowerCase() === selectedCategory.toLowerCase(),
+      );
     }
     if (searchQuery.trim().length >= 2) {
       const q = searchQuery.trim().toLowerCase();
@@ -335,49 +332,18 @@ export default function PharmacyScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.categoryRail}
         >
-          {PHARMACY_CATEGORIES.map((cat) => {
-            const active = selectedCategory === cat.id;
-            const icon = getCategoryIcon(cat.id);
+          {productSections.map((section) => {
+            const active = selectedCategory === section;
             return (
-              <TapScale
-                key={cat.id}
-                accessibilityRole="button"
-                accessibilityLabel={cat.label}
+              <Chip
+                key={section}
+                label={section}
+                selected={active}
                 onPress={() => {
                   selectionHaptic();
-                  setSelectedCategory(active ? null : cat.id);
+                  setSelectedCategory(active ? null : section);
                 }}
-                style={[
-                  styles.categoryTile,
-                  {
-                    backgroundColor: active
-                      ? tokens.colors.primarySoft
-                      : tokens.colors.surfaceMuted,
-                    borderColor: active
-                      ? tokens.colors.primary
-                      : tokens.colors.border,
-                  },
-                ]}
-              >
-                {icon ? (
-                  <Image
-                    source={icon}
-                    resizeMode="contain"
-                    style={styles.categoryIcon}
-                  />
-                ) : null}
-                <Text
-                  variant="captionSmall"
-                  weight={active ? "semibold" : "medium"}
-                  numberOfLines={1}
-                  style={{
-                    color: active ? tokens.colors.primary : tokens.colors.text,
-                    marginTop: 6,
-                  }}
-                >
-                  {cat.label}
-                </Text>
-              </TapScale>
+              />
             );
           })}
         </ScrollView>
@@ -551,20 +517,7 @@ const styles = StyleSheet.create({
   categoryRail: {
     paddingTop: 14,
     paddingBottom: 4,
-    gap: 10,
-  },
-  categoryTile: {
-    width: 92,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  categoryIcon: {
-    width: 38,
-    height: 38,
+    gap: 8,
   },
   gridRow: {
     flexDirection: "row",

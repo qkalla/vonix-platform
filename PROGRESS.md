@@ -82,6 +82,8 @@
 - [x] shops/[vertical] + retail.tsx i18n (search placeholders, empty/error states, View cart)
 - [x] Tests: basketQuantities stepper math, rating gate, brand tint determinism (5 tests)
 - [!] Not done (contract/UI scope): dedicated store-category drill-down route, Order-again row, Marketplaces-style hub tabs — flagged for follow-up
+- [x] Flagship polish follow-up: store listings use full-bleed 16:9 photos, 48px overlapping logos, top-right live ETA pills, gated ratings, and flat delivery metadata; grocery/food/pharmacy category rails are compact and limited to live catalog categories/sections
+- [x] Store detail uses a 220px full-bleed cover, 64px logo, flat dot-separated service facts, underline scroll-spy tabs, and tokenized 48px search; product rows are 96px and catalog-only raw locale values are hidden/sanitized without changing cart or API contracts
 
 # Release rebuild (8ad8c7a)
 

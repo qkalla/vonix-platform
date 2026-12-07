@@ -192,6 +192,7 @@ export const SpacingTokens = {
 export const RadiiTokens = {
   small: 8,
   button: 9999,
+  search: 12,
   input: 14,
   photo: 14,
   inner: 14,

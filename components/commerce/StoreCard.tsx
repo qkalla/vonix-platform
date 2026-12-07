@@ -4,13 +4,13 @@ import { useTokens } from "@/components/ui/useTokens";
 import type { FoodRestaurant } from "@/services/foodOrders";
 import { formatAmd } from "@/services/orderTotals";
 import { selectionHaptic } from "@/services/haptics";
+import { isRawLocaleKey } from "@/components/commerce/catalogItems";
 import {
   trackAnnouncementClick,
   trackAnnouncementImpression,
 } from "@/services/announcements";
 import { useLanguage } from "@/services/language";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useRef } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import {
@@ -43,7 +43,7 @@ export function StoreCard({
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMinutes =
     Number.isFinite(store.deliveryMinutes) && store.deliveryMinutes > 0
-      ? store.deliveryMinutes
+      ? Math.round(store.deliveryMinutes)
       : null;
   const deliveryFee = store.deliveryFeeAmd;
   const isFreeDelivery = deliveryFee === 0;
@@ -56,10 +56,15 @@ export function StoreCard({
     }
   }, [sponsoredCampaignId]);
 
+  if (isRawLocaleKey(store.name)) return null;
+
   const captionParts: string[] = [];
-  if (store.cuisineTags && store.cuisineTags.length > 0) {
-    captionParts.push(store.cuisineTags.slice(0, 2).join(" · "));
-  } else if (store.town) {
+  const cuisineTags = (store.cuisineTags ?? [])
+    .filter((tag) => !isRawLocaleKey(tag))
+    .slice(0, 2);
+  if (cuisineTags.length > 0) {
+    captionParts.push(cuisineTags.join(" · "));
+  } else if (store.town && !isRawLocaleKey(store.town)) {
     captionParts.push(store.town);
   }
 
@@ -90,18 +95,10 @@ export function StoreCard({
           name={store.name}
           photoUrl={store.photoUrl}
           photoAsset={store.photoAsset}
-          aspectRatio={isCompact ? 16 / 10 : 16 / 9}
+          aspectRatio={16 / 9}
           radius={16}
           isOpen={isOpen}
           opensAt={store.opensAt}
-        />
-
-        <LinearGradient
-          colors={["transparent", "rgba(0,0,0,0.42)"]}
-          start={{ x: 0, y: 0.55 }}
-          end={{ x: 0, y: 1 }}
-          style={styles.coverGradient}
-          pointerEvents="none"
         />
 
         {/* Top-left discount badge when active */}
@@ -112,7 +109,11 @@ export function StoreCard({
               { backgroundColor: tokens.colors.success },
             ]}
           >
-            <Text variant="captionSmall" weight="bold" style={styles.promoText}>
+            <Text
+              variant="captionSmall"
+              weight="bold"
+              style={{ color: tokens.colors.onPrimary, fontSize: 11 }}
+            >
               {store.promoBadge}
             </Text>
           </View>
@@ -120,14 +121,26 @@ export function StoreCard({
 
         {/* Sponsored pill for campaign-pinned #1 results */}
         {sponsoredCampaignId ? (
-          <View style={[styles.promoPill, { backgroundColor: "rgba(15,23,42,0.55)", top: store.promoBadge ? 34 : 10 }]}>
-            <Text variant="captionSmall" weight="bold" style={styles.promoText}>
+          <View
+            style={[
+              styles.promoPill,
+              {
+                backgroundColor: tokens.colors.text,
+                top: store.promoBadge ? 34 : 10,
+              },
+            ]}
+          >
+            <Text
+              variant="captionSmall"
+              weight="bold"
+              style={{ color: tokens.colors.surface, fontSize: 11 }}
+            >
               {t("food.sponsored")}
             </Text>
           </View>
         ) : null}
 
-        {/* Top-right heart button */}
+        {/* Favorite action stays clear of the ETA pill. */}
         {onToggleFavorite ? (
           <TouchableOpacity
             accessibilityRole="button"
@@ -137,41 +150,46 @@ export function StoreCard({
               selectionHaptic();
               onToggleFavorite(store.id);
             }}
-            style={styles.heartButton}
+            style={[
+              styles.heartButton,
+              { backgroundColor: tokens.colors.surface },
+            ]}
           >
             <Ionicons
               name={isFavorite ? "heart" : "heart-outline"}
               size={17}
-              color={isFavorite ? "#EF4444" : "#FFFFFF"}
+              color={isFavorite ? tokens.colors.danger : tokens.colors.text}
             />
           </TouchableOpacity>
         ) : null}
 
-        {/* Bottom-right ETA pill */}
+        {/* ETA is shown only when the live catalog provides a positive estimate. */}
         {etaMinutes !== null ? (
-          <View style={styles.etaPill}>
+          <View
+            style={[
+              styles.etaPill,
+              { backgroundColor: tokens.colors.surface },
+            ]}
+          >
             <Text
               variant="captionSmall"
               weight="bold"
               tabular
-              style={{ color: "#0F172A", fontSize: 11 }}
+              style={{ color: tokens.colors.text, fontSize: 11 }}
             >
               {`${etaMinutes}–${etaMinutes + 10} min`}
             </Text>
           </View>
         ) : null}
 
-        {/* Overlapping circular logo only on full hero cards */}
-        {!isCompact ? (
-          <View style={styles.logoAnchor}>
-            <StoreLogo
-              name={store.name}
-              photoUrl={store.photoUrl}
-              photoAsset={store.photoAsset}
-              size={46}
-            />
-          </View>
-        ) : null}
+        <View style={styles.logoAnchor}>
+          <StoreLogo
+            name={store.name}
+            photoUrl={store.photoUrl}
+            photoAsset={store.photoAsset}
+            size={48}
+          />
+        </View>
       </View>
 
       <View style={isCompact ? styles.bodyCompact : styles.body}>
@@ -186,7 +204,11 @@ export function StoreCard({
           </Text>
           {ratingLabel ? (
             <View style={styles.ratingRow}>
-              <Ionicons name="star" size={isCompact ? 12 : 14} color="#F59E0B" />
+              <Ionicons
+                name="star"
+                size={isCompact ? 12 : 14}
+                color={tokens.colors.warning}
+              />
               <Text
                 variant={isCompact ? "captionSmall" : "caption"}
                 weight="semibold"
@@ -256,15 +278,6 @@ const styles = StyleSheet.create({
     position: "relative",
     width: "100%",
   },
-  coverGradient: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: "45%",
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
-  },
   promoPill: {
     position: "absolute",
     top: 10,
@@ -273,26 +286,20 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 8,
   },
-  promoText: {
-    color: "#FFFFFF",
-    fontSize: 11,
-  },
   heartButton: {
     position: "absolute",
-    top: 10,
+    bottom: 10,
     right: 10,
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: "rgba(15, 23, 42, 0.36)",
     alignItems: "center",
     justifyContent: "center",
   },
   etaPill: {
     position: "absolute",
-    bottom: 10,
+    top: 10,
     right: 10,
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 9999,
@@ -307,7 +314,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   bodyCompact: {
-    paddingTop: 8,
+    paddingTop: 28,
     paddingHorizontal: 2,
   },
   titleRow: {
