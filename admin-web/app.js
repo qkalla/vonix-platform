@@ -129,6 +129,8 @@ async function api(path, options = {}, attempt = 0) {
     const error = new Error(apiErrorMessage(body, res.status));
     error.status = res.status;
     error.code = apiErrorCode(body);
+    error.fields = body?.error?.fields ?? [];
+    error.issues = body?.error?.issues ?? [];
     throw error;
   }
   if (res.status === 502 || res.status === 503 || res.status === 504) {
@@ -142,6 +144,8 @@ async function api(path, options = {}, attempt = 0) {
     const err = new Error(apiErrorMessage(body, res.status));
     err.status = res.status;
     err.code = apiErrorCode(body);
+    err.fields = body?.error?.fields ?? [];
+    err.issues = body?.error?.issues ?? [];
     throw err;
   }
   return body;
@@ -3006,18 +3010,19 @@ async function renderPromos(root) {
           <label>Promo code<input id="campaign-code" maxlength="40" class="drawer-input" placeholder="WELCOME" /></label>
           <label>Accent color<input id="campaign-accent" type="color" value="#2563EB" class="drawer-input" /></label>
           <label>Banner image URL<input id="campaign-image" class="drawer-input" placeholder="https://…" /></label>
-          <label>Starts<input id="campaign-start" type="datetime-local" class="drawer-input" /></label>
-          <label>Ends (optional)<input id="campaign-end" type="datetime-local" class="drawer-input" /></label>
+          <label>Starts<input id="campaign-start" type="datetime-local" class="drawer-input" /><span class="campaign-field-error" data-campaign-error="campaign-start" role="alert"></span></label>
+          <label>Ends (optional)<input id="campaign-end" type="datetime-local" class="drawer-input" /><span class="campaign-field-error" data-campaign-error="campaign-end" role="alert"></span></label>
           <label>Frequency cap / 24h<input id="campaign-cap" type="number" min="1" max="100" value="3" class="drawer-input" /></label>
-          <label>CTA route<input id="campaign-route" class="drawer-input" placeholder="/services/food" /></label>
-          <label>CTA label<input id="campaign-cta" maxlength="80" class="drawer-input" /></label>
+          <label>CTA route<input id="campaign-route" class="drawer-input ai-creative-input" placeholder="/services/food" /><span class="campaign-field-error" data-campaign-error="campaign-route" role="alert"></span></label>
+          <label>CTA label<input id="campaign-cta" maxlength="80" class="drawer-input ai-creative-input" /><span class="campaign-field-error" data-campaign-error="campaign-cta" role="alert"></span></label>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:8px">
           ${["En","Ru","Hy","Fr"].map((locale) => `<div>
-            <label>Title (${locale.toUpperCase()})<input id="campaign-title-${locale.toLowerCase()}" maxlength="200" class="drawer-input" /></label>
-            <label>Copy (${locale.toUpperCase()})<textarea id="campaign-body-${locale.toLowerCase()}" maxlength="2000" rows="2" class="drawer-input"></textarea></label>
+            <label>Title (${locale.toUpperCase()})<input id="campaign-title-${locale.toLowerCase()}" maxlength="200" class="drawer-input ai-creative-input" /><span class="campaign-field-error" data-campaign-error="campaign-title-${locale.toLowerCase()}" role="alert"></span></label>
+            <label>Copy (${locale.toUpperCase()})<textarea id="campaign-body-${locale.toLowerCase()}" maxlength="2000" rows="2" class="drawer-input ai-creative-input"></textarea><span class="campaign-field-error" data-campaign-error="campaign-body-${locale.toLowerCase()}" role="alert"></span></label>
           </div>`).join("")}
         </div>
+        <p id="campaign-form-error" class="error" role="alert" aria-live="polite"></p>
         <div style="display:flex;gap:8px;margin-top:10px">
           <button class="btn primary" id="campaign-save">Publish campaign</button>
           <button class="btn ghost" id="campaign-reset" type="button">Clear form</button>
@@ -3049,7 +3054,31 @@ async function renderPromos(root) {
   const results = root.querySelector("#promos-results");
   let campaigns = [];
   let editingCampaignId = null;
+  const clearCampaignErrors = () => {
+    root.querySelectorAll("[data-campaign-error]").forEach((element) => {
+      element.textContent = "";
+    });
+    root.querySelector("#campaign-form-error").textContent = "";
+  };
+  const showCampaignError = (fieldId, message) => {
+    const field = root.querySelector(`[data-campaign-error="${fieldId}"]`);
+    if (field) field.textContent = message;
+    else root.querySelector("#campaign-form-error").textContent = message;
+  };
+  const campaignDateToIso = (value, fieldId) => {
+    if (!value) {
+      showCampaignError(fieldId, "A start date is required.");
+      return null;
+    }
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) {
+      showCampaignError(fieldId, "Enter a valid date and time.");
+      return null;
+    }
+    return date.toISOString();
+  };
   const clearCampaignForm = () => {
+    clearCampaignErrors();
     editingCampaignId = null;
     root.querySelector("#campaign-form-title").textContent = "Create campaign";
     root.querySelector("#campaign-save").textContent = "Publish campaign";
@@ -3162,13 +3191,31 @@ async function renderPromos(root) {
   };
   root.querySelector("#campaign-save").onclick = async () => {
     const value = (id) => root.querySelector(id).value.trim();
+    clearCampaignErrors();
     try {
       const currentCampaign = editingCampaignId
         ? campaigns.find((campaign) => campaign.id === editingCampaignId)
         : null;
       const placement = value("#campaign-placement");
       const start = value("#campaign-start");
-      if (!start) throw new Error("Campaign start date is required.");
+      const startsAt = campaignDateToIso(start, "campaign-start");
+      const end = value("#campaign-end");
+      const endsAt = end ? campaignDateToIso(end, "campaign-end") : null;
+      const titleEn = value("#campaign-title-en");
+      const bodyEn = value("#campaign-body-en");
+      if (titleEn.length < 2) showCampaignError("campaign-title-en", "Enter an English title (at least 2 characters).");
+      if (bodyEn.length < 2) showCampaignError("campaign-body-en", "Enter English campaign copy (at least 2 characters).");
+      if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
+        showCampaignError("campaign-end", "End date must be after the start date.");
+      }
+      if (!startsAt || (end && !endsAt) || titleEn.length < 2 || bodyEn.length < 2 ||
+        (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt))) {
+        const firstError = root.querySelector(".campaign-field-error:not(:empty)");
+        firstError?.previousElementSibling?.focus?.();
+        return;
+      }
+      const localizedTitle = (locale) => value(`#campaign-title-${locale}`) || titleEn;
+      const localizedBody = (locale) => value(`#campaign-body-${locale}`) || bodyEn;
       const body = {
         type: ["POPUP", "POPUP_MODAL"].includes(placement) ? "POPUP" : "BANNER",
         placement,
@@ -3182,17 +3229,17 @@ async function renderPromos(root) {
         bannerImageUrl: value("#campaign-image") || null,
         ctaRoute: value("#campaign-route") || null,
         ctaLabel: value("#campaign-cta") || null,
-        startsAt: new Date(start).toISOString(),
-        endsAt: value("#campaign-end") ? new Date(value("#campaign-end")).toISOString() : null,
+        startsAt,
+        endsAt,
         isActive: currentCampaign ? currentCampaign.isActive : true,
-        titleEn: value("#campaign-title-en"),
-        titleRu: value("#campaign-title-ru") || null,
-        titleHy: value("#campaign-title-hy") || null,
-        titleFr: value("#campaign-title-fr") || null,
-        bodyEn: value("#campaign-body-en"),
-        bodyRu: value("#campaign-body-ru") || null,
-        bodyHy: value("#campaign-body-hy") || null,
-        bodyFr: value("#campaign-body-fr") || null,
+        titleEn,
+        titleRu: localizedTitle("ru"),
+        titleHy: localizedTitle("hy"),
+        titleFr: localizedTitle("fr"),
+        bodyEn,
+        bodyRu: localizedBody("ru"),
+        bodyHy: localizedBody("hy"),
+        bodyFr: localizedBody("fr"),
       };
       if (editingCampaignId) {
         await api(`/admin/promotions/${editingCampaignId}`, { method: "PATCH", body: JSON.stringify(body) });
@@ -3202,7 +3249,26 @@ async function renderPromos(root) {
       clearCampaignForm();
       await loadCampaigns();
     } catch (err) {
-      alert(err.message);
+      clearCampaignErrors();
+      const fieldIds = {
+        titleEn: "campaign-title-en",
+        titleRu: "campaign-title-ru",
+        titleHy: "campaign-title-hy",
+        titleFr: "campaign-title-fr",
+        bodyEn: "campaign-body-en",
+        bodyRu: "campaign-body-ru",
+        bodyHy: "campaign-body-hy",
+        bodyFr: "campaign-body-fr",
+        startsAt: "campaign-start",
+        endsAt: "campaign-end",
+        ctaRoute: "campaign-route",
+        ctaLabel: "campaign-cta",
+      };
+      for (const issue of err.issues || []) {
+        const fieldId = fieldIds[String(issue.path?.[0] || "")];
+        if (fieldId) showCampaignError(fieldId, issue.message);
+      }
+      if (!err.issues?.length) root.querySelector("#campaign-form-error").textContent = err.message;
     }
   };
   root.querySelector("#campaign-reset").onclick = clearCampaignForm;
@@ -3963,19 +4029,20 @@ async function renderAnnouncements(root) {
           <label>Priority <input id="an-priority" type="number" value="10"/></label>
           <label>Merchant <select id="an-merchant">${merchantOpts}</select></label>
           <label>Segment <select id="an-segment">${["ALL","NEW_USERS","INACTIVE_14D","RIDERS","FOOD_CUSTOMERS"].map((s)=>`<option>${s}</option>`).join("")}</select></label>
-          <label>Title (EN) <input id="an-title"/></label>
-          <label>Title (RU) <input id="an-title-ru"/></label>
-          <label>Title (HY) <input id="an-title-hy"/></label>
-          <label>Title (FR) <input id="an-title-fr"/></label>
-          <label>Body (EN) <input id="an-body"/></label>
-          <label>Body (RU) <input id="an-body-ru"/></label>
-          <label>Body (HY) <input id="an-body-hy"/></label>
-          <label>Body (FR) <input id="an-body-fr"/></label>
+          <label>Title (EN) <input id="an-title" class="ai-creative-input"/></label>
+          <label>Title (RU) <input id="an-title-ru" class="ai-creative-input"/></label>
+          <label>Title (HY) <input id="an-title-hy" class="ai-creative-input"/></label>
+          <label>Title (FR) <input id="an-title-fr" class="ai-creative-input"/></label>
+          <label>Body (EN) <input id="an-body" class="ai-creative-input"/></label>
+          <label>Body (RU) <input id="an-body-ru" class="ai-creative-input"/></label>
+          <label>Body (HY) <input id="an-body-hy" class="ai-creative-input"/></label>
+          <label>Body (FR) <input id="an-body-fr" class="ai-creative-input"/></label>
           <label>Banner image URL <input id="an-banner" placeholder="https://… or data:image/svg+xml,…"/></label>
           <label>Starts <input id="an-start" type="datetime-local"/></label>
           <label>Ends <input id="an-end" type="datetime-local"/></label>
           <label>Frequency cap <input id="an-cap" type="number" value="3" min="1" max="100"/></label>
-          <label>CTA route <input id="an-route" placeholder="/(tabs) or /merchant/slug"/></label>
+          <label>CTA label <input id="an-cta-label" class="ai-creative-input"/></label>
+          <label>CTA route <input id="an-route" class="ai-creative-input" placeholder="/(tabs) or /merchant/slug"/></label>
         </div>
         <button class="btn primary" id="an-create" style="margin-top:12px;max-width:220px">Publish</button>
         <span id="an-note" class="muted" style="margin-left:10px"></span></div>` : ""}`;
@@ -4011,6 +4078,7 @@ async function renderAnnouncements(root) {
           document.getElementById("an-body-hy").value = c.bodyHy;
           document.getElementById("an-body-fr").value = c.bodyFr;
           document.getElementById("an-banner").value = c.bannerImageUrl || "";
+          document.getElementById("an-cta-label").value = c.ctaLabel || "";
           document.getElementById("an-route").value = c.ctaRoute || "";
           document.getElementById("an-placement-field").value = document.getElementById("ai-placement").value;
           const mid = document.getElementById("ai-merchant").value;
@@ -4024,6 +4092,38 @@ async function renderAnnouncements(root) {
       const note = document.getElementById("an-note");
       const val = (id) => document.getElementById(id).value.trim() || null;
       try {
+        note.textContent = "";
+        note.className = "muted";
+        const titleEn = val("an-title");
+        const bodyEn = val("an-body");
+        const startValue = document.getElementById("an-start").value;
+        const endValue = document.getElementById("an-end").value;
+        const startsAt = startValue ? new Date(startValue) : null;
+        const endsAt = endValue ? new Date(endValue) : null;
+        if (!titleEn || titleEn.length < 2) {
+          note.textContent = "Title (EN) is required and must contain at least 2 characters.";
+          note.className = "error";
+          document.getElementById("an-title").focus();
+          return;
+        }
+        if (!bodyEn || bodyEn.length < 2) {
+          note.textContent = "Body (EN) is required and must contain at least 2 characters.";
+          note.className = "error";
+          document.getElementById("an-body").focus();
+          return;
+        }
+        if (!startsAt || !Number.isFinite(startsAt.getTime())) {
+          note.textContent = "Enter a valid campaign start date and time.";
+          note.className = "error";
+          document.getElementById("an-start").focus();
+          return;
+        }
+        if (endValue && (!endsAt || !Number.isFinite(endsAt.getTime()) || endsAt <= startsAt)) {
+          note.textContent = "End date must be valid and after the start date.";
+          note.className = "error";
+          document.getElementById("an-end").focus();
+          return;
+        }
         await api("/admin/announcements", { method: "POST", body: JSON.stringify({
           type: document.getElementById("an-type").value,
           placement: document.getElementById("an-placement-field").value,
@@ -4031,11 +4131,18 @@ async function renderAnnouncements(root) {
           merchantId: val("an-merchant"),
           bannerImageUrl: val("an-banner"),
           segment: document.getElementById("an-segment").value,
-          titleEn: val("an-title"), titleRu: val("an-title-ru"), titleHy: val("an-title-hy"), titleFr: val("an-title-fr"),
-          bodyEn: val("an-body"), bodyRu: val("an-body-ru"), bodyHy: val("an-body-hy"), bodyFr: val("an-body-fr"),
-          startsAt: new Date(document.getElementById("an-start").value || Date.now()).toISOString(),
-          endsAt: document.getElementById("an-end").value ? new Date(document.getElementById("an-end").value).toISOString() : null,
+          titleEn,
+          titleRu: val("an-title-ru") || titleEn,
+          titleHy: val("an-title-hy") || titleEn,
+          titleFr: val("an-title-fr") || titleEn,
+          bodyEn,
+          bodyRu: val("an-body-ru") || bodyEn,
+          bodyHy: val("an-body-hy") || bodyEn,
+          bodyFr: val("an-body-fr") || bodyEn,
+          startsAt: startsAt.toISOString(),
+          endsAt: endsAt ? endsAt.toISOString() : null,
           frequencyCap: Number(document.getElementById("an-cap").value) || 3,
+          ctaLabel: val("an-cta-label"),
           ctaRoute: val("an-route"),
         }) });
         note.textContent = "Published."; renderAnnouncements(root);

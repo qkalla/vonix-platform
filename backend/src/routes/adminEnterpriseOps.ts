@@ -16,6 +16,10 @@ import {
   CAMPAIGN_PLACEMENTS,
   generateCampaignCreative,
 } from "../campaignAi.js";
+import {
+  campaignWindowSchema,
+  localizedCampaignCopy,
+} from "../campaignValidation.js";
 
 const STAFF_ONLY = ALL_STAFF_ROLES;
 const WRITE_ADMIN = [Role.SUPER_ADMIN, Role.ADMIN] as const;
@@ -127,7 +131,6 @@ const announcementSchema = z.object({
   priority: z.number().int().min(0).max(100).optional(),
   isActive: z.boolean().optional(),
 }).strict();
-
 const legalSchema = z.object({
   kind: z.enum(["TERMS", "PRIVACY"]),
   locale: z.enum(["en", "hy", "ru", "fr"]).default("en"),
@@ -595,6 +598,11 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   app.post("/announcements", async (request) => {
     requireRoles(request, MARKETING_WRITE);
     const input = announcementSchema.parse(request.body ?? {});
+    campaignWindowSchema.parse({
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+    });
+    const copy = localizedCampaignCopy(input);
     if (input.merchantId) {
       const merchant = await prisma.merchantProfile.findUnique({
         where: { id: input.merchantId },
@@ -614,14 +622,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
         ...(input.themeStyle != null
           ? { themeStyle: input.themeStyle as Prisma.InputJsonValue }
           : {}),
-        titleEn: input.titleEn,
-        titleHy: input.titleHy ?? null,
-        titleRu: input.titleRu ?? null,
-        titleFr: input.titleFr ?? null,
-        bodyEn: input.bodyEn,
-        bodyHy: input.bodyHy ?? null,
-        bodyRu: input.bodyRu ?? null,
-        bodyFr: input.bodyFr ?? null,
+        ...copy,
         imageUrl: input.imageUrl ?? null,
         badgeText: input.badgeText ?? null,
         promoCode: input.promoCode ?? null,
@@ -673,14 +674,44 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     if (patch.themeStyle !== undefined) {
       data.themeStyle = patch.themeStyle as Prisma.InputJsonValue;
     }
-    if (patch.titleEn !== undefined) data.titleEn = patch.titleEn;
-    if (patch.titleHy !== undefined) data.titleHy = patch.titleHy;
-    if (patch.titleRu !== undefined) data.titleRu = patch.titleRu;
-    if (patch.titleFr !== undefined) data.titleFr = patch.titleFr;
-    if (patch.bodyEn !== undefined) data.bodyEn = patch.bodyEn;
-    if (patch.bodyHy !== undefined) data.bodyHy = patch.bodyHy;
-    if (patch.bodyRu !== undefined) data.bodyRu = patch.bodyRu;
-    if (patch.bodyFr !== undefined) data.bodyFr = patch.bodyFr;
+    const copyFields = [
+      patch.titleEn, patch.titleHy, patch.titleRu, patch.titleFr,
+      patch.bodyEn, patch.bodyHy, patch.bodyRu, patch.bodyFr,
+    ];
+    const windowChanged = patch.startsAt !== undefined || patch.endsAt !== undefined;
+    if (copyFields.some((value) => value !== undefined) || windowChanged) {
+      const current = await prisma.announcement.findUnique({
+        where: { id },
+        select: {
+          titleEn: true, titleHy: true, titleRu: true, titleFr: true,
+          bodyEn: true, bodyHy: true, bodyRu: true, bodyFr: true,
+          startsAt: true, endsAt: true,
+        },
+      });
+      if (!current) {
+        throw new ApiError(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement not found.");
+      }
+      if (windowChanged) {
+        campaignWindowSchema.parse({
+          startsAt: patch.startsAt ?? current.startsAt.toISOString(),
+          endsAt: patch.endsAt !== undefined
+            ? patch.endsAt
+            : current.endsAt?.toISOString() ?? null,
+        });
+      }
+      if (copyFields.some((value) => value !== undefined)) {
+        Object.assign(data, localizedCampaignCopy({
+          titleEn: patch.titleEn ?? current.titleEn,
+          titleHy: patch.titleHy ?? current.titleHy,
+          titleRu: patch.titleRu ?? current.titleRu,
+          titleFr: patch.titleFr ?? current.titleFr,
+          bodyEn: patch.bodyEn ?? current.bodyEn,
+          bodyHy: patch.bodyHy ?? current.bodyHy,
+          bodyRu: patch.bodyRu ?? current.bodyRu,
+          bodyFr: patch.bodyFr ?? current.bodyFr,
+        }));
+      }
+    }
     if (patch.imageUrl !== undefined) data.imageUrl = patch.imageUrl;
     if (patch.badgeText !== undefined) data.badgeText = patch.badgeText;
     if (patch.promoCode !== undefined) data.promoCode = patch.promoCode;
@@ -766,6 +797,11 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   app.post("/promotions", async (request) => {
     requireRoles(request, MARKETING_WRITE);
     const input = announcementSchema.parse(request.body ?? {});
+    campaignWindowSchema.parse({
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+    });
+    const copy = localizedCampaignCopy(input);
     if (input.merchantId) {
       const merchant = await prisma.merchantProfile.findUnique({
         where: { id: input.merchantId },
@@ -785,14 +821,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
         ...(input.themeStyle != null
           ? { themeStyle: input.themeStyle as Prisma.InputJsonValue }
           : {}),
-        titleEn: input.titleEn,
-        titleHy: input.titleHy ?? null,
-        titleRu: input.titleRu ?? null,
-        titleFr: input.titleFr ?? null,
-        bodyEn: input.bodyEn,
-        bodyHy: input.bodyHy ?? null,
-        bodyRu: input.bodyRu ?? null,
-        bodyFr: input.bodyFr ?? null,
+        ...copy,
         imageUrl: input.imageUrl ?? null,
         badgeText: input.badgeText ?? null,
         promoCode: input.promoCode ?? null,
@@ -848,14 +877,44 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     if (patch.themeStyle !== undefined) {
       data.themeStyle = patch.themeStyle as Prisma.InputJsonValue;
     }
-    if (patch.titleEn !== undefined) data.titleEn = patch.titleEn;
-    if (patch.titleHy !== undefined) data.titleHy = patch.titleHy;
-    if (patch.titleRu !== undefined) data.titleRu = patch.titleRu;
-    if (patch.titleFr !== undefined) data.titleFr = patch.titleFr;
-    if (patch.bodyEn !== undefined) data.bodyEn = patch.bodyEn;
-    if (patch.bodyHy !== undefined) data.bodyHy = patch.bodyHy;
-    if (patch.bodyRu !== undefined) data.bodyRu = patch.bodyRu;
-    if (patch.bodyFr !== undefined) data.bodyFr = patch.bodyFr;
+    const copyFields = [
+      patch.titleEn, patch.titleHy, patch.titleRu, patch.titleFr,
+      patch.bodyEn, patch.bodyHy, patch.bodyRu, patch.bodyFr,
+    ];
+    const windowChanged = patch.startsAt !== undefined || patch.endsAt !== undefined;
+    if (copyFields.some((value) => value !== undefined) || windowChanged) {
+      const current = await prisma.announcement.findUnique({
+        where: { id },
+        select: {
+          titleEn: true, titleHy: true, titleRu: true, titleFr: true,
+          bodyEn: true, bodyHy: true, bodyRu: true, bodyFr: true,
+          startsAt: true, endsAt: true,
+        },
+      });
+      if (!current) {
+        throw new ApiError(404, "PROMOTION_NOT_FOUND", "Promotion not found.");
+      }
+      if (windowChanged) {
+        campaignWindowSchema.parse({
+          startsAt: patch.startsAt ?? current.startsAt.toISOString(),
+          endsAt: patch.endsAt !== undefined
+            ? patch.endsAt
+            : current.endsAt?.toISOString() ?? null,
+        });
+      }
+      if (copyFields.some((value) => value !== undefined)) {
+        Object.assign(data, localizedCampaignCopy({
+          titleEn: patch.titleEn ?? current.titleEn,
+          titleHy: patch.titleHy ?? current.titleHy,
+          titleRu: patch.titleRu ?? current.titleRu,
+          titleFr: patch.titleFr ?? current.titleFr,
+          bodyEn: patch.bodyEn ?? current.bodyEn,
+          bodyHy: patch.bodyHy ?? current.bodyHy,
+          bodyRu: patch.bodyRu ?? current.bodyRu,
+          bodyFr: patch.bodyFr ?? current.bodyFr,
+        }));
+      }
+    }
     if (patch.imageUrl !== undefined) data.imageUrl = patch.imageUrl;
     if (patch.badgeText !== undefined) data.badgeText = patch.badgeText;
     if (patch.promoCode !== undefined) data.promoCode = patch.promoCode;

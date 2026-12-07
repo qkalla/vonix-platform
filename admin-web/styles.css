@@ -419,6 +419,14 @@ select.field, textarea.field { border: var(--border-w) solid var(--border); bord
 .chip:has(input:checked) { background: var(--accent); color: #fff; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .form-grid label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.ai-creative-input, .ai-creative-input:focus {
+  background: var(--card);
+  color: var(--text);
+  caret-color: var(--text);
+  border-color: var(--border);
+}
+.ai-creative-input::placeholder { color: var(--muted); opacity: 1; }
+.campaign-field-error { color: var(--danger); font-size: 11px; font-weight: 500; text-transform: none; letter-spacing: 0; }
 .tag { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 10px; font-weight: 800; letter-spacing: .05em; background: var(--accent-soft); color: var(--accent-strong); border: 1px solid var(--border); }
 @media (max-width: 860px) {
   .sidebar { width: 64px; padding: 16px 8px; }
