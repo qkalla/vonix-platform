@@ -423,3 +423,30 @@ select.field, textarea.field { border: var(--border-w) solid var(--border); bord
   .sidebar .brand, .sidebar .nav-item span, .sidebar-foot .muted { display: none; }
   .nav-item { justify-content: center; }
 }
+
+/* ===== Cube Offices & Matrix Org ===== */
+.org-matrix { display: flex; flex-direction: column; gap: 14px; }
+.org-ceo { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.cube-ceo-label { font-size: 10px; letter-spacing: 2px; color: #8b8b93; font-weight: 700; }
+.cube-ceo-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.org-connector { width: 2px; height: 18px; background: #2c2c2e; margin: 0 auto; position: relative; }
+.org-connector::after { content: ""; position: absolute; bottom: -8px; left: 50%; width: 2px; height: 8px; background: #2c2c2e; }
+.org-offices { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.cube-office { border: 1px solid #2c2c2e; border-radius: 14px; padding: 12px; background: #141416; }
+.cube-office-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #242426; }
+.cube-office-name { font-weight: 700; font-size: 14px; }
+.cube-depts { display: flex; flex-direction: column; gap: 10px; }
+.cube-dept { border: 1px dashed #333; border-radius: 10px; padding: 8px; }
+.cube-dept-title { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: #8b8b93; margin-bottom: 6px; font-weight: 700; }
+.cube-members { display: flex; flex-wrap: wrap; gap: 6px; }
+.cube-member { display: inline-flex; align-items: center; gap: 6px; background: #1c1c1e; border: 1px solid #2c2c2e; border-radius: 20px; padding: 4px 10px 4px 4px; color: inherit; cursor: pointer; font-size: 12px; position: relative; }
+.cube-member:hover { border-color: #4f8cff; }
+.cube-member.suspended { opacity: .55; }
+.cube-member.ceo { background: #1f6feb22; border-color: #4f8cff88; padding: 6px 14px 6px 6px; }
+.cube-avatar { width: 26px; height: 26px; border-radius: 50%; background: #2c2c2e; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #e5e5ea; }
+.cube-avatar.ceo { width: 40px; height: 40px; font-size: 15px; background: #1f6feb; }
+.cube-name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cube-dot { width: 8px; height: 8px; border-radius: 50%; }
+.cube-dot.on { background: #22c55e; }
+.cube-dot.off { background: #48484a; }
+.cube-badge { font-size: 9px; color: #8b8b93; border: 1px solid #333; border-radius: 6px; padding: 1px 5px; }

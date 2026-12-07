@@ -285,7 +285,7 @@ async function openKycScanModal(root) {
   overlay.innerHTML = `<div class="drawer" style="max-width:420px"><div class="empty">Creating scan session…</div></div>`;
   overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.add("hidden"); };
   try {
-    const { token, scanPath, expiresAt } = await api("/admin/kyc/scan-sessions", {
+    const { token, pairingCode, scanPath, expiresAt } = await api("/admin/kyc/scan-sessions", {
       method: "POST",
       body: JSON.stringify({}),
     });
@@ -293,30 +293,79 @@ async function openKycScanModal(root) {
     const url = `${origin}${scanPath}`;
     overlay.querySelector(".drawer").innerHTML = `
       <h3 style="margin-bottom:8px">Scan KYC documents with phone</h3>
-      <p class="muted" style="font-size:13px">Point the phone camera at this QR code, photograph each document, then tap Finish. Files appear here automatically.</p>
+      <p class="muted" style="font-size:13px">Point the phone camera at this QR code. The phone will show a pairing code — approve it below before any uploads are accepted.</p>
       <div style="text-align:center;margin:12px 0">
         <img src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(url)}" alt="KYC scan QR" style="border-radius:12px" />
       </div>
       <p class="muted" style="font-size:12px;word-break:break-all">${esc(url)}</p>
-      <p class="muted" style="font-size:12px">Expires ${fmtDate(expiresAt)}</p>
-      <div id="kyc-scan-status" class="empty">Waiting for phone upload…</div>`;
+      <p class="muted" style="font-size:12px">Pairing code: <b style="font-size:16px;letter-spacing:2px">${esc(pairingCode || "———")}</b> · Expires ${fmtDate(expiresAt)}</p>
+      <div id="kyc-scan-status" class="empty">Waiting for phone…</div>
+      <div id="kyc-scan-actions" style="display:none;margin-top:10px">
+        <div id="kyc-device" class="muted" style="font-size:12px;margin-bottom:8px"></div>
+        <button class="btn primary" id="kyc-approve" style="width:100%">Approve Phone Scan</button>
+        <button class="btn" id="kyc-reject" style="width:100%;margin-top:6px">Reject</button>
+      </div>`;
+    let approved = false;
     const poll = setInterval(async () => {
       try {
         const s = await api(`/admin/kyc/scan-sessions/${token}`);
         const box = overlay.querySelector("#kyc-scan-status");
-        if (!box) { clearInterval(poll); return; }
+        const actions = overlay.querySelector("#kyc-scan-actions");
+        if (!box || !overlay.isConnected) { clearInterval(poll); return; }
         const files = s.files || [];
-        if (s.status === "COMPLETED") {
+        if (s.status === "COMPLETED" || s.status === "EXPIRED" || s.status === "REJECTED") {
           clearInterval(poll);
-          box.innerHTML = `<div class="pill ok">Completed — ${files.length} file(s) received</div>
-            ${files.map((f) => `<div class="muted" style="font-size:12px;margin-top:4px">📄 ${esc(f.name)} (${Math.round((f.size || 0) / 1024)} KB)</div>`).join("")}
+          box.innerHTML = `<div class="pill ${s.status === "COMPLETED" ? "ok" : "warn"}">${esc(s.status)} — ${files.length} file(s)</div>
+            ${files.map((f, i) => `<div class="muted" style="font-size:12px;margin-top:4px">📄 ${esc(f.name)} (${Math.round((f.size || 0) / 1024)} KB) <a href="#" data-kycfile="${i}" style="color:#4f8cff">view</a></div>`).join("")}
             <button class="btn btn-sm" id="kyc-scan-close" style="margin-top:10px">Close</button>`;
+          overlay.querySelectorAll("[data-kycfile]").forEach((a) => {
+            a.addEventListener("click", async (e) => {
+              e.preventDefault();
+              try {
+                const r = await api(`/admin/kyc/scan-sessions/${token}/files/${a.dataset.kycfile}/url`);
+                window.open(r.url, "_blank", "noopener");
+              } catch (err) { alert(err.message); }
+            });
+          });
           overlay.querySelector("#kyc-scan-close")?.addEventListener("click", () => overlay.classList.add("hidden"));
-        } else if (files.length) {
-          box.innerHTML = `<div class="pill">${files.length} file(s) uploaded — tap Finish on the phone</div>`;
+          return;
+        }
+        if (s.status === "APPROVED") {
+          approved = true;
+          actions.style.display = "none";
+          box.innerHTML = files.length
+            ? `<div class="pill ok">Phone approved — ${files.length} file(s) uploaded</div>`
+            : `<div class="pill ok">Phone approved — waiting for uploads…</div>`;
+          return;
+        }
+        // PENDING_APPROVAL
+        if (s.deviceInfo) {
+          const d = s.deviceInfo;
+          overlay.querySelector("#kyc-device").textContent =
+            `Phone checked in — ${d.kind || "device"} · IP ${d.ipMasked || "?"} · code ${s.pairingCode || ""}`;
+          actions.style.display = "block";
+          box.innerHTML = `<div class="pill warn">Phone waiting for approval — confirm code ${esc(s.pairingCode || "")}</div>`;
+        } else {
+          box.innerHTML = `<div class="pill">Waiting for phone to open the scan page…</div>`;
         }
       } catch { /* keep polling */ }
-    }, 3000);
+    }, 2500);
+    overlay.querySelector("#kyc-approve")?.addEventListener("click", async () => {
+      try {
+        await api(`/admin/kyc/scan-sessions/${token}/approve`, { method: "POST", body: "{}" });
+        approved = true;
+        overlay.querySelector("#kyc-scan-actions").style.display = "none";
+        overlay.querySelector("#kyc-scan-status").innerHTML = `<div class="pill ok">Approved — phone camera unlocked</div>`;
+      } catch (e) { alert(e.message); }
+    });
+    overlay.querySelector("#kyc-reject")?.addEventListener("click", async () => {
+      try {
+        await api(`/admin/kyc/scan-sessions/${token}/reject`, { method: "POST", body: "{}" });
+        clearInterval(poll);
+        overlay.querySelector("#kyc-scan-status").innerHTML = `<div class="pill warn">Rejected</div>`;
+        overlay.querySelector("#kyc-scan-actions").style.display = "none";
+      } catch (e) { alert(e.message); }
+    });
   } catch (err) {
     overlay.querySelector(".drawer").innerHTML = `<div class="empty">${esc(err.message)}</div>`;
   }
@@ -1432,15 +1481,17 @@ async function renderSystem(root) {
     <div class="grid" id="sys-metrics"><div class="empty">Loading system status…</div></div>
     <div class="card"><h3 style="margin-bottom:10px">Components</h3><div id="sys-components" class="empty">…</div></div>
     <div class="card"><h3 style="margin-bottom:10px">Security posture</h3><div id="sys-security" class="empty">…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Security &amp; threat alarm feed</h3><div id="sys-threats" class="empty">…</div></div>
     <div class="card"><h3 style="margin-bottom:10px">Settlement schedule</h3><div id="sys-settlements" class="empty">…</div></div>`;
 
   const paint = async () => {
     if (!document.getElementById("sys-metrics")) return;
     try {
-      const [health, posture, settlements] = await Promise.all([
+      const [health, posture, settlements, threats] = await Promise.all([
         api("/admin/system/health"),
         api("/admin/security/posture"),
         api("/admin/finance/settlements"),
+        api("/admin/security/threats").catch(() => ({ threats: [] })),
       ]);
       const c = health.components || {};
       const compRow = (label, ok, detail) => `
@@ -1465,6 +1516,28 @@ async function renderSystem(root) {
           <tr><td>${esc(k.replaceAll(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()))}</td>
           <td class="muted">${esc(typeof v === "object" ? JSON.stringify(v) : String(v))}</td></tr>`).join("")}
       </tbody></table>`;
+      const threatRows = (threats.threats || []).slice(0, 40).map((t) => `
+        <tr>
+          <td class="muted">${esc(String(t.at || "").slice(11, 19))}</td>
+          <td><span class="pill ${t.banned ? "bad" : t.kind === "sentinel_signal" ? "warn" : ""}">${esc(t.kind)}</span></td>
+          <td class="muted">${esc(t.ip)}</td>
+          <td class="muted">${esc(t.detail || "")}</td>
+          <td>${t.banned
+            ? `<button class="btn btn-sm" data-unban="${esc(t.ip)}">Unban</button>`
+            : `<button class="btn btn-sm" data-ban="${esc(t.ip)}">Ban IP</button>`}</td>
+        </tr>`).join("");
+      const threatBox = document.getElementById("sys-threats");
+      threatBox.innerHTML = threatRows
+        ? `<table><thead><tr><th>Time</th><th>Type</th><th>IP</th><th>Detail</th><th></th></tr></thead><tbody>${threatRows}</tbody></table>`
+        : `<div class="empty">No active threats.</div>`;
+      threatBox.querySelectorAll("[data-ban]").forEach((b) => b.addEventListener("click", async () => {
+        try { await api("/admin/security/threats/ban", { method: "POST", body: JSON.stringify({ ip: b.dataset.ban }) }); paint(); }
+        catch (e) { alert(e.message); }
+      }));
+      threatBox.querySelectorAll("[data-unban]").forEach((b) => b.addEventListener("click", async () => {
+        try { await api("/admin/security/threats/unban", { method: "POST", body: JSON.stringify({ ip: b.dataset.unban }) }); paint(); }
+        catch (e) { alert(e.message); }
+      }));
       const stRow = (s) => `
         <tr><td>${esc(s.driver || s.merchant)}</td><td>${esc(s.periodStart?.slice(0, 10))} → ${esc(s.periodEnd?.slice(0, 10))}</td>
         <td>${esc(s.status)}</td><td>${fmtAmd(s.transferAmountAmd ?? s.payoutAmountAmd)}</td></tr>`;
@@ -2145,6 +2218,7 @@ async function refreshSupportThread(ticketId, scrollBottom = true) {
           ${agentName ? ` · agent ${esc(agentName)}` : ""}
           ${rating ? ` · ${rating}` : ""}
           ${ticket.order ? ` · order ${esc(ticket.order.id.slice(0, 8))} (${esc(ticket.order.status)}) ${fmtAmd(ticket.order.fareAmd)}` : ""}
+          ${ticket.escalatedTo ? ` · <span class="pill warn">escalated → ${esc(ticket.escalatedTo)}</span>` : ""}
         </div></div>
         <span class="pill ${ticket.status === "OPEN" ? "warn" : ["RESOLVED", "CLOSED"].includes(ticket.status) ? "ok" : ticket.status === "EXPIRED" ? "" : ""}">${esc(ticket.status)}</span>`;
     }
@@ -2180,6 +2254,12 @@ function openSupportDrawer(ticketId) {
           <button class="btn primary" id="support-send" style="flex:1">Send reply</button>
           <button class="btn ghost" id="support-resolve">Resolve</button>
           <button class="btn ghost" id="support-close" title="End conversation without resolving">End chat</button>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:8px">
+          <span class="muted" style="font-size:11px">Escalate:</span>
+          <button class="btn btn-sm ghost" data-esc="FINANCE">Finance</button>
+          <button class="btn btn-sm ghost" data-esc="ENGINEERING">Engineering</button>
+          <button class="btn btn-sm ghost" data-esc="KYC">KYC</button>
         </div>
         <div class="muted" style="font-size:11px">JPG, PNG, WebP or official Vonix PDF — max 8 MB each.</div>
       </div>
@@ -2238,6 +2318,17 @@ function openSupportDrawer(ticketId) {
     openSupportTicketId = null;
     resolveTicket(ticketId, document.getElementById("view-root"));
   };
+  overlay.querySelectorAll("[data-esc]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        await api(`/admin/support/tickets/${encodeURIComponent(ticketId)}/escalate`, {
+          method: "POST",
+          body: JSON.stringify({ department: b.dataset.esc }),
+        });
+        await refreshSupportThread(ticketId);
+      } catch (e) { alert(e.message); }
+    });
+  });
   overlay.querySelector("#support-close").onclick = async () => {
     try {
       await api(`/support/chat/${encodeURIComponent(ticketId)}/close`, { method: "POST" });
@@ -3129,12 +3220,134 @@ async function renderCelebrations(root) {
 }
 
 /* ================= Offices ================= */
+/* ================= Cube Offices & Matrix Org ================= */
+const DEPT_OF_ROLE = [
+  [/FINANCE|ACCOUNT/i, "Finance & Accounting"],
+  [/KYC|VERIF/i, "KYC & Compliance"],
+  [/SUPPORT|DISPUTE/i, "Support & Disputes"],
+  [/HR|OFFICE_MANAGER|STAFF/i, "HR & People"],
+  [/ENGINEER|SYSTEM|SRE|SECURITY/i, "Engineering & Security"],
+  [/MARKETING|GROWTH|PROMO/i, "Growth & Marketing"],
+];
+function workerDepartment(w) {
+  if (w.department) return w.department;
+  const roles = (w.user?.roles || []).join(" ");
+  for (const [re, name] of DEPT_OF_ROLE) if (re.test(roles)) return name;
+  return "Operations & Fleet";
+}
+function workerInitials(w) {
+  const n = `${w.user?.firstName || ""} ${w.user?.lastName || ""}`.trim();
+  return n ? n.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase() : "·";
+}
+function renderOrgMatrix(workers, offices, root) {
+  const active = workers.filter((w) => w.employmentStatus === "ACTIVE");
+  const ceo = active.filter((w) => (w.user?.roles || []).includes("SUPER_ADMIN") || (w.user?.roles || []).includes("ADMIN"));
+  const deptCube = (name, members) => `
+    <div class="cube-dept">
+      <div class="cube-dept-title">${esc(name)}</div>
+      <div class="cube-members">
+        ${members.map((w) => `
+          <button class="cube-member ${w.employmentStatus !== "ACTIVE" ? "suspended" : ""}" data-worker="${esc(w.userId)}" title="${esc([w.user?.firstName, w.user?.lastName].filter(Boolean).join(" ") || w.user?.email || "")}">
+            <span class="cube-avatar">${esc(workerInitials(w))}</span>
+            <span class="cube-name">${esc([w.user?.firstName, w.user?.lastName].filter(Boolean)[0] || w.user?.email?.split("@")[0] || "Worker")}</span>
+            <span class="cube-dot ${w.lastLoginAt && Date.now() - new Date(w.lastLoginAt).getTime() < 30 * 60e3 ? "on" : "off"}"></span>
+            <span class="cube-badge">${esc((w.user?.roles || [])[0] || "STAFF")}</span>
+          </button>`).join("")}
+      </div>
+    </div>`;
+  const officeBlock = (office) => {
+    const members = active.filter((w) => w.officeId === office.id);
+    const byDept = new Map();
+    for (const w of members) {
+      const d = workerDepartment(w);
+      byDept.set(d, [...(byDept.get(d) ?? []), w]);
+    }
+    const suspended = workers.filter((w) => w.employmentStatus !== "ACTIVE" && w.officeId === office.id);
+    return `
+      <div class="cube-office">
+        <div class="cube-office-head"><span class="cube-office-name">${esc(office.name)}</span><span class="muted">${members.length} staff</span></div>
+        <div class="cube-depts">${[...byDept.entries()].map(([d, m]) => deptCube(d, m)).join("") || `<div class="muted" style="padding:8px">No staff assigned</div>`}</div>
+        ${suspended.length ? `<div class="cube-dept" style="opacity:.6"><div class="cube-dept-title">Suspended</div><div class="cube-members">${suspended.map((w) => `
+          <button class="cube-member suspended" data-worker="${esc(w.userId)}"><span class="cube-avatar">${esc(workerInitials(w))}</span><span class="cube-name">${esc(w.user?.firstName || "?")}</span></button>`).join("")}</div></div>` : ""}
+      </div>`;
+  };
+  const unassigned = active.filter((w) => !w.officeId);
+  return `
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-bottom:4px">Organization matrix</h3>
+      <p class="muted" style="font-size:12px;margin-bottom:12px">Click any worker to open the executive profile.</p>
+      <div class="org-matrix">
+        <div class="org-ceo">
+          <div class="cube-ceo-label">EXECUTIVE</div>
+          <div class="cube-ceo-row">${ceo.map((w) => `
+            <button class="cube-member ceo" data-worker="${esc(w.userId)}">
+              <span class="cube-avatar ceo">${esc(workerInitials(w))}</span>
+              <span class="cube-name">${esc([w.user?.firstName, w.user?.lastName].filter(Boolean).join(" ") || "CEO")}</span>
+              <span class="cube-badge">${esc((w.user?.roles || []).join(" · "))}</span>
+            </button>`).join("") || `<span class="muted">No executive staff</span>`}</div>
+        </div>
+        <div class="org-connector"></div>
+        <div class="org-offices">${offices.map(officeBlock).join("")}
+          ${unassigned.length ? `<div class="cube-office"><div class="cube-office-head"><span class="cube-office-name">Unassigned</span><span class="muted">${unassigned.length}</span></div><div class="cube-depts">${deptCube("General", unassigned)}</div></div>` : ""}
+        </div>
+      </div>
+    </div>`;
+}
+async function openWorkerDrawer(userId) {
+  let overlay = document.getElementById("worker-drawer");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "worker-drawer";
+    overlay.className = "drawer-overlay";
+    document.body.appendChild(overlay);
+  }
+  overlay.classList.remove("hidden");
+  overlay.innerHTML = `<div class="drawer" style="max-width:520px"><div class="empty">Loading worker…</div></div>`;
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.add("hidden"); };
+  try {
+    const d = await api(`/admin/workers/${userId}/detail`);
+    const w = d.worker;
+    const u = w.user;
+    overlay.querySelector(".drawer").innerHTML = `
+      <h3 style="margin-bottom:12px">${esc([u.firstName, u.lastName].filter(Boolean).join(" ") || u.email || "Worker")}</h3>
+      <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px">
+        <div style="width:56px;height:56px;border-radius:50%;background:#1f6feb;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px">${esc(workerInitials(w))}</div>
+        <div>
+          <div>${(u.roles || []).map((r) => `<span class="tag">${esc(r)}</span>`).join(" ")}</div>
+          <div class="muted" style="font-size:12px;margin-top:4px">${esc(w.jobTitle || "—")} · ${esc(w.department || workerDepartment(w))} · ${esc(w.office?.name || "No office")}</div>
+          <div class="muted" style="font-size:12px">${esc(u.email || "")} ${u.accountId ? "· " + esc(u.accountId) : ""}</div>
+        </div>
+      </div>
+      <table style="margin-bottom:12px"><tbody>
+        <tr><td class="muted">Status</td><td><span class="pill ${w.employmentStatus === "ACTIVE" && !u.suspendedAt ? "ok" : "bad"}">${u.suspendedAt ? "SUSPENDED (account)" : esc(w.employmentStatus)}</span></td></tr>
+        <tr><td class="muted">Reports to</td><td>${esc(d.reportingManager?.name || "—")}${d.reportingManager?.jobTitle ? ` <span class="muted">(${esc(d.reportingManager.jobTitle)})</span>` : ""}</td></tr>
+        <tr><td class="muted">Last login</td><td>${w.lastLoginAt ? esc(String(w.lastLoginAt).slice(0, 16).replace("T", " ")) : "—"} <span class="muted">${esc(w.lastLoginIp || "")}</span></td></tr>
+        <tr><td class="muted">Open tickets</td><td>${d.openTickets}</td></tr>
+        <tr><td class="muted">2FA</td><td><span class="pill ${w.totpEnabled ? "ok" : "warn"}">${w.totpEnabled ? "ON" : "off"}</span></td></tr>
+        <tr><td class="muted">Permissions</td><td>${(w.permissions || []).map((p) => `<span class="tag">${esc(p)}</span>`).join(" ") || `<span class="muted">role-derived</span>`}</td></tr>
+        ${w.allowedCidrs?.length ? `<tr><td class="muted">IP allowlist</td><td>${w.allowedCidrs.map((c) => `<span class="tag">${esc(c)}</span>`).join(" ")}</td></tr>` : ""}
+      </tbody></table>
+      <h4 style="margin:10px 0 6px">Recent actions</h4>
+      <div style="max-height:220px;overflow-y:auto">
+        ${(d.recentActions || []).map((a) => `
+          <div style="font-size:12px;padding:4px 0;border-bottom:1px solid #222">
+            <span class="muted">${esc(String(a.createdAt).slice(0, 16).replace("T", " "))}</span>
+            <b>${esc(a.action)}</b> <span class="muted">${esc(a.entityType || "")} ${esc((a.entityId || "").slice(0, 12))}</span>
+          </div>`).join("") || `<div class="muted">No audited actions yet.</div>`}
+      </div>`;
+  } catch (e) {
+    overlay.querySelector(".drawer").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
+}
+
 async function renderOffices(root) {
   root.innerHTML = `<div class="empty">Loading offices…</div>`;
   const canWrite = staffRoles.some((r) => ["SUPER_ADMIN","ADMIN","OFFICE_MANAGER","OPERATIONS_MANAGER"].includes(r));
   try {
-    const { offices } = await api("/admin/offices");
-    root.innerHTML = `
+    const [{ offices }, { workers }] = await Promise.all([
+      api("/admin/offices"), api("/admin/workers"),
+    ]);
+    root.innerHTML = renderOrgMatrix(workers || [], offices || [], root) + `
       <div class="bento-grid">${offices.map((o) => `
         <div class="card bento"><h3>${esc(o.name)}</h3>
           <p class="muted" style="font-size:13px;margin:6px 0">${esc([o.city, o.district].filter(Boolean).join(" · ") || "—")} · ${o._count.staff} staff</p>
@@ -3182,6 +3395,7 @@ async function renderOffices(root) {
       if (cidrs === null) return;
       api(`/admin/offices/${o.id}`, { method: "PATCH", body: JSON.stringify({ allowedCidrs: cidrs.split(",").map((s)=>s.trim()).filter(Boolean) }) }).then(() => renderOffices(root));
     }));
+    root.querySelectorAll("[data-worker]").forEach((b) => b.addEventListener("click", () => openWorkerDrawer(b.dataset.worker)));
   } catch (err) { root.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 
@@ -3428,7 +3642,7 @@ async function renderCompliance(root) {
         <td>${esc(d.plateNumber || "—")}</td>
         <td>${esc(d.legalEntityType || "—")}</td>
         <td>${esc(d.engineDecision || "—")}</td>
-        <td><span class="pill ${d.status === "ENGINE_APPROVED" || d.status === "CLEAR" ? "ok" : d.status === "FLAGGED" ? "warn" : ""}">${esc(d.status)}</span></td>
+        <td><span class="pill ${d.status === "ENGINE_APPROVED" || d.status === "CLEAR" ? "ok" : d.status === "FLAGGED" ? "warn" : d.status === "EXPIRED" ? "bad" : ""}">${esc(d.status)}</span>${d.expiringSoon ? ` <span class="pill warn">⏳ ${d.daysToExpiry}d</span>` : ""}</td>
         <td class="muted">${esc(String(d.createdAt).slice(0, 16).replace("T", " "))}</td>
         <td><button class="btn" data-doc="${esc(d.id)}">View</button></td>
       </tr>`).join("");
