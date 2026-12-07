@@ -288,7 +288,7 @@ const NavigateCard = ({
                 </View>
               ) : null}
               {arrivalSeconds !== null ? (
-                <View style={[styles.etaCard, { backgroundColor: tokens.colors.primarySoft }]}>
+                <View style={styles.etaRow}>
                   <Ionicons
                     name="navigate-circle-outline"
                     size={22}
@@ -588,7 +588,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
     overflow: "hidden",
-    ...tokens.shadows.floating,
   },
   content: {
     paddingHorizontal: tokens.spacing.lg,
@@ -732,14 +731,14 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 1,
   },
-  etaCard: {
+  etaRow: {
     minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
-    paddingHorizontal: tokens.spacing.md,
-    borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.primarySoft,
+    paddingTop: tokens.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.colors.border,
   },
   etaHeadline: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   actionsRow: {

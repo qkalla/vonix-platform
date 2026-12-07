@@ -135,29 +135,17 @@ export function OrderTrackingCard({
   const router = useRouter();
   const tokens = useTokens();
   const styles = createStyles(tokens);
-  const palette = darkMode
-    ? {
-        surface: "#0A0A0A",
-        card: "#121212",
-        text: tokens.colors.onPrimary,
-        muted: "#A1A1AA",
-        border: "#2A3242",
-        blue: tokens.colors.blue,
-        blueText: "#93C5FD",
-        blueSoft: "#17243A",
-        control: "#171717",
-      }
-    : {
-        surface: tokens.colors.white,
-        card: tokens.colors.white,
-        text: tokens.colors.text,
-        muted: "#475569",
-        border: "#E2E8F0",
-        blue: tokens.colors.blue,
-        blueText: tokens.colors.primaryPressed,
-        blueSoft: "#EFF6FF",
-        control: "rgba(255,255,255,0.94)",
-      };
+  const palette = {
+    surface: tokens.colors.background,
+    card: tokens.colors.surface,
+    text: tokens.colors.text,
+    muted: tokens.colors.muted,
+    border: tokens.colors.border,
+    blue: tokens.colors.blue,
+    blueText: tokens.colors.blue,
+    blueSoft: tokens.colors.primarySoft,
+    control: tokens.colors.surface,
+  };
   const insets = useSafeAreaInsets();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const cameraRef = useRef<CameraRef>(null);
@@ -1090,7 +1078,7 @@ export function OrderTrackingCard({
                   {Number.isFinite(order.courierProfile.rating) &&
                   order.courierProfile.rating > 0 ? (
                     <>
-                      <Ionicons name="star" size={13} color="#D4A017" />
+                      <Ionicons name="star" size={13} color={tokens.colors.warning} />
                       <Text style={[styles.courierMetaText, { color: palette.muted }]}>
                         {order.courierProfile.rating.toFixed(1)}
                       </Text>
@@ -1312,8 +1300,8 @@ export function OrderTrackingCard({
               style={[styles.orderActionButton, styles.cancelActionButton]}
             >
               {canceling
-                ? <ActivityIndicator color="#B91C1C" size="small" />
-                : <Text style={[styles.orderActionText, { color: "#B91C1C" }]}>{t("food.cancelOrder")}</Text>}
+                ? <ActivityIndicator color={tokens.colors.danger} size="small" />
+                : <Text style={[styles.orderActionText, { color: tokens.colors.danger }]}>{t("food.cancelOrder")}</Text>}
             </TouchableOpacity>
           </View>
         ) : null}
@@ -1388,8 +1376,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
   },
   liveIndicator: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
-  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#16A34A" },
-  liveLabel: { color: "#15803D", fontSize: 8, fontWeight: "700", letterSpacing: 0.6 },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.colors.success },
+  liveLabel: { color: tokens.colors.success, fontSize: 8, fontWeight: "700", letterSpacing: 0.6 },
   mapControls: { position: "absolute", right: 13, zIndex: 3, gap: 8 },
   controlButton: {
     width: 40,

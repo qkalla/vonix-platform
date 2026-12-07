@@ -1515,7 +1515,7 @@ export function ServiceBookingScreen({
                     }}
                     style={[styles.promoApplyBtn, { backgroundColor: tokens.colors.blue }]}
                   >
-                    <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>
+                    <Text style={{ color: tokens.colors.onPrimary, fontSize: 12, fontWeight: "700" }}>
                       Apply
                     </Text>
                   </TouchableOpacity>
@@ -1660,9 +1660,7 @@ export function ServiceBookingScreen({
         <View style={styles.upgradeOverlay}>
           <ModalAtmosphere />
           <View style={styles.upgradeCard}>
-            <View style={styles.upgradeIcon}>
-              <Ionicons name="cube" size={25} color={tokens.colors.onPrimary} />
-            </View>
+            <Ionicons name="cube" size={25} color={tokens.colors.blue} />
             <Text style={[styles.upgradeTitle, uiDark && styles.prohibitedGoodsTextDark]}>
               {t("booking.cargoUpgradeTitle")}
             </Text>
@@ -1753,20 +1751,11 @@ export function ServiceBookingScreen({
                   uiDark && styles.paymentOptionDark,
                 ]}
               >
-                <View
-                  style={[
-                    styles.paymentOptionIcon,
-                    paymentMethod === method && styles.paymentOptionIconActive,
-                  ]}
-                >
-                  <Ionicons
-                    name={paymentMethodIcons[method]}
-                    size={20}
-                    color={
-                      paymentMethod === method ? tokens.colors.onPrimary : tokens.colors.blue
-                    }
-                  />
-                </View>
+                <Ionicons
+                  name={paymentMethodIcons[method]}
+                  size={20}
+                  color={tokens.colors.blue}
+                />
                 <Text
                   style={[
                     styles.paymentOptionTitle,
@@ -1861,11 +1850,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   darkSheet: {
     borderWidth: 0,
     borderColor: "transparent",
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: -12 },
-    shadowOpacity: 0.55,
-    shadowRadius: 28,
-    elevation: 18,
   },
   expandedSearchSheet: {
     top: 0,
@@ -1971,7 +1955,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   paymentOverlay: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.55)",
+    backgroundColor: tokens.colors.scrim,
   },
   paymentSheet: {
     borderTopLeftRadius: tokens.radii.sheet,
@@ -1990,7 +1974,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#CBD5E1",
+    backgroundColor: tokens.colors.border,
     marginBottom: 6,
   },
   paymentSheetTitle: {
@@ -2012,20 +1996,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.background,
   },
   paymentOptionActive: {
-    backgroundColor: "rgba(37,99,235,0.12)",
+    backgroundColor: tokens.colors.primarySoft,
     borderWidth: 1.5,
     borderColor: tokens.colors.blue,
-  },
-  paymentOptionIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: tokens.radii.inner,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(37,99,235,0.12)",
-  },
-  paymentOptionIconActive: {
-    backgroundColor: tokens.colors.blue,
   },
   paymentOptionCopy: { flex: 1 },
   paymentOptionTitle: {
@@ -2119,10 +2092,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     width: 34,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#94A3B8",
+    backgroundColor: tokens.colors.muted,
   },
   sheetGrabberDark: {
-    backgroundColor: "#52525B",
+    backgroundColor: tokens.colors.muted,
   },
   routeCard: {
     paddingHorizontal: 9,
@@ -2131,16 +2104,11 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   darkRouteCard: {
     backgroundColor: tokens.colors.background,
     borderWidth: 0,
     borderColor: "transparent",
-    shadowColor: "#000000",
-    shadowOpacity: 0.28,
-    shadowRadius: 12,
-    elevation: 4,
   },
   routePointRow: {
     flexDirection: "row",
@@ -2159,7 +2127,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderWidth: 1,
     borderColor: tokens.colors.blue,
     zIndex: 2,
-    ...tokens.shadows.floating,
   },
   swapButtonDark: {
     backgroundColor: tokens.colors.background,
@@ -2172,7 +2139,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
     borderRadius: tokens.radii.button,
-    backgroundColor: "rgba(37, 99, 235, 0.08)",
   },
   routePoint: {
     minHeight: tokens.sizes.touchTarget,
@@ -2270,7 +2236,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surface,
     borderWidth: 1,
     borderColor: tokens.colors.border,
-    ...tokens.shadows.floating,
   },
   cargoCopy: { flex: 1, gap: 3 },
   cargoTitle: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
@@ -2367,7 +2332,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontSize: 11,
     lineHeight: 16,
   },
-  prohibitedGoodsTextDark: { color: "#F8FAFC" },
+  prohibitedGoodsTextDark: { color: tokens.colors.onPrimary },
   upgradeOverlay: {
     flex: 1,
     alignItems: "center",
@@ -2384,20 +2349,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: 24,
     backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: "rgba(59,130,246,0.3)",
-    shadowColor: "#020617",
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.32,
-    shadowRadius: 24,
-    elevation: 18,
-  },
-  upgradeIcon: {
-    width: 52,
-    height: 52,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 18,
-    backgroundColor: tokens.colors.blue,
+    borderColor: tokens.colors.border,
   },
   upgradeTitle: {
     color: tokens.colors.text,

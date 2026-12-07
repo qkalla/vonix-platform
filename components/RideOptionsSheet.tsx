@@ -85,9 +85,7 @@ export function RideOptionsSheet({
           : undefined,
       ]}
     >
-      <View style={styles.optionIcon}>
-        <Ionicons name={icon} size={20} color={tokens.colors.blue} />
-      </View>
+      <Ionicons name={icon} size={20} color={tokens.colors.blue} />
       <View style={styles.optionCopy}>
         <Text style={styles.optionTitle}>{title}</Text>
         <Text style={styles.optionDescription}>{description}</Text>
@@ -231,7 +229,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     flex: 1,
     backgroundColor: tokens.colors.background,
     borderTopWidth: 1,
-    borderColor: "rgba(59,130,246,0.28)",
+    borderColor: tokens.colors.border,
   },
   container: { flex: 1 },
   header: {
@@ -269,14 +267,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-  },
-  optionIcon: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.inner,
-    backgroundColor: tokens.colors.blueSoft,
   },
   optionCopy: { flex: 1, gap: tokens.spacing.xs },
   optionTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },

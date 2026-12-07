@@ -14,7 +14,6 @@ import { selectionHaptic } from "@/services/haptics";
 import { RideVehicleArtwork } from "@/components/RideVehicleArtwork";
 import type { RideVehicleType } from "@/components/RideVehicleArtwork";
 import { DeliveryVehicleArtwork } from "@/components/DeliveryVehicleArtwork";
-import { MetallicFrame } from "@/components/MetallicFrame";
 import { useAppTheme } from "@/services/theme";
 
 function SelectedScale({
@@ -181,7 +180,7 @@ function RideTariffCard({
             <Text
               style={[
                 styles.tariffEtaChipText,
-                active && { color: "#FFFFFF" },
+                active && { color: tokens.colors.onPrimary },
               ]}
               numberOfLines={1}
             >
@@ -313,37 +312,17 @@ export function ServicePicker({
                 styles.pill,
                 category === "ride" ? styles.ridePill : undefined,
                 isDark && {
-                  backgroundColor: "transparent",
-                  borderColor: "transparent",
-                  borderWidth: 0,
-                  shadowColor: "#000000",
-                  shadowOpacity: 0.38,
-                  shadowRadius: 12,
-                  elevation: 5,
+                  backgroundColor: tokens.colors.surface,
+                  borderColor: tokens.colors.border,
                 },
                 active && styles.pillActive,
-                active &&
-                  isDark && {
-                    backgroundColor: "transparent",
-                    borderColor: "transparent",
-                    borderWidth: 0,
-                    shadowColor: tokens.colors.blue,
-                    shadowOpacity: 0.2,
-                  },
-                active && styles.pillActiveShadow,
               ]}
             >
-            {!active && category !== "ride" ? <MetallicFrame radius={18} /> : null}
             <View
               style={[
                 styles.iconWrap,
                 category === "ride" ? styles.rideIconWrap : undefined,
                 category === "ride" && styles.transparentRideIconWrap,
-                isDark && category !== "ride" && { backgroundColor: "#1C1C1E" },
-                active && category !== "ride" && styles.iconWrapActive,
-                active && category !== "ride" && isDark && {
-                  backgroundColor: "#20242D",
-                },
               ]}
             >
               {service.id === "start" ||
@@ -503,9 +482,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1.5,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.white,
-    ...tokens.shadows.floating,
-    shadowOpacity: 0.05,
-    elevation: 1,
   },
   tariffEtaChip: {
     position: "absolute",
@@ -526,10 +502,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffCardActive: {
     borderColor: tokens.colors.blue,
     backgroundColor: tokens.colors.primarySoft,
-    shadowColor: tokens.colors.blue,
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    elevation: 3,
   },
   tariffGradient: {
     ...StyleSheet.absoluteFill,
@@ -629,9 +601,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.white,
-    ...tokens.shadows.floating,
-    shadowOpacity: 0.07,
-    elevation: 2,
   },
   activeGradient: {
     ...StyleSheet.absoluteFill,
@@ -655,12 +624,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.primarySoft,
     borderWidth: 1.5,
   },
-  pillActiveShadow: {
-    shadowColor: tokens.colors.blue,
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 4,
-  },
   iconWrap: {
     position: "relative",
     width: 76,
@@ -669,7 +632,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 18,
-    backgroundColor: tokens.colors.primarySoft,
+    backgroundColor: "transparent",
   },
   rideIconWrap: { width: 42, height: 42, borderRadius: tokens.radii.inner },
   transparentRideIconWrap: {
@@ -689,7 +652,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: 58,
     height: 58,
   },
-  iconWrapActive: { backgroundColor: tokens.colors.blueTint },
   copy: { flex: 1, minWidth: 0 },
   title: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   titleActive: { color: tokens.colors.text },

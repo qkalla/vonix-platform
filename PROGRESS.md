@@ -125,3 +125,14 @@
 - [x] Flattened the incoming-offer card inside its modal sheet to avoid nested cards; existing accept/reject actions and timeout behavior remain unchanged.
 - [x] Verified with TypeScript and diff checks. Targeted ESLint reports existing hook/purity errors outside the changed lines in the driver dashboard and partner detail screen.
 - [x] 21st.dev inspiration reviewed for delivery progress, courier tracking, and driver dashboard hierarchy; references were adapted to native Expo components and the existing design system.
+
+# Vonix Customer Ride, Checkout & Tracking Polish
+
+- [x] Preserved the existing server-quoted ride lifecycle, payment/quote validation, booking matching, active-trip routing, and explicit post-ride rating flow.
+- [x] Flattened ride tier and option surfaces to tokenized borders, surfaces, and selected states; removed card shadows and tinted icon tiles from booking, navigation, and tracking surfaces.
+- [x] Kept checkout submission behind `requireSignIn`; verified guest booking and checkout guard coverage without changing auth, payment, or API contracts.
+- [x] Kept live driver/courier payloads authoritative, including vehicle registration and phone where available; existing Call, chat, and Trip Discussion actions remain wired.
+- [x] Reused token colors for order status, warnings, cancellation, and live tracking, with the existing offline/error/loading behavior intact.
+- [x] TypeScript passed; focused auth-guard and order-tracking tests passed (9/9).
+- [!] `foodOrders.test.ts` still has four pre-existing stale catalog-count expectations; ESLint reports existing hook/purity errors in untouched `RideMap.tsx` and `OrderTrackingCard.tsx` logic.
+- [x] 21st.dev ride-booking, fare-selector, and order-tracking references were reviewed and translated into native Expo UI patterns.

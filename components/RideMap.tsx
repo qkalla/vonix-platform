@@ -933,7 +933,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   metric: { alignItems: "center", gap: tokens.spacing.xxs },
   metricValue: {
@@ -962,8 +961,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
-    shadowOpacity: 0.14,
     zIndex: 99,
   },
   placeGradeHeader: {
