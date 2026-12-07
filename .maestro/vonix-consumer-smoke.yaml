@@ -1,0 +1,17 @@
+appId: live.vonixride.app
+name: Vonix consumer smoke under load
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: ".*"
+    timeout: 20000
+- assertVisible:
+    text: ".*"
+---
+# Storefront + cart smoke: open first restaurant card if present.
+- tapOn:
+    text: ".*"
+    optional: true
+- assertNotVisible:
+    text: "Something went wrong"

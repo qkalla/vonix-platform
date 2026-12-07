@@ -17,7 +17,7 @@ import { useAppTheme } from "@/services/theme";
 import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
 import { VonixErrorBoundary } from "@/components/VonixErrorBoundary";
 import { CompletedRideRatingHost } from "@/components/CompletedRideRatingHost";
-import { AppState, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
@@ -38,8 +38,12 @@ import {
 } from "@/services/authState";
 import { resolveWelcomeBackDraftResume } from "@/services/welcomeBack";
 import { subscribeAccountEvents } from "@/services/accountEvents";
-import { syncActiveOrderState } from "@/store/store";
 import { signOut } from "@/services/logout";
+import {
+  initAppLifecycle,
+  registerForegroundRefresher,
+} from "@/services/appLifecycle";
+import { invalidateFoodCache } from "@/services/foodOrders";
 import { useUiText } from "@/components/ui/i18n";
 
 /* Install the global JS error handler before anything renders so an uncaught
@@ -250,16 +254,14 @@ function ThemedNavigation() {
     };
   }, []);
 
-  // Foreground resume: revalidate the persisted active trip against the
-  // backend and clean up orphaned Live Activities when nothing is active.
+  // Foreground resume: the lifecycle manager refreshes live pricing,
+  // branch availability and order state on every return to foreground,
+  // rotates the session after 2+ minutes backgrounded, and soft-restarts
+  // after 20+ minutes so stale sessions never persist.
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active" && auth.status === "signedIn") {
-        void syncActiveOrderState();
-      }
-    });
-    return () => subscription.remove();
-  }, [auth.status]);
+    initAppLifecycle();
+    return registerForegroundRefresher(() => invalidateFoodCache());
+  }, []);
   const navigationTheme = useMemo(() => {
     const base = darkMode ? DarkTheme : DefaultTheme;
     const palette = darkMode ? DarkPalette : LightPalette;

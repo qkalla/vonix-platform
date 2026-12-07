@@ -81,6 +81,10 @@ export function prismaFor(
   const pool = new Pool({
     connectionString,
     max: env.DATABASE_POOL_SIZE,
+    // Fail fast on saturated pools instead of queueing requests forever;
+    // idle connections recycle so Neon pooler slots stay healthy.
+    connectionTimeoutMillis: 5_000,
+    idleTimeoutMillis: 30_000,
     // Neon requires TLS; loopback dev/test databases usually do not offer it.
     ssl: isLoopbackHost(connectionString)
       ? false

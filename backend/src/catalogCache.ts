@@ -4,10 +4,17 @@ import { redis } from "./redis.js";
 export const merchantCatalogCacheKey = (merchantId: string) =>
   `catalog:merchant:${merchantId}:v3`;
 
+export const storefrontListVersionKey = "storefront:restaurants:version";
+
 export async function invalidateMerchantCatalog(
   merchantId: string,
 ): Promise<void> {
-  await redis.del(merchantCatalogCacheKey(merchantId));
+  await Promise.allSettled([
+    redis.del(merchantCatalogCacheKey(merchantId)),
+    // Bump the storefront list version so every cached /restaurants
+    // payload invalidates instantly on any merchant catalog write.
+    redis.incr(storefrontListVersionKey),
+  ]);
 }
 
 export async function getMerchantCatalog(merchantId: string) {

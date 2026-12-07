@@ -536,6 +536,29 @@ async function writeCachedFood(key: string, value: unknown): Promise<void> {
   }
 }
 
+/**
+ * Drops every cached restaurant/menu payload so the next read refetches
+ * live neondb data — used by the foreground lifecycle refresher to keep
+ * prices, branch availability and opening hours fresh after backgrounding.
+ */
+export async function invalidateFoodCache(): Promise<void> {
+  if (!foodCacheDirectory) return;
+  try {
+    const info = await FileSystem.getInfoAsync(foodCacheDirectory);
+    if (!info.exists) return;
+    const entries = await FileSystem.readDirectoryAsync(foodCacheDirectory);
+    await Promise.allSettled(
+      entries.map((entry) =>
+        FileSystem.deleteAsync(`${foodCacheDirectory}${entry}`, {
+          idempotent: true,
+        }),
+      ),
+    );
+  } catch {
+    // Cache invalidation is best-effort.
+  }
+}
+
 function record(value: unknown, field: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`Food service returned invalid ${field}.`);

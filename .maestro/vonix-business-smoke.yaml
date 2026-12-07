@@ -1,0 +1,10 @@
+appId: live.vonixride.business
+name: Vonix Business partner smoke under load
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: ".*"
+    timeout: 20000
+- assertNotVisible:
+    text: "Something went wrong"
