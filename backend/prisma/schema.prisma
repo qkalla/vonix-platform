@@ -792,6 +792,7 @@ model Order {
   vonixCoinEntries               VonixCoinEntry[]
   vonixReserveEntries            VonixReserveEntry[]
   supportTickets                 SupportTicket[]
+  tripChatMessages               TripChatMessage[]
   fiscalReceipt                  OrderFiscalReceipt?
   driverWalletEntries            DriverWalletEntry[]
   itemRefunds                    OrderItemRefund[]
@@ -1030,6 +1031,8 @@ model SupportTicket {
   message         String
   status          SupportTicketStatus @default(OPEN)
   resolution      String?
+  escalatedTo     String?
+  escalatedAt     DateTime?
   resolvedAt      DateTime?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
@@ -1411,17 +1414,23 @@ model Office {
 }
 
 model KycScanSession {
-  id           String    @id @default(cuid())
-  token        String    @unique @default(cuid())
-  staffUserId  String
-  targetUserId String?
-  targetUser   User?     @relation(fields: [targetUserId], references: [id], onDelete: SetNull)
-  status       String    @default("OPEN") // OPEN | COMPLETED | EXPIRED
-  files        Json?
-  note         String?
-  expiresAt    DateTime
-  createdAt    DateTime  @default(now())
-  completedAt  DateTime?
+  id                 String    @id @default(cuid())
+  token              String    @unique @default(cuid())
+  staffUserId        String
+  targetUserId       String?
+  targetUser         User?     @relation(fields: [targetUserId], references: [id], onDelete: SetNull)
+  status             String    @default("PENDING_APPROVAL") // PENDING_APPROVAL | APPROVED | COMPLETED | REJECTED | EXPIRED
+  pairingCode        String?
+  uploadKey          String?
+  deviceFingerprint  String?
+  deviceInfo         Json?
+  approvedAt         DateTime?
+  approvedByStaffId  String?
+  files              Json?
+  note               String?
+  expiresAt          DateTime
+  createdAt          DateTime  @default(now())
+  completedAt        DateTime?
 
   @@index([staffUserId, createdAt])
 }
@@ -1575,6 +1584,7 @@ model PartnerDocument {
   idramPhone      String?
   engineDecision  String?
   receiptId       String?
+  expiresAt       DateTime?
   scores          Json?
   status          String   @default("PENDING_REVIEW")
   createdAt       DateTime @default(now())
@@ -1582,4 +1592,19 @@ model PartnerDocument {
   @@index([userId])
   @@index([status])
   @@index([sha256])
+  @@index([expiresAt])
+}
+
+model TripChatMessage {
+  id        String    @id @default(cuid())
+  orderId   String
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  senderId  String
+  senderRole String   // CUSTOMER | DRIVER
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([orderId, createdAt])
+  @@index([senderId])
 }

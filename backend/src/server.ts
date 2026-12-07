@@ -162,6 +162,7 @@ import { merchantRoutes } from "./routes/merchants.js";
 import { merchantGraphqlRoutes } from "./routes/merchantGraphql.js";
 import { nearbyMerchantRoutes } from "./routes/nearbyMerchants.js";
 import { orderRoutes } from "./routes/orders.js";
+import { tripChatRoutes } from "./routes/tripChat.js";
 import { loyaltyRoutes } from "./routes/loyalty.js";
 import { placesRoutes } from "./routes/places.js";
 import { requestRoutes } from "./routes/requests.js";
@@ -678,6 +679,9 @@ export function buildServer() {
   app.register(partnerPortalRoutes, { prefix: "/v1/partner" });
   app.register(partnerFleetStreamRoutes, { prefix: "/v1/partner" });
   app.register(supportChatRoutes, { prefix: "/v1/support" });
+  for (const prefix of ["/api/trip", "/api/v1/trip", "/v1/trip"]) {
+    app.register(tripChatRoutes, { prefix });
+  }
   app.register(partnerWebRoutes, { prefix: "/partner" });
   app.register(securityRoutes, { prefix: "/v1/security" });
   app.register(navigationTtsRoutes, { prefix: "/v1/navigation" });

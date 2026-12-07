@@ -715,11 +715,33 @@ export async function getRoadRouteMetrics(
   if (origin.lat === destination.lat && origin.lng === destination.lng) {
     return { distanceMeters: 0, durationSeconds: 0 };
   }
-  const route = await requestRoute([origin, destination], false);
-  return {
-    distanceMeters: Math.ceil(route.distanceMeters),
-    durationSeconds: route.durationSeconds,
-  };
+  try {
+    const route = await requestRoute([origin, destination], false);
+    return {
+      distanceMeters: Math.ceil(route.distanceMeters),
+      durationSeconds: route.durationSeconds,
+    };
+  } catch {
+    // Multi-tier fallback: never fail dispatch ETA on OSRM outages —
+    // estimate from great-circle distance with a road factor.
+    const meters = haversineMeters(origin, destination) * 1.32;
+    return {
+      distanceMeters: Math.ceil(meters),
+      durationSeconds: Math.round((meters / 1000 / 24) * 3600),
+    };
+  }
+}
+
+function haversineMeters(a: DispatchCoordinate, b: DispatchCoordinate): number {
+  const R = 6_371_000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((a.lat * Math.PI) / 180) *
+      Math.cos((b.lat * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
 }
 
 export async function getRoadDistanceMeters(
