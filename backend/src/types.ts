@@ -5,7 +5,6 @@ export type AccessClaims = {
   sid: string;
   roles: Role[];
   fleetPartnerId?: string;
-  demoMode?: boolean;
   isGuest?: boolean;
   /** Non-access-token purposes (e.g. "staff-2fa" login challenges). */
   purpose?: string;

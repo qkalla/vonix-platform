@@ -138,76 +138,8 @@ const normalizedRideStopsSchema = z.preprocess(
 
 const longitudeSchema = z.number().finite().min(-180).max(180);
 const latitudeSchema = z.number().finite().min(-90).max(90);
-const demoStopCoordinateSchema = z.union([
-  z.object({
-    lat: latitudeSchema,
-    lng: longitudeSchema,
-  }).strict(),
-  z.object({
-    latitude: latitudeSchema,
-    longitude: longitudeSchema,
-  }).strict().transform(({ latitude, longitude }) => ({
-    lat: latitude,
-    lng: longitude,
-  })),
-  z.tuple([longitudeSchema, latitudeSchema]).transform(([lng, lat]) => ({
-    lat,
-    lng,
-  })),
-]);
-
-const demoOrderStopSchema = z.union([
-  z.object({
-    location: demoStopCoordinateSchema,
-    label: cleanText(200).optional(),
-  }).strict().transform(({ location, label }) => ({
-    location,
-    label: label ?? "Intermediate stop",
-  })),
-  z.object({
-    lat: latitudeSchema,
-    lng: longitudeSchema,
-    label: cleanText(200).optional(),
-  }).strict().transform(({ lat, lng, label }) => ({
-    location: { lat, lng },
-    label: label ?? "Intermediate stop",
-  })),
-  z.object({
-    latitude: latitudeSchema,
-    longitude: longitudeSchema,
-    label: cleanText(200).optional(),
-  }).strict().transform(({ latitude, longitude, label }) => ({
-    location: { lat: latitude, lng: longitude },
-    label: label ?? "Intermediate stop",
-  })),
-  z.object({
-    type: z.literal("Point"),
-    coordinates: z.tuple([longitudeSchema, latitudeSchema]),
-    label: cleanText(200).optional(),
-  }).strict().transform(({ coordinates: [lng, lat], label }) => ({
-    location: { lat, lng },
-    label: label ?? "Intermediate stop",
-  })),
-  demoStopCoordinateSchema.transform((location) => ({
-    location,
-    label: "Intermediate stop",
-  })),
-]);
-
 export const orderCreateSchema = orderCreateBaseSchema.extend({
   stops: normalizedRideStopsSchema,
-}).strict();
-
-export const orderCreateDemoSchema = orderCreateBaseSchema.extend({
-  stops: z.preprocess(
-    (value) =>
-      value === null
-        ? undefined
-        : Array.isArray(value)
-          ? value.filter((stop) => stop !== null)
-          : value,
-    z.array(demoOrderStopSchema).max(6).optional(),
-  ),
 }).strict();
 
 const mopedCapacityDetailsSchema = z.object({
