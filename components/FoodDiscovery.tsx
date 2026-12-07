@@ -69,7 +69,7 @@ export function FoodDiscovery({
         .finally(() => {
           if (!controller.signal.aborted) setLoadingQuery("");
         });
-    }, 350);
+    }, 500);
     return () => {
       clearTimeout(timer);
       controller.abort();

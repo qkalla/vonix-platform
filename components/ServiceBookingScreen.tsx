@@ -38,6 +38,7 @@ import {
   type RideFareClass,
 } from "@/services/vonixApi";
 import { API_BASE_URL } from "@/config";
+import { CARGO_SIZE_ORDER } from "@/services/deliveryPricing";
 import { useTokens } from "@/components/ui/useTokens";
 import { ModalAtmosphere } from "@/components/ModalAtmosphere";
 import { useDispatch, useSelector } from "react-redux";
@@ -61,7 +62,7 @@ import {
   swapRouteEndpoints,
   setService,
 } from "@/store/vonixSlices";
-import type { Coordinate, RideOptions, RouteQuote, ServiceType, VonixPlace } from "@/type";
+import type { CargoVehicleClass, Coordinate, RideOptions, RouteQuote, ServiceType, VonixPlace } from "@/type";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
@@ -84,10 +85,15 @@ type Props = {
   hero?: ReactNode;
   deliveryOptions?:
     | ReactNode
-    | ((fareAmd: number | undefined, etaMinutes: number | undefined) => ReactNode);
+    | ((
+        fareAmd: number | undefined,
+        etaMinutes: number | undefined,
+        cargoFares?: Partial<
+          Record<CargoVehicleClass, { fareAmd: number; etaMinutes?: number }>
+        >,
+      ) => ReactNode);
   deliveryDetails?: DeliveryBookingDetails;
   deliveryValid?: boolean;
-  deliverySurchargeAmd?: number;
   scheduledPickupAt?: string;
   initialTarget?: SearchTarget;
 };
@@ -135,7 +141,6 @@ export function ServiceBookingScreen({
   deliveryOptions,
   deliveryDetails,
   deliveryValid = true,
-  deliverySurchargeAmd = 0,
   scheduledPickupAt,
   initialTarget,
 }: Props) {
@@ -275,6 +280,12 @@ export function ServiceBookingScreen({
     key: string;
     quotes: Partial<Record<RideFareClass, RouteQuote>>;
   }>({ key: "", quotes: {} });
+  const [cargoQuoteResult, setCargoQuoteResult] = useState<{
+    key: string;
+    quotes: Partial<
+      Record<CargoVehicleClass, { fareAmd: number; etaMinutes?: number }>
+    >;
+  }>({ key: "", quotes: {} });
   const [offerResult, setOfferResult] = useState<{
     quoteId: string;
     status: "ready" | "failed";
@@ -337,6 +348,22 @@ export function ServiceBookingScreen({
     rideCategoryQuoteResult.key === categoryQuoteKey
       ? rideCategoryQuoteResult.quotes
       : {};
+  const cargoQuoteDetails =
+    requestedService === "cargo" && deliveryDetails?.service === "cargo"
+      ? deliveryDetails
+      : null;
+  const cargoQuoteKey =
+    cargoQuoteDetails && origin && destination &&
+    stops.every((stop) => stop !== null)
+      ? JSON.stringify([
+          origin.location,
+          destination.location,
+          stops.map((stop) => stop?.location),
+          scheduledPickupAt ?? "",
+          cargoQuoteDetails.movers,
+          cargoQuoteDetails.packingMaterials,
+        ])
+      : "";
   useRouteEstimate(
     scheduledPickupAt,
     quoteRetryCount,
@@ -353,6 +380,13 @@ export function ServiceBookingScreen({
         }
       : undefined,
     appliedPromoCode || undefined,
+    deliveryDetails?.service === "cargo"
+      ? {
+          vehicleClass: deliveryDetails.vehicleClass,
+          movers: deliveryDetails.movers,
+          packingMaterials: deliveryDetails.packingMaterials,
+        }
+      : undefined,
   );
 
   useEffect(() => {
@@ -418,6 +452,70 @@ export function ServiceBookingScreen({
       });
     return () => controller.abort();
   }, [categoryQuoteKey, destination, isRide, origin, scheduledPickupAt, stops]);
+
+  useEffect(() => {
+    if (
+      !cargoQuoteKey ||
+      !API_BASE_URL ||
+      !origin ||
+      !destination ||
+      !cargoQuoteDetails
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    const completeStops = stops.filter(
+      (stop): stop is NonNullable<typeof stop> => stop !== null,
+    );
+    void Promise.all(
+      CARGO_SIZE_ORDER.map((vehicleClass) =>
+        requestRouteQuote(
+          "cargo",
+          origin,
+          destination,
+          controller.signal,
+          scheduledPickupAt,
+          "start",
+          completeStops,
+          undefined,
+          undefined,
+          {
+            vehicleClass,
+            movers: cargoQuoteDetails.movers,
+            packingMaterials: cargoQuoteDetails.packingMaterials,
+          },
+        ).then((result) => [
+          vehicleClass,
+          {
+            fareAmd: result.fareAmd,
+            ...(result.etaMinutes === undefined
+              ? {}
+              : { etaMinutes: result.etaMinutes }),
+          },
+        ] as const),
+      ),
+    )
+      .then((results) => {
+        if (controller.signal.aborted) return;
+        setCargoQuoteResult({
+          key: cargoQuoteKey,
+          quotes: Object.fromEntries(results),
+        });
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        console.warn("Cargo class fare estimates could not be loaded.", cause);
+      });
+    return () => controller.abort();
+  }, [
+    cargoQuoteDetails?.movers,
+    cargoQuoteDetails?.packingMaterials,
+    cargoQuoteKey,
+    destination,
+    origin,
+    scheduledPickupAt,
+    stops,
+  ]);
 
   useOrderLiveActivity({
     orderId: isRide ? null : bookingState.requestId,
@@ -695,11 +793,18 @@ export function ServiceBookingScreen({
     quote?.etaMinutes ??
     (quote ? Math.max(1, Math.ceil(quote.durationSeconds / 60)) : undefined);
   const deliveryFareAmd = quote
-    ? (selectedOfferOption?.fareAmd ?? quote.fareAmd) + deliverySurchargeAmd
+    ? (selectedOfferOption?.fareAmd ?? quote.fareAmd)
     : undefined;
   const deliveryOptionsContent =
     typeof deliveryOptions === "function"
-      ? deliveryOptions(deliveryFareAmd, estimatedEtaMinutes)
+      ? deliveryOptions(
+          deliveryFareAmd,
+          estimatedEtaMinutes,
+          requestedService === "cargo" &&
+            cargoQuoteResult.key === cargoQuoteKey
+            ? cargoQuoteResult.quotes
+            : undefined,
+        )
       : deliveryOptions;
   const selectedCategoryLabel = t(
     isRide
@@ -1487,8 +1592,7 @@ export function ServiceBookingScreen({
                   >
                     {quote
                       ? formatAmd(
-                          (selectedOfferOption?.fareAmd ?? quote.fareAmd) +
-                            deliverySurchargeAmd,
+                          selectedOfferOption?.fareAmd ?? quote.fareAmd,
                         )
                       : ""}
                   </Text>

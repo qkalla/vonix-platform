@@ -13,6 +13,7 @@ import {
 } from "@/store/vonixSlices";
 import { requestRouteQuote } from "@/services/vonixApi";
 import type {
+  CargoQuoteDetails,
   MopedCapacityDetails,
   RideFareClass,
 } from "@/services/vonixApi";
@@ -23,6 +24,7 @@ export function useRouteEstimate(
   rideClass: RideFareClass = "start",
   deliveryCapacity?: MopedCapacityDetails,
   promoCode?: string,
+  cargoDetails?: CargoQuoteDetails,
 ): void {
   const dispatch = useDispatch<AppDispatch>();
   const origin = useSelector(selectOrigin);
@@ -121,6 +123,7 @@ export function useRouteEstimate(
       scheduledPickupAt ?? "",
       rideClass,
       JSON.stringify(capacityDetails ?? {}),
+      JSON.stringify(cargoDetails ?? {}),
       promoCode?.trim().toUpperCase() ?? "",
       retryCount,
       quoteEpoch,
@@ -150,6 +153,7 @@ export function useRouteEstimate(
       routeStops,
       capacityDetails,
       promoCode,
+      cargoDetails,
     )
       .then((quote) => {
         if (!controller.signal.aborted) {
@@ -174,6 +178,7 @@ export function useRouteEstimate(
     hasIncompleteStop,
     dispatch,
     capacityDetails,
+    cargoDetails,
     originDescription,
     originLat,
     originLng,

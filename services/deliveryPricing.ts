@@ -98,6 +98,81 @@ export const CARGO_SIZE_ORDER: CargoVehicleClass[] = [
   "heavy_mover",
 ];
 
+export type CargoSpecLocale = "en" | "hy" | "ru" | "fr";
+
+/** Real representative vehicles, payload and floor dimensions per cargo class. */
+export const CARGO_VEHICLE_SPECS: Record<
+  CargoVehicleClass,
+  Record<CargoSpecLocale, { models: string; payload: string; dimensions: string }>
+> = {
+  small_van: {
+    en: {
+      models: "Ford Transit Connect · Renault Kangoo",
+      payload: "Payload up to 700 kg",
+      dimensions: "Cargo floor ≈ 1.8 × 1.2 m · ~4 m³",
+    },
+    hy: {
+      models: "Ford Transit Connect · Renault Kangoo",
+      payload: "Մինչև 700 կգ բեռ",
+      dimensions: "Չափս ≈ 1.8 × 1.2 մ · ~4 մ³",
+    },
+    ru: {
+      models: "Ford Transit Connect · Renault Kangoo",
+      payload: "Грузоподъёмность до 700 кг",
+      dimensions: "Грузовой отсек ≈ 1.8 × 1.2 м · ~4 м³",
+    },
+    fr: {
+      models: "Ford Transit Connect · Renault Kangoo",
+      payload: "Charge utile jusqu’à 700 kg",
+      dimensions: "Plancher cargo ≈ 1,8 × 1,2 m · ~4 m³",
+    },
+  },
+  medium_truck: {
+    en: {
+      models: "Mercedes-Benz Sprinter · GAZelle Next",
+      payload: "Payload up to 1.5 t",
+      dimensions: "Cargo floor ≈ 2.9 × 1.6 m · ~10 m³",
+    },
+    hy: {
+      models: "Mercedes-Benz Sprinter · GAZelle Next",
+      payload: "Մինչև 1.5 տ բեռ",
+      dimensions: "Չափս ≈ 2.9 × 1.6 մ · ~10 մ³",
+    },
+    ru: {
+      models: "Mercedes-Benz Sprinter · GAZelle Next",
+      payload: "Грузоподъёмность до 1,5 т",
+      dimensions: "Грузовой отсек ≈ 2.9 × 1.6 м · ~10 м³",
+    },
+    fr: {
+      models: "Mercedes-Benz Sprinter · GAZelle Next",
+      payload: "Charge utile jusqu’à 1,5 t",
+      dimensions: "Plancher cargo ≈ 2,9 × 1,6 m · ~10 m³",
+    },
+  },
+  heavy_mover: {
+    en: {
+      models: "Hyundai HD78 · Isuzu NPR",
+      payload: "Payload up to 3.5 t",
+      dimensions: "Cargo floor ≈ 3.4 × 1.8 m · ~18 m³",
+    },
+    hy: {
+      models: "Hyundai HD78 · Isuzu NPR",
+      payload: "Մինչև 3.5 տ բեռ",
+      dimensions: "Չափս ≈ 3.4 × 1.8 մ · ~18 մ³",
+    },
+    ru: {
+      models: "Hyundai HD78 · Isuzu NPR",
+      payload: "Грузоподъёмность до 3,5 т",
+      dimensions: "Грузовой отсек ≈ 3.4 × 1.8 м · ~18 м³",
+    },
+    fr: {
+      models: "Hyundai HD78 · Isuzu NPR",
+      payload: "Charge utile jusqu’à 3,5 t",
+      dimensions: "Plancher cargo ≈ 3,4 × 1,8 m · ~18 m³",
+    },
+  },
+};
+
 export function cargoAddOnFareAmd(
   movers: 0 | 1 | 2,
   packingMaterials: boolean,

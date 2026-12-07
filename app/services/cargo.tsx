@@ -11,12 +11,20 @@ import {
   buildCargoDeliveryDetails,
   cargoAddOnFareAmd,
   CARGO_SIZE_ORDER,
+  CARGO_VEHICLE_SPECS,
+  type CargoSpecLocale,
 } from "@/services/deliveryPricing";
 import { selectCargoVehicleClass, setCargoVehicleClass } from "@/store/vonixSlices";
 import type { AppDispatch } from "@/store/store";
 import type { CargoVehicleClass } from "@/type";
 import React, { useMemo, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import {
+  Modal,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 
 type VehicleClass = CargoVehicleClass;
@@ -26,7 +34,7 @@ const cargoOptions: { id: VehicleClass }[] = CARGO_SIZE_ORDER.map((id) => ({
 }));
 
 export default function CargoScreen() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const tokens = useTokens();
   const dispatch = useDispatch<AppDispatch>();
   const selectedVehicleClass = useSelector(selectCargoVehicleClass);
@@ -34,6 +42,7 @@ export default function CargoScreen() {
     useState<VehicleClass>(selectedVehicleClass);
   const [movers, setMovers] = useState<0 | 1 | 2>(0);
   const [packingMaterials, setPackingMaterials] = useState(false);
+  const [specClass, setSpecClass] = useState<VehicleClass | null>(null);
 
   const addOnFareAmd = cargoAddOnFareAmd(movers, packingMaterials);
 
@@ -56,11 +65,11 @@ export default function CargoScreen() {
   };
 
   return (
+    <>
     <ServiceBookingScreen
       service="cargo"
       title={t("service.chooseCargo")}
       deliveryDetails={deliveryDetails}
-      deliverySurchargeAmd={addOnFareAmd}
       hero={
         <View
           style={[
@@ -95,7 +104,7 @@ export default function CargoScreen() {
           </View>
         </View>
       }
-      deliveryOptions={(fareAmd, etaMinutes) => (
+      deliveryOptions={(fareAmd, etaMinutes, cargoFares) => (
         <View style={styles.section}>
           <Text variant="sectionTitle" style={{ color: tokens.colors.text }}>
             {t("delivery.vehicleSize")}
@@ -108,12 +117,20 @@ export default function CargoScreen() {
           >
             {cargoOptions.map((option) => {
               const selected = vehicleClass === option.id;
+              const classFare = cargoFares?.[option.id];
+              const optionFareAmd = classFare?.fareAmd ??
+                (selected ? fareAmd : undefined);
+              const optionEtaMinutes = classFare?.etaMinutes ??
+                (selected ? etaMinutes : undefined);
               return (
                 <TapScale
                   key={option.id}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  onPress={() => chooseVehicleClass(option.id)}
+                  onPress={() => {
+                    selectionHaptic();
+                    setSpecClass(option.id);
+                  }}
                   style={[
                     styles.vehicleTier,
                     {
@@ -152,7 +169,7 @@ export default function CargoScreen() {
                   >
                     {t(`delivery.capacity.${option.id}`)}
                   </Text>
-                  {selected && fareAmd !== undefined ? (
+                  {optionFareAmd !== undefined ? (
                     <View style={styles.tierFooter}>
                       <Text
                         variant="bodyCompact"
@@ -160,15 +177,15 @@ export default function CargoScreen() {
                         tabular
                         style={{ color: tokens.colors.royal }}
                       >
-                        {formatAmd(fareAmd)}
+                        {formatAmd(optionFareAmd)}
                       </Text>
-                      {etaMinutes !== undefined ? (
+                      {optionEtaMinutes !== undefined ? (
                         <Text
                           variant="captionSmall"
                           tabular
                           style={{ color: tokens.colors.textSubtle }}
                         >
-                          {`${etaMinutes} min`}
+                          {`${optionEtaMinutes} min`}
                         </Text>
                       ) : null}
                     </View>
@@ -295,6 +312,114 @@ export default function CargoScreen() {
         </View>
       )}
     />
+    <CargoSpecSheet
+      language={language as CargoSpecLocale}
+      onClose={() => setSpecClass(null)}
+      onSelect={(next) => chooseVehicleClass(next)}
+      selected={vehicleClass}
+      vehicleClass={specClass}
+    />
+    </>
+  );
+}
+
+function CargoSpecSheet({
+  vehicleClass,
+  selected,
+  language,
+  onSelect,
+  onClose,
+}: {
+  vehicleClass: VehicleClass | null;
+  selected: VehicleClass;
+  language: CargoSpecLocale;
+  onSelect: (vehicleClass: VehicleClass) => void;
+  onClose: () => void;
+}) {
+  const tokens = useTokens();
+  const { t } = useLanguage();
+  const spec = vehicleClass ? CARGO_VEHICLE_SPECS[vehicleClass][language] : null;
+  return (
+    <Modal
+      animationType="slide"
+      onRequestClose={onClose}
+      transparent
+      visible={vehicleClass !== null}
+    >
+      <View style={styles.specBackdrop}>
+        <View
+          style={[
+            styles.specSheet,
+            { backgroundColor: tokens.colors.background },
+          ]}
+        >
+          <View style={styles.specHandle} />
+          {vehicleClass && spec ? (
+            <>
+              <View style={styles.specArtwork}>
+                <DeliveryVehicleArtwork
+                  type={
+                    vehicleClass === "heavy_mover"
+                      ? "xl_sprinter"
+                      : vehicleClass
+                  }
+                  photorealistic
+                  transparent
+                  style={styles.specVehicle}
+                />
+              </View>
+              <Text
+                variant="sectionTitle"
+                style={{ color: tokens.colors.text, textAlign: "center" }}
+              >
+                {t(`delivery.vehicle.${vehicleClass}`)}
+              </Text>
+              <View style={styles.specRows}>
+                <View style={styles.specRow}>
+                  <Text style={styles.specLabel}>{t("delivery.specModels")}</Text>
+                  <Text style={styles.specValue}>{spec.models}</Text>
+                </View>
+                <View style={styles.specRow}>
+                  <Text style={styles.specLabel}>{t("delivery.specPayload")}</Text>
+                  <Text style={styles.specValue}>{spec.payload}</Text>
+                </View>
+                <View style={styles.specRow}>
+                  <Text style={styles.specLabel}>{t("delivery.specSize")}</Text>
+                  <Text style={styles.specValue}>{spec.dimensions}</Text>
+                </View>
+              </View>
+              <TapScale
+                accessibilityRole="button"
+                onPress={() => {
+                  selectionHaptic();
+                  onSelect(vehicleClass);
+                  onClose();
+                }}
+                style={[
+                  styles.specSelect,
+                  { backgroundColor: tokens.colors.royal },
+                ]}
+              >
+                <Text style={styles.specSelectText}>
+                  {vehicleClass === selected
+                    ? t("delivery.specSelected")
+                    : t("delivery.specSelect")}
+                </Text>
+              </TapScale>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={onClose}
+                style={styles.specClose}
+              >
+                <Text style={{ color: tokens.colors.textMuted }}>
+                  {t("common.close")}
+                </Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -379,6 +504,61 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
   },
+  specBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "flex-end",
+  },
+  specSheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 32,
+    gap: 12,
+  },
+  specHandle: {
+    alignSelf: "center",
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#C7CDD6",
+    marginBottom: 4,
+  },
+  specArtwork: {
+    height: 110,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  specVehicle: { width: 200, height: 110 },
+  specRows: { gap: 10 },
+  specRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  specLabel: {
+    color: "#8A94A6",
+    fontSize: 12,
+    fontWeight: "600",
+    textTransform: "uppercase",
+  },
+  specValue: {
+    flex: 1,
+    color: "#0B0F17",
+    fontSize: 13,
+    fontWeight: "500",
+    textAlign: "right",
+  },
+  specSelect: {
+    minHeight: 52,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 6,
+  },
+  specSelectText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  specClose: { alignItems: "center", paddingVertical: 8 },
   addOnSummary: {
     flexDirection: "row",
     alignItems: "center",

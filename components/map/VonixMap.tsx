@@ -103,7 +103,7 @@ export function VonixMap({
           pitch: initialPitch,
           bearing: 0,
         }}
-        minZoom={12}
+        minZoom={5}
         maxZoom={20}
       />
       {children}

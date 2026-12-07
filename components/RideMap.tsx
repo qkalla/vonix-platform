@@ -2,6 +2,7 @@ import { AppText as Text, Dialog, PrimaryButton } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { type NativeSyntheticEvent, StyleSheet, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   type CameraRef,
   UserLocation,
@@ -95,8 +96,9 @@ export function RideMap({
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const { height: windowHeight } = useWindowDimensions();
-  const topMapPadding = showMetrics ? 200 : 130;
-  const bottomMapPadding = Math.max(90, bottomPadding + 20);
+  const insets = useSafeAreaInsets();
+  const topMapPadding = insets.top + (showMetrics ? 170 : 130);
+  const bottomMapPadding = bottomPadding + 36;
   const { location, locate } = useMapLocation();
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
@@ -192,6 +194,7 @@ export function RideMap({
   const pinpointActive = pinpoint !== null;
   const interactionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mapGestureActive = useRef(false);
+  const userCameraLocked = useRef(false);
   const snapSequence = useRef(0);
   const pinpointCameraApplied = useRef(false);
   const appliedCameraFocus = useRef("");
@@ -291,6 +294,7 @@ export function RideMap({
   );
 
   const beginMapInteraction = () => {
+    userCameraLocked.current = true;
     snapSequence.current += 1;
     mapGestureActive.current = true;
     onMapInteractionChange?.(true);
@@ -303,7 +307,7 @@ export function RideMap({
   };
 
   useEffect(() => {
-    if (mapInteracting) return;
+    if (mapInteracting || userCameraLocked.current) return;
     const camera = cameraRef.current;
     if (!camera || !mapLoaded) return;
     if (pinpointActive) {
@@ -338,9 +342,9 @@ export function RideMap({
         {
           padding: {
             top: topMapPadding,
-            right: 55,
+            right: 48,
             bottom: bottomMapPadding,
-            left: 55,
+            left: 48,
           },
           duration: 800,
           easing: "ease",
@@ -415,6 +419,16 @@ export function RideMap({
     });
   }, [cameraFocus, mapInteracting, mapLoaded]);
 
+  const routeIdentity = `${booking.requestId ?? ""}|${origin?.location.lat ?? ""},${origin?.location.lng ?? ""}|${destination?.location.lat ?? ""},${destination?.location.lng ?? ""}`;
+  const lastRouteIdentity = useRef("");
+  useEffect(() => {
+    if (lastRouteIdentity.current !== routeIdentity) {
+      lastRouteIdentity.current = routeIdentity;
+      userCameraLocked.current = false;
+      lastViewportKey.current = "";
+    }
+  }, [routeIdentity]);
+
   const isSearchingForDriver = Boolean(
     booking.requestId && booking.requestStatus === "matching",
   );
@@ -472,9 +486,9 @@ export function RideMap({
     cameraRef.current?.fitBounds([west, south, east, north], {
       padding: {
         top: topMapPadding,
-        right: 55,
+        right: 48,
         bottom: bottomMapPadding,
-        left: 55,
+        left: 48,
       },
       duration: 800,
       easing: "ease",

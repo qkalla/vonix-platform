@@ -240,7 +240,7 @@ export default function SearchBar({
         .finally(() => {
           if (!controller.signal.aborted) setSearchingQuery("");
         });
-    }, 250);
+    }, 500);
 
     return () => {
       clearTimeout(timer);

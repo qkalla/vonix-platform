@@ -28,7 +28,7 @@ import { selectionHaptic } from "@/services/haptics";
 import type { Coordinate } from "@/type";
 
 const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.4991 };
-const SEARCH_DEBOUNCE_MS = 350;
+const SEARCH_DEBOUNCE_MS = 500;
 const DRAG_GEOCODE_MS = 350;
 
 export type PickedBranchLocation = {
@@ -98,8 +98,9 @@ export function BranchLocationPicker({
     }
     setSearching(true);
     const seq = ++searchSeq.current;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      void searchPlaces(q, undefined, language)
+      void searchPlaces(q, controller.signal, language)
         .then((results) => {
           if (seq === searchSeq.current) setSuggestions(results.slice(0, 6));
         })
@@ -110,7 +111,10 @@ export function BranchLocationPicker({
           if (seq === searchSeq.current) setSearching(false);
         });
     }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query, visible, language]);
 
   const applyCoordinate = useCallback(

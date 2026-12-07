@@ -79,6 +79,11 @@ export type MopedCapacityDetails = Pick<
     "packageType" | "packageWeightKg" | "packageDimensionsCm"
 >;
 
+export type CargoQuoteDetails = Pick<
+  Extract<DeliveryBookingDetails, { service: "cargo" }>,
+  "vehicleClass" | "movers" | "packingMaterials"
+>;
+
 export type VonixCoinWallet = {
   balanceCoins: number;
   currency: "AMD";
@@ -449,6 +454,7 @@ export async function requestRouteQuote(
   stops: VonixPlace[] = [],
   deliveryCapacity?: MopedCapacityDetails,
   promoCode?: string,
+  cargoDetails?: CargoQuoteDetails,
 ): Promise<RouteQuote> {
   validateScheduledPickup(scheduledPickupAt);
   // The hosted API can sleep between requests; without a deadline a hung
@@ -474,6 +480,9 @@ export async function requestRouteQuote(
       ...(service === "taxi" ? { rideClass } : {}),
       ...(service === "moped" && deliveryCapacity
         ? { deliveryCapacity }
+        : {}),
+      ...(service === "cargo" && cargoDetails
+        ? { cargoDetails }
         : {}),
       ...(promoCode?.trim()
         ? { promoCode: promoCode.trim().toUpperCase() }
