@@ -146,17 +146,17 @@ export default function RetailServiceScreen() {
   const railItems: {
     id: ShopVerticalId | "all";
     label: string;
-    icon?: ImageSourcePropType;
-    iconName?: keyof typeof Ionicons.glyphMap;
+    icon: ImageSourcePropType;
   }[] = [
-    { id: "all", label: "All", iconName: "grid-outline" },
-    // Every vertical exposes either a unique studio PNG or a distinct Ionicon,
-    // so no two chips ever share the same artwork.
+    {
+      id: "all",
+      label: "All",
+      icon: require("@/assets/3d/categories/hub_boutiques.png"),
+    },
     ...SHOP_VERTICALS.map((vertical) => ({
       id: vertical.id,
       label: vertical.label,
       icon: vertical.icon,
-      iconName: vertical.iconName,
     })),
   ];
 
@@ -228,20 +228,12 @@ export default function RetailServiceScreen() {
               style={styles.browseItem}
             >
               <View style={styles.categoryIconBox}>
-                {item.icon ? (
-                  <Image
-                    accessible={false}
-                    source={item.icon}
-                    resizeMode="contain"
-                    style={styles.categoryArtwork}
-                  />
-                ) : (
-                  <Ionicons
-                    name={item.iconName ?? "grid-outline"}
-                    size={26}
-                    color={tokens.colors.textMuted}
-                  />
-                )}
+                <Image
+                  accessible={false}
+                  source={item.icon}
+                  resizeMode="contain"
+                  style={styles.categoryArtwork}
+                />
               </View>
               <Text numberOfLines={1} style={[styles.browseLabel, active && styles.browseLabelActive]}>
                 {item.label}

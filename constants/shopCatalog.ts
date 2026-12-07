@@ -1,12 +1,11 @@
 import type { ImageSourcePropType } from "react-native";
-import type Ionicons from "@expo/vector-icons/Ionicons";
 
 /**
  * The 15 shop verticals. Each one has its own nested sub-categories and its own
- * studio icon; no two verticals share an icon, and food/cuisine icons are never
- * reused across verticals (Pizza is not Khachapuri, Electronics is not Flowers).
+ * studio artwork; no two verticals share an image, and food/cuisine artwork is
+ * never reused across verticals (Pizza is not Khachapuri, Electronics is not Flowers).
  *
- * Icons resolve to the bundled Fluent 3D PNGs in `assets/categories/food/`.
+ * Artwork resolves to the bundled studio PNGs in `assets/`.
  */
 export type ShopVerticalId =
   | "pharmacy"
@@ -34,10 +33,8 @@ export type ShopSubCategory = {
 export type ShopVertical = {
   id: ShopVerticalId;
   label: string;
-  /** Studio PNG. Only set when the vertical owns a unique image file. */
-  icon?: ImageSourcePropType;
-  /** Ionicons fallback, used when no unique studio PNG exists for the vertical. */
-  iconName?: keyof typeof Ionicons.glyphMap;
+  /** Unique bundled studio artwork for this vertical. */
+  icon: ImageSourcePropType;
   /** Sub-categories shown as pills inside the vertical. */
   subcategories: readonly ShopSubCategory[];
 };
@@ -61,7 +58,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "beauty",
     label: "Beauty & Cosmetics",
-    icon: require("@/assets/3d/categories/haircare.png"),
+    icon: require("@/assets/3d/categories/beauty.png"),
     subcategories: [
       sub("skincare", "Skincare"),
       sub("cosmetics", "Makeup"),
@@ -88,7 +85,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "flowers",
     label: "Flowers & Plants",
-    icon: require("@/assets/3d/categories/roses.png"),
+    icon: require("@/assets/categories/market/flowers.png"),
     subcategories: [
       sub("bouquets", "Bouquets"),
       sub("roses", "Roses"),
@@ -100,7 +97,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "fashion",
     label: "Fashion & Clothes",
-    iconName: "shirt-outline",
+    icon: require("@/assets/categories/market/womens_fashion.png"),
     subcategories: [
       sub("men", "Men"),
       sub("women", "Women"),
@@ -112,7 +109,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "shoes",
     label: "Shoes & Bags",
-    iconName: "footsteps-outline",
+    icon: require("@/assets/categories/market/shoes_bags.png"),
     subcategories: [
       sub("sneakers", "Sneakers"),
       sub("formal", "Formal"),
@@ -123,7 +120,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "bakery",
     label: "Bakery & Patisserie",
-    iconName: "nutrition-outline",
+    icon: require("@/assets/categories/market/bakery.png"),
     subcategories: [
       sub("bread", "Artisan Bread"),
       sub("cakes", "Cakes"),
@@ -134,7 +131,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "home",
     label: "Home & Living",
-    iconName: "home-outline",
+    icon: require("@/assets/categories/market/home_decor.png"),
     subcategories: [
       sub("kitchen", "Kitchen"),
       sub("bedding", "Bedding"),
@@ -145,7 +142,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "gifts",
     label: "Gifts & Celebrations",
-    iconName: "gift-outline",
+    icon: require("@/assets/3d/categories/gifts.png"),
     subcategories: [
       sub("giftboxes", "Gift Boxes"),
       sub("balloons", "Balloons"),
@@ -156,7 +153,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "pet",
     label: "Pet Shop",
-    iconName: "paw-outline",
+    icon: require("@/assets/categories/market/pet_supplies.png"),
     subcategories: [
       sub("dog", "Dog"),
       sub("cat", "Cat"),
@@ -167,7 +164,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "kids",
     label: "Kids & Toys",
-    iconName: "happy-outline",
+    icon: require("@/assets/categories/market/kids_baby.png"),
     subcategories: [
       sub("educational", "Educational"),
       sub("babygear", "Baby Gear"),
@@ -178,7 +175,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "sports",
     label: "Sports & Fitness",
-    iconName: "barbell-outline",
+    icon: require("@/assets/categories/market/sports_fitness.png"),
     subcategories: [
       sub("gym", "Gym"),
       sub("supplements", "Supplements"),
@@ -189,7 +186,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "books",
     label: "Books & Stationery",
-    iconName: "book-outline",
+    icon: require("@/assets/categories/market/gifts_stationery.png"),
     subcategories: [
       sub("books", "Books"),
       sub("notebooks", "Notebooks"),
@@ -200,7 +197,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "jewelry",
     label: "Jewelry & Watches",
-    iconName: "diamond-outline",
+    icon: require("@/assets/3d/categories/occasions.png"),
     subcategories: [
       sub("watches", "Watches"),
       sub("rings", "Rings & Necklaces"),
@@ -210,7 +207,7 @@ export const SHOP_VERTICALS: readonly ShopVertical[] = [
   {
     id: "convenience",
     label: "Everyday Convenience",
-    iconName: "storefront-outline",
+    icon: require("@/assets/categories/market/groceries.png"),
     subcategories: [
       sub("travel", "Travel"),
       sub("umbrellas", "Umbrellas"),

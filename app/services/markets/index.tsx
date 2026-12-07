@@ -41,6 +41,7 @@ import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Image,
   Platform,
   RefreshControl,
   ScrollView,
@@ -49,20 +50,32 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { MARKET_FLUENT_CATEGORIES, fluentLabelKey } from "@/constants/fluentCategories";
+import {
+  MARKET_FLUENT_CATEGORIES,
+  fluentLabelKey,
+  type FluentCategory,
+} from "@/constants/fluentCategories";
 import { useSelector } from "react-redux";
+import {
+  isGroceryMarketCategory,
+  isGroceryMarketStore,
+} from "@/services/marketVerticals";
 
 type MarketCategory = {
   id: string;
   labelKey: string;
   keywords: string[];
+  icon: FluentCategory["icon"];
 };
 
 const MARKET_CATEGORIES: readonly MarketCategory[] =
-  MARKET_FLUENT_CATEGORIES.map((cat) => ({
+  MARKET_FLUENT_CATEGORIES.filter((category) =>
+    isGroceryMarketCategory(category.id),
+  ).map((cat) => ({
     id: cat.id,
     labelKey: fluentLabelKey("market", cat.id),
     keywords: cat.keywords,
+    icon: cat.icon,
   }));
 
 type MarketFilterChip = "open" | "fastest" | "free_delivery" | "offers";
@@ -90,17 +103,6 @@ function chunkPairs<T>(items: T[]): T[][] {
 }
 
 function marketMatchesCategory(store: FoodRestaurant, cat: MarketCategory): boolean {
-  if (cat.id === "pharmacy" || cat.id === "flowers") {
-    return (
-      store.retailCategory === cat.id ||
-      cat.keywords.some((kw) =>
-        [store.name, ...(store.cuisineTags ?? []), store.retailCategory ?? ""]
-          .join(" ")
-          .toLowerCase()
-          .includes(kw),
-      )
-    );
-  }
   const haystack = [
     store.name,
     ...(store.cuisineTags ?? []),
@@ -191,9 +193,7 @@ export default function MarketsScreen() {
           undefined,
           deliveryPlace?.location,
         );
-        const filtered = catalog.restaurants.filter(
-          (r) => r.category === "grocery",
-        );
+        const filtered = catalog.restaurants.filter(isGroceryMarketStore);
         setMarkets(
           sortStoresByArea(
             filtered,
@@ -444,27 +444,82 @@ export default function MarketsScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.categoryRail}
         >
-          <Chip
-            label={t("food.cat.all")}
-            selected={!selectedCategory}
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: !selectedCategory }}
             onPress={() => {
               selectionHaptic();
               setSelectedCategory(null);
             }}
-          />
+            style={styles.categoryItem}
+          >
+            <Image
+              accessible={false}
+              source={require("@/assets/3d/categories/hub_groceries.png")}
+              resizeMode="contain"
+              style={styles.categoryImage}
+            />
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.categoryLabel,
+                { color: tokens.colors.textMuted },
+                !selectedCategory && {
+                  color: tokens.colors.blue,
+                  fontWeight: "700",
+                },
+              ]}
+            >
+              {t("food.cat.all")}
+            </Text>
+            {!selectedCategory ? (
+              <View
+                style={[
+                  styles.categoryUnderline,
+                  { backgroundColor: tokens.colors.blue },
+                ]}
+              />
+            ) : null}
+          </TouchableOpacity>
           {availableMarketCategories.map((cat) => {
             const selected = selectedCategory === cat.id;
             const label = t(cat.labelKey);
             return (
-              <Chip
+              <TouchableOpacity
                 key={cat.id}
-                label={label}
-                selected={selected}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
                 onPress={() => {
                   selectionHaptic();
                   setSelectedCategory(selected ? null : cat.id);
                 }}
-              />
+                style={styles.categoryItem}
+              >
+                <Image
+                  accessible={false}
+                  source={cat.icon}
+                  resizeMode="contain"
+                  style={styles.categoryImage}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.categoryLabel,
+                    { color: tokens.colors.textMuted },
+                    selected && { color: tokens.colors.blue, fontWeight: "700" },
+                  ]}
+                >
+                  {label}
+                </Text>
+                {selected ? (
+                  <View
+                    style={[
+                      styles.categoryUnderline,
+                      { backgroundColor: tokens.colors.blue },
+                    ]}
+                  />
+                ) : null}
+              </TouchableOpacity>
             );
           })}
         </ScrollView>
@@ -816,6 +871,28 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 8,
     gap: 8,
+  },
+  categoryItem: {
+    width: 76,
+    minHeight: 76,
+    alignItems: "center",
+    justifyContent: "flex-start",
+    gap: 4,
+    paddingHorizontal: 2,
+  },
+  categoryImage: { width: 48, height: 48 },
+  categoryLabel: {
+    maxWidth: 76,
+    fontSize: 10,
+    fontWeight: "500",
+    textAlign: "center",
+  },
+  categoryUnderline: {
+    position: "absolute",
+    bottom: 0,
+    width: 28,
+    height: 2,
+    borderRadius: 1,
   },
   filterChipsRow: {
     paddingVertical: 10,

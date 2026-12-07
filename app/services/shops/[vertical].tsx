@@ -1,6 +1,5 @@
 import {
   AppText as Text,
-  Chip,
   Dialog,
   EmptyState,
   ErrorState,
@@ -21,6 +20,7 @@ import { customerFacingMenu } from "@/components/commerce/catalogItems";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
+import { getIconForText } from "@/constants/categoryIcons";
 import { getShopVertical } from "@/constants/shopCatalog";
 import { sortStoresByArea } from "@/constants/yerevanCatalog";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
@@ -45,10 +45,12 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Image,
   Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -308,15 +310,83 @@ export default function ShopsVerticalScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipsRow}
           >
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: selectedSection === null }}
+              onPress={() => setSelectedSection(null)}
+              style={styles.categoryItem}
+            >
+              {verticalDef?.icon ? (
+                <Image
+                  accessible={false}
+                  source={verticalDef.icon}
+                  resizeMode="contain"
+                  style={styles.categoryArtwork}
+                />
+              ) : null}
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.categoryLabel,
+                  { color: tokens.colors.textMuted },
+                  selectedSection === null && {
+                    color: tokens.colors.primary,
+                    fontWeight: "700",
+                  },
+                ]}
+              >
+                {t("food.cat.all")}
+              </Text>
+              {selectedSection === null ? (
+                <View
+                  style={[
+                    styles.categoryUnderline,
+                    { backgroundColor: tokens.colors.primary },
+                  ]}
+                />
+              ) : null}
+            </TouchableOpacity>
             {availableFilterChips.map((sec) => {
               const active = selectedSection === sec;
+              const artwork = getIconForText(sec) ?? verticalDef?.icon;
               return (
-                <Chip
+                <TouchableOpacity
                   key={sec}
-                  label={sec}
-                  selected={active}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                   onPress={() => setSelectedSection(active ? null : sec)}
-                />
+                  style={styles.categoryItem}
+                >
+                  {artwork ? (
+                    <Image
+                      accessible={false}
+                      source={artwork}
+                      resizeMode="contain"
+                      style={styles.categoryArtwork}
+                    />
+                  ) : null}
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.categoryLabel,
+                      { color: tokens.colors.textMuted },
+                      active && {
+                        color: tokens.colors.primary,
+                        fontWeight: "700",
+                      },
+                    ]}
+                  >
+                    {sec}
+                  </Text>
+                  {active ? (
+                    <View
+                      style={[
+                        styles.categoryUnderline,
+                        { backgroundColor: tokens.colors.primary },
+                      ]}
+                    />
+                  ) : null}
+                </TouchableOpacity>
               );
             })}
           </ScrollView>
@@ -467,6 +537,28 @@ const styles = StyleSheet.create({
   chipsRow: {
     paddingVertical: 12,
     gap: 8,
+  },
+  categoryItem: {
+    width: 76,
+    minHeight: 76,
+    alignItems: "center",
+    justifyContent: "flex-start",
+    gap: 4,
+    paddingHorizontal: 2,
+  },
+  categoryArtwork: { width: 48, height: 48 },
+  categoryLabel: {
+    maxWidth: 76,
+    fontSize: 10,
+    fontWeight: "500",
+    textAlign: "center",
+  },
+  categoryUnderline: {
+    position: "absolute",
+    bottom: 0,
+    width: 28,
+    height: 2,
+    borderRadius: 1,
   },
   gridRow: {
     flexDirection: "row",

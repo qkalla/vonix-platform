@@ -45,7 +45,11 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { FOOD_FLUENT_CATEGORIES, fluentLabelKey } from "@/constants/fluentCategories";
+import {
+  FOOD_FLUENT_CATEGORIES,
+  fluentLabelKey,
+  type FluentCategory,
+} from "@/constants/fluentCategories";
 import { useSelector } from "react-redux";
 
 type FoodFilterChip = "open" | "fastest" | "free_delivery" | "offers";
@@ -54,6 +58,7 @@ type CuisineCategory = {
   id: string;
   labelKey: string;
   keywords: string[];
+  icon: FluentCategory["icon"];
 };
 
 const CUISINE_CATEGORIES: readonly CuisineCategory[] =
@@ -61,6 +66,7 @@ const CUISINE_CATEGORIES: readonly CuisineCategory[] =
     id: cat.id,
     labelKey: fluentLabelKey("food", cat.id),
     keywords: cat.keywords,
+    icon: cat.icon,
   }));
 
 function dedupeAddressLabel(raw: string): string {
@@ -420,27 +426,85 @@ export default function RestaurantsScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.categoryRail}
         >
-          <Chip
-            label={t("food.cat.all")}
-            selected={!cuisineFilter}
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: !cuisineFilter }}
             onPress={() => {
               selectionHaptic();
               setCuisineFilter(null);
             }}
-          />
+            style={styles.categoryItem}
+          >
+            <Image
+              accessible={false}
+              source={require("@/assets/3d/categories/hub_restaurants.png")}
+              resizeMode="contain"
+              style={styles.categoryImage}
+            />
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.categoryLabel,
+                { color: tokens.colors.textMuted },
+                !cuisineFilter && {
+                  color: tokens.colors.primary,
+                  fontWeight: "700",
+                },
+              ]}
+            >
+              {t("food.cat.all")}
+            </Text>
+            {!cuisineFilter ? (
+              <View
+                style={[
+                  styles.categoryUnderline,
+                  { backgroundColor: tokens.colors.primary },
+                ]}
+              />
+            ) : null}
+          </TouchableOpacity>
           {availableCuisineCategories.map((cat) => {
             const selected = cuisineFilter === cat.id;
             const label = t(cat.labelKey);
             return (
-              <Chip
+              <TouchableOpacity
                 key={cat.id}
-                label={label}
-                selected={selected}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
                 onPress={() => {
                   selectionHaptic();
                   setCuisineFilter(selected ? null : cat.id);
                 }}
-              />
+                style={styles.categoryItem}
+              >
+                <Image
+                  accessible={false}
+                  source={cat.icon}
+                  resizeMode="contain"
+                  style={styles.categoryImage}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.categoryLabel,
+                    { color: tokens.colors.textMuted },
+                    selected && {
+                      color: tokens.colors.primary,
+                      fontWeight: "700",
+                    },
+                  ]}
+                >
+                  {label}
+                </Text>
+                {selected ? (
+                  <View
+                    style={[
+                      styles.categoryUnderline,
+                      { backgroundColor: tokens.colors.primary },
+                    ]}
+                  />
+                ) : null}
+              </TouchableOpacity>
             );
           })}
         </ScrollView>
@@ -700,6 +764,28 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 8,
     gap: 8,
+  },
+  categoryItem: {
+    width: 76,
+    minHeight: 76,
+    alignItems: "center",
+    justifyContent: "flex-start",
+    gap: 4,
+    paddingHorizontal: 2,
+  },
+  categoryImage: { width: 48, height: 48 },
+  categoryLabel: {
+    maxWidth: 76,
+    fontSize: 10,
+    fontWeight: "500",
+    textAlign: "center",
+  },
+  categoryUnderline: {
+    position: "absolute",
+    bottom: 0,
+    width: 28,
+    height: 2,
+    borderRadius: 1,
   },
   filterChipsRow: {
     paddingVertical: 10,

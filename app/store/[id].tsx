@@ -1008,6 +1008,14 @@ export default function StoreScreen() {
           >
             {sections.map((sec) => {
               const active = sec.title === resolvedActiveSection;
+              const sectionPhoto = sec.items.find(
+                (item) => Boolean(item.photoUrl?.trim() || item.photoAsset),
+              );
+              const sectionPhotoSource = sectionPhoto?.photoUrl?.trim()
+                ? { uri: sectionPhoto.photoUrl.trim() }
+                : typeof sectionPhoto?.photoAsset === "number"
+                  ? sectionPhoto.photoAsset
+                  : null;
               return (
                 <TouchableOpacity
                   key={sec.title}
@@ -1029,6 +1037,14 @@ export default function StoreScreen() {
                     },
                   ]}
                 >
+                  {sectionPhotoSource ? (
+                    <Image
+                      accessible={false}
+                      source={sectionPhotoSource}
+                      resizeMode="cover"
+                      style={styles.tabThumbnail}
+                    />
+                  ) : null}
                   <Text
                     variant="label"
                     weight={active ? "semibold" : "medium"}
@@ -1420,12 +1436,19 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   tabItem: {
+    flexDirection: "row",
+    gap: 6,
     paddingHorizontal: 4,
     paddingTop: 12,
     paddingBottom: 8,
     borderBottomWidth: 2,
     alignItems: "center",
     justifyContent: "center",
+  },
+  tabThumbnail: {
+    width: 26,
+    height: 26,
+    borderRadius: 6,
   },
   menuBody: {
     paddingHorizontal: 20,

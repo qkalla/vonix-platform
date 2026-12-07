@@ -192,3 +192,10 @@
 - [x] Added three-point interactive ride, Moped, and Cargo booking sheets; compact ride tariff tiles, a floating route ETA/distance pill, and expanded ride amenities/actions.
 - [x] Retained existing quote selection, booking submission, payment, ride preferences, map pinpointing, and delivery offer behavior; no API or pricing contract changes.
 - [x] Client and backend TypeScript checks pass; locked-fare regression suites pass (20 tests); `git diff --check` passes.
+
+# Unified OPS upgrade — category assets and vertical isolation (2.3)
+
+- [x] Replaced category rail glyphs with bundled studio artwork for Restaurants, Markets, Pharmacy, Shops, Beauty, and retail verticals, including explicit All selections.
+- [x] Restricted Markets to grocery merchants and grocery departments; Pharmacy, Beauty, Salon, and Fashion remain isolated in their own verticals.
+- [x] Added a compact first-real-product-photo thumbnail to store section tabs; sections without a product image remain text-only.
+- [x] Added regression coverage for grocery department/merchant isolation; client and backend TypeScript checks and focused tests pass.

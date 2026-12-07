@@ -221,26 +221,12 @@ export default function ShopsScreen() {
                 ]}
               >
                 <View style={styles.verticalTopRow}>
-                  {vertical.icon ? (
-                    <Image
-                      source={vertical.icon}
-                      resizeMode="contain"
-                      style={styles.verticalArt}
-                    />
-                  ) : (
-                    <View
-                      style={[
-                        styles.verticalIconCircle,
-                        { backgroundColor: tokens.colors.primarySoft },
-                      ]}
-                    >
-                      <Ionicons
-                        name={vertical.iconName ?? "bag-outline"}
-                        size={22}
-                        color={tokens.colors.primary}
-                      />
-                    </View>
-                  )}
+                  <Image
+                    accessible={false}
+                    source={vertical.icon}
+                    resizeMode="contain"
+                    style={styles.verticalArt}
+                  />
                   <Ionicons
                     name="chevron-forward"
                     size={16}
@@ -353,13 +339,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-  },
-  verticalIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
   },
   verticalArt: {
     width: 40,

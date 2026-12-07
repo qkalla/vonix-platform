@@ -1468,7 +1468,16 @@ export default function FoodScreen() {
                 style={styles.browseItem}
               >
                 <View style={styles.categoryIconBox}>
-                  <Ionicons name="grid-outline" size={26} color={tokens.colors.textMuted} />
+                  <Image
+                    accessible={false}
+                    source={
+                      categoryFilter === "grocery"
+                        ? require("@/assets/3d/categories/hub_groceries.png")
+                        : require("@/assets/3d/categories/hub_restaurants.png")
+                    }
+                    resizeMode="contain"
+                    style={styles.categoryArtwork}
+                  />
                 </View>
                 <Text numberOfLines={1} style={[styles.browseLabel, !cuisineFilter && styles.browseLabelActive]}>All</Text>
                 {!cuisineFilter ? <View style={styles.browseUnderline} /> : null}
