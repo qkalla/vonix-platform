@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useDispatch, useSelector } from "react-redux";
 import { ActivityIndicator, Modal, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, RefreshControl, Share, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useRouter } from "expo-router";
 import Animated, {
   Easing,
@@ -46,6 +47,11 @@ import {
   setDriverAvailability,
   updateDriverOrderStatus,
   verifyDriverStorePickup,
+  captureProofOfDelivery,
+  fetchFleetVehicles,
+  startVehicleShift,
+  endVehicleShift,
+  type FleetVehicleOption,
   verifyDriverOtpFirebase,
   type DriverDashboardData,
   type DriverWalletData,
@@ -1130,6 +1136,8 @@ export function DriverDashboardScreen({
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locationRetryVersion, setLocationRetryVersion] = useState(0);
   const [pickupScannerOrderId, setPickupScannerOrderId] = useState<string | null>(null);
+  const [vehiclePickerVehicles, setVehiclePickerVehicles] = useState<FleetVehicleOption[] | null>(null);
+  const [vehiclePickerBusy, setVehiclePickerBusy] = useState(false);
   const [connection, setConnection] = useState<
     "connecting" | "connected" | "disconnected"
   >("disconnected");
@@ -2338,6 +2346,18 @@ export function DriverDashboardScreen({
             cause,
           );
         }
+        try {
+          const fleet = await fetchFleetVehicles();
+          const eligible = fleet.vehicles.filter(
+            (v) => v.verificationStatus !== "REJECTED" && !v.docsExpired,
+          );
+          if (eligible.length > 0 && !fleet.activeShift) {
+            setVehiclePickerVehicles(eligible);
+            return;
+          }
+        } catch {
+          // Non-fleet drivers have no assigned vehicles; proceed online.
+        }
         const actualStatus = await setDriverAvailability(true, telemetry);
         if (telemetry) {
           const point = { lat: telemetry.lat, lng: telemetry.lng };
@@ -2356,6 +2376,12 @@ export function DriverDashboardScreen({
         );
         return;
       }
+      try {
+        const fleet = await fetchFleetVehicles();
+        if (fleet.activeShift) await endVehicleShift();
+      } catch {
+        // Best effort — going offline must not be blocked by shift cleanup.
+      }
       const actualStatus = await setDriverAvailability(online);
       setDashboard((current) =>
         current
@@ -2372,6 +2398,55 @@ export function DriverDashboardScreen({
     } finally {
       availabilityActionInFlightRef.current = false;
       setAvailabilityBusy(false);
+    }
+  };
+
+  const handleVehiclePick = async (vehicleId: string) => {
+    if (vehiclePickerBusy) return;
+    setVehiclePickerBusy(true);
+    setError(null);
+    try {
+      await startVehicleShift(vehicleId);
+      setVehiclePickerVehicles(null);
+      await handleAvailability(true);
+    } catch (cause) {
+      setVehiclePickerVehicles(null);
+      setError(cause instanceof Error ? cause.message : "Unable to start vehicle shift.");
+    } finally {
+      setVehiclePickerBusy(false);
+    }
+  };
+
+  const capturePodPhoto = async (
+    orderId: string,
+    phase: "pickup" | "dropoff",
+  ): Promise<boolean> => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      setError("Camera permission is required to capture proof of delivery.");
+      return false;
+    }
+    const shot = await ImagePicker.launchCameraAsync({
+      quality: 0.7,
+      base64: true,
+      exif: false,
+    });
+    const asset = shot.canceled ? null : shot.assets?.[0];
+    if (!asset?.base64) return false;
+    try {
+      await captureProofOfDelivery({
+        orderId,
+        phase,
+        imageBase64: asset.base64,
+        ...(currentLocation
+          ? { latitude: currentLocation.lat, longitude: currentLocation.lng }
+          : {}),
+      });
+      return true;
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "";
+      if (message.includes("POD_NOT_REQUIRED")) return true;
+      throw cause;
     }
   };
 
@@ -2527,6 +2602,17 @@ export function DriverDashboardScreen({
     setError(null);
     try {
       for (const status of statuses) {
+        if (job.service !== "taxi") {
+          const phase =
+            status === "PICKED_UP"
+              ? "pickup"
+              : status === "DELIVERED"
+                ? "dropoff"
+                : null;
+          if (phase && !(await capturePodPhoto(job.requestId, phase))) {
+            return false;
+          }
+        }
         await updateDriverOrderStatus(job.requestId, status);
       }
       await refreshDashboard();
@@ -3933,6 +4019,67 @@ export function DriverDashboardScreen({
             : Promise.resolve()
         }
       />
+      <Modal
+        animationType="slide"
+        transparent
+        visible={vehiclePickerVehicles !== null}
+        onRequestClose={() => setVehiclePickerVehicles(null)}
+      >
+        <View style={styles.requestModalBackdrop}>
+          <ModalAtmosphere />
+          <View style={styles.requestModalCard}>
+            <View style={styles.requestModalHeader}>
+              <View style={styles.requestModalIcon}>
+                <Ionicons name="car-sport-outline" size={18} color={tokens.colors.blue} />
+              </View>
+              <View style={styles.requestModalCopy}>
+                <Text style={styles.requestModalTitle}>Choose your vehicle</Text>
+                <Text style={styles.requestModalSubtitle}>
+                  Select the vehicle for this shift
+                </Text>
+              </View>
+            </View>
+            <ScrollView
+              bounces={false}
+              contentContainerStyle={styles.requestModalContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {(vehiclePickerVehicles ?? []).map((vehicle) => (
+                <TouchableOpacity
+                  key={vehicle.id}
+                  accessibilityRole="button"
+                  disabled={vehiclePickerBusy}
+                  onPress={() => void handleVehiclePick(vehicle.id)}
+                  style={styles.vehiclePickRow}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.vehiclePickTitle}>
+                      {vehicle.makeModel}
+                      {vehicle.color ? ` · ${vehicle.color}` : ""}
+                    </Text>
+                    <Text style={styles.vehiclePickSubtitle}>
+                      {[vehicle.serviceType, vehicle.vehicleClass, vehicle.plateNumber]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      {vehicle.isMine ? " · Yours" : ""}
+                    </Text>
+                  </View>
+                  {vehiclePickerBusy ? (
+                    <ActivityIndicator size="small" color={tokens.colors.blue} />
+                  ) : (
+                    <Ionicons name="chevron-forward" size={18} color={tokens.colors.muted} />
+                  )}
+                </TouchableOpacity>
+              ))}
+              <SecondaryButton
+                label="Cancel"
+                onPress={() => setVehiclePickerVehicles(null)}
+                style={{ marginTop: tokens.spacing.sm }}
+              />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -3983,6 +4130,20 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   requestModalTitle: { color: tokens.colors.text, fontSize: 16, fontWeight: "700" },
   requestModalSubtitle: { color: tokens.colors.muted, fontSize: 11 },
   requestModalContent: { paddingBottom: 4 },
+  vehiclePickRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: tokens.colors.surface,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    marginBottom: 8,
+  },
+  vehiclePickTitle: { color: tokens.colors.text, fontSize: 14, fontWeight: "700" },
+  vehiclePickSubtitle: { color: tokens.colors.muted, fontSize: 11, marginTop: 2 },
   pickupScannerCard: {
     gap: 14,
     padding: 16,

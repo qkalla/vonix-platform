@@ -2049,3 +2049,77 @@ export async function fetchDriverDocuments(): Promise<DriverDocument[]> {
     });
   });
 }
+
+/* ---------- Fleet vehicle shifts + proof of delivery ---------- */
+
+export type FleetVehicleOption = {
+  id: string;
+  serviceType: string;
+  vehicleClass: string | null;
+  makeModel: string;
+  color: string | null;
+  plateNumber: string | null;
+  verificationStatus: string;
+  docsExpired: boolean;
+  isMine: boolean;
+};
+
+export async function fetchFleetVehicles(): Promise<{
+  vehicles: FleetVehicleOption[];
+  activeShift: { id: string; vehicleId: string; startedAt: string } | null;
+}> {
+  const response = await authenticatedFetch("/v1/driver/fleet/vehicles");
+  return parseResponse(response, (value) => {
+    const data = record(value, "fleet vehicles");
+    return {
+      vehicles: Array.isArray(data.vehicles)
+        ? (data.vehicles as FleetVehicleOption[])
+        : [],
+      activeShift:
+        data.activeShift && typeof data.activeShift === "object"
+          ? (data.activeShift as { id: string; vehicleId: string; startedAt: string })
+          : null,
+    };
+  });
+}
+
+export async function startVehicleShift(vehicleId: string): Promise<void> {
+  const response = await authenticatedFetch("/v1/driver/fleet/shift/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ vehicleId }),
+  });
+  await parseResponse(response, () => undefined);
+}
+
+export async function endVehicleShift(): Promise<void> {
+  const response = await authenticatedFetch("/v1/driver/fleet/shift/end", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  await parseResponse(response, () => undefined);
+}
+
+export async function captureProofOfDelivery(input: {
+  orderId: string;
+  phase: "pickup" | "dropoff";
+  imageBase64: string;
+  latitude?: number;
+  longitude?: number;
+}): Promise<void> {
+  const response = await authenticatedFetch(
+    `/v1/driver/orders/${encodeURIComponent(input.orderId)}/pod`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        phase: input.phase,
+        imageBase64: input.imageBase64,
+        ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
+        ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),
+      }),
+    },
+  );
+  await parseResponse(response, () => undefined);
+}
