@@ -15,6 +15,10 @@ import { ApiError } from "../errors.js";
 import { isBallerineConfigured } from "../ballerine.js";
 import { assertStaffAccess } from "../staffAccess.js";
 import { sendUserPush } from "../push.js";
+import {
+  createKycSignedDownload,
+  mediaPublicUrl,
+} from "../media/r2.js";
 
 const startSchema = z
   .object({
@@ -427,6 +431,26 @@ const manualRejectionSchema = z
     accountId: z.string().regex(/^VNX-(?:BIZ-)?[A-Z0-9]{5}$/),
     verifiedByWorkerId: z.string().trim().min(1).max(64),
     reason: z.string().trim().min(3).max(500),
+  })
+  .strict();
+
+const verificationStatusUpdateSchema = z
+  .object({
+    accountId: z.string().trim().min(1).max(64),
+    status: z.enum([
+      "UNVERIFIED",
+      "PENDING_REVIEW",
+      "PENDING_OFFICE_VISIT",
+      "VERIFIED",
+      "REJECTED",
+    ]),
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+
+const officeVisitScanSchema = z
+  .object({
+    qrToken: z.string().trim().min(8).max(128),
   })
   .strict();
 
@@ -963,5 +987,207 @@ export async function adminVerificationRoutes(
         order: entry.order,
       })),
     };
+  });
+
+  app.get("/verification/documents", async (request) => {
+    await requireAdmin(request);
+    const documents = await prisma.partnerDocument.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 300,
+    });
+    const userIds = [...new Set(documents.map((doc) => doc.userId))];
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, accountId: true },
+    });
+    const accountByUser = new Map(users.map((u) => [u.id, u.accountId]));
+    return {
+      documents: documents.map((doc) => ({
+        ...doc,
+        createdAt: doc.createdAt.toISOString(),
+        accountId: accountByUser.get(doc.userId) ?? null,
+      })),
+    };
+  });
+
+  app.get("/verification/documents/:id/url", async (request) => {
+    await requireAdmin(request);
+    const { id } = request.params as { id: string };
+    const doc = await prisma.partnerDocument.findUnique({
+      where: { id },
+      select: { id: true, r2Key: true },
+    });
+    if (!doc) {
+      throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.");
+    }
+    const signed = await createKycSignedDownload(doc.r2Key);
+    const url = signed ?? mediaPublicUrl(doc.r2Key);
+    if (!url) {
+      throw new ApiError(
+        503,
+        "DOCUMENT_STORAGE_UNAVAILABLE",
+        "Document storage is not configured.",
+      );
+    }
+    return { url };
+  });
+
+  app.post("/verification/status", async (request) => {
+    const reviewer = await requireAdmin(request);
+    const input = verificationStatusUpdateSchema.parse(request.body);
+    const status = input.status as VerificationStatus;
+    const target = await prisma.user.findFirst({
+      where: {
+        OR: [{ accountId: input.accountId }, { id: input.accountId }],
+      },
+      select: {
+        id: true,
+        accountId: true,
+        driverProfile: { select: { id: true } },
+        merchantProfile: { select: { id: true } },
+      },
+    });
+    if (!target) {
+      throw new ApiError(
+        404,
+        "ACCOUNT_NOT_FOUND",
+        "No account was found for this identifier.",
+      );
+    }
+    const verified = status === VerificationStatus.VERIFIED;
+    const rejected = status === VerificationStatus.REJECTED;
+    const reason = input.reason ?? null;
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: target.id },
+        data: {
+          verificationStatus: status,
+          verificationReason: reason,
+          ...(rejected
+            ? {
+                kycDeclineReason: reason,
+                kycDeclinedByStaffId: reviewer.id,
+                kycDeclinedAt: new Date(),
+              }
+            : verified
+              ? {
+                  kycDeclineReason: null,
+                  kycDeclinedByStaffId: null,
+                  kycDeclinedAt: null,
+                }
+              : {}),
+        },
+      });
+      if (target.driverProfile) {
+        await tx.driverProfile.update({
+          where: { id: target.driverProfile.id },
+          data: {
+            isVerified: verified,
+            verificationStatus: status,
+            verificationReason: reason,
+          },
+        });
+      }
+      if (target.merchantProfile) {
+        await tx.merchantProfile.update({
+          where: { id: target.merchantProfile.id },
+          data: {
+            isVerified: verified,
+            verificationStatus: status,
+            verificationReason: reason,
+          },
+        });
+      }
+      await tx.verificationAudit.create({
+        data: {
+          subjectUserId: target.id,
+          reviewerUserId: reviewer.id,
+          method: `OPS_STATUS_${status}`,
+        },
+      });
+    });
+    return {
+      accountId: target.accountId,
+      verificationStatus: status,
+      isVerified: verified,
+    };
+  });
+
+  app.post("/verification/office-visit/scan", async (request) => {
+    const reviewer = await requireAdmin(request);
+    const input = officeVisitScanSchema.parse(request.body);
+    const booking = await prisma.officeVisitBooking.findUnique({
+      where: { qrToken: input.qrToken },
+      select: { id: true, userId: true, status: true },
+    });
+    if (!booking) {
+      throw new ApiError(
+        404,
+        "VISIT_NOT_FOUND",
+        "No office visit booking matches this QR token.",
+      );
+    }
+    if (booking.status !== "BOOKED") {
+      return { alreadyScanned: true, status: booking.status };
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.officeVisitBooking.update({
+        where: { id: booking.id },
+        data: { status: "COMPLETED" },
+      });
+      const target = await tx.user.findUnique({
+        where: { id: booking.userId },
+        select: {
+          id: true,
+          driverProfile: { select: { id: true } },
+          merchantProfile: { select: { id: true } },
+        },
+      });
+      if (!target) return;
+      await tx.user.update({
+        where: { id: target.id },
+        data: {
+          verificationStatus: VerificationStatus.VERIFIED,
+          verificationReason: null,
+          kycDeclineReason: null,
+          kycDeclinedByStaffId: null,
+          kycDeclinedAt: null,
+        },
+      });
+      if (target.driverProfile) {
+        await tx.driverProfile.update({
+          where: { id: target.driverProfile.id },
+          data: {
+            isVerified: true,
+            verificationStatus: VerificationStatus.VERIFIED,
+            verificationReason: null,
+          },
+        });
+      }
+      if (target.merchantProfile) {
+        await tx.merchantProfile.update({
+          where: { id: target.merchantProfile.id },
+          data: {
+            isVerified: true,
+            verificationStatus: VerificationStatus.VERIFIED,
+            verificationReason: null,
+          },
+        });
+      }
+      await tx.verificationAudit.create({
+        data: {
+          subjectUserId: target.id,
+          reviewerUserId: reviewer.id,
+          method: "OFFICE_VISIT_QR",
+        },
+      });
+    });
+    void sendUserPush(
+      booking.userId,
+      "Office visit completed",
+      "Your in-person verification is done — your account is now verified.",
+      { kind: "kyc_status", status: "VERIFIED" },
+    );
+    return { alreadyScanned: false, status: "COMPLETED" };
   });
 }

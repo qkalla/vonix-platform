@@ -170,6 +170,14 @@ export const routeQuoteSchema = z.object({
     .enum(["start", "comfort", "comfort_plus", "electro", "multi_place", "business"])
     .optional(),
   deliveryCapacity: mopedCapacityDetailsSchema.optional(),
+  cargoDetails: z
+    .object({
+      vehicleClass: z.enum(["small_van", "medium_truck", "heavy_mover"]),
+      movers: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+      packingMaterials: z.boolean(),
+    })
+    .strict()
+    .optional(),
   origin: z.object({
     lat: z.number().finite().min(-90).max(90),
     lng: z.number().finite().min(-180).max(180),
@@ -216,6 +224,13 @@ export const routeQuoteSchema = z.object({
       code: "custom",
       path: ["deliveryCapacity"],
       message: "Delivery capacity details are only valid for moped quotes.",
+    });
+  }
+  if (value.cargoDetails && value.service !== "cargo") {
+    context.addIssue({
+      code: "custom",
+      path: ["cargoDetails"],
+      message: "Cargo details are only valid for cargo quotes.",
     });
   }
   if (
