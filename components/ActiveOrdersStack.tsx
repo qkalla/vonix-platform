@@ -290,6 +290,24 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
                   </Text>
                 ) : null}
               </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t("tripChat.title")}
+                onPress={() => {
+                  selectionHaptic();
+                  router.push(
+                    `/trip-chat?orderId=${encodeURIComponent(order.id)}` as never,
+                  );
+                }}
+                style={styles.chatButton}
+                hitSlop={8}
+              >
+                <Ionicons
+                  name="chatbubble-ellipses-outline"
+                  size={20}
+                  color={tokens.colors.blue}
+                />
+              </TouchableOpacity>
               <Ionicons
                 name="chevron-forward"
                 size={17}
@@ -361,6 +379,14 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
     ...tokens.shadows.floating,
+  },
+  chatButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: tokens.colors.blueSoft,
   },
   cardIcon: {
     width: 44,

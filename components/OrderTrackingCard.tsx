@@ -1269,6 +1269,23 @@ export function OrderTrackingCard({
           ) : null}
           <TouchableOpacity
             accessibilityRole="button"
+            onPress={() => {
+              router.push(
+                `/trip-chat?orderId=${encodeURIComponent(order.id)}` as never,
+              );
+            }}
+            style={[
+              styles.supportButton,
+              { backgroundColor: palette.card, borderColor: palette.border },
+            ]}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={17} color={palette.blue} />
+            <Text style={[styles.supportButtonText, { color: palette.blue }]}>
+              {t("tripChat.title")}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
             onPress={() => void contactSupport()}
             style={[
               styles.supportButton,

@@ -625,6 +625,26 @@ export default function Activity() {
                     </TouchableOpacity>
                     <TouchableOpacity
                       accessibilityRole="button"
+                      accessibilityLabel="Discussion"
+                      onPress={() => {
+                        selectionHaptic();
+                        router.push(
+                          `/trip-chat?orderId=${encodeURIComponent(entry.id)}` as never,
+                        );
+                      }}
+                      style={styles.receiptAction}
+                    >
+                      <Ionicons
+                        name="chatbubble-ellipses-outline"
+                        size={15}
+                        color={tokens.colors.blue}
+                      />
+                      <Text style={styles.receiptActionText}>
+                        {t("tripChat.title")}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
                       accessibilityLabel="Reorder"
                       onPress={() => handleReorder(entry)}
                       style={[styles.receiptAction, { backgroundColor: tokens.colors.blueSoft }]}

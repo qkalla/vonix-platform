@@ -3624,6 +3624,25 @@ export function DriverDashboardScreen({
                         startedAt={dashboard.activeJob.pickupArrivedAt}
                       />
                     ) : null}
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={t("tripChat.title")}
+                      onPress={() =>
+                        router.push(
+                          `/trip-chat?orderId=${encodeURIComponent(dashboard.activeJob!.requestId)}` as never,
+                        )
+                      }
+                      style={styles.discussionButton}
+                    >
+                      <Ionicons
+                        name="chatbubble-ellipses-outline"
+                        size={17}
+                        color={tokens.colors.blue}
+                      />
+                      <Text style={styles.discussionButtonText}>
+                        {t("tripChat.title")}
+                      </Text>
+                    </TouchableOpacity>
                     {(() => {
                       const orderStatus = dashboard.activeJob.orderStatus;
                       const nextStep:
@@ -4006,6 +4025,18 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.blue,
   },
   scanPickupText: { color: tokens.colors.onPrimary, fontSize: 13, fontWeight: "700" },
+  discussionButton: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: tokens.colors.blueSoft,
+    alignSelf: "flex-start",
+  },
+  discussionButtonText: { color: tokens.colors.blue, fontSize: 13, fontWeight: "700" },
   dispatchScreen: {
     flex: 1,
     backgroundColor: tokens.colors.background,
