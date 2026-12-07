@@ -74,6 +74,21 @@ rest of the API.
 
 ## Run locally
 
+The OPS System Health view reports independent dependency pings for
+`CORE_MOBILITY_DB`, `COMMERCE_STORE_DB`, `AUDIT_ANALYTICS_DB`,
+`REALTIME_REDIS`, and Cloudflare R2. The optional PostgreSQL URLs fall back to
+`DATABASE_URL`; `REALTIME_REDIS` falls back to `REDIS_URL`. Set
+`MEDIA_OBJECT_STORE` to the Cloudflare R2 S3 endpoint, and provide the R2
+account/access credentials and bucket through the existing `R2_*` variables.
+The OPS connection drawer can test candidate endpoints, but intentionally does
+not persist credentials, enable dual-write, or promote connections: this
+deployment has no cross-domain schema/data migration and runtime cutover
+coordinator. Keep active connection changes in the managed deployment secret
+store until a coordinated migration and rollback plan is available. The split
+PostgreSQL URLs currently provide independent health probes and scoped client
+configuration; existing business routes continue to use the shared
+`DATABASE_URL` Prisma client.
+
 1. Install PostgreSQL with PostGIS and Redis.
 2. Copy `.env.example` to `.env`; use unique secrets and configure a private OTP
    delivery endpoint. The endpoint must accept authenticated JSON containing

@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  HeadBucketCommand,
+  S3Client,
+  GetObjectCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 
@@ -31,10 +35,11 @@ export function r2Config(): {
   const accountId = process.env.R2_ACCOUNT_ID;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID;
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
-  const bucket = process.env.R2_BUCKET_NAME;
+  const bucket = process.env.R2_BUCKET_NAME ?? "vonix-media1";
   if (!accountId || !accessKeyId || !secretAccessKey || !bucket) return null;
   const endpoint =
     process.env.R2_S3_ENDPOINT ??
+    process.env.MEDIA_OBJECT_STORE ??
     `https://${accountId}.r2.cloudflarestorage.com`;
   const publicUrl =
     process.env.R2_PUBLIC_URL ?? `https://media.vonixride.live`;
@@ -48,6 +53,7 @@ function getClient(): S3Client | null {
     client = new S3Client({
       region: "auto",
       endpoint: cfg.endpoint,
+      forcePathStyle: true,
       credentials: {
         accessKeyId: process.env.R2_ACCESS_KEY_ID ?? "",
         secretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
@@ -55,6 +61,45 @@ function getClient(): S3Client | null {
     });
   }
   return client;
+}
+
+export async function pingObjectStorage(): Promise<{
+  ok: boolean;
+  configured: boolean;
+  provider: string;
+  latencyMs: number | null;
+  bucket: string | null;
+}> {
+  const s3 = getClient();
+  const cfg = r2Config();
+  if (!s3 || !cfg) {
+    return {
+      ok: false,
+      configured: false,
+      provider: "Cloudflare R2 not configured",
+      latencyMs: null,
+      bucket: null,
+    };
+  }
+  const startedAt = Date.now();
+  try {
+    await s3.send(new HeadBucketCommand({ Bucket: cfg.bucket }));
+    return {
+      ok: true,
+      configured: true,
+      provider: "Cloudflare R2",
+      latencyMs: Date.now() - startedAt,
+      bucket: cfg.bucket,
+    };
+  } catch {
+    return {
+      ok: false,
+      configured: true,
+      provider: "Cloudflare R2",
+      latencyMs: Date.now() - startedAt,
+      bucket: cfg.bucket,
+    };
+  }
 }
 
 export function mediaPublicUrl(key: string): string | null {

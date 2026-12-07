@@ -20,18 +20,20 @@ if (
   process.env.SSL_CERT_FILE = "/etc/ssl/certs/ca-certificates.crt";
 }
 
-export type DatabaseScope = "rides" | "commerce" | "core-ledger";
+export type DatabaseScope = "rides" | "commerce" | "core-ledger" | "audit";
 
 const SCOPE_URLS: Record<DatabaseScope, string | undefined> = {
-  rides: env.RIDES_DATABASE_URL,
-  commerce: env.COMMERCE_DATABASE_URL,
+  rides: env.CORE_MOBILITY_DB ?? env.RIDES_DATABASE_URL,
+  commerce: env.COMMERCE_STORE_DB ?? env.COMMERCE_DATABASE_URL,
   "core-ledger": env.CORE_LEDGER_DATABASE_URL,
+  audit: env.AUDIT_ANALYTICS_DB,
 };
 
 const SCOPE_READ_URLS: Record<DatabaseScope, string | undefined> = {
   rides: env.RIDES_DATABASE_READ_URL,
   commerce: env.COMMERCE_DATABASE_READ_URL,
   "core-ledger": env.CORE_LEDGER_DATABASE_READ_URL,
+  audit: undefined,
 };
 
 /**
@@ -40,10 +42,10 @@ const SCOPE_READ_URLS: Record<DatabaseScope, string | undefined> = {
  * back to DATABASE_URL otherwise — so the split can be adopted incrementally
  * without code changes elsewhere.
  *
- *   rides        → Order ride/telemetry lifecycle rows (Order, DriverProfile
- *                  location/availability, dispatch state)
- *   commerce     → Merchant catalog, baskets, food/grocery/pharmacy orders
- *   core-ledger  → Identity (User/Account), wallets, ledger, settlements
+ * rides        → CORE_MOBILITY_DB (legacy RIDES_DATABASE_URL alias)
+ * commerce     → COMMERCE_STORE_DB (legacy COMMERCE_DATABASE_URL alias)
+ * core-ledger  → Identity and financial data (CORE_LEDGER_DATABASE_URL)
+ * audit        → AUDIT_ANALYTICS_DB
  */
 export function scopedDatabaseUrl(
   scope: DatabaseScope,

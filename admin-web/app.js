@@ -607,7 +607,15 @@ function paintVerification(root, reviewerId) {
 }
 
 async function openKycScanModal(root, options = {}) {
-  let overlay = document.getElementById("kyc-scan-overlay");
+  const inlineHost = options.inlineHost;
+  let overlay;
+  if (inlineHost) {
+    overlay = document.createElement("div");
+    overlay.className = "card";
+    inlineHost.replaceChildren(overlay);
+  } else {
+    overlay = document.getElementById("kyc-scan-overlay");
+  }
   if (!overlay) {
     overlay = document.createElement("div");
     overlay.id = "kyc-scan-overlay";
@@ -615,8 +623,10 @@ async function openKycScanModal(root, options = {}) {
     document.body.appendChild(overlay);
   }
   overlay.classList.remove("hidden");
-  overlay.innerHTML = `<div class="drawer" style="max-width:420px"><div class="empty">Creating scan session…</div></div>`;
-  overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.add("hidden"); };
+  overlay.innerHTML = `<div class="drawer" style="max-width:${inlineHost ? "none" : "420px"}"><div class="empty">Creating scan session…</div></div>`;
+  if (!inlineHost) {
+    overlay.onclick = (e) => { if (e.target === overlay) overlay.classList.add("hidden"); };
+  }
   try {
     const { token, pairingCode, scanPath, expiresAt } = await api("/admin/kyc/scan-sessions", {
       method: "POST",
@@ -634,6 +644,9 @@ async function openKycScanModal(root, options = {}) {
     overlay.querySelector(".drawer").innerHTML = `
       <h3 style="margin-bottom:8px">Scan KYC documents with phone</h3>
       <p class="muted" style="font-size:13px">Point the phone camera at this QR code. The phone will show a pairing code — approve it below before any uploads are accepted.</p>
+      ${options.partnerRole && KYC_DOCUMENT_CHECKLISTS[options.partnerRole]
+        ? `<p class="muted" style="font-size:12px;margin:8px 0"><strong>Required checklist:</strong> ${KYC_DOCUMENT_CHECKLISTS[options.partnerRole].map(esc).join(" · ")}</p>`
+        : ""}
       <div style="text-align:center;margin:12px 0">
         <img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.svg)}" alt="KYC scan QR" style="border-radius:12px" />
       </div>
@@ -684,7 +697,20 @@ async function openKycScanModal(root, options = {}) {
         const finishWrap = overlay.querySelector("#kyc-finish-wrap");
         if (!box || !overlay.isConnected) { clearInterval(poll); return; }
         const files = s.files || [];
-        if (s.status === "COMPLETED" || s.status === "EXPIRED" || s.status === "REJECTED") {
+        if (s.status === "COMPLETED" && options.targetUserId) {
+          approved = true;
+          if (incoming) incoming.style.display = "none";
+          box.innerHTML = `<div class="pill ok">Phone upload complete — ${files.length} document(s) ready for partner KYC</div>${fileListHtml(files)}`;
+          bindFileLinks();
+          if (finishWrap) finishWrap.style.display = "none";
+          const submitWrap = overlay.querySelector("#kyc-submit-wrap");
+          if (submitWrap) submitWrap.style.display = files.length ? "block" : "none";
+          const extractWrap = overlay.querySelector("#kyc-extract-wrap");
+          if (extractWrap) extractWrap.style.display = files.length ? "block" : "none";
+          clearInterval(poll);
+          return;
+        }
+        if (s.status === "KYC_SUBMITTED" || s.status === "COMPLETED" || s.status === "EXPIRED" || s.status === "REJECTED") {
           clearInterval(poll);
           box.innerHTML = `<div class="pill ${s.status === "COMPLETED" ? "ok" : "warn"}">${esc(s.status)} — ${files.length} file(s)</div>
             ${fileListHtml(files)}
@@ -1945,6 +1971,45 @@ async function initVerticalFleetMap(el, filter, withChips) {
 
 async function renderSystem(root) {
   root.innerHTML = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <div><h3>Database &amp; storage connections</h3><p class="muted" style="font-size:12px;margin-top:3px">Live checks use configured providers; optional databases fall back to DATABASE_URL.</p></div>
+        ${staffRoles.includes("SUPER_ADMIN") ? '<button class="sector-tab" id="sys-add-connection">+ Add / Upgrade DB or Server</button>' : ""}
+      </div>
+      <div id="sys-connection-cards" class="grid" style="margin-top:12px"><div class="empty">Checking connections…</div></div>
+      <div id="sys-connection-drawer" class="card hidden" style="margin-top:12px">
+        <h3 style="margin-bottom:8px">Test a connection candidate</h3>
+        <p class="muted" style="font-size:12px;margin-bottom:10px">Credentials are sent only to this authenticated test request and are not saved. Runtime promotion and dual-write are disabled until a schema/data cutover plan is deployed.</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+          <label class="muted" style="font-size:12px">Target slot
+            <select id="sys-connection-slot" class="drawer-input" style="margin-top:4px">
+              <option value="CORE_MOBILITY_DB">Core Mobility DB</option>
+              <option value="COMMERCE_STORE_DB">Commerce &amp; Stores DB</option>
+              <option value="AUDIT_ANALYTICS_DB">Audit DB</option>
+              <option value="REALTIME_REDIS">Realtime Redis</option>
+              <option value="MEDIA_OBJECT_STORE">Cloudflare R2 Storage</option>
+            </select>
+          </label>
+          <label id="sys-connection-uri-wrap" class="muted" style="font-size:12px">Connection URI
+            <input id="sys-connection-uri" type="password" class="drawer-input" autocomplete="off" style="margin-top:4px" /></label>
+          <label id="sys-connection-endpoint-wrap" class="muted hidden" style="font-size:12px">R2 endpoint
+            <input id="sys-connection-endpoint" type="url" class="drawer-input" placeholder="https://<accountId>.r2.cloudflarestorage.com" autocomplete="off" style="margin-top:4px" /></label>
+          <label id="sys-connection-bucket-wrap" class="muted hidden" style="font-size:12px">Bucket
+            <input id="sys-connection-bucket" class="drawer-input" value="vonix-media1" autocomplete="off" style="margin-top:4px" /></label>
+          <label id="sys-connection-access-wrap" class="muted hidden" style="font-size:12px">R2 access key ID
+            <input id="sys-connection-access" class="drawer-input" autocomplete="off" style="margin-top:4px" /></label>
+          <label id="sys-connection-secret-wrap" class="muted hidden" style="font-size:12px">R2 secret access key
+            <input id="sys-connection-secret" type="password" class="drawer-input" autocomplete="new-password" style="margin-top:4px" /></label>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="sector-tab active" id="sys-test-connection">Test Connection &amp; Latency</button>
+          <label class="muted" style="font-size:12px"><input type="checkbox" disabled /> Dual-Write Sync</label>
+          <button class="sector-tab" type="button" disabled title="Requires a deployed data cutover plan">Promote to Active</button>
+          <button class="sector-tab" id="sys-close-connection">Close</button>
+          <span id="sys-connection-result" class="muted" role="status"></span>
+        </div>
+      </div>
+    </div>
     <div class="grid" id="sys-metrics"><div class="empty">Loading system status…</div></div>
     <div class="card"><h3 style="margin-bottom:10px">Components</h3><div id="sys-components" class="empty">…</div></div>
     <div class="card"><h3 style="margin-bottom:10px">Security posture</h3><div id="sys-security" class="empty">…</div></div>
@@ -1966,6 +2031,26 @@ async function renderSystem(root) {
         <td><span class="pill ${ok ? "ok" : "bad"}">${ok ? "healthy" : "degraded"}</span></td>
         <td class="muted">${esc(detail || "—")}</td></tr>`;
       const r = health.resources || {};
+      const connections = c.connections || {};
+      const connectionCard = (name, data, detail = "") => {
+        const isFallback = data?.fallback || data?.configured === false;
+        const status = isFallback ? "FALLBACK" : data?.ok ? "HEALTHY" : "DEGRADED";
+        const statusClass = data?.ok ? (isFallback ? "warn" : "ok") : "bad";
+        const latency = data?.latencyMs;
+        const provider = data?.provider || "Provider unavailable";
+        return `<div class="metric">
+          <div class="value" style="font-size:15px">${esc(name)}</div>
+          <div style="margin:5px 0"><span class="pill ${statusClass}">${status}</span></div>
+          <div class="label">${esc(provider)} · ${latency == null ? "—" : `${Number(latency)} ms`}${detail ? ` · ${esc(detail)}` : ""}</div>
+        </div>`;
+      };
+      document.getElementById("sys-connection-cards").innerHTML = [
+        connectionCard("Core Mobility DB", connections.coreMobility),
+        connectionCard("Commerce & Stores DB", connections.commerceStores),
+        connectionCard("Audit DB", connections.auditAnalytics),
+        connectionCard("Realtime Redis", connections.realtimeRedis),
+        connectionCard("Cloudflare R2 Storage", connections.mediaObjectStore, connections.mediaObjectStore?.bucket || "bucket unavailable"),
+      ].join("");
       document.getElementById("sys-metrics").innerHTML = `
         <div class="metric"><div class="value" style="color:${health.status === "ok" ? "#22c55e" : "#ef4444"}">${esc(health.status)}</div><div class="label">Overall status</div></div>
         <div class="metric"><div class="value">${Math.floor(health.uptimeSeconds / 60)}m</div><div class="label">Uptime</div></div>
@@ -2020,6 +2105,59 @@ async function renderSystem(root) {
       document.getElementById("sys-metrics").innerHTML = `<div class="empty">${esc(err.message)}</div>`;
     }
   };
+  const drawer = root.querySelector("#sys-connection-drawer");
+  root.querySelector("#sys-add-connection")?.addEventListener("click", () => {
+    drawer?.classList.remove("hidden");
+  });
+  root.querySelector("#sys-close-connection")?.addEventListener("click", () => {
+    drawer?.classList.add("hidden");
+  });
+  const slot = root.querySelector("#sys-connection-slot");
+  const syncConnectionFields = () => {
+    const isR2 = slot.value === "MEDIA_OBJECT_STORE";
+    root.querySelector("#sys-connection-uri-wrap")?.classList.toggle("hidden", isR2);
+    for (const selector of [
+      "#sys-connection-endpoint-wrap", "#sys-connection-bucket-wrap",
+      "#sys-connection-access-wrap", "#sys-connection-secret-wrap",
+    ]) root.querySelector(selector)?.classList.toggle("hidden", !isR2);
+    root.querySelector("#sys-connection-uri").placeholder =
+      slot.value === "REALTIME_REDIS" ? "rediss://…" : "postgresql://…";
+  };
+  slot?.addEventListener("change", syncConnectionFields);
+  syncConnectionFields();
+  root.querySelector("#sys-test-connection")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const result = root.querySelector("#sys-connection-result");
+    const isR2 = slot.value === "MEDIA_OBJECT_STORE";
+    const payload = {
+      slot: slot.value,
+      ...(isR2 ? {
+        endpoint: root.querySelector("#sys-connection-endpoint").value.trim(),
+        bucket: root.querySelector("#sys-connection-bucket").value.trim(),
+        accessKeyId: root.querySelector("#sys-connection-access").value.trim(),
+        secretAccessKey: root.querySelector("#sys-connection-secret").value,
+      } : {
+        connectionString: root.querySelector("#sys-connection-uri").value.trim(),
+      }),
+    };
+    button.disabled = true;
+    result.textContent = "Testing…";
+    try {
+      const tested = await api("/admin/system/connections/test", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      result.textContent = tested.ok
+        ? `Connected · ${tested.latencyMs} ms`
+        : `Connection failed · ${tested.latencyMs} ms`;
+    } catch (error) {
+      result.textContent = error.message || "Connection test failed.";
+    } finally {
+      button.disabled = false;
+      if (isR2) root.querySelector("#sys-connection-secret").value = "";
+      else root.querySelector("#sys-connection-uri").value = "";
+    }
+  });
   await paint();
   root._sysRefresh = paint;
 }
@@ -2252,7 +2390,7 @@ function paintPartners(root) {
     </tbody></table></div>`;
   results.querySelectorAll("tr.clickable").forEach((row) => {
     row.addEventListener("click", () => {
-      openPartnerDrawer(row.dataset.kind, row.dataset.id);
+      openPartnerDrawer(row.dataset.kind, row.dataset.id, root);
     });
   });
 }
@@ -2328,20 +2466,20 @@ async function renderPartners(root) {
 
 /* ---------- Staff-assisted account creation ---------- */
 
-const PARTNER_ROLE_OPTIONS = [
-  ["ride_driver", "Driver — Ride"],
-  ["moped_courier", "Moped courier"],
-  ["cargo_driver", "Driver — Cargo"],
-  ["restaurant", "Restaurant"],
-  ["grocery_store", "Grocery store"],
-  ["pharmacy", "Pharmacy"],
-  ["shop", "Retail shop"],
-  ["beauty", "Beauty merchant"],
-  ["fleet_partner", "Fleet owner"],
-];
 const DRIVER_ROLES = new Set(["ride_driver", "cargo_driver", "moped_courier"]);
 const FLEET_ROLES = new Set(["fleet_partner"]);
 const MERCHANT_ROLES = new Set(["restaurant", "grocery_store", "pharmacy", "shop", "beauty"]);
+const KYC_DOCUMENT_CHECKLISTS = {
+  ride_driver: ["Government ID", "Driver license", "Vehicle registration"],
+  cargo_driver: ["Government ID", "Driver license", "Vehicle registration", "Cargo vehicle documents"],
+  moped_courier: ["Government ID", "Moped license", "Moped registration"],
+  fleet_partner: ["Owner ID", "Business registration", "Tax ID", "Fleet vehicle records"],
+  restaurant: ["Owner ID", "Business registration", "Tax ID", "Bank settlement proof"],
+  grocery_store: ["Owner ID", "Business registration", "Tax ID", "Bank settlement proof"],
+  pharmacy: ["Owner ID", "Business registration", "Tax ID", "Pharmacy license", "Bank settlement proof"],
+  shop: ["Owner ID", "Business registration", "Tax ID", "Bank settlement proof"],
+  beauty: ["Owner ID", "Business registration", "Tax ID", "Bank settlement proof"],
+};
 
 function renderCreateAccountForm(host, onCreated, kind, root) {
   const canCreate = kind === "consumer"
@@ -2351,70 +2489,103 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
     host.innerHTML = `<div class="empty">Your role cannot create this account type.</div>`;
     return;
   }
-  host.innerHTML = `
-    <h3 style="margin-bottom:6px">${kind === "consumer" ? "Create user" : "Create partner"}</h3>
-    ${kind === "partner" ? '<p class="muted" style="margin:0 0 12px">Partner accounts remain unverified until documents are submitted and approved by a separate KYC officer.</p>' : ""}
-    <div id="ca-error" class="empty hidden" style="color:var(--bad,#e5484d);margin-bottom:8px"></div>
-    <input id="ca-kind" type="hidden" value="${kind}" />
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
-      ${kind === "partner" ? `<label class="muted" style="font-size:12px">Partner role
-        <select id="ca-role" class="drawer-input" style="margin-top:4px">
-          ${PARTNER_ROLE_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
-        </select></label>` : ""}
-      <label class="muted" style="font-size:12px">First name
-        <input id="ca-first" class="drawer-input" style="margin-top:4px" autocomplete="given-name" /></label>
-      <label class="muted" style="font-size:12px">Last name
-        <input id="ca-last" class="drawer-input" style="margin-top:4px" autocomplete="family-name" /></label>
-      <label class="muted" style="font-size:12px">Email
-        <input id="ca-email" type="email" class="drawer-input" style="margin-top:4px" autocomplete="email" /></label>
-      <label class="muted" style="font-size:12px">Phone${kind === "partner" ? "" : " (optional)"}
-        <input id="ca-phone" class="drawer-input" style="margin-top:4px" placeholder="+37499123456" autocomplete="tel" /></label>
-      <label class="muted" style="font-size:12px">Password (min 12, mixed)
-        <input id="ca-pass" type="password" class="drawer-input" style="margin-top:4px" autocomplete="new-password" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-biz-wrap">Business / company name
-        <input id="ca-biz" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-cat-wrap">Category
-        <select id="ca-cat" class="drawer-input" style="margin-top:4px">
-          ${MERCHANT_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join("")}
-        </select></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-addr-wrap">Store address
-        <input id="ca-addr" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-lat-wrap">Latitude
-        <input id="ca-lat" type="number" step="any" class="drawer-input" style="margin-top:4px" placeholder="40.1792" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-lng-wrap">Longitude
-        <input id="ca-lng" type="number" step="any" class="drawer-input" style="margin-top:4px" placeholder="44.5151" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-veh-wrap">Vehicle type
-        <select id="ca-veh" class="drawer-input" style="margin-top:4px">
-          ${VEHICLE_TYPES.map((v) => `<option value="${v}">${v}</option>`).join("")}
-        </select></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-plate-wrap">Plate / registration
-        <input id="ca-plate" class="drawer-input" style="margin-top:4px" placeholder="07 AB 123" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-make-wrap">Vehicle make
+  const partnerFields = kind === "partner" ? `
+    <label class="muted" style="font-size:12px;grid-column:1/-1">Partner role
+      <select id="ca-role" class="drawer-input" style="margin-top:4px">
+        <optgroup label="Drivers &amp; Couriers">
+          <option value="ride_driver">Ride Driver</option>
+          <option value="moped_courier">Moped Courier</option>
+          <option value="cargo_driver">Cargo Driver</option>
+          <option value="fleet_partner">Fleet Owner</option>
+        </optgroup>
+        <optgroup label="Merchants &amp; Businesses">
+          <option value="restaurant">Restaurant</option>
+          <option value="grocery_store">Grocery / Market</option>
+          <option value="pharmacy">Pharmacy</option>
+          <option value="shop">Shop</option>
+          <option value="beauty">Beauty</option>
+        </optgroup>
+      </select>
+    </label>
+    <div id="ca-driver-fields" style="display:contents">
+      <label class="muted" style="font-size:12px" id="ca-vehicle-wrap">Vehicle type
+        <select id="ca-veh" class="drawer-input" style="margin-top:4px">${VEHICLE_TYPES.map((v) => `<option value="${v}">${v}</option>`).join("")}</select></label>
+      <label class="muted" style="font-size:12px" id="ca-plate-wrap">Vehicle plate / registration
+        <input id="ca-plate" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px" id="ca-make-wrap">Vehicle make
         <input id="ca-make" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-model-wrap">Vehicle model
+      <label class="muted" style="font-size:12px" id="ca-model-wrap">Vehicle model
         <input id="ca-model" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-year-wrap">Vehicle year
+      <label class="muted" style="font-size:12px" id="ca-year-wrap">Vehicle year
         <input id="ca-year" type="number" min="1990" max="2100" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-color-wrap">Vehicle color
+      <label class="muted" style="font-size:12px" id="ca-color-wrap">Vehicle color
         <input id="ca-color" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-license-wrap">License number
+      <label class="muted" style="font-size:12px" id="ca-license-wrap">Driver license / ID number
         <input id="ca-license" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-license-expiry-wrap">License expiry
+      <label class="muted" style="font-size:12px" id="ca-license-expiry-wrap">License expiry
         <input id="ca-license-expiry" type="date" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-commission-wrap">Driver commission %
+        <input id="ca-commission" type="number" min="0" max="100" step="0.1" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-payout-wrap">Courier payout %
+        <input id="ca-payout" type="number" min="0" max="100" step="0.1" class="drawer-input" style="margin-top:4px" /></label>
       <label class="muted" style="font-size:12px;display:none" id="ca-cargo-kg-wrap">Cargo capacity (kg)
         <input id="ca-cargo-kg" type="number" min="1" class="drawer-input" style="margin-top:4px" /></label>
       <label class="muted" style="font-size:12px;display:none" id="ca-cargo-m3-wrap">Cargo capacity (m³)
         <input id="ca-cargo-m3" type="number" min="0.1" step="0.1" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-fleetcap-wrap">Fleet capacity (vehicles)
+      <label class="muted" style="font-size:12px;display:none" id="ca-fleetcap-wrap">Fleet vehicle capacity
         <input id="ca-fleetcap" type="number" min="1" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-tax-wrap">Tax ID (TIN)
+      <label class="muted" style="font-size:12px;display:none" id="ca-revenue-wrap">Driver revenue split %
+        <input id="ca-revenue" type="number" min="0" max="100" step="0.1" class="drawer-input" style="margin-top:4px" /></label>
+    </div>
+    <div id="ca-merchant-fields" style="display:contents">
+      <label class="muted" style="font-size:12px;display:none" id="ca-biz-wrap">Business name
+        <input id="ca-biz" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-cat-wrap">Business type
+        <select id="ca-cat" class="drawer-input" style="margin-top:4px">${MERCHANT_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join("")}</select></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-subcategory-wrap">Cuisine / market / shop / studio category
+        <input id="ca-subcategory" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-addr-wrap">Business address
+        <input id="ca-addr" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-lat-wrap">Latitude
+        <input id="ca-lat" type="number" min="-90" max="90" step="any" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-lng-wrap">Longitude
+        <input id="ca-lng" type="number" min="-180" max="180" step="any" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-tax-wrap">Tax ID / TIN
         <input id="ca-tax" class="drawer-input" style="margin-top:4px" /></label>
-      <label class="muted" style="font-size:12px;display:none" id="ca-business-license-wrap">Business license number
+      <label class="muted" style="font-size:12px;display:none" id="ca-business-license-wrap">Business registration / license number
         <input id="ca-business-license" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-pharmacy-license-wrap">Pharmacy license number
+        <input id="ca-pharmacy-license" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-merchant-commission-wrap">Merchant commission %
+        <input id="ca-merchant-commission" type="number" min="0" max="100" step="0.1" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-prep-wrap">Default prep time (minutes)
+        <input id="ca-prep" type="number" min="1" max="240" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-bank-wrap">Settlement bank
+        <input id="ca-bank" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-iban-wrap">Bank IBAN
+        <input id="ca-iban" class="drawer-input" autocomplete="off" style="margin-top:4px" /></label>
       <label class="muted" style="font-size:12px;display:none;grid-column:1/-1" id="ca-hours-wrap">Opening hours
-        <textarea id="ca-hours" class="drawer-input" rows="2" style="margin-top:4px" placeholder="Mon-Fri 09:00-18:00; Sat 10:00-16:00"></textarea></label>
+        <textarea id="ca-hours" class="drawer-input" rows="2" style="margin-top:4px"></textarea></label>
+    </div>
+  ` : "";
+  host.innerHTML = `
+    <h3 style="margin-bottom:6px">${kind === "consumer" ? "Create user" : "Create partner"}</h3>
+    ${kind === "partner" ? '<p class="muted" style="margin:0 0 12px">Partner accounts remain unverified until documents are submitted and approved by a separate KYC officer.</p>' : ""}
+    <div id="ca-error" class="empty hidden" style="color:var(--bad,#e5484d);margin-bottom:8px"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+      <label class="muted" style="font-size:12px">First name
+        <input id="ca-first" class="drawer-input" style="margin-top:4px" autocomplete="given-name" required /></label>
+      <label class="muted" style="font-size:12px">Last name
+        <input id="ca-last" class="drawer-input" style="margin-top:4px" autocomplete="family-name" required /></label>
+      <label class="muted" style="font-size:12px">Email
+        <input id="ca-email" type="email" class="drawer-input" style="margin-top:4px" autocomplete="email" required /></label>
+      <label class="muted" style="font-size:12px">Phone E.164
+        <input id="ca-phone" class="drawer-input" style="margin-top:4px" placeholder="+37499123456" autocomplete="tel" required /></label>
+      <label class="muted" style="font-size:12px">Password (min 12, mixed)
+        <input id="ca-pass" type="password" class="drawer-input" style="margin-top:4px" autocomplete="new-password" required /></label>
+      ${partnerFields}
       <label class="muted" style="font-size:12px;grid-column:1/-1">Reason
-        <input id="ca-reason" class="drawer-input" style="margin-top:4px" placeholder="Walk-in onboarding at Yerevan office" /></label>
+        <input id="ca-reason" class="drawer-input" style="margin-top:4px" required /></label>
     </div>
     <div style="margin-top:10px;display:flex;gap:8px">
       <button class="sector-tab active" id="ca-submit">${kind === "consumer" ? "Create user" : "Create partner and start KYC"}</button>
@@ -2428,19 +2599,19 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
     const isFleet = FLEET_ROLES.has(role);
     const isMerchant = MERCHANT_ROLES.has(role);
     const isDriver = DRIVER_ROLES.has(role);
-    for (const id of ["ca-biz-wrap", "ca-tax-wrap"]) {
-      $(`#${id}`).style.display = isMerchant || isFleet ? "" : "none";
-    }
-    for (const id of ["ca-cat-wrap", "ca-addr-wrap", "ca-lat-wrap", "ca-lng-wrap", "ca-business-license-wrap", "ca-hours-wrap"]) {
-      $(`#${id}`).style.display = isMerchant ? "" : "none";
-    }
-    for (const id of ["ca-veh-wrap", "ca-plate-wrap", "ca-make-wrap", "ca-model-wrap", "ca-year-wrap", "ca-color-wrap", "ca-license-wrap", "ca-license-expiry-wrap"]) {
-      $(`#${id}`).style.display = isDriver ? "" : "none";
-    }
-    for (const id of ["ca-cargo-kg-wrap", "ca-cargo-m3-wrap"]) {
-      $(`#${id}`).style.display = role === "cargo_driver" ? "" : "none";
-    }
-    $("#ca-fleetcap-wrap").style.display = isFleet ? "" : "none";
+    const show = (id, visible) => { $(`#${id}`).style.display = visible ? "" : "none"; };
+    for (const id of ["ca-vehicle-wrap", "ca-plate-wrap", "ca-make-wrap", "ca-model-wrap", "ca-year-wrap", "ca-color-wrap", "ca-license-wrap", "ca-license-expiry-wrap"]) show(id, isDriver);
+    show("ca-commission-wrap", role === "ride_driver" || role === "cargo_driver");
+    show("ca-payout-wrap", role === "moped_courier");
+    show("ca-cargo-kg-wrap", role === "cargo_driver");
+    show("ca-cargo-m3-wrap", role === "cargo_driver");
+    show("ca-fleetcap-wrap", isFleet);
+    show("ca-revenue-wrap", isFleet);
+    show("ca-biz-wrap", isMerchant || isFleet);
+    show("ca-tax-wrap", isMerchant || isFleet);
+    for (const id of ["ca-cat-wrap", "ca-subcategory-wrap", "ca-addr-wrap", "ca-lat-wrap", "ca-lng-wrap", "ca-business-license-wrap", "ca-hours-wrap", "ca-merchant-commission-wrap", "ca-bank-wrap", "ca-iban-wrap"]) show(id, isMerchant);
+    show("ca-pharmacy-license-wrap", role === "pharmacy");
+    show("ca-prep-wrap", role === "restaurant");
     const category = {
       restaurant: "FOOD",
       grocery_store: "GROCERY",
@@ -2450,7 +2621,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
     }[role];
     if (category) $("#ca-cat").value = category;
     const defaultVehicle = role === "moped_courier" ? "MOPED" : role === "cargo_driver" ? "VAN" : "CAR";
-    $("#ca-veh").value = defaultVehicle;
+    if (isDriver) $("#ca-veh").value = defaultVehicle;
   };
   if (kind === "partner") {
     $("#ca-role").addEventListener("change", syncVisibility);
@@ -2470,9 +2641,9 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
       password: $("#ca-pass").value,
       firstName: $("#ca-first").value.trim(),
       lastName: $("#ca-last").value.trim(),
+      phone: $("#ca-phone").value.trim(),
       reason: $("#ca-reason").value.trim(),
     };
-    if ($("#ca-phone").value.trim()) body.phone = $("#ca-phone").value.trim();
     if (kind === "partner") {
       body.partnerRole = $("#ca-role").value;
       const registrationDetails = {};
@@ -2485,6 +2656,11 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
         body.vehicleColor = $("#ca-color").value.trim();
         registrationDetails.licenseNumber = $("#ca-license").value.trim();
         registrationDetails.licenseExpiresAt = $("#ca-license-expiry").value;
+        if (body.partnerRole === "moped_courier") {
+          registrationDetails.payoutPercent = Number($("#ca-payout").value);
+        } else {
+          registrationDetails.commissionPercent = Number($("#ca-commission").value);
+        }
         if (body.partnerRole === "cargo_driver") {
           registrationDetails.cargoCapacityKg = Number($("#ca-cargo-kg").value);
           registrationDetails.cargoCapacityM3 = Number($("#ca-cargo-m3").value);
@@ -2494,6 +2670,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
         body.taxId = $("#ca-tax").value.trim();
         if (FLEET_ROLES.has(body.partnerRole)) {
           body.fleetCapacity = Number($("#ca-fleetcap").value);
+          registrationDetails.revenueSplitPercent = Number($("#ca-revenue").value);
         } else {
           body.category = $("#ca-cat").value;
           body.address = $("#ca-addr").value.trim();
@@ -2503,6 +2680,16 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
           if (Number.isFinite(longitude)) body.longitude = longitude;
           registrationDetails.businessLicenseNumber = $("#ca-business-license").value.trim();
           registrationDetails.openingHours = $("#ca-hours").value.trim();
+          registrationDetails.subCategory = $("#ca-subcategory").value.trim();
+          registrationDetails.merchantCommissionPercent = Number($("#ca-merchant-commission").value);
+          registrationDetails.bankName = $("#ca-bank").value.trim();
+          registrationDetails.bankIban = $("#ca-iban").value.trim();
+          if (body.partnerRole === "restaurant") {
+            registrationDetails.defaultPrepMinutes = Number($("#ca-prep").value);
+          }
+          if (body.partnerRole === "pharmacy") {
+            registrationDetails.pharmacyLicenseNumber = $("#ca-pharmacy-license").value.trim();
+          }
         }
       }
       body.registrationDetails = registrationDetails;
@@ -2518,15 +2705,23 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
         method: "POST",
         body: JSON.stringify(body),
       });
-      host.classList.add("hidden");
-      host.innerHTML = "";
       if (kind === "partner") {
+        const accountId = result.account.id;
+        host.innerHTML = `
+          <div class="pill ok">Partner profile created · ${esc(result.account.accountId)}</div>
+          <p class="muted" style="margin:8px 0">Keep this panel open to pair a phone and attach documents to this profile.</p>
+          <div id="partner-inline-scan"></div>`;
+        onCreated();
         openKycScanModal(root, {
-          targetUserId: result.account.id,
+          targetUserId: accountId,
+          partnerRole: body.partnerRole,
           note: `OPS onboarding ${body.partnerRole}`,
+          inlineHost: host.querySelector("#partner-inline-scan"),
           onSubmitted: onCreated,
         });
       } else {
+        host.classList.add("hidden");
+        host.innerHTML = "";
         alert(`User created: ${result.account.email} (${result.account.accountId})`);
         onCreated();
       }
@@ -2555,7 +2750,7 @@ function textControl(name, value, placeholder = "") {
   return `<input name="${name}" class="drawer-input" value="${esc(value ?? "")}" placeholder="${esc(placeholder)}" />`;
 }
 
-async function openPartnerDrawer(kind, id) {
+async function openPartnerDrawer(kind, id, root = document.getElementById("view-root")) {
   let overlay = document.getElementById("drawer-overlay");
   if (!overlay) {
     overlay = document.createElement("div");
@@ -2569,15 +2764,25 @@ async function openPartnerDrawer(kind, id) {
 
   try {
     const { partner } = await api(`/admin/partners/${kind}/${id}`);
-    renderDrawer(overlay, kind, id, partner);
+    renderDrawer(overlay, kind, id, partner, root);
   } catch (err) {
     overlay.querySelector(".drawer").innerHTML = `<div class="empty">${esc(err.message)}</div>`;
   }
 }
 
-function renderDrawer(overlay, kind, id, p) {
+function renderDrawer(overlay, kind, id, p, root) {
   const docs = (p.documents || []).map((d) =>
     `<span class="doc-chip ${d.type.includes("ID") || d.type.includes("LICENSE") ? "sensitive" : ""}">${esc(d.type)} · ${esc(d.status)}</span>`).join("") || '<span class="muted">none</span>';
+  const partnerDocuments = Array.isArray(p.partnerDocuments) ? p.partnerDocuments : [];
+  const partnerUserId = p.user?.id || (kind === "user" && p.isPartner ? p.id : null);
+  const partnerRoles = p.user?.roles || p.roles || [];
+  const partnerDocumentRows = partnerDocuments.map((doc) => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px">
+      <span class="muted">${esc(doc.originalName || doc.kind)} · ${esc(doc.status)}</span>
+      <button class="btn btn-sm" data-partner-document="${esc(doc.id)}">View</button>
+    </div>`).join("") || '<span class="muted">No phone scans attached yet.</span>';
+  const canRunPartnerKycScan = staffRoles.some((role) =>
+    ["SUPER_ADMIN", "ADMIN", "KYC_OFFICER", "KYC_VERIFIER", "KYC_ONBOARDING_OFFICER", "IN_OFFICE_VERIFIER", "OPERATIONS_MANAGER"].includes(role));
 
   let editFields = "";
   if (kind === "driver") {
@@ -2633,6 +2838,8 @@ function renderDrawer(overlay, kind, id, p) {
             <tr><td class="muted">Branches</td><td>${(p.branches || []).length}</td></tr>
           </tbody></table></div>` : ""}
       <div class="card" style="margin-top:12px"><h3 style="margin-bottom:8px">Verification documents</h3><div>${docs}</div>
+        <div style="margin-top:10px"><strong>Phone-scanned partner documents</strong>${partnerDocumentRows}</div>
+        ${canRunPartnerKycScan && partnerUserId ? '<button class="btn primary" id="partner-detail-scan" style="margin-top:10px">📱 Scan with Phone</button>' : ""}
         ${p.verificationReason ? `<p class="muted" style="margin-top:8px">Reason: ${esc(p.verificationReason)}</p>` : ""}</div>
       ${editFields ? `<div class="card" style="margin-top:12px"><h3 style="margin-bottom:10px">Manage</h3><div class="drawer-form">${editFields}</div>
         <button class="btn primary" id="drawer-save" style="margin-top:12px">Save changes</button></div>` : ""}
@@ -2646,6 +2853,39 @@ function renderDrawer(overlay, kind, id, p) {
     </div>`;
 
   overlay.querySelector("#drawer-close").onclick = () => overlay.classList.add("hidden");
+  overlay.querySelector("#partner-detail-scan")?.addEventListener("click", () => {
+    const role = Object.keys(KYC_DOCUMENT_CHECKLISTS).find((candidate) =>
+      partnerRoles.includes({
+        ride_driver: "RIDE_DRIVER",
+        moped_courier: "MOPED_COURIER",
+        cargo_driver: "CARGO_DRIVER",
+        fleet_partner: "FLEET_PARTNER_ADMIN",
+        restaurant: "RESTAURANT_OWNER",
+        grocery_store: "GROCERY_OWNER",
+        pharmacy: "PHARMA_BEAUTY_OWNER",
+        shop: "PHARMA_BEAUTY_OWNER",
+        beauty: "PHARMA_BEAUTY_OWNER",
+      }[candidate]));
+    openKycScanModal(root, {
+      targetUserId: partnerUserId,
+      partnerRole: role,
+      note: `Partner profile ${id}`,
+      onSubmitted: () => openPartnerDrawer(kind, id),
+    });
+  });
+  overlay.querySelectorAll("[data-partner-document]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        const { url } = await api(`/admin/verification/documents/${encodeURIComponent(button.dataset.partnerDocument)}/url`);
+        window.open(url, "_blank", "noopener");
+      } catch (error) {
+        alert(error.message || "Could not open the document.");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  });
 
   const saveBtn = overlay.querySelector("#drawer-save");
   if (saveBtn) {

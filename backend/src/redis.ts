@@ -27,7 +27,7 @@ export const redis = sentinelHosts?.length
         : {}),
       ...baseRedisOptions,
     })
-  : new Redis(env.REDIS_URL, baseRedisOptions);
+  : new Redis(env.REALTIME_REDIS ?? env.REDIS_URL, baseRedisOptions);
 
 export const redisSubscriber = redis.duplicate();
 export const DRIVER_DISPATCH_CHANNEL = "dispatch:orders";

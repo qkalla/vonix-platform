@@ -14,6 +14,7 @@ import { recordAdminAudit } from "../audit.js";
 import { ApiError } from "../errors.js";
 import { ALL_STAFF_ROLES, assertStaffAccess, isStaffRole } from "../staffAccess.js";
 import { redis } from "../redis.js";
+import { encryptBankIban, normalizeAndValidateIban } from "../merchantBanking.js";
 
 const READ_ROLES = [
   Role.ADMIN,
@@ -166,15 +167,33 @@ const createAccountSchema = z
       licenseNumber: z.string().trim().min(2).max(80).optional(),
       licenseExpiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       businessLicenseNumber: z.string().trim().min(2).max(80).optional(),
+      pharmacyLicenseNumber: z.string().trim().min(2).max(80).optional(),
       openingHours: z.string().trim().min(3).max(1000).optional(),
       cargoCapacityKg: z.number().int().min(1).max(100_000).optional(),
       cargoCapacityM3: z.number().positive().max(10_000).optional(),
+      commissionPercent: z.number().min(0).max(100).optional(),
+      payoutPercent: z.number().min(0).max(100).optional(),
+      revenueSplitPercent: z.number().min(0).max(100).optional(),
+      merchantCommissionPercent: z.number().min(0).max(100).optional(),
+      bankIban: z.string().trim().min(15).max(34).optional(),
+      bankName: z.string().trim().min(2).max(120).optional(),
+      subCategory: z.string().trim().min(2).max(80).optional(),
+      defaultPrepMinutes: z.number().int().min(1).max(240).optional(),
     }).strict().optional(),
     reason: z.string().trim().min(5).max(500),
   })
   .strict()
   .superRefine((input, ctx) => {
-    if (input.kind !== "partner") return;
+    if (input.kind === "consumer") {
+      if (!input.phone) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Consumer accounts require a phone number in E.164 format.",
+          path: ["phone"],
+        });
+      }
+      return;
+    }
     if (!input.phone) {
       ctx.addIssue({
         code: "custom",
@@ -202,11 +221,28 @@ const createAccountSchema = z
           path: ["registrationDetails"],
         });
       }
-    } else if (input.partnerRole === "fleet_partner") {
-      if (!input.businessName || !input.taxId || !input.fleetCapacity) {
+      if (input.partnerRole === "moped_courier" && details?.payoutPercent === undefined) {
         ctx.addIssue({
           code: "custom",
-          message: "Fleet accounts require company name, tax ID and fleet capacity.",
+          message: "Moped couriers require a payout percentage.",
+          path: ["registrationDetails", "payoutPercent"],
+        });
+      } else if (
+        input.partnerRole !== "moped_courier" &&
+        details?.commissionPercent === undefined
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Drivers require a commission percentage.",
+          path: ["registrationDetails", "commissionPercent"],
+        });
+      }
+    } else if (input.partnerRole === "fleet_partner") {
+      if (!input.businessName || !input.taxId || !input.fleetCapacity ||
+          details?.revenueSplitPercent === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Fleet accounts require company name, tax ID, capacity and revenue split.",
           path: ["fleetCapacity"],
         });
       }
@@ -214,11 +250,17 @@ const createAccountSchema = z
       !input.businessName ||
       !input.taxId ||
       !details?.businessLicenseNumber ||
-      !details.openingHours
+      !details.openingHours ||
+      !details.bankIban ||
+      !details.bankName ||
+      !details.subCategory ||
+      details.merchantCommissionPercent === undefined ||
+      (input.partnerRole === "restaurant" && details.defaultPrepMinutes === undefined) ||
+      (input.partnerRole === "pharmacy" && !details.pharmacyLicenseNumber)
     ) {
       ctx.addIssue({
         code: "custom",
-        message: "Merchant accounts require business name, tax ID, license number and opening hours.",
+        message: "Merchant accounts require business, tax, settlement, category and commission details.",
         path: ["registrationDetails"],
       });
     }
@@ -522,10 +564,24 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         },
       });
       if (!driver) throw new ApiError(404, "NOT_FOUND", "Driver not found.");
+      const partnerDocuments = await prisma.partnerDocument.findMany({
+        where: { userId: driver.user.id },
+        select: {
+          id: true,
+          kind: true,
+          originalName: true,
+          contentType: true,
+          sizeBytes: true,
+          status: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+      });
       return {
         kind: "driver",
         partner: {
           ...driver,
+          partnerDocuments,
           sector: driverSector(driver.serviceTier, driver.vehicleType),
           suspended: driver.user.suspendedAt !== null,
         },
@@ -564,10 +620,24 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         },
       });
       if (!merchant) throw new ApiError(404, "NOT_FOUND", "Merchant not found.");
+      const partnerDocuments = await prisma.partnerDocument.findMany({
+        where: { userId: merchant.user.id },
+        select: {
+          id: true,
+          kind: true,
+          originalName: true,
+          contentType: true,
+          sizeBytes: true,
+          status: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+      });
       return {
         kind: "merchant",
         partner: {
           ...merchant,
+          partnerDocuments,
           sector: MERCHANT_SECTOR[merchant.category] ?? merchant.category,
           suspended: merchant.user.suspendedAt !== null,
         },
@@ -581,10 +651,32 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           createdAt: true,
           driverProfile: { select: { id: true } },
           merchantProfile: { select: { id: true } },
+          fleetPartnerId: true,
         },
       });
       if (!user) throw new ApiError(404, "NOT_FOUND", "User not found.");
-      return { kind: "user", partner: { ...user, suspended: user.suspendedAt !== null } };
+      const partnerDocuments = await prisma.partnerDocument.findMany({
+        where: { userId: user.id },
+        select: {
+          id: true,
+          kind: true,
+          originalName: true,
+          contentType: true,
+          sizeBytes: true,
+          status: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      return {
+        kind: "user",
+        partner: {
+          ...user,
+          partnerDocuments,
+          isPartner: Boolean(user.driverProfile || user.merchantProfile || user.fleetPartnerId),
+          suspended: user.suspendedAt !== null,
+        },
+      };
     }
     throw new ApiError(400, "INVALID_KIND", "kind must be driver, merchant, or user.");
   });
@@ -834,6 +926,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           kind: "consumer",
           staffDepartment,
           registeredSource: "OPS_STAFF",
+          reason: input.reason,
         },
       });
       return { kind: "user", account: user };
@@ -897,6 +990,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           kind: "partner",
           partnerRole,
           staffDepartment,
+          reason: input.reason,
         },
       });
       return { kind: "driver", account: user };
@@ -956,6 +1050,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           kind: "partner",
           partnerRole,
           staffDepartment,
+          reason: input.reason,
         },
       });
       return { kind: "fleet", account: user, fleetPartnerId: fleet.id };
@@ -981,6 +1076,18 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
     if (!category) {
       throw new ApiError(400, "INVALID_PARTNER_ROLE", "Unsupported merchant role.");
     }
+    let encryptedBankIban: string;
+    try {
+      encryptedBankIban = encryptBankIban(
+        normalizeAndValidateIban(input.registrationDetails?.bankIban ?? ""),
+      );
+    } catch (error) {
+      throw new ApiError(
+        422,
+        "INVALID_MERCHANT_IBAN",
+        error instanceof Error ? error.message : "Enter a valid IBAN.",
+      );
+    }
     const user = await prisma.user.create({
       data: {
         accountId: `VNX-OPS${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
@@ -1004,6 +1111,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
             ...(input.taxId
               ? { taxRegistrationNumber: encryptPII(input.taxId) }
               : {}),
+            bankIban: encryptedBankIban,
             ...(input.registrationDetails?.openingHours
               ? {
                   storeSettings: {
@@ -1031,6 +1139,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         partnerRole,
         category,
         staffDepartment,
+        reason: input.reason,
       },
     });
     return { kind: "merchant", account: user };

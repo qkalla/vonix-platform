@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -215,7 +215,7 @@ async function poll(){
       show(capture);
       return;
     }
-    if(s.status==='COMPLETED'){terminal('Documents sent to the KYC team. You can close this page.');return;}
+    if(s.status==='COMPLETED'||s.status==='KYC_SUBMITTED'){terminal('Documents sent securely. You can close this page.');return;}
     if(s.status==='REJECTED'){terminal('This scan session was rejected by the operator.');return;}
     terminal('This scan session has expired. Ask the operator for a new QR code.');
   }catch(e){status.textContent='Connection problem — retrying…';}
@@ -640,7 +640,7 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
     const input = submitKycSchema.parse(request.body ?? {});
     const session = await expireIfNeeded(await getSessionByToken(token));
-    if (session.status !== "APPROVED") {
+    if (session.status !== "APPROVED" && session.status !== "COMPLETED") {
       throw new ApiError(
         409,
         "SCAN_NOT_READY",
@@ -775,10 +775,10 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
         where: {
           id: session.id,
           targetUserId: target.id,
-          status: "APPROVED",
+          status: { in: ["APPROVED", "COMPLETED"] },
         },
         data: {
-          status: "COMPLETED",
+          status: "KYC_SUBMITTED",
           completedAt: submittedAt,
           uploadKey: null,
         },
@@ -876,7 +876,7 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
 }
 
 /** Terminal sessions are burned — every subsequent public hit gets 410. */
-const SCAN_TERMINAL_STATUSES = new Set(["COMPLETED", "EXPIRED", "REJECTED", "BURNED"]);
+const SCAN_TERMINAL_STATUSES = new Set(["COMPLETED", "KYC_SUBMITTED", "EXPIRED", "REJECTED", "BURNED"]);
 
 function assertScanSessionLive(session: ScanSession): void {
   if (SCAN_TERMINAL_STATUSES.has(session.status)) {
@@ -988,8 +988,6 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
     assertUploadAllowed(request, session);
 
     const parts = request.files();
-    const dir = resolve(scanRoot, session.id);
-    await mkdir(dir, { recursive: true, mode: 0o700 });
     const existing = Array.isArray(session.files) ? (session.files as unknown[]) : [];
     const added: Record<string, unknown>[] = [];
 
@@ -1014,18 +1012,17 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
       const ext = clean.mime === "image/png" ? "png" : clean.mime === "image/webp" ? "webp" : "jpg";
       const vaultKey = `${"kyc-vault"}/scan/${session.id}/${randomUUID()}.${ext}.enc`;
       const encrypted = encryptBytes(clean.buffer);
-      const storedKey =
-        (await putKycVaultObject({
-          key: vaultKey,
-          body: encrypted,
-          contentType: "application/octet-stream",
-        })) ?? null;
-      let objectKey = storedKey;
+      const objectKey = await putKycVaultObject({
+        key: vaultKey,
+        body: encrypted,
+        contentType: "application/octet-stream",
+      });
       if (!objectKey) {
-        // Fallback: encrypted payload on local disk when R2 is not configured.
-        const name = `${randomUUID()}.enc`;
-        await writeFile(join(dir, name), encrypted, { mode: 0o600 });
-        objectKey = `kyc-scan-local/${session.id}/${name}`;
+        throw new ApiError(
+          503,
+          "KYC_STORAGE_UNAVAILABLE",
+          "Private document storage is required to upload KYC scans.",
+        );
       }
       added.push({
         name: part.filename || `document-${added.length + 1}.${ext}`,
@@ -1056,7 +1053,11 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
     }
     await prisma.kycScanSession.update({
       where: { id: session.id },
-      data: { status: "COMPLETED", completedAt: new Date(), uploadKey: null },
+      data: {
+        status: "COMPLETED",
+        completedAt: new Date(),
+        uploadKey: null,
+      },
     });
     return { ok: true };
   });

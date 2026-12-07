@@ -1,10 +1,19 @@
 import { OrderStatus, Role, SettlementParty } from "@prisma/client";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import os from "node:os";
+import { Pool } from "pg";
+import { Redis } from "ioredis";
+import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
+import { z } from "zod";
 import type { FastifyInstance } from "fastify";
-import { prisma } from "../db.js";
+import { prisma, prismaFor, type DatabaseScope } from "../db.js";
+import { recordAdminAudit } from "../audit.js";
+import { env } from "../config.js";
 import { ApiError } from "../errors.js";
 import { redis } from "../redis.js";
+import { pingObjectStorage } from "../media/r2.js";
 import { activeFleetStreamClients } from "./fleetStream.js";
 import { assertStaffAccess } from "../staffAccess.js";
 
@@ -27,6 +36,56 @@ function requireStaff(request: { user?: { roles?: Role[] } }): void {
     throw new ApiError(403, "FORBIDDEN", "Staff access is required.");
   }
 }
+
+function requireSuperAdmin(request: { user?: { roles?: Role[] } }): void {
+  if (!request.user?.roles?.includes(Role.SUPER_ADMIN)) {
+    throw new ApiError(403, "FORBIDDEN", "SUPER_ADMIN access is required.");
+  }
+}
+
+function isPublicIp(address: string): boolean {
+  if (isIP(address) === 4) {
+    const octets = address.split(".").map(Number);
+    const [a, b] = octets;
+    if (a === undefined || b === undefined) return false;
+    return !(
+      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 192 && b === 0) ||
+      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+      (a === 203 && b === 0)
+    );
+  }
+  return isIP(address) === 6 &&
+    /^[23]/i.test(address) &&
+    !address.toLowerCase().startsWith("2001:db8:");
+}
+
+async function assertPublicHost(hostname: string): Promise<string> {
+  if (isIP(hostname)) {
+    if (!isPublicIp(hostname)) {
+      throw new ApiError(422, "INVALID_ENDPOINT", "Private and reserved network endpoints are not allowed.");
+    }
+    return hostname;
+  }
+  const resolved = await lookup(hostname, { all: true, verbatim: true });
+  if (!resolved.length || resolved.some(({ address }) => !isPublicIp(address))) {
+    throw new ApiError(422, "INVALID_ENDPOINT", "Endpoint must resolve only to public IP addresses.");
+  }
+  return resolved[0]!.address;
+}
+
+const connectionProbeSchema = z.object({
+  slot: z.enum(["CORE_MOBILITY_DB", "COMMERCE_STORE_DB", "AUDIT_ANALYTICS_DB", "REALTIME_REDIS", "MEDIA_OBJECT_STORE"]),
+  connectionString: z.string().max(4096).optional(),
+  endpoint: z.string().url().max(512).optional(),
+  bucket: z.string().trim().min(3).max(128).optional(),
+  accessKeyId: z.string().max(256).optional(),
+  secretAccessKey: z.string().max(512).optional(),
+}).strict();
 
 /* Armenian regional tax zones — placeholder statutory estimates; finance
    must replace with approved regional rates before production use. */
@@ -66,6 +125,118 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
     }
     await app.authenticate(request);
     await assertStaffAccess(request);
+  });
+
+  app.post("/system/connections/test", async (request) => {
+    requireSuperAdmin(request);
+    const input = connectionProbeSchema.parse(request.body ?? {});
+    const startedAt = Date.now();
+    let ok = false;
+    try {
+      if (input.slot === "CORE_MOBILITY_DB" ||
+          input.slot === "COMMERCE_STORE_DB" ||
+          input.slot === "AUDIT_ANALYTICS_DB") {
+        const raw = input.connectionString;
+        if (!raw) throw new ApiError(400, "CONNECTION_REQUIRED", "Enter a PostgreSQL connection URI.");
+        const url = new URL(raw);
+        if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+          throw new ApiError(422, "INVALID_CONNECTION", "PostgreSQL URI is required.");
+        }
+        const resolvedIp = await assertPublicHost(url.hostname);
+        const pool = new Pool({
+          host: resolvedIp,
+          port: Number(url.port) || 5432,
+          user: decodeURIComponent(url.username),
+          password: decodeURIComponent(url.password),
+          database: decodeURIComponent(url.pathname.slice(1)),
+          ssl: { rejectUnauthorized: true, servername: url.hostname },
+          max: 1,
+          connectionTimeoutMillis: 5_000,
+        });
+        try {
+          await pool.query("SELECT 1");
+          ok = true;
+        } finally {
+          await pool.end();
+        }
+      } else if (input.slot === "REALTIME_REDIS") {
+        const raw = input.connectionString;
+        if (!raw) throw new ApiError(400, "CONNECTION_REQUIRED", "Enter a secure Redis URL.");
+        const url = new URL(raw);
+        if (url.protocol !== "rediss:") {
+          throw new ApiError(422, "INVALID_CONNECTION", "Use a rediss:// URL for a secure Redis connection.");
+        }
+        const resolvedIp = await assertPublicHost(url.hostname);
+        const candidate = new Redis({
+          host: resolvedIp,
+          port: Number(url.port) || 6380,
+          username: decodeURIComponent(url.username) || undefined,
+          password: decodeURIComponent(url.password) || undefined,
+          db: Number(url.pathname.slice(1)) || 0,
+          tls: { servername: url.hostname },
+          lazyConnect: true,
+          connectTimeout: 5_000,
+          maxRetriesPerRequest: 1,
+          retryStrategy: () => null,
+        });
+        try {
+          await candidate.connect();
+          await candidate.ping();
+          ok = true;
+        } finally {
+          candidate.disconnect();
+        }
+      } else {
+        const endpoint = input.endpoint ? new URL(input.endpoint) : null;
+        if (
+          !endpoint ||
+          endpoint.protocol !== "https:" ||
+          !endpoint.hostname.endsWith(".r2.cloudflarestorage.com") ||
+          !input.bucket ||
+          !input.accessKeyId ||
+          !input.secretAccessKey
+        ) {
+          throw new ApiError(
+            422,
+            "INVALID_OBJECT_STORE",
+            "Provide an HTTPS Cloudflare R2 endpoint, bucket, and access credentials.",
+          );
+        }
+        const candidate = new S3Client({
+          region: "auto",
+          endpoint: endpoint.toString(),
+          forcePathStyle: true,
+          maxAttempts: 1,
+          credentials: {
+            accessKeyId: input.accessKeyId,
+            secretAccessKey: input.secretAccessKey,
+          },
+        });
+        const abortController = new AbortController();
+        const timeout = setTimeout(() => abortController.abort(), 5_000);
+        try {
+          await candidate.send(
+            new HeadBucketCommand({ Bucket: input.bucket }),
+            { abortSignal: abortController.signal },
+          );
+          ok = true;
+        } finally {
+          clearTimeout(timeout);
+          candidate.destroy();
+        }
+      }
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      ok = false;
+    }
+    const latencyMs = Date.now() - startedAt;
+    await recordAdminAudit(request, {
+      action: "system.connection.test",
+      entityType: "InfrastructureConnection",
+      entityId: input.slot,
+      metadata: { ok, latencyMs },
+    });
+    return { slot: input.slot, ok, latencyMs, checkedAt: new Date().toISOString() };
   });
 
   /* ---------- P&L, commission split, geo-tax ---------- */
@@ -236,7 +407,29 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
     // Event-loop lag sampled over the health-check window.
     const loopMonitor = monitorEventLoopDelay({ resolution: 20 });
     loopMonitor.enable();
-    const [db, redisPing, redisInfo] = await Promise.all([
+    const pingDatabase = async (
+      scope: DatabaseScope,
+      configuredUrl: string | undefined,
+    ) => {
+      const startedAt = Date.now();
+      try {
+        await prismaFor(scope).$queryRaw`SELECT 1`;
+        return {
+          ok: true,
+          latencyMs: Date.now() - startedAt,
+          provider: configuredUrl ? "Dedicated PostgreSQL" : "DATABASE_URL fallback",
+          fallback: !configuredUrl,
+        };
+      } catch {
+        return {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          provider: configuredUrl ? "Dedicated PostgreSQL" : "DATABASE_URL fallback",
+          fallback: !configuredUrl,
+        };
+      }
+    };
+    const [db, redisPing, redisInfo, coreMobility, commerce, audit, objectStorage] = await Promise.all([
       prisma.$queryRaw`SELECT 1`.then(() => ({ ok: true, ms: Date.now() - started })).catch((e) => ({
         ok: false, ms: Date.now() - started, error: e instanceof Error ? e.name : "DB_ERROR",
       })),
@@ -248,6 +441,10 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
         const used = /used_memory:(\d+)/.exec(info)?.[1];
         return { ok: true, usedMemoryMb: used ? Math.round(Number(used) / 1024 / 1024) : null };
       }).catch(() => ({ ok: false, usedMemoryMb: null })),
+      pingDatabase("rides", env.CORE_MOBILITY_DB ?? env.RIDES_DATABASE_URL),
+      pingDatabase("commerce", env.COMMERCE_STORE_DB ?? env.COMMERCE_DATABASE_URL),
+      pingDatabase("audit", env.AUDIT_ANALYTICS_DB),
+      pingObjectStorage(),
     ]);
     await new Promise((r) => setTimeout(r, 50));
     loopMonitor.disable();
@@ -263,6 +460,21 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
         api: { ok: true, latencyMs: Date.now() - started },
         database: db,
         redis: { ...redisPing, ...redisInfo },
+        connections: {
+          coreMobility: coreMobility,
+          commerceStores: commerce,
+          auditAnalytics: audit,
+          realtimeRedis: {
+            ...redisPing,
+            provider: env.REDIS_SENTINEL_HOSTS
+              ? "Redis Sentinel"
+              : env.REALTIME_REDIS
+                ? "Dedicated Redis"
+                : "REDIS_URL fallback",
+            fallback: !env.REALTIME_REDIS && !env.REDIS_SENTINEL_HOSTS,
+          },
+          mediaObjectStore: objectStorage,
+        },
         eventStreams: { activeSseClients: activeFleetStreamClients() },
       },
       resources: {
