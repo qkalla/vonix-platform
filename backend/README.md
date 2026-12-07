@@ -90,8 +90,9 @@ rest of the API.
    sandbox allowlist.
    Set `CORS_ORIGINS` to a comma-separated list of
    exact browser origins. Set
-   `TRUST_PROXY` to `true` only when every direct peer is a trusted proxy, or
-   preferably to the trusted proxy IP/CIDR list.
+   `TRUST_PROXY` to the trusted proxy hop count or, preferably, the trusted
+   proxy IP/CIDR list. Render deployments use one proxy hop by default in
+   production; override this when the deployment topology differs.
    Partner and client accounts receive a unique `VNX-XXXXX` Account ID. The
    authenticated identity-status endpoint returns it for the in-office review
    option. Manual approval is available only to an authenticated administrator

@@ -5,14 +5,24 @@ import { sanitizePostgresUrl } from "./dbEnv.js";
 
 dotenv.config({ path: fileURLToPath(new URL("../.env", import.meta.url)) });
 
-const trustProxySchema = z.string().default("false").transform((value) => {
-  const normalized = value.trim().toLowerCase();
-  if (normalized === "true") return true;
-  if (normalized === "false" || normalized === "") return false;
-  return value.split(",").map((entry) => entry.trim()).filter(Boolean);
-}).refine(
-  (value) => typeof value === "boolean" || value.length > 0,
-  "TRUST_PROXY must be true, false, or a comma-separated proxy/IP range list.",
+const trustProxySchema = z.string()
+  .default(process.env.NODE_ENV === "production" ? "1" : "false")
+  .transform((value) => {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false" || normalized === "") return false;
+    if (/^\d+$/.test(normalized)) {
+      const hops = Number(normalized);
+      if (!Number.isInteger(hops) || hops < 0 || hops > 10) return [];
+      return (_address: string, hop: number) => hop < hops;
+    }
+    return value.split(",").map((entry) => entry.trim()).filter(Boolean);
+  }).refine(
+  (value) =>
+    typeof value === "boolean" ||
+    typeof value === "function" ||
+    (Array.isArray(value) && value.length > 0),
+  "TRUST_PROXY must be a hop count from 0 to 10, true, false, or a comma-separated proxy/IP range list.",
 );
 
 const originListSchema = z.string().default("").transform((value) =>

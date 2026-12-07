@@ -99,6 +99,30 @@ const mopedDeliveryTypes = new Set<OrderType>([
   OrderType.PHARMA_PRESCRIPTION,
 ]);
 const MAX_MOPED_CHAIN_DETOUR_METERS = 1_500;
+const DRIVER_DISPATCH_METRIC_TTL_SECONDS = 365 * 24 * 60 * 60;
+
+async function incrementDriverDispatchMetric(
+  driverId: string,
+  metric: "accepted" | "rejected",
+): Promise<void> {
+  const result = await redis.eval(
+    `
+      local count = redis.call("HINCRBY", KEYS[1], ARGV[1], 1)
+      local ttl = redis.call("TTL", KEYS[1])
+      if count == 1 or ttl < 0 then
+        redis.call("EXPIRE", KEYS[1], ARGV[2])
+      end
+      return count
+    `,
+    1,
+    `driver:dispatch:metrics:${driverId}`,
+    metric,
+    DRIVER_DISPATCH_METRIC_TTL_SECONDS,
+  );
+  if (typeof result !== "number") {
+    throw new Error("Redis returned an invalid driver dispatch metric count.");
+  }
+}
 
 const driverOrderSelect = {
   id: true,
@@ -2104,8 +2128,7 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
       "EX",
       24 * 60 * 60,
     );
-    await redis.hincrby(`driver:dispatch:metrics:${driver.id}`, "accepted", 1);
-    await redis.expire(`driver:dispatch:metrics:${driver.id}`, 365 * 24 * 60 * 60);
+    await incrementDriverDispatchMetric(driver.id, "accepted");
     const acceptedOrder = await prisma.order.findUnique({
       where: { id: requestId },
       select: driverOrderSelect,
@@ -2218,8 +2241,20 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(409, "ORDER_UNAVAILABLE", "This request is no longer available.");
     }
     const rejectedKey = `driver:rejected:${driver.id}`;
-    await redis.sadd(rejectedKey, order.id);
-    await redis.expire(rejectedKey, 24 * 60 * 60);
+    await redis.eval(
+      `
+        local added = redis.call("SADD", KEYS[1], ARGV[1])
+        local ttl = redis.call("TTL", KEYS[1])
+        if added == 1 or ttl < 0 then
+          redis.call("EXPIRE", KEYS[1], ARGV[2])
+        end
+        return added
+      `,
+      1,
+      rejectedKey,
+      order.id,
+      24 * 60 * 60,
+    );
     await releaseDispatchOfferTarget(order.id, driver.id);
     try {
       await publishDriverOrderCreated(order.id);
@@ -2232,8 +2267,7 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
         "Could not wake the next driver after an offer rejection; connected drivers will recover via polling.",
       );
     }
-    await redis.hincrby(`driver:dispatch:metrics:${driver.id}`, "rejected", 1);
-    await redis.expire(`driver:dispatch:metrics:${driver.id}`, 365 * 24 * 60 * 60);
+    await incrementDriverDispatchMetric(driver.id, "rejected");
     return reply.code(204).send();
   });
 

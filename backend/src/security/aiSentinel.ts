@@ -6,6 +6,10 @@ import { assertStaffAccess, ALL_STAFF_ROLES } from "../staffAccess.js";
 import { isIpAllowed } from "../ipAllowlist.js";
 import { rateLimitHit, type RateLimitRule } from "./rateLimiter.js";
 import { redis } from "../redis.js";
+import {
+  invalidateBlockedIpCache,
+  isPrivateOrLoopbackIp,
+} from "../requestSecurity.js";
 import { getSurgeSnapshot } from "../dispatch/surgeEngine.js";
 import { recentAntiFraudFlags } from "./antiFraud.js";
 
@@ -35,7 +39,15 @@ const signals = new Map<string, IpSignal>();
 const actions: { at: string; action: string; ip: string; reason: string }[] = [];
 const SWEEP_MS = 5 * 60_000;
 const SIGNAL_TTL_MS = 15 * 60_000;
+const REDIS_READ_CACHE_MS = 15_000;
 const MAX_TRACKED = 20_000;
+const redisPatternCache = new Map<string, { expiresAt: number; keys: string[] }>();
+let redisSignalsCacheExpiresAt = 0;
+let redisThreatSnapshotCache: {
+  expiresAt: number;
+  blocked: { ip: string; ttl: number }[];
+  honeypotIps: string[];
+} | null = null;
 
 export const AUTH_FAIL_RULE: RateLimitRule = { limit: 30, windowMs: 60_000 };
 export const OTP_RULE: RateLimitRule = { limit: 5, windowMs: 60_000 };
@@ -68,40 +80,133 @@ function record(ip: string, field: "authFails" | "rateLimited" | "otpFails"): vo
   void (async () => {
     try {
       const key = redisKey(ip);
-      await redis.hincrby(key, field, 1);
-      await redis.hset(key, "lastSeen", String(now));
-      await redis.expire(key, Math.ceil(SIGNAL_TTL_MS / 1000) + 60);
+      await redis.eval(
+        `
+          redis.call("HINCRBY", KEYS[1], ARGV[1], 1)
+          redis.call("HSET", KEYS[1], "lastSeen", ARGV[2])
+          local ttl = redis.call("TTL", KEYS[1])
+          local target = tonumber(ARGV[3])
+          if ttl < 0 or ttl < target - 60 then
+            redis.call("EXPIRE", KEYS[1], target)
+          end
+          return 1
+        `,
+        1,
+        key,
+        field,
+        now,
+        Math.ceil(SIGNAL_TTL_MS / 1000) + 60,
+      );
     } catch {
       // memory fallback already recorded
     }
   })();
 }
 
+async function scanKeys(pattern: string, limit: number): Promise<string[]> {
+  const cached = redisPatternCache.get(pattern);
+  if (cached && cached.expiresAt > Date.now()) return cached.keys.slice(0, limit);
+  const keys: string[] = [];
+  let cursor = "0";
+  do {
+    const [nextCursor, batch] = await redis.scan(
+      cursor,
+      "MATCH",
+      pattern,
+      "COUNT",
+      100,
+    );
+    cursor = nextCursor;
+    for (const key of batch) {
+      keys.push(key);
+      if (keys.length >= limit) {
+        redisPatternCache.set(pattern, {
+          expiresAt: Date.now() + REDIS_READ_CACHE_MS,
+          keys,
+        });
+        return keys;
+      }
+    }
+  } while (cursor !== "0");
+  redisPatternCache.set(pattern, {
+    expiresAt: Date.now() + REDIS_READ_CACHE_MS,
+    keys,
+  });
+  return keys;
+}
+
 /** Merge Redis-backed counters into the local view (multi-instance aware). */
 async function loadRedisSignals(): Promise<void> {
+  if (redisSignalsCacheExpiresAt > Date.now()) return;
   try {
-    const keys = await redis.keys("sentinel:ip:*");
-    if (!keys.length) return;
-    const now = Date.now();
-    for (const key of keys.slice(0, MAX_TRACKED)) {
-      const hash = await redis.hgetall(key);
-      const ip = key.slice("sentinel:ip:".length);
-      const lastSeen = Number(hash.lastSeen ?? 0);
-      if (!ip || now - lastSeen > SIGNAL_TTL_MS) continue;
-      let s = signals.get(ip);
-      if (!s) {
-        s = { ip, authFails: 0, rateLimited: 0, otpFails: 0, firstSeen: lastSeen, lastSeen, blocked: false };
-        signals.set(ip, s);
-      }
-      // Take the max of local and shared counters — never double count.
-      s.authFails = Math.max(s.authFails, Number(hash.authFails ?? 0));
-      s.rateLimited = Math.max(s.rateLimited, Number(hash.rateLimited ?? 0));
-      s.otpFails = Math.max(s.otpFails, Number(hash.otpFails ?? 0));
-      s.lastSeen = Math.max(s.lastSeen, lastSeen);
+    const keys = await scanKeys("sentinel:ip:*", MAX_TRACKED);
+    if (!keys.length) {
+      redisSignalsCacheExpiresAt = Date.now() + REDIS_READ_CACHE_MS;
+      return;
     }
+    const now = Date.now();
+    for (let offset = 0; offset < keys.length; offset += 100) {
+      const batch = keys.slice(offset, offset + 100);
+      const pipeline = redis.pipeline();
+      for (const key of batch) pipeline.hgetall(key);
+      const results = await pipeline.exec();
+      if (!results) throw new Error("Redis did not return sentinel signal results.");
+      for (const [index, [error, rawHash]] of results.entries()) {
+        if (error || !rawHash || typeof rawHash !== "object") continue;
+        const hash = rawHash as Record<string, string>;
+        const ip = (batch[index] ?? "").slice("sentinel:ip:".length);
+        const lastSeen = Number(hash.lastSeen ?? 0);
+        if (!ip || now - lastSeen > SIGNAL_TTL_MS) continue;
+        let s = signals.get(ip);
+        if (!s) {
+          s = { ip, authFails: 0, rateLimited: 0, otpFails: 0, firstSeen: lastSeen, lastSeen, blocked: false };
+          signals.set(ip, s);
+        }
+        // Take the max of local and shared counters — never double count.
+        s.authFails = Math.max(s.authFails, Number(hash.authFails ?? 0));
+        s.rateLimited = Math.max(s.rateLimited, Number(hash.rateLimited ?? 0));
+        s.otpFails = Math.max(s.otpFails, Number(hash.otpFails ?? 0));
+        s.lastSeen = Math.max(s.lastSeen, lastSeen);
+      }
+    }
+    redisSignalsCacheExpiresAt = Date.now() + REDIS_READ_CACHE_MS;
   } catch {
     // Redis unavailable — local memory remains authoritative.
   }
+}
+
+async function loadRedisThreatSnapshot(): Promise<{
+  blocked: { ip: string; ttl: number }[];
+  honeypotIps: string[];
+}> {
+  if (redisThreatSnapshotCache && redisThreatSnapshotCache.expiresAt > Date.now()) {
+    return redisThreatSnapshotCache;
+  }
+  const [blockedKeys, honeypotKeys] = await Promise.all([
+    scanKeys("blocked:ip:*", 200),
+    scanKeys("honeypot:tripped:*", 100),
+  ]);
+  const pipeline = redis.pipeline();
+  for (const key of blockedKeys) pipeline.ttl(key);
+  const results = blockedKeys.length ? await pipeline.exec() : [];
+  if (!results) throw new Error("Redis did not return IP block TTL results.");
+  const blocked = blockedKeys.map((key, index) => {
+    const [error, ttl] = results[index] ?? [null, -1];
+    if (error) throw error;
+    return { ip: key.slice("blocked:ip:".length), ttl: Number(ttl) };
+  });
+  redisThreatSnapshotCache = {
+    expiresAt: Date.now() + REDIS_READ_CACHE_MS,
+    blocked,
+    honeypotIps: honeypotKeys.map((key) => key.slice("honeypot:tripped:".length)),
+  };
+  return redisThreatSnapshotCache;
+}
+
+function invalidateRedisSecuritySnapshots(): void {
+  redisPatternCache.clear();
+  redisSignalsCacheExpiresAt = 0;
+  redisThreatSnapshotCache = null;
 }
 
 export function noteAuthFailure(request: FastifyRequest): void {
@@ -252,8 +357,7 @@ export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
     const now = Date.now();
 
     // Active IP blocks (burst velocity + honeypot + manual bans).
-    const blockedKeys = await redis.keys("blocked:ip:*");
-    const honeypotKeys = await redis.keys("honeypot:tripped:*");
+    const threatSnapshot = await loadRedisThreatSnapshot();
     const threats: {
       ip: string;
       kind: string;
@@ -261,9 +365,7 @@ export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
       at: string | null;
       banned: boolean;
     }[] = [];
-    for (const key of blockedKeys.slice(0, 200)) {
-      const ip = key.slice("blocked:ip:".length);
-      const ttl = await redis.ttl(key);
+    for (const { ip, ttl } of threatSnapshot.blocked) {
       threats.push({
         ip,
         kind: "ip_blocked",
@@ -272,8 +374,7 @@ export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
         banned: true,
       });
     }
-    for (const key of honeypotKeys.slice(0, 100)) {
-      const ip = key.slice("honeypot:tripped:".length);
+    for (const ip of threatSnapshot.honeypotIps) {
       threats.push({
         ip,
         kind: "honeypot_trip",
@@ -335,11 +436,16 @@ export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
 
   app.post("/security/threats/ban", async (request) => {
     const { ip } = ipActionSchema.parse(request.body ?? {});
+    if (isPrivateOrLoopbackIp(ip)) {
+      throw new ApiError(403, "PRIVATE_IP_BLOCKED", "Private and loopback IPs cannot be blocked.");
+    }
     if (isIpAllowed(ip, [])) {
       throw new ApiError(403, "IP_ALLOWLISTED", "This IP is on the office allowlist and cannot be banned.");
     }
     // 30-day manual ban — assertNotBlocked treats any value as blocked.
     await redis.set(`blocked:ip:${ip}`, "manual", "EX", 30 * 24 * 3600);
+    invalidateBlockedIpCache(ip);
+    invalidateRedisSecuritySnapshots();
     await prisma.auditLog.create({
       data: {
         actorId: request.user?.sub ?? null,
@@ -364,6 +470,8 @@ export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
       `honeypot:strikes:${ip}`,
       `sentinel:ip:${ip}`,
     );
+    invalidateBlockedIpCache(ip);
+    invalidateRedisSecuritySnapshots();
     await prisma.auditLog.create({
       data: {
         actorId: request.user?.sub ?? null,

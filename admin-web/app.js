@@ -59,6 +59,237 @@ let staffName = "";
 let staffDepartment = null;
 let staffPermissions = [];
 let currentView = null;
+let currentViewReady = false;
+const OPS_IDLE_TIMEOUT_MS = 40 * 60 * 1000;
+const nativeSetInterval = window.setInterval.bind(window);
+const nativeClearInterval = window.clearInterval.bind(window);
+const managedIntervals = new Set();
+let opsIdleTimer = null;
+let opsIdleSleeping = false;
+let pendingVisibleRefresh = false;
+let lastLiveUpdateAt = null;
+let liveStatusTimer = null;
+let operationalRefreshTimer = null;
+let operationalRefreshRunning = false;
+
+function isOpsUiBlockingPolling() {
+  const active = document.activeElement;
+  const activeIsVisible = active instanceof HTMLElement &&
+    active.getClientRects().length > 0 &&
+    !active.closest(".hidden");
+  const textEntryFocused = activeIsVisible &&
+    active.matches("input:not([type=button]):not([type=submit]), textarea, select, [contenteditable=true]");
+  const visibleModal = [...document.querySelectorAll(".drawer-overlay, [role=dialog]")]
+    .some((element) => !element.classList.contains("hidden") &&
+      element.getAttribute("aria-hidden") !== "true");
+  return textEntryFocused || visibleModal;
+}
+
+function managedIntervalsCanRun() {
+  return document.visibilityState !== "hidden" &&
+    !opsIdleSleeping;
+}
+
+function syncManagedIntervals() {
+  for (const interval of managedIntervals) {
+    if (interval.cancelled) continue;
+    const shouldRun = managedIntervalsCanRun() &&
+      (!interval.pauseWhenUiBusy || !sessionActive || !isOpsUiBlockingPolling());
+    if (shouldRun && interval.timer === null) {
+      interval.timer = nativeSetInterval(interval.callback, interval.delay, ...interval.args);
+    } else if (!shouldRun && interval.timer !== null) {
+      nativeClearInterval(interval.timer);
+      interval.timer = null;
+    }
+  }
+}
+
+function createManagedInterval(callback, delay, args, pauseWhenUiBusy) {
+  const interval = { callback, delay, args, timer: null, cancelled: false, pauseWhenUiBusy };
+  managedIntervals.add(interval);
+  syncManagedIntervals();
+  return interval;
+}
+
+function setInterval(callback, delay, ...args) {
+  return createManagedInterval(callback, delay, args, true);
+}
+
+function setInteractiveInterval(callback, delay, ...args) {
+  return createManagedInterval(callback, delay, args, false);
+}
+
+function clearInterval(interval) {
+  if (!interval || !managedIntervals.has(interval)) {
+    nativeClearInterval(interval);
+    return;
+  }
+  interval.cancelled = true;
+  if (interval.timer !== null) nativeClearInterval(interval.timer);
+  interval.timer = null;
+  managedIntervals.delete(interval);
+}
+
+function stopOperationalStreams() {
+  if (opsEventSource) {
+    opsEventSource.close();
+    opsEventSource = null;
+  }
+  for (const element of liveFleetElements) {
+    const stream = element._fleet?.es;
+    if (stream) stream.close();
+    if (element._fleet) element._fleet.es = null;
+  }
+  const root = document.getElementById("view-root");
+  if (root?._supportES) {
+    root._supportES.close();
+    root._supportES = null;
+  }
+}
+
+function updateLiveStatus() {
+  const status = document.getElementById("live-status");
+  if (!status) return;
+  if (opsIdleSleeping) {
+    status.textContent = "Paused · live updates stopped";
+    return;
+  }
+  const seconds = lastLiveUpdateAt === null
+    ? null
+    : Math.max(0, Math.floor((Date.now() - lastLiveUpdateAt) / 1000));
+  status.textContent = seconds === null
+    ? "Live · waiting for update"
+    : `Live · updated ${seconds}s ago`;
+}
+
+function markLiveUpdated() {
+  lastLiveUpdateAt = Date.now();
+  updateLiveStatus();
+}
+
+function reconnectOperationalStreams() {
+  if (!sessionActive || document.visibilityState === "hidden" || opsIdleSleeping) return;
+  if (currentView === "operations") {
+    connectOpsEvents();
+    const map = document.getElementById("fleet-map");
+    if (map) connectFleetStream(map);
+  } else if (currentView === "maps") {
+    for (const element of liveFleetElements) {
+      if (element.isConnected && element._fleet?.viewId === "maps") {
+        connectFleetStream(element);
+      }
+    }
+  }
+}
+
+function refreshVisibleView() {
+  if (!sessionActive || !currentView || document.visibilityState === "hidden" ||
+      !currentViewReady || opsIdleSleeping || isOpsUiBlockingPolling()) {
+    pendingVisibleRefresh = true;
+    return;
+  }
+  pendingVisibleRefresh = false;
+  reconnectOperationalStreams();
+  void refreshActiveOperationalView();
+}
+
+async function refreshActiveOperationalView() {
+  if (
+    !sessionActive ||
+    !currentView ||
+    !currentViewReady ||
+    document.visibilityState === "hidden" ||
+    opsIdleSleeping ||
+    isOpsUiBlockingPolling() ||
+    operationalRefreshRunning
+  ) return;
+  const root = document.getElementById("view-root");
+  if (!root) return;
+  operationalRefreshRunning = true;
+  const scrollTop = root.scrollTop;
+  try {
+    if (currentView === "verification") {
+      await refreshQueue(root);
+    } else if (currentView === "partners") {
+      await loadPartners(root);
+    } else if (currentView === "operations") {
+      const data = await refreshLiveOpsTables();
+      const map = document.getElementById("fleet-map");
+      if (data && map) applyFleetSnapshot(map, data);
+    } else if (currentView === "maps") {
+      const data = await api("/dispatch/admin/overview");
+      for (const element of liveFleetElements) {
+        if (element.isConnected && element._fleet?.viewId === "maps") {
+          applyFleetSnapshot(element, data);
+        }
+      }
+    } else if (currentView === "system") {
+      await root._sysRefresh?.();
+    } else if (currentView === "orders" || currentView === "support") {
+      await root._quietRefresh?.();
+    }
+  } catch (error) {
+    console.warn("OPS background refresh failed.", error);
+  } finally {
+    if (root.isConnected) root.scrollTop = scrollTop;
+    operationalRefreshRunning = false;
+  }
+}
+
+function setOpsIdleSleeping(sleeping) {
+  opsIdleSleeping = sleeping;
+  const banner = document.getElementById("ops-pause-banner");
+  banner?.classList.toggle("hidden", !sleeping);
+  if (sleeping) stopOperationalStreams();
+  syncManagedIntervals();
+  updateLiveStatus();
+}
+
+function resetOpsIdleTimer() {
+  if (!sessionActive || opsIdleSleeping) return;
+  if (opsIdleTimer !== null) window.clearTimeout(opsIdleTimer);
+  opsIdleTimer = window.setTimeout(() => {
+    opsIdleTimer = null;
+    setOpsIdleSleeping(true);
+  }, OPS_IDLE_TIMEOUT_MS);
+}
+
+function resumeOpsLiveUpdates() {
+  if (opsIdleTimer !== null) window.clearTimeout(opsIdleTimer);
+  opsIdleTimer = null;
+  setOpsIdleSleeping(false);
+  resetOpsIdleTimer();
+  refreshVisibleView();
+}
+
+function handleOpsActivity() {
+  if (!sessionActive || opsIdleSleeping) return;
+  resetOpsIdleTimer();
+}
+
+function handlePollingUiChange() {
+  syncManagedIntervals();
+  if (pendingVisibleRefresh && !isOpsUiBlockingPolling()) {
+    refreshVisibleView();
+  }
+}
+
+document.addEventListener("mousemove", handleOpsActivity, { passive: true });
+document.addEventListener("mousedown", handleOpsActivity, { passive: true });
+document.addEventListener("keydown", handleOpsActivity);
+document.addEventListener("touchstart", handleOpsActivity, { passive: true });
+document.addEventListener("scroll", handleOpsActivity, { passive: true, capture: true });
+document.addEventListener("focusin", handlePollingUiChange);
+document.addEventListener("focusout", () => window.setTimeout(handlePollingUiChange, 0));
+document.addEventListener("click", () => window.setTimeout(handlePollingUiChange, 0), true);
+document.addEventListener("visibilitychange", () => {
+  syncManagedIntervals();
+  if (document.visibilityState === "hidden") {
+    stopOperationalStreams();
+  } else if (!opsIdleSleeping) {
+    refreshVisibleView();
+  }
+});
 
 function allowedViews() {
   const views = new Set();
@@ -74,6 +305,22 @@ function sessionExpired() {
   token = null;
   sessionActive = false;
   staffSub = "";
+  if (opsIdleTimer !== null) window.clearTimeout(opsIdleTimer);
+  opsIdleTimer = null;
+  opsIdleSleeping = false;
+  if (liveStatusTimer !== null) clearInterval(liveStatusTimer);
+  liveStatusTimer = null;
+  if (operationalRefreshTimer !== null) clearInterval(operationalRefreshTimer);
+  operationalRefreshTimer = null;
+  const root = document.getElementById("view-root");
+  if (root?._sysTimer) {
+    clearInterval(root._sysTimer);
+    root._sysTimer = null;
+  }
+  clearInterval(supportThreadTimer);
+  supportThreadTimer = null;
+  stopOperationalStreams();
+  syncManagedIntervals();
   const banner = document.getElementById("session-banner");
   if (banner) banner.classList.remove("hidden");
   document.getElementById("login-view").classList.remove("hidden");
@@ -100,6 +347,7 @@ async function api(path, options = {}, attempt = 0) {
     res = await fetch(`${API}${path}`, {
       credentials: "same-origin",
       ...options,
+      cache: "no-store",
       headers: {
         ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         "X-Vonix-CSRF": "1",
@@ -108,9 +356,11 @@ async function api(path, options = {}, attempt = 0) {
     });
   } catch (err) {
     // Transient network failure (server rebooting) — retry with backoff.
-    if (attempt < 3) {
+    if (attempt < 3 && document.visibilityState !== "hidden" && !opsIdleSleeping) {
       await sleep(400 * 2 ** attempt);
-      return api(path, options, attempt + 1);
+      if (document.visibilityState !== "hidden" && !opsIdleSleeping) {
+        return api(path, options, attempt + 1);
+      }
     }
     showOfflineBanner(true);
     throw err;
@@ -134,9 +384,11 @@ async function api(path, options = {}, attempt = 0) {
     throw error;
   }
   if (res.status === 502 || res.status === 503 || res.status === 504) {
-    if (attempt < 3) {
+    if (attempt < 3 && document.visibilityState !== "hidden" && !opsIdleSleeping) {
       await sleep(400 * 2 ** attempt);
-      return api(path, options, attempt + 1);
+      if (document.visibilityState !== "hidden" && !opsIdleSleeping) {
+        return api(path, options, attempt + 1);
+      }
     }
   }
   const body = await res.json().catch(() => ({}));
@@ -148,6 +400,7 @@ async function api(path, options = {}, attempt = 0) {
     err.issues = body?.error?.issues ?? [];
     throw err;
   }
+  if (sessionActive) markLiveUpdated();
   return body;
 }
 
@@ -423,7 +676,7 @@ async function openKycScanModal(root, options = {}) {
         });
       });
     };
-    const poll = setInterval(async () => {
+    const poll = setInteractiveInterval(async () => {
       try {
         const s = await api(`/admin/kyc/scan-sessions/${token}`);
         const box = overlay.querySelector("#kyc-scan-status");
@@ -605,6 +858,7 @@ async function renderVerification(root) {
       paintVerification(root, reviewerId);
     });
   });
+  root._quietRefresh = () => refreshQueue(root);
 }
 
 function orderRowsHtml(orders) {
@@ -636,24 +890,39 @@ function driverRowsHtml(drivers) {
 }
 
 async function refreshLiveOpsTables() {
+  if (document.visibilityState === "hidden" || opsIdleSleeping || isOpsUiBlockingPolling()) return null;
   const ordersBody = document.querySelector('[data-table="orders"] tbody');
   const driversBody = document.querySelector('[data-table="drivers"] tbody');
-  if (!ordersBody && !driversBody) return;
+  if (!ordersBody && !driversBody) return null;
   try {
     const data = await api("/dispatch/admin/overview");
     if (ordersBody) {
       ordersBody.innerHTML = orderRowsHtml(data.orders || []);
       bindOrderControls(document);
+      document.querySelector('[data-metric="activeOrders"]')?.replaceChildren(
+        document.createTextNode(String((data.orders || []).length)),
+      );
     }
-    if (driversBody) driversBody.innerHTML = driverRowsHtml(data.drivers || []);
-  } catch { /* transient — next SSE tick retries */ }
+    if (driversBody) {
+      driversBody.innerHTML = driverRowsHtml(data.drivers || []);
+      document.querySelector('[data-metric="onlineDrivers"]')?.replaceChildren(
+        document.createTextNode(String((data.drivers || []).length)),
+      );
+    }
+    return data;
+  } catch (error) {
+    console.warn("Unable to refresh live operations data", error);
+    return null;
+  }
 }
 
 let opsTableRefreshTimer = null;
 function scheduleLiveOpsRefresh() {
+  if (document.visibilityState === "hidden" || opsIdleSleeping || isOpsUiBlockingPolling()) return;
   if (opsTableRefreshTimer) return;
   opsTableRefreshTimer = setTimeout(() => {
     opsTableRefreshTimer = null;
+    if (document.visibilityState === "hidden" || opsIdleSleeping || isOpsUiBlockingPolling()) return;
     void refreshLiveOpsTables();
   }, 400);
 }
@@ -778,7 +1047,7 @@ async function renderAntifraudPanel(root) {
 let opsEventSource = null;
 function connectOpsEvents() {
   if (opsEventSource) { opsEventSource.close(); opsEventSource = null; }
-  if (!sessionActive) return;
+  if (!sessionActive || document.visibilityState === "hidden" || opsIdleSleeping) return;
   try {
     opsEventSource = new EventSource(`/v1/admin/events`);
     opsEventSource.onmessage = (ev) => {
@@ -1350,9 +1619,11 @@ function applyFleetOrderEvent(el, msg) {
 
 let overviewRefreshTimer = null;
 function scheduleOverviewRefresh(el) {
+  if (document.visibilityState === "hidden" || opsIdleSleeping || isOpsUiBlockingPolling()) return;
   if (overviewRefreshTimer) return;
   overviewRefreshTimer = setTimeout(async () => {
     overviewRefreshTimer = null;
+    if (document.visibilityState === "hidden" || opsIdleSleeping || isOpsUiBlockingPolling()) return;
     try {
       const data = await api("/dispatch/admin/overview");
       applyFleetSnapshot(el, data);
@@ -1416,7 +1687,7 @@ function patchOperationsTables(data) {
 function connectFleetStream(el) {
   const store = fleetStore(el);
   if (store.es) { store.es.close(); store.es = null; }
-  if (!sessionActive) return;
+  if (!sessionActive || document.visibilityState === "hidden" || opsIdleSleeping) return;
   try {
     store.es = new EventSource(`/v1/admin/fleet/stream`);
     store.es.onmessage = (ev) => {
@@ -1750,8 +2021,7 @@ async function renderSystem(root) {
     }
   };
   await paint();
-  const timer = setInterval(paint, 10_000);
-  root._sysTimer = timer;
+  root._sysRefresh = paint;
 }
 
 async function renderFinance(root) {
@@ -2049,6 +2319,7 @@ async function renderPartners(root) {
 
   try {
     await loadPartners(root);
+    root._quietRefresh = () => loadPartners(root);
   } catch (err) {
     const results = root.querySelector("#partners-results");
     if (results) results.innerHTML = `<div class="card empty">${esc(err.message)}</div>`;
@@ -2629,7 +2900,7 @@ function openSupportDrawer(ticketId) {
   clearInterval(supportThreadTimer);
   supportThreadTimer = setInterval(() => {
     if (openSupportTicketId) void refreshSupportThread(openSupportTicketId, false);
-  }, 6_000);
+  }, 4_000);
 }
 
 function patchTicketRow(ticketId, patch) {
@@ -2706,6 +2977,7 @@ async function renderSupport(root) {
       btn.onclick = (e) => { e.stopPropagation(); resolveTicket(btn.dataset.resolve, results); };
     });
   };
+  root._quietRefresh = load;
   root.querySelector("#ticket-q").addEventListener("input", debounce(load, 300));
   root.querySelectorAll("#ticket-status [data-status]").forEach((b) => {
     b.onclick = () => {
@@ -2715,7 +2987,7 @@ async function renderSupport(root) {
     };
   });
   // Live ticket/message sync over the admin fleet SSE channel.
-  if (token && !root._supportES) {
+  if (token && !root._supportES && document.visibilityState !== "hidden" && !opsIdleSleeping) {
     try {
       const es = new EventSource(`/v1/admin/fleet/stream`);
       root._supportES = es;
@@ -2725,9 +2997,13 @@ async function renderSupport(root) {
         if (msg.type === "support.ticket" && msg.ticketId) {
           patchTicketRow(msg.ticketId, { status: msg.status });
           clearTimeout(reloadTimer);
-          reloadTimer = setTimeout(() => { if (root.isConnected) void load(); }, 800);
+          reloadTimer = setTimeout(() => {
+            if (root.isConnected && !isOpsUiBlockingPolling()) void load();
+          }, 800);
         } else if (msg.type === "support.message" && msg.ticketId) {
-          if (openSupportTicketId === msg.ticketId) void refreshSupportThread(msg.ticketId);
+          if (openSupportTicketId === msg.ticketId && !isOpsUiBlockingPolling()) {
+            void refreshSupportThread(msg.ticketId);
+          }
         }
       };
     } catch { /* SSE unsupported — manual refresh remains */ }
@@ -2836,7 +3112,7 @@ async function initPricingMap(el) {
     if (srcZ) srcZ.setData(zoneFC);
   } catch { /* density unavailable — traffic layer still streams */ }
 
-  if (token) {
+  if (token && document.visibilityState !== "hidden" && !opsIdleSleeping) {
     try {
       store.es = new EventSource(`/v1/admin/fleet/stream`);
       store.es.onmessage = (ev) => {
@@ -4495,6 +4771,7 @@ async function renderOrders(root) {
       document.getElementById("ord-rows").innerHTML = `<tr><td colspan="9" class="empty">${esc(e.message)}</td></tr>`;
     }
   };
+  root._quietRefresh = load;
   document.getElementById("ord-go").addEventListener("click", load);
   load();
 }
@@ -4591,7 +4868,7 @@ function renderNav() {
 }
 
 async function showView(viewId) {
-  if (!allowedViews().has(viewId)) return;
+  if (!allowedViews().has(viewId) || document.visibilityState === "hidden" || opsIdleSleeping) return;
   if (viewId !== "operations" && viewId !== "maps" && viewId !== "fleet") {
     if (opsEventSource) {
       opsEventSource.close();
@@ -4615,13 +4892,19 @@ async function showView(viewId) {
     openSupportTicketId = null;
   }
   currentView = viewId;
+  currentViewReady = false;
   renderNav();
   document.getElementById("view-title").textContent =
     NAV.find((n) => n.id === viewId)?.label || viewId;
   const root = document.getElementById("view-root");
+  root._quietRefresh = null;
+  root._sysRefresh = null;
   root.innerHTML = `<div class="empty">Loading…</div>`;
   try {
     await VIEWS[viewId](root);
+    currentViewReady = true;
+    pendingVisibleRefresh = false;
+    markLiveUpdated();
   } catch (err) {
     if (err.status === 401 || err.status === 403) return; // sessionExpired already reset UI
     root.innerHTML = `<div class="card empty">Failed to load: ${esc(err.message)}</div>`;
@@ -4657,6 +4940,14 @@ async function enterApp() {
   sessionActive = true;
   const banner = document.getElementById("session-banner");
   if (banner) banner.classList.add("hidden");
+  if (opsIdleSleeping) setOpsIdleSleeping(false);
+  resetOpsIdleTimer();
+  if (liveStatusTimer === null) {
+    liveStatusTimer = setInterval(updateLiveStatus, 1_000);
+  }
+  if (operationalRefreshTimer === null) {
+    operationalRefreshTimer = setInterval(refreshActiveOperationalView, 4_000);
+  }
   let me = null;
   try { me = (await api("/auth/me")).user || null; } catch { /* fall through */ }
   staffSub = me?.id || "";
@@ -4676,6 +4967,11 @@ async function enterApp() {
 async function logout() {
   sessionActive = false;
   staffSub = "";
+  if (opsIdleTimer !== null) window.clearTimeout(opsIdleTimer);
+  opsIdleTimer = null;
+  if (operationalRefreshTimer !== null) clearInterval(operationalRefreshTimer);
+  operationalRefreshTimer = null;
+  stopOperationalStreams();
   try { await fetch("/v1/auth/logout", { method: "POST", credentials: "same-origin" }); } catch { /* ignore */ }
   location.reload();
 }
@@ -4792,8 +5088,20 @@ async function boot() {
 
   document.getElementById("logout-btn").addEventListener("click", logout);
   startHeartbeat();
+  document.getElementById("ops-pause-banner")?.addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.closest("#ops-resume-btn")) return;
+    resumeOpsLiveUpdates();
+  });
+  document.getElementById("ops-resume-btn")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    resumeOpsLiveUpdates();
+  });
   document.getElementById("refresh-btn").addEventListener("click", () => {
-    if (currentView) showView(currentView);
+    if (opsIdleSleeping) {
+      resumeOpsLiveUpdates();
+    } else if (currentView) {
+      refreshVisibleView();
+    }
   });
 
   try {

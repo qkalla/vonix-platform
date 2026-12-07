@@ -41,9 +41,14 @@
       <h2 id="view-title">Overview</h2>
       <div class="topbar-right">
         <button id="theme-toggle" class="theme-toggle" type="button" title="Toggle light/dark">◐</button>
+        <span id="live-status" class="muted" aria-live="polite">Live · waiting for update</span>
         <button id="refresh-btn" class="btn ghost">Refresh</button>
       </div>
     </header>
+    <div id="ops-pause-banner" class="banner warn hidden" role="status">
+      <span>Ops session paused after 40 minutes of inactivity to save resources —</span>
+      <button id="ops-resume-btn" class="btn small" type="button">Click to Resume Live Updates</button>
+    </div>
     <section id="view-root" class="view-root"></section>
   </main>
 </div>
