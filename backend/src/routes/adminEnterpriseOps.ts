@@ -789,9 +789,33 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
       where: { isVerified: true, acceptsOrders: true },
       orderBy: [{ businessName: "asc" }, { id: "asc" }],
       take: 200,
-      select: { id: true, businessName: true, category: true },
+      select: {
+        id: true,
+        businessName: true,
+        category: true,
+        imageUrl: true,
+        storeSettings: true,
+      },
     });
-    return { merchants };
+    return {
+      merchants: merchants.map(({ storeSettings, ...merchant }) => {
+        const settings =
+          storeSettings &&
+          typeof storeSettings === "object" &&
+          !Array.isArray(storeSettings)
+            ? (storeSettings as Record<string, unknown>)
+            : {};
+        const coverImageUrl = settings.coverImageUrl;
+        return {
+          ...merchant,
+          coverImageUrl:
+            typeof coverImageUrl === "string" &&
+            /^https:\/\//i.test(coverImageUrl)
+              ? coverImageUrl
+              : null,
+        };
+      }),
+    };
   });
 
   app.post("/promotions", async (request) => {

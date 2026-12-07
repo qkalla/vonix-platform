@@ -101,7 +101,7 @@ async function api(path, options = {}, attempt = 0) {
       credentials: "same-origin",
       ...options,
       headers: {
-        "Content-Type": "application/json",
+        ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         "X-Vonix-CSRF": "1",
         ...(options.headers || {}),
       },
@@ -2989,6 +2989,19 @@ async function renderPricing(root) {
 
 async function renderPromos(root) {
   const merchantOptions = await loadMerchantOptions();
+  const studioArtwork = [
+    ["food-meals", "Restaurant meals"],
+    ["burger", "Burger"],
+    ["pizza", "Pizza"],
+    ["shawarma", "Shawarma"],
+    ["grocery", "Grocery"],
+    ["fruits", "Fresh produce"],
+    ["dairy", "Dairy"],
+    ["pharmacy", "Pharmacy"],
+    ["beauty", "Beauty"],
+    ["moped", "Moped"],
+    ["cargo", "Cargo"],
+  ];
   root.innerHTML = `<div class="card"><h2 style="margin-bottom:6px">Campaigns &amp; promotions</h2>
     <p class="muted" style="margin:0 0 12px">Schedule localized ads and offers for customer app placements. Pausing takes effect immediately; scheduled and expired states follow the server clock.</p>
     <div id="campaigns-results" class="empty">Loading campaigns…</div></div>
@@ -3010,6 +3023,7 @@ async function renderPromos(root) {
           <label>Promo code<input id="campaign-code" maxlength="40" class="drawer-input" placeholder="WELCOME" /></label>
           <label>Accent color<input id="campaign-accent" type="color" value="#2563EB" class="drawer-input" /></label>
           <label>Banner image URL<input id="campaign-image" class="drawer-input" placeholder="https://…" /></label>
+          <label>Upload campaign image<input id="campaign-upload" type="file" accept="image/jpeg,image/png,image/webp" class="drawer-input" /><span id="campaign-upload-status" class="muted" role="status">JPEG, PNG or WebP · up to 5 MB</span></label>
           <label>Starts<input id="campaign-start" type="datetime-local" class="drawer-input" /><span class="campaign-field-error" data-campaign-error="campaign-start" role="alert"></span></label>
           <label>Ends (optional)<input id="campaign-end" type="datetime-local" class="drawer-input" /><span class="campaign-field-error" data-campaign-error="campaign-end" role="alert"></span></label>
           <label>Frequency cap / 24h<input id="campaign-cap" type="number" min="1" max="100" value="3" class="drawer-input" /></label>
@@ -3021,6 +3035,41 @@ async function renderPromos(root) {
             <label>Title (${locale.toUpperCase()})<input id="campaign-title-${locale.toLowerCase()}" maxlength="200" class="drawer-input ai-creative-input" /><span class="campaign-field-error" data-campaign-error="campaign-title-${locale.toLowerCase()}" role="alert"></span></label>
             <label>Copy (${locale.toUpperCase()})<textarea id="campaign-body-${locale.toLowerCase()}" maxlength="2000" rows="2" class="drawer-input ai-creative-input"></textarea><span class="campaign-field-error" data-campaign-error="campaign-body-${locale.toLowerCase()}" role="alert"></span></label>
           </div>`).join("")}
+        </div>
+        <div class="campaign-studio">
+          <div class="campaign-studio-heading">
+            <div><strong>Campaign image studio</strong><span class="muted">Choose approved Vonix artwork, a real merchant image, or upload campaign photography.</span></div>
+          </div>
+          <div id="campaign-gallery" class="campaign-gallery">${studioArtwork.map(([key, label]) => `
+            <button type="button" class="campaign-gallery-item" data-studio-image="${key}" aria-label="Use ${label}">
+              <img src="/admin/studio-assets/${key}" alt="" loading="lazy" />
+              <span>${label}</span>
+            </button>`).join("")}
+            ${merchantOptions.filter((merchant) => merchant.imageUrl || merchant.coverImageUrl).map((merchant) => {
+              const imageUrl = merchant.coverImageUrl || merchant.imageUrl;
+              return `<button type="button" class="campaign-gallery-item" data-merchant-image="${esc(merchant.id)}" aria-label="Use ${esc(merchant.businessName)} image">
+                <img src="${esc(imageUrl)}" alt="" loading="lazy" />
+                <span>${esc(merchant.businessName)} ${merchant.coverImageUrl ? "· cover" : "· logo"}</span>
+              </button>`;
+            }).join("")}
+          </div>
+          <div class="campaign-phone-preview" aria-live="polite">
+            <div class="campaign-phone-preview-image" id="campaign-preview-image" hidden>
+              <img id="campaign-preview-photo" alt="" />
+            </div>
+            <div class="campaign-phone-preview-copy">
+              <span id="campaign-preview-placement">Main home banner</span>
+              <strong id="campaign-preview-title">Campaign title preview</strong>
+              <p id="campaign-preview-body">Campaign copy will appear here.</p>
+              <span class="campaign-phone-preview-cta" id="campaign-preview-cta">Explore Vonix</span>
+            </div>
+          </div>
+        </div>
+        <div class="campaign-ai-studio">
+          <label>AI creative brief<input id="campaign-ai-prompt" class="drawer-input ai-creative-input" maxlength="500" placeholder="e.g. Weekend food delivery offer for Yerevan" /></label>
+          <label>Discount hint<input id="campaign-ai-discount" class="drawer-input ai-creative-input" maxlength="120" placeholder="Free delivery, 15% off…" /></label>
+          <button type="button" class="btn ghost" id="campaign-ai-generate">Generate campaign copy</button>
+          <span id="campaign-ai-status" class="muted" role="status"></span>
         </div>
         <p id="campaign-form-error" class="error" role="alert" aria-live="polite"></p>
         <div style="display:flex;gap:8px;margin-top:10px">
@@ -3093,13 +3142,134 @@ async function renderPromos(root) {
     root.querySelector("#campaign-badge").value = "";
     root.querySelector("#campaign-code").value = "";
     root.querySelector("#campaign-image").value = "";
+    root.querySelector("#campaign-upload").value = "";
+    root.querySelector("#campaign-ai-prompt").value = "";
+    root.querySelector("#campaign-ai-discount").value = "";
+    root.querySelector("#campaign-ai-status").textContent = "";
     root.querySelector("#campaign-route").value = "";
     root.querySelector("#campaign-cta").value = "";
     for (const locale of ["en", "ru", "hy", "fr"]) {
       root.querySelector(`#campaign-title-${locale}`).value = "";
       root.querySelector(`#campaign-body-${locale}`).value = "";
     }
+    updateCampaignPreview();
   };
+  const updateCampaignPreview = () => {
+    const imageUrl = root.querySelector("#campaign-image").value.trim();
+    const previewImage = root.querySelector("#campaign-preview-image");
+    const previewPhoto = root.querySelector("#campaign-preview-photo");
+    previewImage.hidden = !imageUrl;
+    root.querySelector(".campaign-phone-preview").classList.toggle("has-image", Boolean(imageUrl));
+    if (imageUrl) previewPhoto.src = imageUrl;
+    else previewPhoto.removeAttribute("src");
+    root.querySelector("#campaign-preview-placement").textContent =
+      ANN_PLACEMENT_LABELS[root.querySelector("#campaign-placement").value] || "Campaign";
+    root.querySelector("#campaign-preview-title").textContent =
+      root.querySelector("#campaign-title-en").value.trim() || "Campaign title preview";
+    root.querySelector("#campaign-preview-body").textContent =
+      root.querySelector("#campaign-body-en").value.trim() || "Campaign copy will appear here.";
+    root.querySelector("#campaign-preview-cta").textContent =
+      root.querySelector("#campaign-cta").value.trim() || "Explore Vonix";
+  };
+  const merchantImage = (merchant) => merchant?.coverImageUrl || merchant?.imageUrl || "";
+  const setCampaignImage = (imageUrl) => {
+    root.querySelector("#campaign-image").value = imageUrl;
+    updateCampaignPreview();
+  };
+  for (const selector of [
+    "#campaign-placement", "#campaign-image", "#campaign-cta",
+    "#campaign-title-en", "#campaign-body-en",
+  ]) {
+    root.querySelector(selector).addEventListener("input", updateCampaignPreview);
+    root.querySelector(selector).addEventListener("change", updateCampaignPreview);
+  }
+  root.querySelector("#campaign-merchant").addEventListener("change", (event) => {
+    const selected = merchantOptions.find((merchant) => merchant.id === event.target.value);
+    if (selected && merchantImage(selected)) {
+      setCampaignImage(merchantImage(selected));
+      root.querySelector("#campaign-upload-status").textContent =
+        selected.coverImageUrl ? "Merchant cover loaded." : "Merchant logo loaded.";
+    }
+  });
+  root.querySelector("#campaign-gallery").addEventListener("click", (event) => {
+    const artworkButton = event.target.closest("[data-studio-image]");
+    if (artworkButton) {
+      setCampaignImage(new URL(`/admin/studio-assets/${artworkButton.dataset.studioImage}`, location.origin).href);
+      root.querySelector("#campaign-upload-status").textContent = "Approved Vonix artwork selected.";
+      return;
+    }
+    const merchantButton = event.target.closest("[data-merchant-image]");
+    if (merchantButton) {
+      const selected = merchantOptions.find((merchant) => merchant.id === merchantButton.dataset.merchantImage);
+      if (!selected) return;
+      root.querySelector("#campaign-merchant").value = selected.id;
+      setCampaignImage(merchantImage(selected));
+      root.querySelector("#campaign-upload-status").textContent =
+        selected.coverImageUrl ? "Merchant cover loaded." : "Merchant logo loaded.";
+    }
+  });
+  root.querySelector("#campaign-upload").addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const status = root.querySelector("#campaign-upload-status");
+    const uploadButton = root.querySelector("#campaign-upload");
+    status.textContent = "Uploading and optimizing…";
+    uploadButton.disabled = true;
+    try {
+      const formData = new FormData();
+      formData.append("image", file);
+      const uploaded = await api("/ops/promotions/upload-image", {
+        method: "POST",
+        body: formData,
+      });
+      setCampaignImage(uploaded.imageUrl);
+      status.textContent = "Image uploaded and optimized.";
+    } catch (error) {
+      status.textContent = error.message || "Image upload failed.";
+    } finally {
+      uploadButton.disabled = false;
+    }
+  });
+  root.querySelector("#campaign-ai-generate").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const status = root.querySelector("#campaign-ai-status");
+    const prompt = root.querySelector("#campaign-ai-prompt").value.trim();
+    if (prompt.length < 3) {
+      status.textContent = "Enter a campaign brief (at least 3 characters).";
+      return;
+    }
+    button.disabled = true;
+    status.textContent = "Generating localized copy…";
+    try {
+      const generated = await api("/admin/announcements/ai-generate", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt,
+          placement: root.querySelector("#campaign-placement").value,
+          merchantId: root.querySelector("#campaign-merchant").value || undefined,
+          discountHint: root.querySelector("#campaign-ai-discount").value.trim() || undefined,
+        }),
+      });
+      const creative = generated.creative;
+      for (const locale of ["en", "ru", "hy", "fr"]) {
+        const suffix = locale[0].toUpperCase() + locale.slice(1);
+        root.querySelector(`#campaign-title-${locale}`).value = creative[`title${suffix}`] || "";
+        root.querySelector(`#campaign-body-${locale}`).value = creative[`body${suffix}`] || "";
+      }
+      root.querySelector("#campaign-cta").value = creative.ctaLabel || "";
+      root.querySelector("#campaign-route").value = creative.ctaRoute || "";
+      if (!root.querySelector("#campaign-image").value.trim()) {
+        setCampaignImage(creative.bannerImageUrl || "");
+      }
+      updateCampaignPreview();
+      status.textContent = "Localized copy is ready. Choose a gallery image or upload campaign photography.";
+    } catch (error) {
+      status.textContent = error.message || "Campaign copy generation failed.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+  updateCampaignPreview();
   const loadCampaigns = async () => {
     const data = await api("/admin/promotions");
     campaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
@@ -3127,6 +3297,7 @@ async function renderPromos(root) {
       button.onclick = () => {
         const campaign = campaigns.find((item) => item.id === button.dataset.campaignEdit);
         if (!campaign) return;
+        clearCampaignErrors();
         editingCampaignId = campaign.id;
         root.querySelector("#campaign-form-title").textContent = "Edit campaign";
         root.querySelector("#campaign-save").textContent = "Save campaign";
@@ -3148,6 +3319,7 @@ async function renderPromos(root) {
           root.querySelector(`#campaign-title-${locale}`).value = campaign[`title${suffix}`] || "";
           root.querySelector(`#campaign-body-${locale}`).value = campaign[`body${suffix}`] || "";
         }
+        updateCampaignPreview();
         root.querySelector("#campaign-form-title").scrollIntoView({ behavior: "smooth" });
       };
     });

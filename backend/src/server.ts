@@ -208,6 +208,7 @@ import { adminFleetStreamRoutes, partnerFleetStreamRoutes } from "./routes/fleet
 import { adminInsightsRoutes } from "./routes/adminInsights.js";
 import { adminRemoteConfigRoutes } from "./routes/adminRemoteConfig.js";
 import { adminEnterpriseOpsRoutes } from "./routes/adminEnterpriseOps.js";
+import { adminPromotionUploadRoutes } from "./routes/adminPromotionUploads.js";
 import { adminFinanceRoutes, financeRoutes } from "./routes/finance.js";
 import { mediaRoutes } from "./routes/media.js";
 import {
@@ -723,6 +724,9 @@ export function buildServer() {
     app.register(adminFinanceRoutes, { prefix: `${prefix}/finance` });
     app.register(kycScanAdminRoutes, { prefix });
     app.register(aiSentinelRoutes, { prefix });
+  }
+  for (const prefix of ["/api/v1/ops", "/v1/ops"]) {
+    app.register(adminPromotionUploadRoutes, { prefix });
   }
   app.register(kycScanPublicRoutes);
   app.addHook("onRequest", edgeSecretOnRequest as never);

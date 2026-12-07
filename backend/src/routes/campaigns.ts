@@ -88,7 +88,63 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       audience: audienceSchema.default("CLIENT"),
       locale: localeSchema.default("en"),
     }).strict().parse(request.query);
-    return { banners: await listActiveCampaignBanners(query.audience, query.locale) };
+    const now = new Date();
+    const [banners, promotions] = await Promise.all([
+      listActiveCampaignBanners(query.audience, query.locale),
+      prisma.announcement.findMany({
+        where: {
+          isActive: true,
+          segment: "ALL",
+          startsAt: { lte: now },
+          OR: [{ endsAt: null }, { endsAt: { gte: now } }],
+        },
+        orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
+        take: 50,
+        select: {
+          id: true,
+          type: true,
+          placement: true,
+          service: true,
+          merchantId: true,
+          bannerImageUrl: true,
+          imageUrl: true,
+          titleEn: true,
+          titleHy: true,
+          titleRu: true,
+          titleFr: true,
+          bodyEn: true,
+          bodyHy: true,
+          bodyRu: true,
+          bodyFr: true,
+          badgeText: true,
+          promoCode: true,
+          accentColor: true,
+          ctaLabel: true,
+          ctaRoute: true,
+          startsAt: true,
+          endsAt: true,
+          priority: true,
+        },
+      }),
+    ]);
+    return {
+      banners,
+      promotions: promotions.map((promotion) => ({
+        ...promotion,
+        title:
+          (query.locale === "hy" ? promotion.titleHy
+            : query.locale === "ru" ? promotion.titleRu
+              : query.locale === "fr" ? promotion.titleFr
+                : promotion.titleEn) ?? promotion.titleEn,
+        body:
+          (query.locale === "hy" ? promotion.bodyHy
+            : query.locale === "ru" ? promotion.bodyRu
+              : query.locale === "fr" ? promotion.bodyFr
+                : promotion.bodyEn) ?? promotion.bodyEn,
+        imageUrl: promotion.bannerImageUrl ?? promotion.imageUrl,
+        state: "ACTIVE" as const,
+      })),
+    };
   });
 
   app.post("/", { preHandler: app.authenticate }, async (request, reply) => {

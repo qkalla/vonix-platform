@@ -9,7 +9,7 @@ import { PutObjectCommand } from "@aws-sdk/client-s3";
  * unset the module reports disabled and routes return 503.
  */
 
-export type MediaKind = "logo" | "banner" | "menu" | "document";
+export type MediaKind = "logo" | "banner" | "menu" | "campaign" | "document";
 
 const MEDIA_CONTENT_TYPES = ["image/webp", "image/jpeg", "image/png"];
 
@@ -17,6 +17,7 @@ export const MEDIA_KINDS: Record<MediaKind, { prefix: string; contentTypes: stri
   logo: { prefix: "merchants/logos", contentTypes: MEDIA_CONTENT_TYPES, maxBytes: 2 * 1024 * 1024 },
   banner: { prefix: "merchants/banners", contentTypes: MEDIA_CONTENT_TYPES, maxBytes: 4 * 1024 * 1024 },
   menu: { prefix: "merchants/menu", contentTypes: MEDIA_CONTENT_TYPES, maxBytes: 3 * 1024 * 1024 },
+  campaign: { prefix: "campaigns", contentTypes: MEDIA_CONTENT_TYPES, maxBytes: 5 * 1024 * 1024 },
   document: { prefix: "merchants/docs", contentTypes: ["application/pdf", "image/webp", "image/jpeg", "image/png"], maxBytes: 8 * 1024 * 1024 },
 };
 

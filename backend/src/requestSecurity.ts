@@ -53,7 +53,7 @@ export async function assertNotBlocked(request: FastifyRequest): Promise<void> {
   }
 }
 
-const STAFF_PATH = /^\/(?:api\/)?(?:v1\/)?(?:admin|partner)(?:\/|$)/;
+const STAFF_PATH = /^\/(?:api\/)?(?:v1\/)?(?:admin|ops|partner)(?:\/|$)/;
 
 export async function recordRequestVelocity(request: FastifyRequest): Promise<void> {
   const path = request.url.split("?")[0] ?? "/";

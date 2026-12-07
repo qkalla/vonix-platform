@@ -10,6 +10,20 @@ const portalRoot = join(
   "..",
   "admin-web",
 );
+const studioAssetRoot = join(portalRoot, "..", "assets");
+const STUDIO_ARTWORK: Record<string, string> = {
+  "food-meals": "partner-artwork/restaurant-meals.png",
+  burger: "categories/food/burgers.png",
+  pizza: "categories/food/pizza.png",
+  shawarma: "categories/food/shawarma.png",
+  grocery: "categories/food/grocery.png",
+  fruits: "categories/market/fruits_veg.png",
+  dairy: "categories/market/dairy_eggs.png",
+  pharmacy: "categories/market/pharmacy.png",
+  beauty: "3d/categories/beauty.png",
+  moped: "3d/delivery_moped.png",
+  cargo: "3d/cargo_xl_van.png",
+};
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -84,6 +98,21 @@ export async function adminPortalRoutes(app: FastifyInstance): Promise<void> {
     try {
       const body = await readFile(join(portalRoot, "fonts", name));
       return reply.type("font/ttf").send(body);
+    } catch {
+      return reply.code(404).send({ error: "Not found" });
+    }
+  });
+
+  app.get("/studio-assets/:name", async (request, reply) => {
+    const { name } = request.params as { name: string };
+    const assetPath = STUDIO_ARTWORK[name];
+    if (!assetPath) return reply.code(404).send({ error: "Not found" });
+    try {
+      const body = await readFile(join(studioAssetRoot, assetPath));
+      return reply
+        .type("image/png")
+        .header("Cache-Control", "public, max-age=86400")
+        .send(body);
     } catch {
       return reply.code(404).send({ error: "Not found" });
     }
