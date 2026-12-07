@@ -136,3 +136,14 @@
 - [x] TypeScript passed; focused auth-guard and order-tracking tests passed (9/9).
 - [!] `foodOrders.test.ts` still has four pre-existing stale catalog-count expectations; ESLint reports existing hook/purity errors in untouched `RideMap.tsx` and `OrderTrackingCard.tsx` logic.
 - [x] 21st.dev ride-booking, fare-selector, and order-tracking references were reviewed and translated into native Expo UI patterns.
+
+# Vonix Customer Store Pages & Orders
+
+- [x] Reviewed 21st.dev ecommerce category, product card, order history, and receipt references; adapted category filtering, compact catalog rows/grids, history detail, and receipt actions to the native Expo design system.
+- [x] Hid bundled fallback menus and known demo/placeholder rows from customer catalog screens; unavailable menus now show a retry state instead of fabricated products.
+- [x] Removed fabricated default delivery ETAs; storefront, grocery, and restaurant cards only show an estimate when a positive value is supplied.
+- [x] Kept real catalog categories, prices, availability, ratings, branch data, cart options, and checkout quote guards intact across restaurant, grocery, pharmacy, shop, and beauty browsing.
+- [x] Past orders retain details and shareable receipt actions; added repeat-order shelves backed only by actual locally recorded checkout baskets.
+- [x] Did not reconstruct carts from server history names or historical prices; the existing `BACKEND_NEEDS.md` item records the missing stable menu-item and add-on identifiers.
+- [x] TypeScript passed; focused catalog, store-rating, auth-guard, and order-tracking tests passed (17/17).
+- [!] ESLint still reports existing synchronous-effect state updates in the pharmacy and shop catalog screens, plus pre-existing unused-symbol/dependency warnings.

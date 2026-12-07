@@ -17,6 +17,7 @@ import {
   CommerceOfflineBanner,
   ProductGridSkeleton,
 } from "@/components/commerce/Skeletons";
+import { customerFacingMenu } from "@/components/commerce/catalogItems";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
@@ -71,6 +72,7 @@ export default function ShopsVerticalScreen() {
   const [error, setError] = useState<string | null>(null);
   const [shops, setShops] = useState<FoodRestaurant[]>([]);
   const [products, setProducts] = useState<FoodMenuItem[]>([]);
+  const [menuUnavailable, setMenuUnavailable] = useState(false);
   const [selectedSection, setSelectedSection] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
@@ -107,9 +109,12 @@ export default function ShopsVerticalScreen() {
         setShops(filtered);
         if (filtered[0]) {
           const menuRes = await getRestaurantMenu(filtered[0].id, language);
-          setProducts(menuRes.items);
+          const customerMenu = customerFacingMenu(menuRes);
+          setProducts(customerMenu.items);
+          setMenuUnavailable(customerMenu.unavailable);
         } else {
           setProducts([]);
+          setMenuUnavailable(false);
         }
       } catch (cause) {
         setError(
@@ -340,7 +345,16 @@ export default function ShopsVerticalScreen() {
           </View>
         ) : (
           <>
-            {visibleProducts.length > 0 ? (
+            {menuUnavailable ? (
+              <View style={{ marginTop: 24 }}>
+                <ErrorState
+                  title={t("food.menuUnavailable")}
+                  description={t("retail.catalogUnavailable")}
+                  retryLabel={t("connectivity.retry")}
+                  onRetry={() => void loadVertical()}
+                />
+              </View>
+            ) : visibleProducts.length > 0 ? (
               <View style={{ marginTop: 16 }}>
                 <SectionHeader title={primaryShop?.name ?? title} />
                 <View style={{ gap: 12 }}>

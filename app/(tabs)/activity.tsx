@@ -24,6 +24,7 @@ import { useTokens } from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { MobilityArtwork } from "@/components/MobilityArtwork";
 import { LiveOrderTimeline } from "@/components/LiveOrderTimeline";
+import { OrderAgainShelf } from "@/components/OrderAgainShelf";
 import { useDispatch, useSelector } from "react-redux";
 import {
   mergeStoredTripHistory,
@@ -637,6 +638,8 @@ export default function Activity() {
                 : null
             }
           >
+            <OrderAgainShelf vertical="restaurants" />
+            <OrderAgainShelf vertical="magasins" />
             {pastHistory.map((entry) => (
               <TouchableOpacity
                 key={entry.id}
@@ -870,18 +873,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: tokens.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.white,
-    ...tokens.shadows.floating,
+    backgroundColor: tokens.colors.surface,
   },
   activeHeading: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
-  serviceIcon: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.inner,
-    backgroundColor: tokens.colors.blueSoft,
-  },
   activeTitleGroup: { flex: 1 },
   activeService: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   activeStatus: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, marginTop: tokens.spacing.xxs },
@@ -896,13 +890,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   liveDot: { width: 8, height: 8, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.success },
   liveText: { color: tokens.colors.success, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
-  driverRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.xs,
-    paddingTop: tokens.spacing.md,
-  },
-  driverText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
   actionError: {
     color: tokens.colors.danger,
     fontSize: 13,
@@ -919,27 +906,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderColor: tokens.colors.border,
   },
   activeFooterText: { color: tokens.colors.blue, fontSize: 12, fontWeight: "700" },
-  emptyActive: {
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 11,
-    borderRadius: tokens.radii.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.white,
-    ...tokens.shadows.floating,
-  },
-  emptyIcon: {
-    width: 42,
-    height: 42,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: tokens.colors.blueSoft,
-  },
-  emptyTitle: { color: tokens.colors.text, fontSize: 13, fontWeight: "700" },
-  emptyText: { color: tokens.colors.muted, fontSize: 11, lineHeight: 16, marginTop: 4 },
   planButton: {
     minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
@@ -957,16 +923,13 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: tokens.radii.card,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.white,
-    ...tokens.shadows.floating,
+    backgroundColor: tokens.colors.surface,
   },
   tripIcon: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: tokens.radii.inner,
-    backgroundColor: tokens.colors.soft,
   },
   tripMain: { flex: 1 },
   tripTop: {
@@ -996,18 +959,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.blueSoft,
   },
   receiptActionText: { color: tokens.colors.blue, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  emptyHistory: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-    padding: 15,
-    borderRadius: tokens.radii.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.white,
-    ...tokens.shadows.floating,
-  },
-  emptyHistoryText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
   disclaimer: {
     color: tokens.colors.muted,
     fontSize: tokens.typography.captionSmall.fontSize,

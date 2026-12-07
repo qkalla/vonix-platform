@@ -41,7 +41,10 @@ export function StoreCard({
   const isCompact = isGrid || isRail;
   const isOpen = store.isOpen !== false;
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
-  const etaMinutes = store.deliveryMinutes > 0 ? store.deliveryMinutes : 25;
+  const etaMinutes =
+    Number.isFinite(store.deliveryMinutes) && store.deliveryMinutes > 0
+      ? store.deliveryMinutes
+      : null;
   const deliveryFee = store.deliveryFeeAmd;
   const isFreeDelivery = deliveryFee === 0;
   const sponsoredCampaignId = store.sponsoredCampaignId ?? null;
@@ -145,16 +148,18 @@ export function StoreCard({
         ) : null}
 
         {/* Bottom-right ETA pill */}
-        <View style={styles.etaPill}>
-          <Text
-            variant="captionSmall"
-            weight="bold"
-            tabular
-            style={{ color: "#0F172A", fontSize: 11 }}
-          >
-            {`${etaMinutes}–${etaMinutes + 10} min`}
-          </Text>
-        </View>
+        {etaMinutes !== null ? (
+          <View style={styles.etaPill}>
+            <Text
+              variant="captionSmall"
+              weight="bold"
+              tabular
+              style={{ color: "#0F172A", fontSize: 11 }}
+            >
+              {`${etaMinutes}–${etaMinutes + 10} min`}
+            </Text>
+          </View>
+        ) : null}
 
         {/* Overlapping circular logo only on full hero cards */}
         {!isCompact ? (

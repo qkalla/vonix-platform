@@ -1,4 +1,11 @@
-import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
+import {
+  AppText as Text,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  SearchBar,
+  SecondaryButton,
+} from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -39,6 +46,7 @@ import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
 import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 import { formatRatingDisplay } from "@/components/commerce/StoreMedia";
+import { customerFacingMenu } from "@/components/commerce/catalogItems";
 import { selectionHaptic } from "@/services/haptics";
 import { subscribeToOrderStatus } from "@/services/trackingSocket";
 import {
@@ -433,6 +441,7 @@ export default function FoodScreen() {
     useState<FoodDataSource>("network");
   const [restaurant, setRestaurant] = useState<FoodRestaurant | null>(null);
   const [menu, setMenu] = useState<FoodMenuItem[]>([]);
+  const [menuUnavailable, setMenuUnavailable] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [detailItem, setDetailItem] = useState<FoodMenuItem | null>(null);
   const pendingFoodAddRef = useRef<{
@@ -976,6 +985,7 @@ export default function FoodScreen() {
     menuRequest.current = controller;
     setLoading(true);
     setError(null);
+    setMenuUnavailable(false);
     setRestaurant(selected);
     setCart([]);
     setCheckoutQuote(null);
@@ -986,7 +996,9 @@ export default function FoodScreen() {
         draftRestorePending.current = false;
         return;
       }
-      setMenu(nextMenu.items);
+      const customerMenu = customerFacingMenu(nextMenu);
+      setMenu(customerMenu.items);
+      setMenuUnavailable(customerMenu.unavailable);
       setMenuCategoryOverride(null);
       setFoodDataSource(nextMenu.source);
       const draft = await findDraftBasket(selected.id).catch(() => null);
@@ -1236,8 +1248,9 @@ export default function FoodScreen() {
     }
 
     const menuResult = await getRestaurantMenu(selectedRestaurant.id, language);
+    const customerMenu = customerFacingMenu(menuResult);
     const stagedLines: CartLine[] = result.items.map((requested) => {
-      const item = menuResult.items.find(({ id }) => id === requested.menuItemId);
+      const item = customerMenu.items.find(({ id }) => id === requested.menuItemId);
       if (!item || item.priceAmd !== requested.unitPriceAmd) {
         throw new Error("A requested item changed in the live catalog. Search again.");
       }
@@ -1266,7 +1279,8 @@ export default function FoodScreen() {
       }
     }
     setRestaurant(selectedRestaurant);
-    setMenu(menuResult.items);
+    setMenu(customerMenu.items);
+    setMenuUnavailable(customerMenu.unavailable);
     setCart(mergedCart);
     setConfigurations({});
     setCheckoutQuote(null);
@@ -1686,7 +1700,38 @@ export default function FoodScreen() {
             contentContainerStyle={[styles.menuList, catalogGrid && styles.menuGridList]}
             keyboardShouldPersistTaps="handled"
           >
-            {visibleMenu.map((item) => {
+            {menuUnavailable ? (
+              <ErrorState
+                title={t("food.menuUnavailable")}
+                description={t("food.loadStoreFailed")}
+                retryLabel={t("connectivity.retry")}
+                onRetry={() => {
+                  if (restaurant) void openRestaurant(restaurant);
+                }}
+              />
+            ) : visibleMenu.length === 0 ? (
+              <EmptyState
+                icon="search-outline"
+                title={
+                  searchQuery.trim()
+                    ? t("food.noMatchingItems")
+                    : t("food.menuEmpty")
+                }
+                description={
+                  searchQuery.trim()
+                    ? t("food.noMatchingHint")
+                    : t("food.menuEmpty")
+                }
+                action={
+                  searchQuery.trim() ? (
+                    <SecondaryButton
+                      label={t("common.clearSearch")}
+                      onPress={() => setSearchQuery("")}
+                    />
+                  ) : undefined
+                }
+              />
+            ) : visibleMenu.map((item) => {
               const matchingLines = cart.filter((line) => line.item.id === item.id);
               const totalQty = matchingLines.reduce((sum, line) => sum + line.quantity, 0);
               const lineKey = matchingLines[0]?.key;
@@ -2148,9 +2193,13 @@ function RestaurantListingCard({
         ) : (
           <View style={styles.restaurantPlaceholder}><Text style={styles.restaurantInitial}>{restaurant.name.trim().charAt(0).toLocaleUpperCase()}</Text></View>
         )}
-        <View style={styles.deliveryTimePill}>
-          <Text style={styles.deliveryTimeText}>〜{restaurant.deliveryMinutes} min</Text>
-        </View>
+        {restaurant.deliveryMinutes > 0 ? (
+          <View style={styles.deliveryTimePill}>
+            <Text style={styles.deliveryTimeText}>
+              〜{restaurant.deliveryMinutes} min
+            </Text>
+          </View>
+        ) : null}
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={favorite ? "Remove favorite" : "Add favorite"} onPress={() => setFavorite((value) => !value)} style={styles.favoriteButton}>
           <Ionicons name={favorite ? "heart" : "heart-outline"} size={18} color={favorite ? tokens.colors.danger : tokens.colors.text} />
         </TouchableOpacity>

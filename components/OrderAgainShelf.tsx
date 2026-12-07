@@ -14,7 +14,6 @@ import {
   type HabitOrderVertical,
   type ReorderableMerchant,
 } from "@/services/habits";
-import { draftBasketItemCount } from "@/services/draftBaskets";
 
 /**
  * "Order again" shelf: horizontal cards for merchants the user ordered from
@@ -26,7 +25,7 @@ export function OrderAgainShelf({ vertical }: { vertical: HabitOrderVertical }) 
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const router = useRouter();
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const [merchants, setMerchants] = useState<ReorderableMerchant[]>([]);
   const [reorderingId, setReorderingId] = useState<string | null>(null);
 
@@ -62,20 +61,19 @@ export function OrderAgainShelf({ vertical }: { vertical: HabitOrderVertical }) 
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.title}>Order again</Text>
+      <Text style={styles.title}>{t("orders.reorder")}</Text>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.row}
       >
         {merchants.map((merchant) => {
-          const itemCount = draftBasketItemCount(merchant.items);
           const busy = reorderingId === merchant.merchantId;
           return (
             <View key={merchant.merchantId} style={styles.card}>
               <TapScale
                 accessibilityRole="button"
-                accessibilityLabel={`Order again from ${merchant.merchantName}`}
+                accessibilityLabel={`${t("orders.reorder")} ${merchant.merchantName}`}
                 onPress={() => void reorder(merchant)}
                 style={styles.cardBody}
               >
@@ -95,16 +93,10 @@ export function OrderAgainShelf({ vertical }: { vertical: HabitOrderVertical }) 
                 <Text numberOfLines={1} style={styles.name}>
                   {merchant.merchantName}
                 </Text>
-                <Text numberOfLines={1} style={styles.meta}>
-                  {itemCount} item{itemCount === 1 ? "" : "s"}
-                  {merchant.timesOrdered > 1
-                    ? ` · ordered ${merchant.timesOrdered}×`
-                    : ""}
-                </Text>
               </TapScale>
               <TapScale
                 accessibilityRole="button"
-                accessibilityLabel={`Reorder ${merchant.merchantName}`}
+                accessibilityLabel={`${t("orders.reorder")} ${merchant.merchantName}`}
                 disabled={busy}
                 onPress={() => void reorder(merchant)}
                 style={[styles.reorderButton, busy && styles.reorderButtonBusy]}
@@ -114,7 +106,7 @@ export function OrderAgainShelf({ vertical }: { vertical: HabitOrderVertical }) 
                 ) : (
                   <>
                     <Ionicons name="refresh" size={13} color={tokens.colors.onPrimary} />
-                    <Text style={styles.reorderText}>Order again</Text>
+                    <Text style={styles.reorderText}>{t("orders.reorder")}</Text>
                   </>
                 )}
               </TapScale>
@@ -157,10 +149,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) =>
       color: tokens.colors.text,
       fontSize: tokens.typography.caption.fontSize,
       fontWeight: "700",
-    },
-    meta: {
-      color: tokens.colors.textMuted,
-      fontSize: tokens.typography.captionSmall.fontSize,
     },
     reorderButton: {
       flexDirection: "row",

@@ -18,6 +18,7 @@ import {
   CommerceOfflineBanner,
   ProductGridSkeleton,
 } from "@/components/commerce/Skeletons";
+import { customerFacingMenu } from "@/components/commerce/catalogItems";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
@@ -77,6 +78,7 @@ export default function PharmacyScreen() {
   const [error, setError] = useState<string | null>(null);
   const [pharmacies, setPharmacies] = useState<FoodRestaurant[]>([]);
   const [products, setProducts] = useState<FoodMenuItem[]>([]);
+  const [menuUnavailable, setMenuUnavailable] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
@@ -118,9 +120,12 @@ export default function PharmacyScreen() {
         setPharmacies(filtered);
         if (filtered[0]) {
           const menuRes = await getRestaurantMenu(filtered[0].id, language);
-          setProducts(menuRes.items);
+          const customerMenu = customerFacingMenu(menuRes);
+          setProducts(customerMenu.items);
+          setMenuUnavailable(customerMenu.unavailable);
         } else {
           setProducts([]);
+          setMenuUnavailable(false);
         }
       } catch (cause) {
         setError(
@@ -390,20 +395,39 @@ export default function PharmacyScreen() {
               onRetry={() => void loadPharmacy()}
             />
           </View>
+        ) : menuUnavailable ? (
+          <View style={{ marginTop: 24 }}>
+            <ErrorState
+              title={t("food.menuUnavailable")}
+              description={t("retail.catalogUnavailable")}
+              retryLabel={t("connectivity.retry")}
+              onRetry={() => void loadPharmacy()}
+            />
+          </View>
         ) : visibleProducts.length === 0 ? (
           <View style={{ marginTop: 24 }}>
             <EmptyState
               icon="medkit-outline"
-              title="No matching items"
-              description="Try clearing your filter or searching another medicine."
+              title={
+                searchQuery.trim()
+                  ? t("food.noMatchingItems")
+                  : t("food.menuEmpty")
+              }
+              description={
+                searchQuery.trim()
+                  ? t("food.noMatchingHint")
+                  : t("food.menuEmpty")
+              }
               action={
-                <SecondaryButton
-                  label="Reset"
-                  onPress={() => {
-                    setSelectedCategory(null);
-                    setSearchQuery("");
-                  }}
-                />
+                searchQuery.trim() ? (
+                  <SecondaryButton
+                    label={t("common.clearSearch")}
+                    onPress={() => {
+                      setSelectedCategory(null);
+                      setSearchQuery("");
+                    }}
+                  />
+                ) : undefined
               }
             />
           </View>

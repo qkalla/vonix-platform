@@ -661,13 +661,15 @@ export default function MarketsScreen() {
                         >
                           {market.name}
                         </Text>
-                        <Text
-                          variant="captionSmall"
-                          numberOfLines={1}
-                          style={{ color: tokens.colors.textMuted, fontSize: 11 }}
-                        >
-                          {`${market.deliveryMinutes} min`}
-                        </Text>
+                        {market.deliveryMinutes > 0 ? (
+                          <Text
+                            variant="captionSmall"
+                            numberOfLines={1}
+                            style={{ color: tokens.colors.textMuted, fontSize: 11 }}
+                          >
+                            {`${market.deliveryMinutes} min`}
+                          </Text>
+                        ) : null}
                       </TouchableOpacity>
                     ))}
                   </ScrollView>

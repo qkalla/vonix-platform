@@ -21,6 +21,7 @@ import {
   CommerceOfflineBanner,
   StorefrontSkeleton,
 } from "@/components/commerce/Skeletons";
+import { customerFacingMenu } from "@/components/commerce/catalogItems";
 import {
   formatRatingDisplay,
   StoreCover,
@@ -95,6 +96,7 @@ export default function StoreScreen() {
   const [error, setError] = useState<string | null>(null);
   const [store, setStore] = useState<FoodRestaurant | null>(null);
   const [menu, setMenu] = useState<FoodMenuItem[]>([]);
+  const [menuUnavailable, setMenuUnavailable] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [isFavorite, setIsFavorite] = useState(false);
@@ -136,7 +138,9 @@ export default function StoreScreen() {
       const branchId = found.nearestBranch?.id ?? null;
       setSelectedBranchId(branchId);
       const menuRes = await getRestaurantMenu(found.id, language, undefined, branchId);
-      setMenu(menuRes.items);
+      const customerMenu = customerFacingMenu(menuRes);
+      setMenu(customerMenu.items);
+      setMenuUnavailable(customerMenu.unavailable);
       const existingDraft = await findDraftBasket(found.id);
       setBasket(existingDraft);
     } catch (cause) {
@@ -162,7 +166,9 @@ export default function StoreScreen() {
           undefined,
           branchId,
         );
-        setMenu(menuRes.items);
+        const customerMenu = customerFacingMenu(menuRes);
+        setMenu(customerMenu.items);
+        setMenuUnavailable(customerMenu.unavailable);
       } catch {
         // Keep the previous menu if the branch fetch fails.
       }
@@ -469,7 +475,10 @@ export default function StoreScreen() {
   const isOpen = store.isOpen !== false;
   const hasAvailability = typeof store.isOpen === "boolean";
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
-  const etaMin = store.deliveryMinutes;
+  const etaMin =
+    Number.isFinite(store.deliveryMinutes) && store.deliveryMinutes > 0
+      ? store.deliveryMinutes
+      : null;
   const isGridRetail =
     store.category === "grocery" || Boolean(store.retailCategory);
   const isEditorialRetail =
@@ -486,7 +495,7 @@ export default function StoreScreen() {
   const freeProgressRatio =
     freeThreshold > 0 ? Math.min(1, currentSubtotal / freeThreshold) : 0;
   const collapsedHeaderMeta = [
-    `${etaMin} min`,
+    etaMin !== null ? `${etaMin} min` : null,
     typeof store.deliveryFeeAmd === "number"
       ? store.deliveryFeeAmd === 0
         ? t("food.freeDelivery")
@@ -728,26 +737,28 @@ export default function StoreScreen() {
 
             {/* 3 info pills */}
             <View style={styles.infoPillsRow}>
-              <View
-                style={[
-                  styles.infoPill,
-                  { backgroundColor: tokens.colors.surfaceMuted },
-                ]}
-              >
-                <Ionicons
-                  name="time-outline"
-                  size={14}
-                  color={tokens.colors.text}
-                />
-                <Text
-                  variant="captionSmall"
-                  weight="semibold"
-                  tabular
-                  style={{ color: tokens.colors.text }}
+              {etaMin !== null ? (
+                <View
+                  style={[
+                    styles.infoPill,
+                    { backgroundColor: tokens.colors.surfaceMuted },
+                  ]}
                 >
-                  {`${etaMin} min`}
-                </Text>
-              </View>
+                  <Ionicons
+                    name="time-outline"
+                    size={14}
+                    color={tokens.colors.text}
+                  />
+                  <Text
+                    variant="captionSmall"
+                    weight="semibold"
+                    tabular
+                    style={{ color: tokens.colors.text }}
+                  >
+                    {`${etaMin} min`}
+                  </Text>
+                </View>
+              ) : null}
 
               {typeof store.deliveryFeeAmd === "number" ? (
                 <View
@@ -1064,17 +1075,36 @@ export default function StoreScreen() {
 
         {/* Child 2: Menu / Catalog Sections */}
         <View style={styles.menuBody}>
-          {sections.length === 0 ? (
+          {sections.length === 0 && menuUnavailable ? (
+            <View style={{ marginTop: 24 }}>
+              <ErrorState
+                title={t("food.menuUnavailable")}
+                description={t("food.loadStoreFailed")}
+                retryLabel={t("connectivity.retry")}
+                onRetry={() => void loadStore()}
+              />
+            </View>
+          ) : sections.length === 0 ? (
             <View style={{ marginTop: 24 }}>
               <EmptyState
                 icon="search-outline"
-                title={t("food.noMatchingItems")}
-                description={t("food.noMatchingHint")}
+                title={
+                  searchQuery.trim()
+                    ? t("food.noMatchingItems")
+                    : t("food.menuEmpty")
+                }
+                description={
+                  searchQuery.trim()
+                    ? t("food.noMatchingHint")
+                    : t("food.menuEmpty")
+                }
                 action={
-                  <SecondaryButton
-                    label={t("common.clearSearch")}
-                    onPress={() => setSearchQuery("")}
-                  />
+                  searchQuery.trim() ? (
+                    <SecondaryButton
+                      label={t("common.clearSearch")}
+                      onPress={() => setSearchQuery("")}
+                    />
+                  ) : undefined
                 }
               />
             </View>
