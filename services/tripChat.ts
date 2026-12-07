@@ -1,4 +1,5 @@
 import { api } from "@/services/api";
+import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
 
 export type TripChatPeer = {
   id: string;
@@ -41,5 +42,14 @@ export async function sendTripChatMessage(
   orderId: string,
   body: string,
 ): Promise<TripChatState> {
+  if (
+    !(await requireSignIn({
+      type: "orders",
+      returnTo: "/trip-chat",
+      context: orderId,
+    }))
+  ) {
+    throw new AuthRequiredError();
+  }
   return api.post<TripChatState>(`/v1/trip/orders/${orderId}/chat`, { body });
 }

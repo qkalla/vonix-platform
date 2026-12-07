@@ -109,13 +109,26 @@ export default function SupportScreen() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [attachmentPickerOpen, setAttachmentPickerOpen] = useState(false);
   const [authToken, setAuthToken] = useState<string | null>(null);
+  const [guestGate, setGuestGate] = useState(false);
+  const [guestToken, setGuestToken] = useState<string | null>(null);
+  const [guestName, setGuestName] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [guestFirstMessage, setGuestFirstMessage] = useState("");
+  const [guestBusy, setGuestBusy] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const knownIds = useRef<Set<string>>(new Set(["welcome"]));
 
   useEffect(() => {
     void getApiAccessToken()
-      .then((t) => setAuthToken(t))
-      .catch(() => setAuthToken(null));
+      .then((t) => {
+        setAuthToken(t);
+        if (!t) setGuestGate(true);
+      })
+      .catch(() => {
+        setAuthToken(null);
+        setGuestGate(true);
+      });
   }, []);
 
   useEffect(() => {
@@ -174,10 +187,17 @@ export default function SupportScreen() {
     let alive = true;
     const timer = setInterval(async () => {
       try {
-        const data = await api.get<{
-          ticket?: SupportTicketInfo | null;
+        type PollResponse = {
+          ticket?: (SupportTicketInfo & { subject?: string }) | null;
           messages?: { id: string; author: string; body: string; attachments?: Attachment[] | null }[];
-        }>(`/support/chat/${encodeURIComponent(ticketId)}`);
+        };
+        const data: PollResponse = guestToken
+          ? ((await api.get(
+              `/support/guest/ticket?guestToken=${encodeURIComponent(guestToken)}`,
+            )) as PollResponse)
+          : await api.get<PollResponse>(
+              `/support/chat/${encodeURIComponent(ticketId)}`,
+            );
         if (data.ticket) {
           if (data.ticket.referenceId) setReferenceId(data.ticket.referenceId);
           if (data.ticket.assignedStaffName) {
@@ -221,7 +241,7 @@ export default function SupportScreen() {
       alive = false;
       clearInterval(timer);
     };
-  }, [ticketId]);
+  }, [ticketId, guestToken]);
 
   const fileUrl = (fileId: string) =>
     `${API_BASE_URL}/v1/support/files/${fileId}`;
@@ -509,6 +529,59 @@ export default function SupportScreen() {
     }
   };
 
+  const submitGuestIntake = async () => {
+    const name = guestName.trim();
+    const email = guestEmail.trim();
+    const phone = guestPhone.trim();
+    if (name.length < 2) {
+      setMessages((m) => [...m, { id: `e-${Date.now()}`, author: "bot", body: "Please enter your full name." }]);
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setMessages((m) => [...m, { id: `e-${Date.now()}`, author: "bot", body: "Please enter a valid email address." }]);
+      return;
+    }
+    if (!/^\+?[0-9][0-9\s\-()]{6,17}$/.test(phone)) {
+      setMessages((m) => [...m, { id: `e-${Date.now()}`, author: "bot", body: "Please enter a valid phone number." }]);
+      return;
+    }
+    setGuestBusy(true);
+    try {
+      const data = await api.post<{
+        ticketId: string;
+        guestToken: string;
+        referenceId: string;
+        reply: string;
+      }>("/support/guest/intake", {
+        name,
+        email,
+        phone,
+        ...(guestFirstMessage.trim() ? { message: guestFirstMessage.trim() } : {}),
+      });
+      setGuestToken(data.guestToken);
+      setGuestGate(false);
+      ticketIdRef.current = data.ticketId;
+      setTicketId(data.ticketId);
+      setReferenceId(data.referenceId);
+      const firstUserMsg = guestFirstMessage.trim();
+      setMessages([
+        ...(firstUserMsg
+          ? [{ id: `u-${Date.now()}`, author: "user" as const, body: firstUserMsg }]
+          : []),
+        { id: `b-${Date.now()}`, author: "bot" as const, body: data.reply },
+      ]);
+      knownIds.current = new Set();
+    } catch (err) {
+      const detail = err instanceof ApiError ? err.message : "Please try again.";
+      setMessages((m) => [
+        ...m,
+        { id: `e-${Date.now()}`, author: "bot", body: `Could not start support chat. ${detail}` },
+      ]);
+    } finally {
+      setGuestBusy(false);
+    }
+  };
+
   const send = async (raw?: string) => {
     const body = (raw ?? input).trim();
     if ((!body && !pendingFiles.length) || busy) return;
@@ -525,6 +598,17 @@ export default function SupportScreen() {
     };
     setMessages((m) => [...m, userMsg]);
     try {
+      if (guestToken) {
+        const data = await api.post<{ reply: string }>("/support/guest/message", {
+          guestToken,
+          message: body || "Attachment",
+        });
+        setMessages((m) => [
+          ...m,
+          { id: `b-${Date.now()}`, author: "bot", body: data.reply },
+        ]);
+        return;
+      }
       const data = await api.post<ChatResponse>("/support/chat", {
         message: body || "Attachment",
         ...(orderId ? { orderId } : {}),
@@ -571,6 +655,87 @@ export default function SupportScreen() {
 
   const { run: runSend } = useLockedPress(() => send(), 250);
 
+  if (guestGate && !guestToken) {
+    return (
+      <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
+        <StatusBar style={darkMode ? "light" : "dark"} />
+        <TopBar title="Support" fallbackRoute="/(tabs)/account" />
+        <ScrollView contentContainerStyle={styles.messages}>
+          <View style={styles.guestCard}>
+            <Ionicons name="chatbubbles-outline" size={28} color={tokens.colors.primary} />
+            <AppText variant="sectionTitle" style={{ color: tokens.colors.text, textAlign: "center" }}>
+              Chat with Vonix support
+            </AppText>
+            <AppText variant="body" style={{ color: tokens.colors.textMuted, textAlign: "center" }}>
+              You are browsing as a guest. Leave your contact details so our
+              team can reach you — no account needed.
+            </AppText>
+            <TextInput
+              style={styles.guestInput}
+              placeholder="Full name *"
+              placeholderTextColor={tokens.colors.textMuted}
+              autoCapitalize="words"
+              value={guestName}
+              onChangeText={setGuestName}
+            />
+            <TextInput
+              style={styles.guestInput}
+              placeholder="Email *"
+              placeholderTextColor={tokens.colors.textMuted}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              value={guestEmail}
+              onChangeText={setGuestEmail}
+            />
+            <TextInput
+              style={styles.guestInput}
+              placeholder="Phone number *"
+              placeholderTextColor={tokens.colors.textMuted}
+              keyboardType="phone-pad"
+              value={guestPhone}
+              onChangeText={setGuestPhone}
+            />
+            <TextInput
+              style={[styles.guestInput, styles.guestInputMultiline]}
+              placeholder="How can we help? (optional)"
+              placeholderTextColor={tokens.colors.textMuted}
+              multiline
+              value={guestFirstMessage}
+              onChangeText={setGuestFirstMessage}
+            />
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={[styles.guestSubmit, guestBusy && { opacity: 0.6 }]}
+              disabled={guestBusy}
+              onPress={() => void submitGuestIntake()}
+            >
+              {guestBusy ? (
+                <ActivityIndicator size="small" color={tokens.colors.onPrimary} />
+              ) : (
+                <AppText variant="body" weight="bold" style={{ color: tokens.colors.onPrimary }}>
+                  Start chat
+                </AppText>
+              )}
+            </TouchableOpacity>
+            {messages.length > 1 ? (
+              <View style={{ width: "100%", marginTop: 8 }}>
+                {messages.slice(1).map((m) => (
+                  <AppText
+                    key={m.id}
+                    variant="caption"
+                    style={{ color: tokens.colors.textMuted, textAlign: "center", marginTop: 4 }}
+                  >
+                    {m.body}
+                  </AppText>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
       <StatusBar style={darkMode ? "light" : "dark"} />
@@ -578,6 +743,7 @@ export default function SupportScreen() {
         title={referenceId ? `Support · ${referenceId}` : "Support"}
         fallbackRoute="/(tabs)/account"
         right={
+          guestToken ? undefined : (
           <IconButton
             accessibilityLabel="Support history"
             icon="time-outline"
@@ -586,6 +752,7 @@ export default function SupportScreen() {
             iconColor={tokens.colors.text}
             onPress={() => void openHistory()}
           />
+          )
         }
       />
       {agentName ? (
@@ -739,6 +906,7 @@ export default function SupportScreen() {
           </View>
         ) : (
           <View style={styles.composer}>
+            {guestToken ? null : (
             <IconButton
               accessibilityLabel="Attach file"
               icon="attach"
@@ -749,6 +917,7 @@ export default function SupportScreen() {
                 setAttachmentPickerOpen(true);
               }}
             />
+            )}
             <TextInput
               style={styles.input}
               value={input}
@@ -1005,5 +1174,37 @@ const createStyles = (tokens: DesignTokens) =>
     sheetActions: {
       gap: tokens.spacing.sm,
       paddingBottom: tokens.spacing.md,
+    },
+    guestCard: {
+      alignSelf: "center",
+      width: "100%",
+      maxWidth: 420,
+      gap: tokens.spacing.sm,
+      padding: tokens.spacing.lg,
+      borderRadius: tokens.radii.card,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
+      marginTop: tokens.spacing.xl,
+    },
+    guestInput: {
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      borderRadius: tokens.radii.input,
+      paddingHorizontal: tokens.spacing.md,
+      paddingVertical: tokens.spacing.sm + 2,
+      color: tokens.colors.text,
+      fontFamily: tokens.fonts.regular,
+      fontSize: tokens.typography.bodyCompact.fontSize,
+      backgroundColor: tokens.colors.background,
+    },
+    guestInputMultiline: { minHeight: 72, textAlignVertical: "top" },
+    guestSubmit: {
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: tokens.spacing.sm + 4,
+      borderRadius: tokens.radii.input,
+      backgroundColor: tokens.colors.primary,
+      marginTop: tokens.spacing.xs,
     },
   });

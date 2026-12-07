@@ -1048,6 +1048,15 @@ export async function cancelCustomerOrder(
   orderId: string,
   type: string,
 ): Promise<void> {
+  if (
+    !(await requireSignIn({
+      type: "orders",
+      returnTo: "/(tabs)/activity",
+      context: orderId,
+    }))
+  ) {
+    throw new AuthRequiredError();
+  }
   if (RIDE_ORDER_TYPES.has(type)) {
     await cancelBooking(orderId);
     return;

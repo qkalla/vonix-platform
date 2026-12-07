@@ -1542,6 +1542,15 @@ export async function getFoodOrder(
 }
 
 export async function cancelFoodOrder(orderId: string): Promise<FoodOrder> {
+  if (
+    !(await requireSignIn({
+      type: "orders",
+      returnTo: "/(tabs)/activity",
+      context: orderId,
+    }))
+  ) {
+    throw new AuthRequiredError();
+  }
   const result = record(
     await api.post<unknown>(
       `/orders/${encodeURIComponent(orderId)}/cancel`,
