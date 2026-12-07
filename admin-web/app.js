@@ -225,7 +225,7 @@ function verificationRow(item, reviewerId) {
       <td>${fmtDate(item.submittedAt)}</td>
       <td><div class="row-actions">
         <button class="btn small ghost" data-act="registration">Application</button>
-        <button class="btn small approve" data-act="approve">Approve</button>
+        <button class="btn small approve" data-act="approve">Confirm &amp; Verify</button>
         <button class="btn small reject" data-act="reject-toggle">Reject</button>
       </div>
       <div class="reject-box hidden" data-reject-box>
@@ -305,6 +305,7 @@ function bindVerificationRows(root, reviewerId) {
       void openKycRegistrationDetails(accountId);
     });
     row.querySelector('[data-act="approve"]').addEventListener("click", async (e) => {
+      if (!window.confirm(`Confirm KYC and activate ${accountId} in Vonix Business?`)) return;
       e.target.disabled = true;
       try {
         await api("/admin/verification/manual-approve", {
@@ -1973,6 +1974,7 @@ function paintPartners(root) {
         <td><span class="muted" style="font-size:12px">${esc(registrationSourceLabel(p))}</span></td>
         <td>${p.isSponsored ? '<span class="pill accent">sponsored</span>' : ""}
           ${p.featuredRank != null ? `<span class="pill">#${p.featuredRank}</span>` : ""}
+          ${p.kind === "merchant" && Number(p.priorityScore) > 0 ? `<span class="pill">priority ${Number(p.priorityScore)}</span>` : ""}
           ${p.isPinned && (!p.pinnedUntil || new Date(p.pinnedUntil) > new Date()) ? '<span class="pill ok">pinned</span>' : ""}
           ${p.isPinned && p.pinRank != null ? `<span class="pill">pin #${p.pinRank}</span>` : ""}
           ${p.kind === "merchant" && !p.acceptsOrders ? '<span class="pill warn">orders off</span>' : ""}</td>
@@ -2325,6 +2327,7 @@ function renderDrawer(overlay, kind, id, p) {
       ${fieldRow("Store pin", `<label class="drawer-check"><input type="checkbox" name="isPinned" ${p.isPinned ? "checked" : ""} /> Pin ahead of organic results</label>`)}
       ${fieldRow("Pin rank", textControl("pinRank", p.pinRank ?? "", "lower = higher (blank = default)"))}
       ${fieldRow("Pin expiry", `<input type="datetime-local" name="pinnedUntil" class="drawer-input" value="${esc(p.pinnedUntil ? new Date(new Date(p.pinnedUntil).getTime() - new Date(p.pinnedUntil).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "")}" />`)}
+      ${fieldRow("Priority score", `<input type="number" name="priorityScore" min="0" max="999" step="1" class="drawer-input" value="${esc(p.priorityScore ?? 0)}" />`)}
       ${fieldRow("Accepting orders", `<label class="drawer-check"><input type="checkbox" name="acceptsOrders" ${p.acceptsOrders !== false ? "checked" : ""} /> Visible & dispatchable</label>`)}`;
   }
 
@@ -2380,7 +2383,7 @@ function renderDrawer(overlay, kind, id, p) {
       try {
         const form = overlay.querySelector(".drawer-form");
         const body = {};
-        const NULLABLE_NUM = new Set(["vehicleYear", "featuredRank", "pinRank"]);
+        const NULLABLE_NUM = new Set(["vehicleYear", "featuredRank", "pinRank", "priorityScore"]);
         const NULLABLE_DATE = new Set(["pinnedUntil"]);
         const NULLABLE_TXT = new Set(["vehicleMake", "vehicleModel", "vehicleColor"]);
         form.querySelectorAll("input[name], select[name]").forEach((el) => {

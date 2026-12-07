@@ -254,6 +254,7 @@ const patchSchema = z
     isPinned: z.boolean().optional(),
     pinRank: z.number().int().min(0).max(999).nullable().optional(),
     pinnedUntil: z.string().datetime().nullable().optional(),
+    priorityScore: z.number().int().min(0).max(999).optional(),
     acceptsOrders: z.boolean().optional(),
   })
   .strict();
@@ -379,11 +380,19 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
               isPinned: true,
               pinRank: true,
               pinnedUntil: true,
+              priorityScore: true,
               acceptsOrders: true,
               createdAt: true,
               user: { select: userSelect },
             },
-            orderBy: [{ isSponsored: "desc" }, { featuredRank: "asc" }, { createdAt: "desc" }],
+            orderBy: [
+              { isPinned: "desc" },
+              { pinRank: { sort: "asc", nulls: "last" } },
+              { isSponsored: "desc" },
+              { featuredRank: { sort: "asc", nulls: "last" } },
+              { priorityScore: "desc" },
+              { createdAt: "desc" },
+            ],
             take: 200,
           }),
       query.kind === "driver" || query.kind === "merchant"
@@ -439,6 +448,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         isPinned: m.isPinned,
         pinRank: m.pinRank,
         pinnedUntil: m.pinnedUntil?.toISOString() ?? null,
+        priorityScore: m.priorityScore,
         acceptsOrders: m.acceptsOrders,
         suspended: m.user.suspendedAt !== null,
         suspendedAt: m.user.suspendedAt?.toISOString() ?? null,
@@ -539,6 +549,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           isPinned: true,
           pinRank: true,
           pinnedUntil: true,
+          priorityScore: true,
           acceptsOrders: true,
           createdAt: true,
           user: { select: userSelect },
@@ -617,6 +628,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         isPinned,
         pinRank,
         pinnedUntil,
+        priorityScore,
         acceptsOrders,
       } = input;
       const data: Prisma.MerchantProfileUpdateInput = {};
@@ -636,10 +648,20 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       if (pinnedUntil !== undefined) {
         data.pinnedUntil = pinnedUntil ? new Date(pinnedUntil) : null;
       }
+      if (priorityScore !== undefined) {
+        data.priorityScore = priorityScore;
+        data.priorityUpdatedById = request.user.sub;
+        data.priorityUpdatedAt = new Date();
+      }
       if (acceptsOrders !== undefined) data.acceptsOrders = acceptsOrders;
       if (Object.keys(data).length) {
         await prisma.merchantProfile.update({ where: { id: merchant.id }, data });
-        if (isPinned !== undefined || pinRank !== undefined || pinnedUntil !== undefined) {
+        if (
+          isPinned !== undefined ||
+          pinRank !== undefined ||
+          pinnedUntil !== undefined ||
+          priorityScore !== undefined
+        ) {
           await recordAdminAudit(request, {
             action:
               isPinned === false
@@ -653,6 +675,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
               ...(isPinned !== undefined ? { isPinned } : {}),
               ...(pinRank !== undefined ? { pinRank } : {}),
               ...(pinnedUntil !== undefined ? { pinnedUntil } : {}),
+              ...(priorityScore !== undefined ? { priorityScore } : {}),
             },
           });
         }

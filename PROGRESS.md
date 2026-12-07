@@ -174,3 +174,14 @@
 - [!] Targeted backend tests exposed existing environment/test-fixture failures (database access denied, JWT test-key configuration, and a stale nearby response assertion); campaign/role-focused tests passed.
 - [x] Built both standalone Release apps with embedded `main.jsbundle`, installed `live.vonixride.app` and `live.vonixride.business` on the connected iPhone 15 Pro, confirmed both bundle IDs are installed, and successfully invoked launch for each.
 - [ ] Apply migration `20261218140000_ops_promotions_and_partner_kyc` to the deployment database before enabling the new backend flow.
+
+# Unified OPS upgrade — checklist items 1.1–1.4
+
+- [x] Locked RIDE, EXPRESS_MOPED, and CARGO bookings to owned, 10-minute stored quotes; regressions verify the accepted fare is persisted instead of a client-submitted higher fare.
+- [x] Campaign publish validates date windows with field-path errors, fills blank RU/HY/FR copy from EN, normalizes browser-local dates to ISO, and styles AI/editor inputs for readable light and dark themes.
+- [x] OPS promotions now support authenticated image upload/optimization to R2, approved asset and merchant cover/logo galleries, AI-localized copy, placement preview, date scheduling, and priority-sorted active promotion responses.
+- [x] Partner creation remains split into Create User / Create Partner with role-specific forms, permanent phone-scan KYC submission, verification queue handling, and four-eyes review; merchant priority score is now editable and audited alongside ranked pins.
+- [x] Verification queue action explicitly confirms before marking a partner verified and activating its Vonix Business account.
+- [x] `npx tsc --noEmit -p tsconfig.json`, backend `npx tsc --noEmit`, admin JavaScript syntax, diff checks, and campaign validation tests (2/2) pass.
+- [!] `backend/test/partnerAuth.test.ts` has 3/4 passing cases; its remaining route-registration assertion expects `/v1/partner/auth/demo-session`, which the current partner-auth plugin does not expose. This expectation is unrelated to the OPS onboarding changes.
+- [ ] Apply migration `20261218140000_ops_promotions_and_partner_kyc` to the deployment database before enabling the new backend flow.
