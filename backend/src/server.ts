@@ -17,6 +17,7 @@ import { throttleCriticalRequest } from "./requestThrottle.js";
 import {
   assertNotBlocked,
   HoneypotDecoy,
+  isChallengePath,
   isHoneypotTripped,
   isPowPath,
   isSignedPath,
@@ -473,6 +474,7 @@ export function buildServer() {
     if (
       env.REQUEST_SIGNING_REQUIRED &&
       isSignedPath(request.method, request.url) &&
+      !isChallengePath(request.url) &&
       (await isHoneypotTripped(request.ip))
     ) {
       throw new HoneypotDecoy();

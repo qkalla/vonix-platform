@@ -107,6 +107,8 @@ type ApiRequestOptions = Omit<RequestInit, "body" | "credentials"> & {
   body?: unknown;
   authenticated?: boolean;
   retryOnUnauthorized?: boolean;
+  /** Internal: set on the challenge-verify call itself to avoid recursion. */
+  skipAccessChallenge?: boolean;
 };
 
 export class ApiError extends Error {
@@ -547,6 +549,7 @@ export async function request<T>(
     body,
     authenticated = true,
     retryOnUnauthorized = true,
+    skipAccessChallenge = false,
     ...init
   } = options;
   const response = await requestResponse(
@@ -560,6 +563,41 @@ export async function request<T>(
   const payload = await readJson(response);
   if (!response.ok) {
     const error = parseError(response, payload);
+    // 429 IP_BLOCKED dead-end: run the biometric/Turnstile self-unlock, then
+    // transparently retry the blocked request once.
+    if (
+      !skipAccessChallenge &&
+      error.status === 429 &&
+      error.code === "IP_BLOCKED"
+    ) {
+      const { requestSecurityClearance } = await import(
+        "@/services/securityChallenge"
+      );
+      const cleared = await requestSecurityClearance().catch(() => false);
+      if (cleared) {
+        const retryResponse = await requestResponse(
+          method,
+          path,
+          body,
+          authenticated,
+          retryOnUnauthorized,
+          init,
+        );
+        const retryPayload = await readJson(retryResponse);
+        if (retryResponse.ok) return retryPayload as T;
+        const retryError = parseError(retryResponse, retryPayload);
+        if (
+          authenticated !== false &&
+          !path.startsWith("/auth") &&
+          (retryError.code === "ACCOUNT_SUSPENDED" ||
+            retryError.code === "ACCOUNT_DEACTIVATED" ||
+            (retryError.status === 401 && retryError.code === "UNAUTHORIZED"))
+        ) {
+          emitAccountEvent(retryError.code ?? "UNAUTHORIZED");
+        }
+        throw retryError;
+      }
+    }
     if (
       authenticated !== false &&
       !path.startsWith("/auth") &&

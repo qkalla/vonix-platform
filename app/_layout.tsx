@@ -26,6 +26,7 @@ import { initializeFirebaseSafely } from "@/services/firebase";
 import { markDestinationLayout, whenAppReady } from "@/services/startup";
 import { AuthGateSheet } from "@/components/AuthGateSheet";
 import { AppLifecycleGate } from "@/components/AppLifecycleGate";
+import { SecurityChallengeHost } from "@/components/SecurityChallengeHost";
 import { CelebrationOverlay } from "@/components/CelebrationOverlay";
 import { AnnouncementPopup } from "@/components/AnnouncementPopup";
 import { Toast } from "@/components/ui";
@@ -390,6 +391,7 @@ function ThemedNavigation() {
         <CompletedRideRatingHost />
         <AuthGateSheet />
         <AppLifecycleGate />
+        <SecurityChallengeHost />
         <CelebrationOverlay />
         <AnnouncementPopup />
         <Toast
