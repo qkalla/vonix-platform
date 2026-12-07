@@ -4,19 +4,24 @@
 const API = "/v1";
 
 const STAFF_ROLES = {
-  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders", "fleets"],
+  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "fleets", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
+  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "fleets", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
   OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog", "orders"],
-  OPERATIONS_MANAGER: ["partners", "operations", "maps", "system", "pricing", "fleet", "auditlog", "offices", "workers", "announcements", "orders", "fleets"],
+  OPERATIONS_MANAGER: ["verification", "partners", "operations", "maps", "system", "support", "pricing", "promos", "fleet", "fleets", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
   SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog", "orders"],
   IN_OFFICE_VERIFIER: ["verification", "partners", "compliance"],
   FINANCE_MANAGER: ["finance", "promos", "auditlog", "legal", "fleets"],
-  SUPPORT_AGENT: ["support", "auditlog"],
-  OFFICE_MANAGER: ["operations", "maps", "support", "offices", "workers", "auditlog"],
+  FINANCE_ACCOUNTANT: ["finance", "orders", "fleets", "auditlog"],
+  FINANCE_OPS: ["finance", "orders", "fleets", "auditlog"],
+  SUPPORT_AGENT: ["support", "operations", "orders", "auditlog"],
+  OFFICE_MANAGER: ["staff", "offices", "workers", "auditlog"],
   OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog", "orders"],
-  FINANCE_ACCOUNTANT: ["finance", "promos", "auditlog", "legal", "fleets"],
   KYC_OFFICER: ["verification", "legal", "auditlog", "compliance"],
+  KYC_VERIFIER: ["verification", "legal", "auditlog", "compliance"],
   MARKETING_MANAGER: ["promos", "announcements", "celebrations", "auditlog"],
-  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders", "fleets"],
+  LIVE_OPS_LEAD: ["operations", "maps", "system", "fleet", "auditlog", "orders", "offices", "workers", "announcements"],
+  GROWTH_PRICING: ["pricing", "promos", "celebrations", "announcements", "auditlog"],
+  SYSTEM_SRE: ["system", "remoteconfig", "maps", "auditlog"],
 };
 
 const NAV = [
@@ -298,64 +303,84 @@ async function openKycScanModal(root) {
         <img src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(url)}" alt="KYC scan QR" style="border-radius:12px" />
       </div>
       <p class="muted" style="font-size:12px;word-break:break-all">${esc(url)}</p>
-      <p class="muted" style="font-size:12px">Pairing code: <b style="font-size:16px;letter-spacing:2px">${esc(pairingCode || "———")}</b> · Expires ${fmtDate(expiresAt)}</p>
+      <div style="text-align:center;margin:10px 0;padding:10px;border:2px dashed #4f8cff;border-radius:12px;background:rgba(79,140,255,.08)">
+        <div class="muted" style="font-size:11px;letter-spacing:1px;text-transform:uppercase">Pairing code</div>
+        <div style="font-size:26px;font-weight:800;letter-spacing:4px;color:#4f8cff">${esc(pairingCode || "———")}</div>
+        <div class="muted" style="font-size:11px">Expires ${fmtDate(expiresAt)}</div>
+      </div>
       <div id="kyc-scan-status" class="empty">Waiting for phone…</div>
-      <div id="kyc-scan-actions" style="display:none;margin-top:10px">
+      <div id="kyc-incoming" style="display:none;margin-top:10px;padding:12px;border:1px solid #f59e0b55;border-radius:12px;background:rgba(245,158,11,.08)">
+        <div style="font-weight:700;color:#f59e0b;margin-bottom:6px">📲 Incoming Phone Scan Request</div>
         <div id="kyc-device" class="muted" style="font-size:12px;margin-bottom:8px"></div>
+        <div style="font-size:22px;font-weight:800;letter-spacing:3px;color:#f59e0b;margin-bottom:8px" id="kyc-incoming-code"></div>
         <button class="btn primary" id="kyc-approve" style="width:100%">Approve Phone Scan</button>
         <button class="btn" id="kyc-reject" style="width:100%;margin-top:6px">Reject</button>
+      </div>
+      <div id="kyc-finish-wrap" style="display:none;margin-top:10px">
+        <button class="btn" id="kyc-finish" style="width:100%">Finish &amp; Burn Link</button>
       </div>`;
     let approved = false;
+    const fileListHtml = (files) => files.map((f, i) =>
+      `<div class="muted" style="font-size:12px;margin-top:4px">📄 ${esc(f.name)} (${Math.round((f.size || 0) / 1024)} KB) <a href="#" data-kycfile="${i}" style="color:#4f8cff">view</a></div>`).join("");
+    const bindFileLinks = () => {
+      overlay.querySelectorAll("[data-kycfile]").forEach((a) => {
+        a.addEventListener("click", async (e) => {
+          e.preventDefault();
+          try {
+            const r = await api(`/admin/kyc/scan-sessions/${token}/files/${a.dataset.kycfile}/url`);
+            window.open(r.url, "_blank", "noopener");
+          } catch (err) { alert(err.message); }
+        });
+      });
+    };
     const poll = setInterval(async () => {
       try {
         const s = await api(`/admin/kyc/scan-sessions/${token}`);
         const box = overlay.querySelector("#kyc-scan-status");
-        const actions = overlay.querySelector("#kyc-scan-actions");
+        const incoming = overlay.querySelector("#kyc-incoming");
+        const finishWrap = overlay.querySelector("#kyc-finish-wrap");
         if (!box || !overlay.isConnected) { clearInterval(poll); return; }
         const files = s.files || [];
         if (s.status === "COMPLETED" || s.status === "EXPIRED" || s.status === "REJECTED") {
           clearInterval(poll);
           box.innerHTML = `<div class="pill ${s.status === "COMPLETED" ? "ok" : "warn"}">${esc(s.status)} — ${files.length} file(s)</div>
-            ${files.map((f, i) => `<div class="muted" style="font-size:12px;margin-top:4px">📄 ${esc(f.name)} (${Math.round((f.size || 0) / 1024)} KB) <a href="#" data-kycfile="${i}" style="color:#4f8cff">view</a></div>`).join("")}
+            ${fileListHtml(files)}
             <button class="btn btn-sm" id="kyc-scan-close" style="margin-top:10px">Close</button>`;
-          overlay.querySelectorAll("[data-kycfile]").forEach((a) => {
-            a.addEventListener("click", async (e) => {
-              e.preventDefault();
-              try {
-                const r = await api(`/admin/kyc/scan-sessions/${token}/files/${a.dataset.kycfile}/url`);
-                window.open(r.url, "_blank", "noopener");
-              } catch (err) { alert(err.message); }
-            });
-          });
+          bindFileLinks();
           overlay.querySelector("#kyc-scan-close")?.addEventListener("click", () => overlay.classList.add("hidden"));
           return;
         }
         if (s.status === "APPROVED") {
           approved = true;
-          actions.style.display = "none";
+          if (incoming) incoming.style.display = "none";
           box.innerHTML = files.length
-            ? `<div class="pill ok">Phone approved — ${files.length} file(s) uploaded</div>`
-            : `<div class="pill ok">Phone approved — waiting for uploads…</div>`;
+            ? `<div class="pill ok">Camera unlocked on phone — ${files.length} photo(s) received</div>${fileListHtml(files)}`
+            : `<div class="pill ok">Camera unlocked on phone — waiting for photos…</div>`;
+          bindFileLinks();
+          if (finishWrap) finishWrap.style.display = files.length ? "block" : "none";
           return;
         }
-        // PENDING_APPROVAL
-        if (s.deviceInfo) {
-          const d = s.deviceInfo;
+        // PENDING_APPROVAL — show the incoming request card once the phone checks in
+        if (s.phoneOpenedAt || s.deviceInfo) {
+          const d = s.deviceInfo || {};
+          if (incoming) incoming.style.display = "block";
           overlay.querySelector("#kyc-device").textContent =
-            `Phone checked in — ${d.kind || "device"} · IP ${d.ipMasked || "?"} · code ${s.pairingCode || ""}`;
-          actions.style.display = "block";
-          box.innerHTML = `<div class="pill warn">Phone waiting for approval — confirm code ${esc(s.pairingCode || "")}</div>`;
+            `Phone checked in — ${d.kind || "device"} · IP ${d.ipMasked || "?"}`;
+          overlay.querySelector("#kyc-incoming-code").textContent = s.pairingCode || "";
+          box.innerHTML = `<div class="pill warn">Waiting for operator approval…</div>`;
         } else {
+          if (incoming) incoming.style.display = "none";
           box.innerHTML = `<div class="pill">Waiting for phone to open the scan page…</div>`;
         }
       } catch { /* keep polling */ }
-    }, 2500);
+    }, 2000);
     overlay.querySelector("#kyc-approve")?.addEventListener("click", async () => {
       try {
         await api(`/admin/kyc/scan-sessions/${token}/approve`, { method: "POST", body: "{}" });
         approved = true;
-        overlay.querySelector("#kyc-scan-actions").style.display = "none";
-        overlay.querySelector("#kyc-scan-status").innerHTML = `<div class="pill ok">Approved — phone camera unlocked</div>`;
+        const incoming = overlay.querySelector("#kyc-incoming");
+        if (incoming) incoming.style.display = "none";
+        overlay.querySelector("#kyc-scan-status").innerHTML = `<div class="pill ok">Approved — camera unlocked on phone</div>`;
       } catch (e) { alert(e.message); }
     });
     overlay.querySelector("#kyc-reject")?.addEventListener("click", async () => {
@@ -363,7 +388,17 @@ async function openKycScanModal(root) {
         await api(`/admin/kyc/scan-sessions/${token}/reject`, { method: "POST", body: "{}" });
         clearInterval(poll);
         overlay.querySelector("#kyc-scan-status").innerHTML = `<div class="pill warn">Rejected</div>`;
-        overlay.querySelector("#kyc-scan-actions").style.display = "none";
+        const incoming = overlay.querySelector("#kyc-incoming");
+        if (incoming) incoming.style.display = "none";
+      } catch (e) { alert(e.message); }
+    });
+    overlay.querySelector("#kyc-finish")?.addEventListener("click", async () => {
+      try {
+        await api(`/admin/kyc/scan-sessions/${token}/finish`, { method: "POST", body: "{}" });
+        clearInterval(poll);
+        overlay.querySelector("#kyc-scan-status").innerHTML = `<div class="pill ok">Link burned — session closed</div>`;
+        const finishWrap = overlay.querySelector("#kyc-finish-wrap");
+        if (finishWrap) finishWrap.style.display = "none";
       } catch (e) { alert(e.message); }
     });
   } catch (err) {
@@ -1498,15 +1533,19 @@ async function renderSystem(root) {
         <tr><td>${esc(label)}</td>
         <td><span class="pill ${ok ? "ok" : "bad"}">${ok ? "healthy" : "degraded"}</span></td>
         <td class="muted">${esc(detail || "—")}</td></tr>`;
+      const r = health.resources || {};
       document.getElementById("sys-metrics").innerHTML = `
         <div class="metric"><div class="value" style="color:${health.status === "ok" ? "#22c55e" : "#ef4444"}">${esc(health.status)}</div><div class="label">Overall status</div></div>
         <div class="metric"><div class="value">${Math.floor(health.uptimeSeconds / 60)}m</div><div class="label">Uptime</div></div>
-        <div class="metric"><div class="value">${health.resources?.heapUsedMb ?? "—"} MB</div><div class="label">Heap used</div></div>
+        <div class="metric"><div class="value">${(r.cpuLoad || []).join(" / ") || "—"}</div><div class="label">CPU load (1/5/15m)</div></div>
+        <div class="metric"><div class="value">${r.ramUsedMb ?? "—"} / ${r.ramTotalMb ?? "—"} MB</div><div class="label">RAM (${r.ramPct ?? "—"}%)</div></div>
+        <div class="metric"><div class="value">${r.heapUsedMb ?? "—"} MB</div><div class="label">Heap used</div></div>
+        <div class="metric"><div class="value">${r.eventLoopLagMs ?? "—"} ms</div><div class="label">Event-loop lag</div></div>
         <div class="metric"><div class="value">${c.eventStreams?.activeSseClients ?? 0}</div><div class="label">Live streams</div></div>`;
       document.getElementById("sys-components").innerHTML = `<table><tbody>
         ${compRow("API gateway", c.api?.ok, `${c.api?.latencyMs ?? "—"} ms`)}
-        ${compRow("PostgreSQL", c.database?.ok, `${c.database?.ms ?? "—"} ms`)}
-        ${compRow("Redis", c.redis?.ok, "pub/sub + geo index")}
+        ${compRow("PostgreSQL", c.database?.ok, `${c.database?.ms ?? "—"} ms pool latency`)}
+        ${compRow("Redis", c.redis?.ok, `${c.redis?.usedMemoryMb != null ? c.redis.usedMemoryMb + " MB · " : ""}ping ${c.redis?.latencyMs ?? "—"} ms`)}
         ${compRow("Event streams", true, `${c.eventStreams?.activeSseClients ?? 0} SSE clients`)}
       </tbody></table>
       <p class="muted" style="margin-top:8px;font-size:12px">${esc(health.failSafe?.note || "")}</p>`;

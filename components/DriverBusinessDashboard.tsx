@@ -1291,6 +1291,18 @@ export function DriverDashboardScreen({
     return trimRouteToLocation(osrmRoute.coordinates, currentLocation);
   }, [currentLocation, osrmRoute]);
 
+  // Road-snapped driver position: when the GPS fix sits within 40 m of the
+  // active route, render the marker on the projected on-route point so the
+  // arrow tracks the carriageway instead of cutting across blocks.
+  const snappedDriverCoordinate = useMemo(() => {
+    if (!currentLocation || !remainingRoute) return currentLocation;
+    const projected = remainingRoute.coordinates[0];
+    if (!projected) return currentLocation;
+    return distanceBetweenCoordinates(currentLocation, projected) <= 40
+      ? projected
+      : currentLocation;
+  }, [currentLocation, remainingRoute]);
+
   const trafficSegments = useMemo(() => {
     if (!routeColors || !remainingRoute) return null;
     const colors = remainingRoute.sourceIndexes.map(
@@ -2705,12 +2717,12 @@ export function DriverDashboardScreen({
               segments={trafficSegments ?? undefined}
             />
           ) : null}
-          {currentLocation ? (
+          {snappedDriverCoordinate ? (
             <NavigationArrowMarker
-              coordinate={currentLocation}
+              coordinate={snappedDriverCoordinate}
               heading={navigationBearing ?? 0}
               mapBearing={navigationBearing ?? 0}
-              interpolationMs={5_000}
+              interpolationMs={1_600}
             />
           ) : null}
         </VonixMap>
@@ -3502,12 +3514,12 @@ export function DriverDashboardScreen({
                         segments={trafficSegments ?? undefined}
                       />
                     ) : null}
-                    {currentLocation ? (
+                    {snappedDriverCoordinate ? (
                       <NavigationArrowMarker
-                        coordinate={currentLocation}
+                        coordinate={snappedDriverCoordinate}
                         heading={navigationBearing ?? 0}
                         mapBearing={navigationBearing ?? 0}
-                        interpolationMs={5_000}
+                        interpolationMs={1_600}
                       />
                     ) : null}
                   </VonixMap>
