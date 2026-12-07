@@ -84,6 +84,29 @@ async function auditTurnstileReject(
   }
 }
 
+/**
+ * Raw Cloudflare siteverify call shared by the Turnstile gate and the
+ * /v1/security/challenge/verify self-unlock endpoint. Returns the parsed
+ * siteverify payload; throws only on transport failure.
+ */
+export async function siteverifyTurnstile(
+  token: string,
+  remoteIp: string,
+): Promise<{ success?: boolean; "error-codes"?: string[] }> {
+  const params = new URLSearchParams({
+    secret: env.CLOUDFLARE_TURNSTILE_SECRET_KEY,
+    response: token,
+    remoteip: remoteIp,
+  });
+  const res = await fetch(TURNSTILE_VERIFY_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+    signal: AbortSignal.timeout(5_000),
+  });
+  return (await res.json()) as { success?: boolean; "error-codes"?: string[] };
+}
+
 export async function verifyTurnstile(request: FastifyRequest): Promise<void> {
   if (!turnstileConfigured()) return;
   if (!env.CLOUDFLARE_TURNSTILE_REQUIRED) return;
@@ -110,21 +133,9 @@ export async function verifyTurnstile(request: FastifyRequest): Promise<void> {
   const remoteIp =
     (typeof cfIp === "string" ? cfIp : Array.isArray(cfIp) ? cfIp[0] : undefined) ??
     request.ip;
-  const params = new URLSearchParams({
-    secret: env.CLOUDFLARE_TURNSTILE_SECRET_KEY,
-    response: token,
-    remoteip: remoteIp,
-  });
-
   let result: { success?: boolean; "error-codes"?: string[] };
   try {
-    const res = await fetch(TURNSTILE_VERIFY_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: params.toString(),
-      signal: AbortSignal.timeout(5_000),
-    });
-    result = (await res.json()) as typeof result;
+    result = await siteverifyTurnstile(token, remoteIp);
   } catch {
     throw new ApiError(503, "BOT_CHALLENGE_UNAVAILABLE", "Bot verification is temporarily unavailable.");
   }

@@ -4,6 +4,11 @@ import { z } from "zod";
 import { env } from "./config.js";
 import { ApiError } from "./errors.js";
 import { getInstallIdFromRequest } from "./installIdentity.js";
+import {
+  isMobileClientRequest,
+  verifyDeviceAttestation,
+} from "./deviceAttestation.js";
+import { siteverifyTurnstile, turnstileConfigured } from "./turnstile.js";
 import { redis } from "./redis.js";
 
 const BURST_WINDOW_SECONDS = 10;
@@ -20,8 +25,10 @@ const sha256Hex = (value: string) => createHash("sha256").update(value).digest("
  * cookie sessions are covered by CSRF + Cloudflare Access + staff TOTP instead.
  */
 const SIGNED_PATH =
-  /^\/(?:api\/)?v1\/(?:orders|food|merchants|media|verification|identity|loyalty|addresses|places|devices|requests|campaigns)(?:\/|$)/;
+  /^\/(?:api\/)?v1\/(?:orders|food|merchants|media|verification|identity|loyalty|addresses|places|devices|requests|campaigns|security)(?:\/|$)/;
 const POW_PATH = /^\/(?:api\/)?v1\/(?:auth\/(?:login|otp\/request|otp\/send|partner\/login)|partner\/auth)/;
+const CHALLENGE_PATH = /^\/(?:api\/)?v1\/security\/challenge(?:\/|$)/;
+const HEALTH_PATH = /^\/(?:api\/)?health/;
 
 export function isSignedPath(method: string, url: string): boolean {
   return method !== "GET" && method !== "HEAD" && SIGNED_PATH.test(url.split("?")[0] ?? "");
@@ -31,11 +38,15 @@ export function isPowPath(method: string, url: string): boolean {
   return method === "POST" && POW_PATH.test(url.split("?")[0] ?? "");
 }
 
+export function isChallengePath(url: string): boolean {
+  return CHALLENGE_PATH.test(url.split("?")[0] ?? "");
+}
+
 /* ---------- Behavioral burst detection & IP blacklist ---------- */
 
 export async function assertNotBlocked(request: FastifyRequest): Promise<void> {
   const path = request.url.split("?")[0] ?? "/";
-  if (STAFF_PATH.test(path)) return;
+  if (STAFF_PATH.test(path) || CHALLENGE_PATH.test(path)) return;
   const blocked = await redis.get(`blocked:ip:${request.ip}`);
   if (blocked) {
     throw new ApiError(429, "IP_BLOCKED", "Too many suspicious requests. Try again later.");
@@ -46,6 +57,9 @@ const STAFF_PATH = /^\/(?:api\/)?(?:v1\/)?(?:admin|partner)(?:\/|$)/;
 
 export async function recordRequestVelocity(request: FastifyRequest): Promise<void> {
   const path = request.url.split("?")[0] ?? "/";
+  // The self-unlock challenge and health probes must always get through so a
+  // blocked client can prove humanity and the platform can recover.
+  if (isChallengePath(path) || HEALTH_PATH.test(path)) return;
   const isStaffPath = STAFF_PATH.test(path);
   const limit = isStaffPath ? env.STAFF_BURST_LIMIT_PER_10S : env.BURST_LIMIT_PER_10S;
   const key = `burst:ip:${isStaffPath ? "staff:" : ""}${request.ip}`;
@@ -118,6 +132,7 @@ export async function verifyRequestSignature(request: FastifyRequest): Promise<v
     await recordSecurityStrike(request.ip);
     throw new ApiError(409, "REPLAY_DETECTED", "This request has already been processed.");
   }
+  (request as FastifyRequest & { signatureVerified?: boolean }).signatureVerified = true;
 }
 
 /* ---------- Honey-pot strike tracking ---------- */
@@ -163,6 +178,36 @@ const powChallengeSchema = z.object({
   difficulty: z.number().int().min(1).max(8),
 });
 
+/* ---------- Self-unlock challenge (biometric / Turnstile) ---------- */
+
+const challengeVerifySchema = z
+  .object({
+    method: z.enum(["biometric", "turnstile"]),
+    installId: z.string().uuid().optional(),
+    turnstileToken: z.string().min(10).max(8192).optional(),
+  })
+  .strict();
+
+function challengeClientIp(request: FastifyRequest): string {
+  const fwd = request.headers["cf-connecting-ip"] ?? request.headers["x-forwarded-for"];
+  const raw = Array.isArray(fwd) ? fwd[0] : fwd;
+  return (raw ?? request.ip ?? "").split(",")[0]?.trim() || request.ip;
+}
+
+async function signatureWasVerified(request: FastifyRequest): Promise<boolean> {
+  if ((request as FastifyRequest & { signatureVerified?: boolean }).signatureVerified) {
+    return true;
+  }
+  // REQUEST_SIGNING_REQUIRED may be off in dev — verify the HMAC proof inline
+  // so sandbox/TestFlight builds can still prove install identity.
+  try {
+    await verifyRequestSignature(request);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function securityRoutes(app: FastifyInstance): Promise<void> {
   app.get("/pow-challenge", async () => {
     const challengeId = randomUUID();
@@ -170,6 +215,70 @@ export async function securityRoutes(app: FastifyInstance): Promise<void> {
     const payload = { challengeId, prefix, difficulty: env.POW_DIFFICULTY };
     await redis.set(`pow:${challengeId}`, JSON.stringify(payload), "EX", 300);
     return payload;
+  });
+
+  app.get("/challenge/config", async () => ({
+    turnstileSiteKey: env.CLOUDFLARE_TURNSTILE_SITE_KEY || null,
+    turnstileEnabled: turnstileConfigured(),
+    biometricSupported: true,
+  }));
+
+  app.post("/challenge/verify", async (request) => {
+    // Dedicated per-IP throttle so the unlock path itself can't be abused.
+    const throttleKey = `challenge:ip:${request.ip}`;
+    const hits = await redis.incr(throttleKey);
+    if (hits === 1) await redis.expire(throttleKey, 60);
+    if (hits > 12) {
+      throw new ApiError(429, "CHALLENGE_RATE_LIMITED", "Too many verification attempts. Try again shortly.");
+    }
+
+    const body = challengeVerifySchema.parse(request.body ?? {});
+    let verified = false;
+
+    if (body.method === "biometric") {
+      if (isMobileClientRequest(request) && (await verifyDeviceAttestation(request))) {
+        verified = true;
+      } else if (env.APP_ATTEST_ALLOW_SANDBOX && body.installId) {
+        // Xcode/TestFlight dev builds: verified install id + HMAC request
+        // signature is sufficient proof of a genuine app install.
+        const requestInstallId = getInstallIdFromRequest(request);
+        if (requestInstallId === body.installId.toLowerCase()) {
+          verified = await signatureWasVerified(request);
+        }
+      }
+    } else if (body.turnstileToken && env.CLOUDFLARE_TURNSTILE_SECRET_KEY) {
+      try {
+        const result = await siteverifyTurnstile(
+          body.turnstileToken,
+          challengeClientIp(request),
+        );
+        verified = result.success === true;
+      } catch {
+        verified = false;
+      }
+    }
+
+    if (!verified) {
+      await recordSecurityStrike(request.ip);
+      throw new ApiError(403, "CHALLENGE_FAILED", "Security verification failed. Try again.");
+    }
+
+    // Clear every flag that can produce the "Too many suspicious requests"
+    // dead-end for this client IP (burst block, honeypot trip, sentinel hash).
+    const ips = new Set(
+      [request.ip, challengeClientIp(request)].filter((ip): ip is string => Boolean(ip)),
+    );
+    for (const ip of ips) {
+      await redis.del(
+        `blocked:ip:${ip}`,
+        `honeypot:tripped:${ip}`,
+        `honeypot:strikes:${ip}`,
+        `burst:ip:${ip}`,
+        `burst:ip:staff:${ip}`,
+        `sentinel:ip:${ip}`,
+      );
+    }
+    return { unlocked: true, method: body.method };
   });
 }
 
