@@ -115,10 +115,47 @@ async function loadFleetVehicles(root) {
           <td>${v.docsExpired ? '<span class="pill bad">expired</span>' : '<span class="pill ok">valid</span>'}<br/><span class="muted" style="font-size:11px">ins ${v.insuranceExpiresAt ? esc(String(v.insuranceExpiresAt).slice(0,10)) : "—"} · insp ${v.inspectionExpiresAt ? esc(String(v.inspectionExpiresAt).slice(0,10)) : "—"}</span></td>
           <td><span class="pill ${v.isActive ? "ok" : "bad"}">${v.isActive ? "active" : "suspended"}</span> <span class="pill">${esc(v.verificationStatus)}</span></td>
           <td>${v.activeShifts}</td>
-          <td><button class="btn small" data-veh-toggle="${esc(v.id)}" data-active="${v.isActive}">${v.isActive ? "Suspend" : "Reactivate"}</button></td>
+          <td><button class="btn small" data-veh-docs="${esc(v.id)}">Docs</button> <button class="btn small" data-veh-toggle="${esc(v.id)}" data-active="${v.isActive}">${v.isActive ? "Suspend" : "Reactivate"}</button></td>
         </tr>`).join("")
       }</tbody></table>`
     : `<div class="empty">No fleet vehicles yet — add the first one above.</div>`;
+  box.querySelectorAll("[data-veh-docs]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = prompt("Document kind — VEHICLE_REGISTRATION, INSURANCE, or INSPECTION:");
+      if (!kind) return;
+      const normalized = kind.trim().toUpperCase();
+      if (!["VEHICLE_REGISTRATION", "INSURANCE", "INSPECTION"].includes(normalized)) {
+        return alert("Kind must be VEHICLE_REGISTRATION, INSURANCE, or INSPECTION.");
+      }
+      const expiresAt = prompt("Expiry date (YYYY-MM-DD, optional):");
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/*";
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        if (file.size > 8 * 1024 * 1024) return alert("Image must be under 8 MB.");
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Could not read file."));
+          reader.readAsDataURL(file);
+        });
+        try {
+          await api("POST", `/v1/partner/fleet/vehicles/${btn.dataset.vehDocs}/documents`, {
+            kind: normalized,
+            imageBase64: dataUrl,
+            ...(expiresAt && /^\d{4}-\d{2}-\d{2}/.test(expiresAt.trim())
+              ? { expiresAt: new Date(`${expiresAt.trim()}T00:00:00Z`).toISOString() }
+              : {}),
+          });
+          alert("Document submitted to the VONIX OPS verification queue.");
+          loadFleetVehicles(root).catch(() => {});
+        } catch (err) { alert(err.message); }
+      };
+      input.click();
+    });
+  });
   box.querySelectorAll("[data-veh-toggle]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
@@ -202,6 +239,7 @@ async function renderMerchant(root) {
       <div id="merchant-keys"><div class="empty">Loading…</div></div>
       <div style="display:flex;gap:8px;margin-top:10px">
         <input id="mk-label" class="drawer-input" placeholder="Key label (e.g. POS system)" />
+        <input id="mk-webhook" class="drawer-input" placeholder="Webhook URL (https://…, optional)" />
         <button class="btn primary" id="mk-create">Create key</button>
       </div>
       <div id="mk-new" class="muted" style="margin-top:8px;font-size:12px"></div></div>`;
@@ -246,9 +284,14 @@ async function renderMerchant(root) {
   loadMerchantKeys(root).catch(() => {});
   root.querySelector("#mk-create")?.addEventListener("click", async () => {
     const label = root.querySelector("#mk-label").value.trim();
+    const webhookUrl = root.querySelector("#mk-webhook").value.trim();
     if (!label) return alert("Key label is required.");
+    if (webhookUrl && !/^https:\/\//.test(webhookUrl)) return alert("Webhook URL must start with https://");
     try {
-      const { key } = await api("POST", "/v1/merchant/api-keys", { label });
+      const { key } = await api("POST", "/v1/merchant/api-keys", {
+        label,
+        ...(webhookUrl ? { webhookUrl } : {}),
+      });
       const box = root.querySelector("#mk-new");
       box.innerHTML = `New key (shown once — store it safely):<br/><code style="word-break:break-all">${esc(key.apiKey)}</code>`;
       loadMerchantKeys(root).catch(() => {});
@@ -261,10 +304,11 @@ async function loadMerchantKeys(root) {
   if (!box) return;
   const { keys } = await api("GET", "/v1/merchant/api-keys");
   box.innerHTML = keys.length
-    ? `<table><thead><tr><th>Label</th><th>Prefix</th><th>Status</th><th>Last used</th><th></th></tr></thead><tbody>${
+    ? `<table><thead><tr><th>Label</th><th>Prefix</th><th>Webhook</th><th>Status</th><th>Last used</th><th></th></tr></thead><tbody>${
         keys.map((k) => `<tr>
           <td>${esc(k.label)}</td>
           <td><code>${esc(k.keyPrefix)}…</code></td>
+          <td>${k.webhookUrl ? `<a href="${esc(k.webhookUrl)}" target="_blank" rel="noopener">webhook</a>` : '<span class="muted">—</span>'}</td>
           <td><span class="pill ${k.isActive ? "ok" : "bad"}">${k.isActive ? "active" : "revoked"}</span></td>
           <td class="muted">${k.lastUsedAt ? esc(String(k.lastUsedAt).slice(0, 10)) : "never"}</td>
           <td>${k.isActive ? `<button class="btn small" data-key-revoke="${esc(k.id)}">Revoke</button>` : ""}</td>

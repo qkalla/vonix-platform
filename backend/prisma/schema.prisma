@@ -1396,6 +1396,7 @@ model MerchantApiKey {
   keyPrefix      String
   keyHash        String           @unique
   hmacSecret     String
+  webhookUrl     String?
   isActive       Boolean          @default(true)
   lastUsedAt     DateTime?
   createdAt      DateTime         @default(now())
