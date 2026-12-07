@@ -19,6 +19,7 @@ jest.mock("@/services/api", () => ({
   clearApiAccessToken: jest.fn(),
   getApiAccessToken: jest.fn(),
   setApiAccessToken: jest.fn(),
+  registerGuestSessionRecovery: jest.fn(),
 }));
 
 jest.mock("@/services/authState", () => ({

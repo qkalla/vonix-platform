@@ -87,3 +87,13 @@
 
 - [x] com.vonix.app Release rebuilt + installed on iPhone 15 Pro (includes Steps 1-4: auth/geocoding, ride dome+arc+drawer, cargo/moped pricing, commerce hubs + storefront)
 - [x] com.vonix.business Release rebuilt + installed on same device
+
+# UI redesign program — DESIGN_SPEC passes (Inter, flat surfaces)
+
+- [x] DESIGN_SPEC.md authored at repo root: Inter only, no card-in-card, no icons in tinted squares, no shadows on cards, tokens + components/ui kit only, 21st = visual reference, states required per screen, BACKEND_NEEDS.md for gaps
+- [x] Font reverted Plus Jakarta Sans → Inter (tokens.ts FontFamilies, _layout.tsx useFonts + nav fonts map, theme platform label); @expo-google-fonts/plus-jakarta-sans dependency removed; radius tokens kept
+- [x] PASS 0 guest gate: verified authGuard + AuthGateSheet (single gate, pendingIntent restore). api.ts gains registerGuestSessionRecovery — guest JWT 401s now silently mint a fresh /auth/guest token and retry once instead of showing "Session expired"; signed-in sessions unchanged ("Session expired" only after refresh fails). Probe guards loading state + signedOutLock so explicit logout never mints guest tokens. Handler registered in vonixApi.ts
+- [x] PASS 1 kit: components/ui/kit.tsx finished — AppScreen, OfflineNotice, ScreenState (loading/error/empty/ready), Section, InfoRow, PlateBadge (hex removed); app/dev/gallery.tsx __DEV__-only showcase route
+- [x] Tests: api mocks updated (registerGuestSessionRecovery), stale vonixApi driver-payload expectation fixed; jest api/auth/vonixApi/globalRoutes/deliveryBooking/authGuard suites pass; tsc 0 errors
+- [ ] PASS 2 customer flows: ride lifecycle, checkout+tracking, store pages, orders tab — one flow per commit
+- [ ] PASS 3 Vonix Business: merchant, driver, fleet — one role per commit

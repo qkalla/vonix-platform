@@ -7,6 +7,7 @@ jest.mock("@/services/api", () => ({
   clearApiAccessToken: jest.fn(),
   getApiAccessToken: jest.fn(),
   setApiAccessToken: jest.fn(),
+  registerGuestSessionRecovery: jest.fn(),
 }));
 
 afterEach(() => {
@@ -79,8 +80,12 @@ describe("available vehicle contract", () => {
         driver: {
           id: "usr_driver",
           name: "Ani Driver",
+          phone: null,
           vehicle: "Toyota Prius · ԱՄ 123 Ա",
           vehicleRegistration: "ԱՄ 123 Ա",
+          vehicleMakeModel: null,
+          vehicleColor: null,
+          plateNumber: "ԱՄ 123 Ա",
           rating: 4.9,
           serviceTier: "START",
         },

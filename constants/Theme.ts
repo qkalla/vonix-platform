@@ -78,7 +78,7 @@ export const Theme = {
     white: BrandTokens.white,
   },
   typography: {
-    platform: "Plus Jakarta Sans",
+    platform: "Inter",
     fontFamily: FontFamilies.regular,
     fontFamilyMedium: FontFamilies.medium,
     fontFamilySemiBold: FontFamilies.semibold,

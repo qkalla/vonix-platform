@@ -1,11 +1,12 @@
 import { API_BASE_URL, WS_BASE_URL } from "@/config";
-import { getAuthEpoch, noteGuestSessionToken } from "@/services/authState";
+import { getAuthEpoch, getAuthState, noteGuestSessionToken } from "@/services/authState";
 import {
   ApiError,
   api,
   clearApiAccessToken,
   getApiInstallId,
   getApiAccessToken,
+  registerGuestSessionRecovery,
   setApiAccessToken,
 } from "@/services/api";
 import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
@@ -702,6 +703,24 @@ async function ensureCustomerSession(): Promise<void> {
   }
   await guestSessionInFlight;
 }
+
+// Guest JWTs are short-lived and cannot refresh. When one expires mid-session
+// the API layer asks us to mint a replacement silently — guests never see a
+// "Session expired" error for a session they never created.
+registerGuestSessionRecovery({
+  // During "loading" the state defaults to isGuest:true before /auth/me
+  // proves the account type — never mint a guest token over a possible
+  // signed-in session in that window.
+  isGuestSession: () => {
+    const auth = getAuthState();
+    return auth.status !== "loading" && auth.isGuest;
+  },
+  recover: async () => {
+    await clearApiAccessToken();
+    await ensureCustomerSession();
+    return Boolean(await getApiAccessToken());
+  },
+});
 
 const orderStatusToRequestStatus: Record<string, RequestStatus> = {
   REQUESTED: "matching",

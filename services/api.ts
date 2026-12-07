@@ -184,6 +184,33 @@ export function isSessionEpochError(error: unknown): boolean {
   return error instanceof SessionEpochError;
 }
 
+/**
+ * Guest sessions cannot refresh — a 401 on a guest token means the short-lived
+ * JWT simply expired. Registered by services/vonixApi.ts so a failed guest
+ * request silently mints a fresh guest token and retries once instead of
+ * surfacing "Session expired" to someone who never signed in. Signed-in
+ * sessions never match the probe, so their refresh-failure path is unchanged.
+ */
+export type GuestSessionRecovery = {
+  isGuestSession: () => boolean;
+  recover: () => Promise<boolean>;
+};
+
+let guestSessionRecovery: GuestSessionRecovery | null = null;
+
+export function registerGuestSessionRecovery(
+  handler: GuestSessionRecovery | null,
+): void {
+  guestSessionRecovery = handler;
+}
+
+async function tryRecoverGuestSession(epoch: number): Promise<boolean> {
+  if (signedOutLock || !guestSessionRecovery) return false;
+  if (!guestSessionRecovery.isGuestSession()) return false;
+  const recovered = await guestSessionRecovery.recover().catch(() => false);
+  return recovered && epoch === sessionEpoch && !signedOutLock;
+}
+
 function secureStoreFailure(cause: unknown): Error {
   const message = cause instanceof Error ? cause.message : String(cause);
   if (/KeyChainException|entitlement|-34018/i.test(message)) {
@@ -522,6 +549,10 @@ async function requestResponse(
         response.status === 401 ||
         (cause instanceof ApiError && cause.status === 401)
       ) {
+        if (await tryRecoverGuestSession(epoch)) {
+          finish();
+          return requestResponse(method, path, options, authenticated, false, init);
+        }
         await clearApiAccessToken();
         finish();
         throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
@@ -532,6 +563,10 @@ async function requestResponse(
   }
   if (epoch !== sessionEpoch) throw new SessionEpochError();
   if (response.status === 401 && authenticated) {
+    if (await tryRecoverGuestSession(epoch)) {
+      finish();
+      return requestResponse(method, path, options, authenticated, false, init);
+    }
     await clearApiAccessToken();
     finish();
     throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
