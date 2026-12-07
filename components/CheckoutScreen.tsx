@@ -1,7 +1,8 @@
-import { AppText as Text, PrimaryButton, TopBar } from "@/components/ui";
+import { AppText as Text, PrimaryButton, Skeleton, TopBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { Image, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
 import { VonixMap } from "@/components/map/VonixMap";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { useTokens } from "@/components/ui/useTokens";
@@ -11,7 +12,6 @@ import { useConnectivity } from "@/services/connectivity";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLockedPress } from "@/components/useLockedPress";
 import {
-  cartSubtotalAmd,
   formatAmd,
   buildSpecialInstructions,
 } from "@/services/orderTotals";
@@ -90,19 +90,12 @@ export function CheckoutScreen({
       onRefreshQuote();
     }
   }, [deliveryPlace, lines.length, onRefreshQuote, quote, quoteLoading]);
-  const localSubtotalAmd = cartSubtotalAmd(
-    lines.map((line) => ({
-      priceAmd: line.item.priceAmd + line.addons.reduce((sum, addon) => sum + addon.priceAmd, 0),
-      quantity: line.quantity,
-    })),
-  );
-  const estimatedDeliveryFeeAmd = 500;
-  const localTotalAmd = localSubtotalAmd + estimatedDeliveryFeeAmd;
   const hasQuote = !!quote;
   const canSubmit =
     !!deliveryPlace &&
     paymentConfirmed &&
-    (hasQuote || localTotalAmd > 0) &&
+    hasQuote &&
+    connectionState === "online" &&
     lines.length > 0 &&
     !placing;
   const specialInstructions = buildSpecialInstructions({
@@ -126,6 +119,7 @@ export function CheckoutScreen({
   return (
     <View style={styles.screen}>
       <TopBar title={t("food.checkout")} fallbackRoute="/(tabs)" />
+      <CommerceOfflineBanner />
       <ScrollView
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.content}
@@ -304,13 +298,16 @@ export function CheckoutScreen({
 
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>{t("food.receipt")}</Text>
-          {quoteLoading || (connectionState !== "online" && !quote) ? (
-            <>
-              <ReceiptRow styles={styles} label={t("food.itemsSubtotal")} value={formatAmd(localSubtotalAmd)} />
-              <ReceiptRow styles={styles} label={t("food.deliveryFee")} value={`+${formatAmd(estimatedDeliveryFeeAmd)} (est.)`} />
-              <View style={styles.receiptDivider} />
-              <ReceiptRow styles={styles} bold label={t("food.orderTotal")} value={formatAmd(localTotalAmd)} />
-            </>
+          {quoteLoading ? (
+            <View
+              accessibilityLabel={t("food.receipt")}
+              accessibilityRole="progressbar"
+              style={styles.quoteSkeleton}
+            >
+              <Skeleton width="48%" height={14} radius={6} />
+              <Skeleton width="38%" height={14} radius={6} />
+              <Skeleton width="55%" height={20} radius={6} />
+            </View>
           ) : quote ? (
             <>
               <ReceiptRow styles={styles} label={t("food.itemsSubtotal")} value={formatAmd(quote.itemSubtotalAmd)} />
@@ -325,13 +322,15 @@ export function CheckoutScreen({
               <View style={styles.receiptDivider} />
               <ReceiptRow styles={styles} bold label={t("food.orderTotal")} value={formatAmd(quote.totalAmd)} />
             </>
-          ) : deliveryPlace ? (
+          ) : !deliveryPlace ? (
+            <Text style={styles.sectionHint}>{t("food.chooseAddressForQuote")}</Text>
+          ) : connectionState !== "online" ? (
+            <Text style={styles.sectionHint}>{t("food.quoteUnavailable")}</Text>
+          ) : (
             <TouchableOpacity accessibilityRole="button" onPress={onRefreshQuote} style={styles.refreshQuote}>
               <Ionicons name="refresh" size={17} color={tokens.colors.blue} />
               <Text style={styles.refreshText}>{t("food.refreshQuote")}</Text>
             </TouchableOpacity>
-          ) : (
-            <Text style={styles.sectionHint}>{t("food.chooseAddressForQuote")}</Text>
           )}
         </View>
         {maxCoinRedemptionAmd > 0 ? (
@@ -351,9 +350,7 @@ export function CheckoutScreen({
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, tokens.spacing.md) }]}>
         <View style={styles.footerTotal}>
           <Text style={styles.footerLabel}>{t("food.orderTotal")}</Text>
-          <Text style={styles.footerAmount}>
-            {hasQuote ? formatAmd(quote.totalAmd) : formatAmd(localTotalAmd)}
-          </Text>
+          <Text style={styles.footerAmount}>{hasQuote ? formatAmd(quote.totalAmd) : "—"}</Text>
         </View>
         <PrimaryButton
           label={t("food.placeOrder")}
@@ -462,6 +459,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontSize: tokens.typography.label.fontSize,
   },
   skeletonRow: { height: 18, borderRadius: tokens.radii.small, backgroundColor: tokens.colors.surfaceMuted },
+  quoteSkeleton: { gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xs },
   receiptRow: { minHeight: 28, flexDirection: "row", justifyContent: "space-between", gap: tokens.spacing.sm },
   receiptLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize },
   receiptValue: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "500", fontVariant: ["tabular-nums"] },

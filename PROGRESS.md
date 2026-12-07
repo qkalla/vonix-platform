@@ -96,5 +96,6 @@
 - [x] PASS 1 kit: components/ui/kit.tsx finished — AppScreen, OfflineNotice, ScreenState (loading/error/empty/ready), Section, InfoRow, PlateBadge (hex removed); app/dev/gallery.tsx __DEV__-only showcase route
 - [x] Tests: api mocks updated (registerGuestSessionRecovery), stale vonixApi driver-payload expectation fixed; jest api/auth/vonixApi/globalRoutes/deliveryBooking/authGuard suites pass; tsc 0 errors
 - [x] Order tracking resilience subflow: pause order polling and driver-location subscription while offline or backgrounded; keep last-known order/location visible, show the shared reconnect banner, and refresh immediately on reconnect/foreground
+- [x] Checkout quote-integrity subflow: remove the hard-coded delivery estimate; show quote skeleton/retry/offline states and require an online server quote before enabling order submission
 - [ ] PASS 2 customer flows: ride lifecycle, checkout+tracking, store pages, orders tab — one flow per commit
 - [ ] PASS 3 Vonix Business: merchant, driver, fleet — one role per commit
