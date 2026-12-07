@@ -268,11 +268,15 @@ export function RatingStars({
     onChange?.(pendingRef.current);
   }, 150);
   const bounded = Math.max(0, Math.min(5, rating));
+  const spokenRating =
+    bounded > 0
+      ? `${accessibilityLabel}: ${bounded.toFixed(1)} out of 5`
+      : accessibilityLabel;
 
   if (onChange) {
     return (
       <View
-        accessibilityLabel={`${accessibilityLabel}: ${bounded.toFixed(1)} out of 5`}
+        accessibilityLabel={spokenRating}
         style={styles.ratingStarsInteractive}
       >
         {Array.from({ length: 5 }, (_, index) => {
@@ -304,7 +308,7 @@ export function RatingStars({
 
   return (
     <View
-      accessibilityLabel={`${accessibilityLabel}: ${bounded.toFixed(1)} out of 5`}
+      accessibilityLabel={spokenRating}
       style={styles.ratingStars}
     >
       {Array.from({ length: 5 }, (_, index) => (

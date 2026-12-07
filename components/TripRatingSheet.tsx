@@ -58,7 +58,14 @@ export function TripRatingSheet({
   const { t } = useLanguage();
   const tokens = useTokens();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
-  const [rating, setRating] = useState(initialRating ?? 5);
+  const [rating, setRating] = useState(
+    typeof initialRating === "number" &&
+      Number.isInteger(initialRating) &&
+      initialRating >= 1 &&
+      initialRating <= 5
+      ? initialRating
+      : 0,
+  );
   const [tipAmd, setTipAmd] = useState<number>(0);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [comment, setComment] = useState("");
@@ -67,7 +74,8 @@ export function TripRatingSheet({
 
   const fareAmd = summary?.fareAmd ?? null;
   const totalAmd = fareAmd === null ? null : fareAmd + tipAmd;
-  const tagKeys = rating >= 4 ? POSITIVE_TAGS : NEGATIVE_TAGS;
+  const tagKeys =
+    rating === 0 ? [] : rating >= 4 ? POSITIVE_TAGS : NEGATIVE_TAGS;
 
   useEffect(() => {
     void flushPendingRideReviews().catch((cause: unknown) => {
@@ -76,7 +84,7 @@ export function TripRatingSheet({
   }, []);
 
   const submit = async () => {
-    if (!requestId) return;
+    if (!requestId || rating < 1 || rating > 5) return;
     setBusy(true);
     setError(null);
     const payload = {
@@ -215,19 +223,23 @@ export function TripRatingSheet({
           ))}
         </View>
 
-        <Text variant="label" weight="semibold">
-          {rating >= 4 ? t("rating.tagsTitle") : t("rating.tagsTitleIssue")}
-        </Text>
-        <View style={styles.tagRow}>
-          {tagKeys.map((key) => (
-            <Chip
-              key={key}
-              label={t(key)}
-              selected={selectedTags.includes(key)}
-              onPress={() => toggleTag(key)}
-            />
-          ))}
-        </View>
+        {rating > 0 ? (
+          <>
+            <Text variant="label" weight="semibold">
+              {rating >= 4 ? t("rating.tagsTitle") : t("rating.tagsTitleIssue")}
+            </Text>
+            <View style={styles.tagRow}>
+              {tagKeys.map((key) => (
+                <Chip
+                  key={key}
+                  label={t(key)}
+                  selected={selectedTags.includes(key)}
+                  onPress={() => toggleTag(key)}
+                />
+              ))}
+            </View>
+          </>
+        ) : null}
 
         <TextField
           accessibilityLabel={t("rating.comment")}
@@ -256,7 +268,7 @@ export function TripRatingSheet({
             label={t("rating.submit")}
             onPress={submit}
             loading={busy}
-            disabled={!requestId}
+            disabled={!requestId || rating === 0}
             style={styles.submit}
           />
         </View>

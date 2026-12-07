@@ -99,6 +99,7 @@
 - [x] Checkout quote-integrity subflow: remove the hard-coded delivery estimate; show quote skeleton/retry/offline states and require an online server quote before enabling order submission
 - [x] Orders screen state subflow: add shared loading skeletons, offline recovery notice, visible fetch errors, and a refresh action that actually reloads history; include the server total in shared receipt summaries
 - [x] Rating integrity subflow: hide zero and non-finite ratings across customer ride/store/tracking and driver profile/partner detail surfaces; no placeholder score is shown
+- [x] Post-ride rating input subflow: start without a preselected score, require an explicit 1–5 star choice before submitting, and omit issue/compliment tags until selected
 - [ ] Orders tab remains open for verifiable cart restoration from a prior order; current history summaries do not provide the item/menu selection contract needed to safely reconstruct one
 - [ ] PASS 2 customer flows: ride lifecycle, checkout+tracking, store pages, orders tab — one flow per commit
 - [ ] PASS 3 Vonix Business: merchant, driver, fleet — one role per commit
