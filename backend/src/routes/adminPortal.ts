@@ -50,10 +50,21 @@ export async function adminPortalRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/", async (_request, reply) => {
-    const html = await readFile(join(portalRoot, "index.html"), "utf8");
+    let html = await readFile(join(portalRoot, "index.html"), "utf8");
+    // Cache-bust the OPS bundle: append the deploy SHA (or boot nonce) so a
+    // reload can never pair fresh HTML with a stale cached app.js.
+    const version =
+      process.env.RENDER_GIT_COMMIT?.slice(0, 12) ??
+      process.env.GIT_COMMIT?.slice(0, 12) ??
+      String(Date.now());
+    html = html.replace(
+      'src="/admin/app.js"',
+      `src="/admin/app.js?v=${version}"`,
+    );
     return reply
       .type("text/html; charset=utf-8")
       .header("Cache-Control", "no-store, must-revalidate")
+      .header("ETag", `"${version}"`)
       .send(html);
   });
 

@@ -204,7 +204,7 @@ function verificationRow(item, reviewerId) {
   const docs = (item.documents || []).map((d) =>
     d.sensitive
       ? `<span class="doc-chip sensitive" title="Restricted — verifier access only">${esc(d.type)} · ${esc(d.status)} · restricted</span>`
-      : `<span class="doc-chip">${esc(d.type)} · ${esc(d.status)}</span>`).join("");
+      : `<button type="button" class="doc-chip doc-link" data-doc="${esc(d.id || "")}" title="Open document">${esc(d.type)} · ${esc(d.status)}</button>`).join("");
   return `
     <tr data-account="${esc(accountId)}">
       <td><strong>${esc(item.name)}</strong><br/>
@@ -227,7 +227,29 @@ function verificationRow(item, reviewerId) {
     </tr>`;
 }
 
+function openDocumentViewer(docId) {
+  let overlay = document.getElementById("doc-viewer-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "doc-viewer-overlay";
+    overlay.style.cssText =
+      "position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out";
+    overlay.innerHTML = `<img alt="Document" style="max-width:92vw;max-height:92vh;border-radius:8px;background:#fff" />`;
+    overlay.addEventListener("click", () => overlay.remove());
+    document.body.appendChild(overlay);
+  }
+  const img = overlay.querySelector("img");
+  img.src = "";
+  img.alt = "Loading document…";
+  api(`/admin/verification/documents/${encodeURIComponent(docId)}/url`)
+    .then((r) => { img.src = r.url; img.alt = "KYC document"; })
+    .catch((err) => { img.alt = `Failed to load: ${err.message}`; });
+}
+
 function bindVerificationRows(root, reviewerId) {
+  root.querySelectorAll("[data-doc]").forEach((chip) => {
+    chip.addEventListener("click", () => openDocumentViewer(chip.dataset.doc));
+  });
   root.querySelectorAll("tr[data-account]").forEach((row) => {
     const accountId = row.dataset.account;
     row.querySelector('[data-act="approve"]').addEventListener("click", async (e) => {
@@ -318,6 +340,10 @@ async function openKycScanModal(root) {
       </div>
       <div id="kyc-finish-wrap" style="display:none;margin-top:10px">
         <button class="btn" id="kyc-finish" style="width:100%">Finish &amp; Burn Link</button>
+      </div>
+      <div id="kyc-extract-wrap" style="display:none;margin-top:10px">
+        <button class="btn" id="kyc-extract" style="width:100%">Auto-Fill Profile from Scanned Docs</button>
+        <pre id="kyc-extract-out" class="muted" style="display:none;font-size:11px;white-space:pre-wrap;background:rgba(127,127,127,.08);padding:8px;border-radius:8px;margin-top:8px"></pre>
       </div>`;
     let approved = false;
     const fileListHtml = (files) => files.map((f, i) =>
@@ -358,6 +384,8 @@ async function openKycScanModal(root) {
             : `<div class="pill ok">Camera unlocked on phone — waiting for photos…</div>`;
           bindFileLinks();
           if (finishWrap) finishWrap.style.display = files.length ? "block" : "none";
+          const extractWrap = overlay.querySelector("#kyc-extract-wrap");
+          if (extractWrap) extractWrap.style.display = files.length ? "block" : "none";
           return;
         }
         // PENDING_APPROVAL — show the incoming request card once the phone checks in
@@ -392,6 +420,22 @@ async function openKycScanModal(root) {
         if (incoming) incoming.style.display = "none";
       } catch (e) { alert(e.message); }
     });
+    overlay.querySelector("#kyc-extract")?.addEventListener("click", async () => {
+      const out = overlay.querySelector("#kyc-extract-out");
+      const btn = overlay.querySelector("#kyc-extract");
+      try {
+        btn.disabled = true;
+        btn.textContent = "Extracting…";
+        const r = await api(`/admin/kyc/scan-sessions/${token}/extract`, { method: "POST", body: "{}" });
+        out.style.display = "block";
+        out.textContent = JSON.stringify(r.fields || {}, null, 2) + "\n\n" + (r.note || "");
+      } catch (e) {
+        if (out) { out.style.display = "block"; out.textContent = e.message; }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Auto-Fill Profile from Scanned Docs";
+      }
+    });
     overlay.querySelector("#kyc-finish")?.addEventListener("click", async () => {
       try {
         await api(`/admin/kyc/scan-sessions/${token}/finish`, { method: "POST", body: "{}" });
@@ -425,13 +469,42 @@ async function renderVerification(root) {
       `<button class="sector-tab ${queueSector === t.id ? "active" : ""}" data-sector="${t.id}">${t.label}</button>`).join("")}
     </div>
     <button class="sector-tab" id="kyc-scan-btn" style="margin-left:auto">📱 Scan with Phone</button>
-    <div id="queue-results"></div>`;
+    <div id="queue-results"></div>
+    <div class="card" style="margin-top:14px">
+      <h3 style="margin-bottom:8px">Office walk-in scans</h3>
+      <div id="walkin-scans" class="empty">Loading…</div>
+    </div>`;
   root.innerHTML = "";
   root.appendChild(toolbar);
 
   toolbar.querySelector("#kyc-scan-btn").addEventListener("click", () => {
     openKycScanModal(root);
   });
+
+  // Walk-in onboarding queue: recent phone scan sessions with live status.
+  (async () => {
+    const box = toolbar.querySelector("#walkin-scans");
+    try {
+      const data = await api("/admin/kyc/scan-sessions");
+      const sessions = data.sessions || [];
+      if (!sessions.length) {
+        box.innerHTML = `<div class="empty">No walk-in scan sessions yet — use “Scan with Phone” to start one.</div>`;
+        return;
+      }
+      box.innerHTML = `<table><thead><tr><th>Pairing code</th><th>Status</th><th>Device</th><th>IP</th><th>Files</th><th>Expires</th></tr></thead><tbody>${
+        sessions.map((s) => `<tr>
+          <td><b style="letter-spacing:2px">${esc(s.pairingCode || "———")}</b></td>
+          <td><span class="pill ${s.status === "COMPLETED" ? "ok" : s.status === "PENDING_APPROVAL" || s.status === "APPROVED" ? "warn" : ""}">${esc(s.status)}</span></td>
+          <td class="muted">${esc(s.deviceInfo?.label || s.deviceInfo?.kind || "—")}</td>
+          <td class="muted">${esc(s.deviceInfo?.ipMasked || "—")}</td>
+          <td class="muted">${Array.isArray(s.files) ? s.files.length : 0}</td>
+          <td class="muted">${esc(fmtDate(s.expiresAt))}</td>
+        </tr>`).join("")
+      }</tbody></table>`;
+    } catch (err) {
+      box.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    }
+  })();
 
   toolbar.querySelector("#queue-search").addEventListener("input", (e) => {
     queueSearch = e.target.value.trim();
@@ -1882,8 +1955,10 @@ const PARTNER_ROLE_OPTIONS = [
   ["restaurant", "Restaurant"],
   ["retail_shop", "Retail / Pharmacy / Beauty"],
   ["grocery_store", "Grocery store"],
+  ["fleet_partner", "Fleet partner (sub-fleet)"],
 ];
 const DRIVER_ROLES = new Set(["ride_driver", "cargo_driver", "moped_courier"]);
+const FLEET_ROLES = new Set(["fleet_partner"]);
 
 function renderCreateAccountForm(host, onCreated) {
   const isAdmin =
@@ -1946,6 +2021,12 @@ function renderCreateAccountForm(host, onCreated) {
         <input id="ca-plate" class="drawer-input" style="margin-top:4px" placeholder="07 AB 123" /></label>
       <label class="muted" style="font-size:12px" id="ca-make-wrap">Vehicle make / model
         <input id="ca-make" class="drawer-input" style="margin-top:4px" placeholder="Yamaha / Toyota…" /></label>
+      <label class="muted" style="font-size:12px" id="ca-color-wrap">Vehicle color
+        <input id="ca-color" class="drawer-input" style="margin-top:4px" placeholder="White" /></label>
+      <label class="muted" style="font-size:12px" id="ca-fleetcap-wrap">Fleet capacity (vehicles)
+        <input id="ca-fleetcap" type="number" min="0" class="drawer-input" style="margin-top:4px" placeholder="e.g. 25" /></label>
+      <label class="muted" style="font-size:12px" id="ca-tax-wrap">Tax ID (TIN)
+        <input id="ca-tax" class="drawer-input" style="margin-top:4px" placeholder="05700000" /></label>
       <label class="muted" style="font-size:12px;grid-column:1/-1">Reason (required, logged to audit)
         <input id="ca-reason" class="drawer-input" style="margin-top:4px" placeholder="e.g. Walk-in merchant onboarding at Yerevan office" /></label>
     </div>
@@ -1959,13 +2040,20 @@ function renderCreateAccountForm(host, onCreated) {
     const kind = $("#ca-kind").value;
     const role = $("#ca-role").value;
     const isPartner = kind === "partner";
-    const isMerchant = isPartner && !DRIVER_ROLES.has(role);
+    const isFleet = isPartner && FLEET_ROLES.has(role);
+    const isMerchant = isPartner && !DRIVER_ROLES.has(role) && !isFleet;
     const isDriver = isPartner && DRIVER_ROLES.has(role);
     $("#ca-role").closest("label").style.display = isPartner ? "" : "none";
-    for (const id of ["ca-biz-wrap", "ca-cat-wrap", "ca-addr-wrap", "ca-lat-wrap", "ca-lng-wrap"]) {
-      $(`#${id}`).style.display = isMerchant ? "" : "none";
+    // Fleet partners reuse the business-name field (company name) plus office address.
+    for (const id of ["ca-biz-wrap", "ca-addr-wrap", "ca-lat-wrap", "ca-lng-wrap"]) {
+      $(`#${id}`).style.display = isMerchant || isFleet ? "" : "none";
     }
-    for (const id of ["ca-veh-wrap", "ca-plate-wrap", "ca-make-wrap"]) {
+    const bizLabel = $("#ca-biz-wrap")?.querySelector("label");
+    if (bizLabel) bizLabel.firstChild.textContent = isFleet ? "Fleet company name " : "Business name ";
+    $("#ca-cat-wrap").style.display = isMerchant ? "" : "none";
+    $("#ca-fleetcap-wrap").style.display = isFleet ? "" : "none";
+    $("#ca-tax-wrap").style.display = isMerchant || isFleet ? "" : "none";
+    for (const id of ["ca-veh-wrap", "ca-plate-wrap", "ca-make-wrap", "ca-color-wrap"]) {
       $(`#${id}`).style.display = isDriver ? "" : "none";
     }
   };
@@ -1992,6 +2080,18 @@ function renderCreateAccountForm(host, onCreated) {
     if ($("#ca-kind").value === "partner") body.partnerRole = $("#ca-role").value;
     const phone = $("#ca-phone").value.trim();
     if (phone) body.phone = phone;
+    if ($("#ca-kind").value === "partner" && FLEET_ROLES.has(body.partnerRole)) {
+      body.businessName = $("#ca-biz").value.trim();
+      const tax = $("#ca-tax").value.trim();
+      if (tax) body.taxId = tax;
+      body.address = $("#ca-addr").value.trim();
+      const flat = parseFloat($("#ca-lat").value);
+      const flng = parseFloat($("#ca-lng").value);
+      if (Number.isFinite(flat)) body.latitude = flat;
+      if (Number.isFinite(flng)) body.longitude = flng;
+      const capacity = parseInt($("#ca-fleetcap").value, 10);
+      if (Number.isFinite(capacity) && capacity >= 0) body.fleetCapacity = capacity;
+    }
     if ($("#ca-kind").value === "partner" && DRIVER_ROLES.has(body.partnerRole)) {
       const veh = $("#ca-veh").value;
       if (veh) body.vehicleType = veh;
@@ -2003,11 +2103,15 @@ function renderCreateAccountForm(host, onCreated) {
         body.vehicleMake = vehicleMake;
         if (rest.length) body.vehicleModel = rest.join(" ");
       }
+      const color = $("#ca-color").value.trim();
+      if (color) body.vehicleColor = color;
     }
     if ($("#ca-kind").value === "partner" && !DRIVER_ROLES.has(body.partnerRole)) {
       body.businessName = $("#ca-biz").value.trim();
       if ($("#ca-cat").value) body.category = $("#ca-cat").value;
       body.address = $("#ca-addr").value.trim();
+      const tax = $("#ca-tax").value.trim();
+      if (tax) body.taxId = tax;
       const lat = parseFloat($("#ca-lat").value);
       const lng = parseFloat($("#ca-lng").value);
       if (Number.isFinite(lat)) body.latitude = lat;

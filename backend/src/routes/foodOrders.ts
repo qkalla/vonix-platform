@@ -909,6 +909,10 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
               latitude: true,
               longitude: true,
               vehicleType: true,
+              vehicleMake: true,
+              vehicleModel: true,
+              vehicleYear: true,
+              vehicleColor: true,
               vehicleRegistration: true,
               rating: true,
               user: {
@@ -1025,8 +1029,22 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
         ? {
             courierProfile: {
               fullName: `${order.driver.user.firstName} ${order.driver.user.lastName}`.trim(),
+              phone: order.driver.user.phone ?? null,
               rating: Number(order.driver.rating),
               vehicleType: order.driver.vehicleType,
+              vehicleMake: order.driver.vehicleMake,
+              vehicleModel: order.driver.vehicleModel,
+              vehicleYear: order.driver.vehicleYear,
+              vehicleColor: order.driver.vehicleColor,
+              vehicleMakeModel:
+                [
+                  order.driver.vehicleYear,
+                  order.driver.vehicleMake,
+                  order.driver.vehicleModel,
+                ]
+                  .filter((v) => v != null && String(v).trim() !== "")
+                  .join(" ") || null,
+              plateNumber: order.driver.vehicleRegistration,
               vehicleRegistration: order.driver.vehicleRegistration,
             },
           }
@@ -1104,6 +1122,10 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
             latitude: true,
             longitude: true,
             vehicleType: true,
+            vehicleMake: true,
+            vehicleModel: true,
+            vehicleYear: true,
+            vehicleColor: true,
             vehicleRegistration: true,
             rating: true,
             user: {
@@ -1250,8 +1272,22 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
         ? {
             courierProfile: {
               fullName: `${order.driver.user.firstName} ${order.driver.user.lastName}`.trim(),
+              phone: order.driver.user.phone ?? null,
               rating: Number(order.driver.rating),
               vehicleType: order.driver.vehicleType,
+              vehicleMake: order.driver.vehicleMake,
+              vehicleModel: order.driver.vehicleModel,
+              vehicleYear: order.driver.vehicleYear,
+              vehicleColor: order.driver.vehicleColor,
+              vehicleMakeModel:
+                [
+                  order.driver.vehicleYear,
+                  order.driver.vehicleMake,
+                  order.driver.vehicleModel,
+                ]
+                  .filter((v) => v != null && String(v).trim() !== "")
+                  .join(" ") || null,
+              plateNumber: order.driver.vehicleRegistration,
               vehicleRegistration: order.driver.vehicleRegistration,
             },
           }

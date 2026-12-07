@@ -742,7 +742,7 @@ export async function adminVerificationRoutes(
         }
       : {};
     const documentSelect = {
-      select: { type: true, status: true, submittedAt: true },
+      select: { id: true, type: true, status: true, submittedAt: true },
       orderBy: { submittedAt: "asc" as const },
     };
     const [drivers, merchants] = await Promise.all([
@@ -751,7 +751,11 @@ export async function adminVerificationRoutes(
         : prisma.driverProfile.findMany({
         where: {
           verificationStatus: {
-            in: [VerificationStatus.PENDING_REVIEW, VerificationStatus.UNVERIFIED],
+            in: [
+              VerificationStatus.PENDING_REVIEW,
+              VerificationStatus.PENDING_OFFICE_VISIT,
+              VerificationStatus.UNVERIFIED,
+            ],
           },
           user: searchFilter,
         },
@@ -782,7 +786,11 @@ export async function adminVerificationRoutes(
         : prisma.merchantProfile.findMany({
         where: {
           verificationStatus: {
-            in: [VerificationStatus.PENDING_REVIEW, VerificationStatus.UNVERIFIED],
+            in: [
+              VerificationStatus.PENDING_REVIEW,
+              VerificationStatus.PENDING_OFFICE_VISIT,
+              VerificationStatus.UNVERIFIED,
+            ],
           },
           user: searchFilter,
         },

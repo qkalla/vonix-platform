@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -9,7 +9,7 @@ import { ApiError } from "../errors.js";
 import { assertStaffAccess } from "../staffAccess.js";
 import { recordAdminAudit } from "../audit.js";
 import { inspectUpload } from "../uploadGuard.js";
-import { encryptBytes } from "../fieldCrypto.js";
+import { decryptBytes, encryptBytes } from "../fieldCrypto.js";
 import { createKycSignedDownload, putKycVaultObject } from "../media/r2.js";
 import { redis } from "../redis.js";
 import { Role } from "@prisma/client";
@@ -67,14 +67,37 @@ function deviceInfo(request: FastifyRequest): Record<string, unknown> {
   const ua = String(request.headers["user-agent"] ?? "");
   const kind = /ipad|tablet/i.test(ua)
     ? "tablet"
-    : /mobile|iphone|android/i.test(ua)
+    : /iphone/i.test(ua)
       ? "phone"
-      : "desktop";
+      : /mobile|android/i.test(ua)
+        ? "phone"
+        : "desktop";
+  const browser = /edg\//i.test(ua)
+    ? "Edge"
+    : /crios|chrome/i.test(ua)
+      ? "Chrome"
+      : /fxios|firefox/i.test(ua)
+        ? "Firefox"
+        : /safari/i.test(ua)
+          ? "Safari"
+          : "Browser";
+  const os = /iphone/i.test(ua)
+    ? "iPhone"
+    : /ipad/i.test(ua)
+      ? "iPad"
+      : /android/i.test(ua)
+        ? "Android"
+        : "Device";
   const ip = scanClientIp(request);
   const masked = ip.includes(".")
     ? ip.split(".").map((p, i) => (i < 3 ? p : "x")).join(".")
     : ip.slice(0, 6) + "…";
-  return { kind, ipMasked: masked, userAgent: ua.slice(0, 200) };
+  return {
+    kind,
+    label: `${os} · ${browser}`,
+    ipMasked: masked,
+    userAgent: ua.slice(0, 200),
+  };
 }
 
 function generatePairingCode(): string {
@@ -383,6 +406,142 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
     return { url };
   });
 
+  /**
+   * OCR / vision auto-fill: reads the first uploaded document image and asks a
+   * vision-capable chat model for structured KYC fields. The response is always
+   * editable — staff review before applying to a profile.
+   */
+  app.post("/kyc/scan-sessions/:token/extract", async (request) => {
+    requireKycStaff(request);
+    const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
+    const session = await expireIfNeeded(await getSessionByToken(token));
+    const files = Array.isArray(session.files)
+      ? (session.files as { objectKey?: string; mime?: string }[])
+      : [];
+    const target = files.find((f) => f.objectKey) ?? null;
+    if (!target?.objectKey) {
+      throw new ApiError(400, "NO_FILES", "No scanned documents to extract from yet.");
+    }
+
+    const apiKey =
+      process.env.KYC_OCR_API_KEY ?? process.env.CAMPAIGN_AI_API_KEY ?? null;
+    const baseUrl = (
+      process.env.KYC_OCR_BASE_URL ??
+      process.env.CAMPAIGN_AI_BASE_URL ??
+      ""
+    ).replace(/\/$/, "");
+    if (!apiKey || !baseUrl) {
+      throw new ApiError(
+        503,
+        "OCR_NOT_CONFIGURED",
+        "Document OCR is not configured on this deployment.",
+      );
+    }
+
+    // Resolve plaintext image bytes: R2 vault (signed URL → ciphertext →
+    // decrypt) or the local encrypted fallback on disk.
+    let imageBytes: Buffer | null = null;
+    let mime = target.mime ?? "image/jpeg";
+    if (target.objectKey.startsWith("kyc-scan-local/")) {
+      const localPath = resolve(
+        scanRoot,
+        target.objectKey.slice("kyc-scan-local/".length),
+      );
+      try {
+        const raw = await readFile(localPath);
+        imageBytes = decryptBytes(raw) ?? null;
+      } catch {
+        imageBytes = null;
+      }
+    } else {
+      const signed = await createKycSignedDownload(target.objectKey);
+      if (signed) {
+        const res = await fetch(signed);
+        if (res.ok) {
+          const raw = Buffer.from(await res.arrayBuffer());
+          imageBytes = decryptBytes(raw) ?? raw;
+          const ct = res.headers.get("content-type") ?? "";
+          if (ct.startsWith("image/")) mime = ct;
+        }
+      }
+    }
+    if (!imageBytes || imageBytes.length === 0) {
+      throw new ApiError(422, "OCR_NO_IMAGE", "Could not read the scanned document image.");
+    }
+
+    const model =
+      process.env.KYC_OCR_MODEL ??
+      process.env.CAMPAIGN_AI_MODEL ??
+      "gpt-4o-mini";
+    const prompt = [
+      "Extract identity fields from this Armenian KYC document image (ID card, driver license, vehicle registration, or business tax certificate).",
+      "Return ONLY a JSON object with these keys (use null when unreadable):",
+      "firstName, lastName, birthDate (YYYY-MM-DD), driverLicenseNumber, vehicleMakeModel, vehicleColor, plateNumber, businessName, ownerFirstName, ownerLastName, tinHvhh (Armenian tax ID), businessAddress.",
+      "Do not guess — null is better than wrong.",
+    ].join(" ");
+    const visionRes = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: prompt },
+              {
+                type: "image_url",
+                image_url: {
+                  url: `data:${mime};base64,${imageBytes.toString("base64")}`,
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!visionRes.ok) {
+      throw new ApiError(
+        502,
+        "OCR_UPSTREAM",
+        `OCR provider returned ${visionRes.status}.`,
+      );
+    }
+    const payload = (await visionRes.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    const rawContent = payload.choices?.[0]?.message?.content ?? "{}";
+    let fields: Record<string, unknown> = {};
+    try {
+      fields = JSON.parse(rawContent) as Record<string, unknown>;
+    } catch {
+      const match = /\{[\s\S]*\}/.exec(rawContent);
+      if (match) {
+        try {
+          fields = JSON.parse(match[0]) as Record<string, unknown>;
+        } catch {
+          fields = {};
+        }
+      }
+    }
+    await recordAdminAudit(request, {
+      action: "kyc_scan.extract",
+      entityType: "KycScanSession",
+      entityId: session.id,
+      metadata: { token, keys: Object.keys(fields) },
+    });
+    return {
+      fields,
+      editable: true,
+      note: "Review and correct fields before applying — OCR output is a suggestion only.",
+    };
+  });
+
   app.get("/kyc/scan-sessions", async (request) => {
     requireKycStaff(request);
     const sessions = await prisma.kycScanSession.findMany({
@@ -398,6 +557,7 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
         createdAt: true,
         deviceInfo: true,
         phoneOpenedAt: true,
+        files: true,
         targetUser: { select: { accountId: true, firstName: true, lastName: true } },
       },
     });
@@ -430,10 +590,17 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
   app.get("/kyc-scan/:token", async (request, reply) => {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
     const session = await expireIfNeeded(await getSessionByToken(token));
-    if (!session.phoneOpenedAt) {
+    // Instant check-in: stamp phoneOpenedAt + device fingerprint the moment
+    // the HTML page is requested — before the first /status poll lands.
+    if (!session.phoneOpenedAt || !session.deviceInfo) {
       await prisma.kycScanSession.update({
         where: { id: session.id },
-        data: { phoneOpenedAt: new Date() },
+        data: {
+          phoneOpenedAt: session.phoneOpenedAt ?? new Date(),
+          deviceInfo: (session.deviceInfo ?? deviceInfo(request)) as never,
+          deviceFingerprint:
+            session.deviceFingerprint ?? deviceFingerprint(request),
+        },
       });
     }
     reply.header("content-type", "text/html; charset=utf-8");
