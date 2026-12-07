@@ -51,29 +51,6 @@ const partnerRegistrationRoleSchema = z.enum([
   "retail_shop",
   "grocery_store",
 ]);
-const partnerDemoSessionSchema = z.object({
-  role: partnerRegistrationRoleSchema,
-  merchantCategory: z.enum(["PHARMACY", "BEAUTY", "SHOP"]).optional(),
-}).strict();
-const retailDemoAccountEmails = {
-  PHARMACY: "pharmacy.demo@vonix.local",
-  BEAUTY: "beauty.demo@vonix.local",
-  SHOP: "shop.demo@vonix.local",
-} as const;
-const demoAccountEmails = {
-  ride_driver: "driver.e2e@vonix.local",
-  cargo_driver: "cargo.demo@vonix.am",
-  moped_courier: "courier.demo@vonix.local",
-  restaurant: "restaurant.demo@vonix.local",
-  retail_shop: "pharmacy.demo@vonix.local",
-  grocery_store: "grocery.demo@vonix.local",
-} as const;
-const demoAccountEmailValues: readonly string[] = [
-  ...new Set([
-    ...Object.values(demoAccountEmails),
-    ...Object.values(retailDemoAccountEmails),
-  ]),
-];
 const partnerRegistrationSchema = z.object({
   role: partnerRegistrationRoleSchema,
   firstName: z.string().trim().min(2).max(80),
@@ -391,7 +368,6 @@ async function issuePartnerSession(
   applicationId: string,
   accountId: string,
   verificationStatus: "not_started" | "pending" | "approved",
-  demoMode = false,
 ) {
   await clearFailedAttempts(user.id);
   const session = await issuePartnerRefreshSession(user.id, reply, true);
@@ -400,7 +376,6 @@ async function issuePartnerSession(
       sub: user.id,
       sid: session.sessionId,
       roles: user.roles,
-      ...(demoMode ? { demoMode: true } : {}),
     },
     { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
   );
@@ -469,89 +444,6 @@ async function resolvePartnerApplication(
 }
 
 export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/demo-session", async (request, reply) => {
-    if (
-      env.NODE_ENV !== "development" ||
-      (!env.VONIX_DEMO_PASSWORD && !env.VONIX_CARGO_DEMO_PASSWORD)
-    ) {
-      throw new ApiError(404, "DEMO_SESSION_UNAVAILABLE", "Demo sign-in is unavailable.");
-    }
-
-    const input = partnerDemoSessionSchema.parse(request.body);
-    if (input.merchantCategory && input.role !== "retail_shop") {
-      throw new ApiError(
-        400,
-        "INVALID_DEMO_PROFILE",
-        "Choose a retail partner role for pharmacy, beauty, or shop demo accounts.",
-      );
-    }
-    const demoPasswords = [
-      input.role === "cargo_driver" ? env.VONIX_CARGO_DEMO_PASSWORD : undefined,
-      env.VONIX_DEMO_PASSWORD,
-    ].filter((password): password is string => Boolean(password));
-    const rateLimitKey = `auth:partner-demo:ip:${request.ip}`;
-    const attempts = await redis.incr(rateLimitKey);
-    if (attempts === 1) await redis.expire(rateLimitKey, 15 * 60);
-    if (attempts > 10) {
-      throw new ApiError(429, "DEMO_LOGIN_RATE_LIMITED", "Try demo sign-in again later.");
-    }
-
-    const user = await prisma.user.findUnique({
-      where: {
-        email:
-          input.role === "retail_shop"
-            ? retailDemoAccountEmails[input.merchantCategory ?? "PHARMACY"]
-            : demoAccountEmails[input.role],
-      },
-      select: {
-        id: true,
-        passwordHash: true,
-        roles: true,
-        emailVerifiedAt: true,
-        phoneVerifiedAt: true,
-      },
-    });
-    let passwordMatches = false;
-    if (user) {
-      for (const password of demoPasswords) {
-        if (await verifySecret(user.passwordHash, password)) {
-          passwordMatches = true;
-          break;
-        }
-      }
-    }
-    if (
-      !user ||
-      !user.emailVerifiedAt ||
-      !roleMap[input.role].some((role) => user.roles.includes(role)) ||
-      !passwordMatches
-    ) {
-      throw new ApiError(
-        503,
-        "DEMO_ACCOUNT_UNAVAILABLE",
-        "This demo account is not ready. Seed the development demo accounts and try again.",
-      );
-    }
-    await assertNotLocked(user.id);
-    const partnerApplication = await resolvePartnerApplication(user.id, input.role);
-    if (partnerApplication.verificationStatus !== "approved") {
-      throw new ApiError(
-        503,
-        "DEMO_ACCOUNT_NOT_VERIFIED",
-        "This demo account is not approved for live operations.",
-      );
-    }
-
-    return issuePartnerSession(
-      reply,
-      user,
-      partnerApplication.applicationId,
-      partnerApplication.accountId,
-      partnerApplication.verificationStatus,
-      true,
-    );
-  });
-
   app.get("/profile", async (request) => {
     await app.authenticate(request);
     const user = await prisma.user.findUnique({
@@ -1588,9 +1480,6 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(401, "INVALID_REFRESH_TOKEN", "Sign in again.");
     }
 
-    const demoMode = env.NODE_ENV === "development" &&
-      typeof session.user.email === "string" &&
-      demoAccountEmailValues.includes(session.user.email);
     const nextSecret = createRefreshSecret();
     const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_SECONDS * 1000);
     const nextSession = await prisma.$transaction(async (tx) => {
@@ -1626,7 +1515,6 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
         sub: session.userId,
         sid: nextSession.id,
         roles: session.user.roles,
-        ...(demoMode ? { demoMode: true } : {}),
       },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
     );

@@ -10,7 +10,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
-import { orderCreateDemoSchema, orderCreateSchema } from "../schemas.js";
+import { orderCreateSchema } from "../schemas.js";
 import {
   dispatchSearchStartedAtKey,
   publishDriverOrderCreated,
@@ -387,10 +387,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     if (request.user.isGuest) {
       throw new ApiError(401, "AUTH_REQUIRED", "Create an account or sign in to place orders.");
     }
-    const isDemoSession = env.NODE_ENV === "development" &&
-      request.user.demoMode === true;
-    const input = (isDemoSession ? orderCreateDemoSchema : orderCreateSchema)
-      .parse(request.body);
+    const input = orderCreateSchema.parse(request.body);
     await requireIdempotencyKey(request, "order-create");
     if (
       input.type === OrderType.PHARMA_PRESCRIPTION &&

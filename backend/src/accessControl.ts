@@ -10,7 +10,6 @@ const accessClaimsSchema = z.object({
   sub: userIdSchema,
   sid: z.string().min(1).max(64),
   roles: z.array(z.enum(Role)).min(1),
-  demoMode: z.boolean().optional(),
 }).passthrough();
 
 export function rolesMatchCurrentAccount(
@@ -70,7 +69,6 @@ export async function validateAccessClaims(
     roles: user.roles,
     ...(user.fleetPartnerId ? { fleetPartnerId: user.fleetPartnerId } : {}),
     isGuest: user.isGuest,
-    ...(parsed.data.demoMode === undefined ? {} : { demoMode: parsed.data.demoMode }),
   };
 }
 
