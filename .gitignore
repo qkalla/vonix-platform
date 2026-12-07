@@ -53,3 +53,6 @@ reverse_dna/
 audit/
 .mcp.json
 .vscode/mcp.json
+ios/build-*/
+ios-business/build-*/
+ios-business/build-business/
