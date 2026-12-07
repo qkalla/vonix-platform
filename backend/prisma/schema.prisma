@@ -349,6 +349,7 @@ model User {
   cancellationDebtEntries CustomerCancellationDebtEntry[]
   merchantProfile          MerchantProfile?
   customerOrders           Order[]                   @relation("CustomerOrders")
+  recipientOrders          Order[]                   @relation("RecipientOrders")
   deferredCancellationFees DeferredCancellationFee[] @relation("CancellationFeeCustomer")
   vonixCoinWallet          VonixCoinWallet?
   vonixCoinEntries         VonixCoinEntry[]
@@ -516,6 +517,10 @@ model DriverProfile {
   documents                  DriverDocument[]
   fleetAssignment            DriverFleetAssignment?
   payoutRequests             PayoutRequest[]
+  activeFleetVehicleId       String?
+  activeFleetVehicle         FleetVehicle?             @relation("ActiveFleetVehicle", fields: [activeFleetVehicleId], references: [id], onDelete: SetNull)
+  vehicleShifts              DriverVehicleShift[]
+  ownedVehicles              FleetVehicle[]            @relation("SoloFleetVehicles")
   createdAt                  DateTime                             @default(now())
   updatedAt                  DateTime                             @updatedAt
 
@@ -575,6 +580,7 @@ model MerchantProfile {
   promotions                 MerchantPromotion[]
   staff                      MerchantStaff[]
   announcements              Announcement[]
+  apiKeys                    MerchantApiKey[]
   createdAt                  DateTime                             @default(now())
   updatedAt                  DateTime                             @updatedAt
 
@@ -793,6 +799,17 @@ model Order {
   vonixReserveEntries            VonixReserveEntry[]
   supportTickets                 SupportTicket[]
   tripChatMessages               TripChatMessage[]
+  recipientUserId                String?
+  recipientUser                  User?                     @relation("RecipientOrders", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  recipientPhone                 String?
+  recipientName                  String?
+  codAmountAmd                   Int?
+  pickupProofKey                 String?
+  dropoffProofKey                String?
+  podAt                          DateTime?
+  fleetVehicleId                 String?
+  fleetVehicle                   FleetVehicle?             @relation(fields: [fleetVehicleId], references: [id], onDelete: SetNull)
+  trackingLinks                  DeliveryTrackingLink[]
   fiscalReceipt                  OrderFiscalReceipt?
   driverWalletEntries            DriverWalletEntry[]
   itemRefunds                    OrderItemRefund[]
@@ -1314,10 +1331,76 @@ model FleetPartner {
   fleetCapacity        Int?
   isActive             Boolean  @default(true)
   createdAt            DateTime @default(now())
+  vehicles             FleetVehicle[]
   assignments          DriverFleetAssignment[]
   admins               User[]
 
   @@index([isActive])
+}
+
+model FleetVehicle {
+  id                  String               @id @default(cuid())
+  fleetPartnerId      String?
+  fleetPartner        FleetPartner?        @relation(fields: [fleetPartnerId], references: [id], onDelete: Cascade)
+  soloDriverId        String?
+  soloDriver          DriverProfile?       @relation("SoloFleetVehicles", fields: [soloDriverId], references: [id], onDelete: Cascade)
+  serviceType         VehicleType
+  vehicleClass        String?
+  makeModel           String
+  color               String?
+  plateNumber         String?
+  insuranceExpiresAt  DateTime?
+  inspectionExpiresAt DateTime?
+  verificationStatus  VerificationStatus  @default(PENDING_REVIEW)
+  isActive            Boolean              @default(true)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  shifts              DriverVehicleShift[]
+  activeForDrivers    DriverProfile[]      @relation("ActiveFleetVehicle")
+  orders              Order[]
+
+  @@index([fleetPartnerId])
+  @@index([soloDriverId])
+}
+
+model DriverVehicleShift {
+  id              String        @id @default(cuid())
+  driverProfileId String
+  driver          DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  vehicleId       String
+  vehicle         FleetVehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  startedAt       DateTime      @default(now())
+  endedAt         DateTime?
+  status          String        @default("ACTIVE") // ACTIVE | ENDED
+
+  @@index([driverProfileId, status])
+  @@index([vehicleId, status])
+}
+
+model DeliveryTrackingLink {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model MerchantApiKey {
+  id             String           @id @default(cuid())
+  merchantId     String
+  merchant       MerchantProfile  @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  label          String
+  keyPrefix      String
+  keyHash        String           @unique
+  hmacSecret     String
+  isActive       Boolean          @default(true)
+  lastUsedAt     DateTime?
+  createdAt      DateTime         @default(now())
+
+  @@index([merchantId])
 }
 
 model DriverFleetAssignment {
@@ -1328,6 +1411,7 @@ model DriverFleetAssignment {
   driver          DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
   assignedAt      DateTime @default(now())
   endedAt         DateTime?
+  driverSharePercent Int?
 
   @@index([fleetPartnerId])
 }

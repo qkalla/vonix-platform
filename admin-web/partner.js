@@ -68,8 +68,102 @@ async function renderFleet(root) {
           <td>${esc(d.vehicleType || "—")}</td>
           <td>${esc(d.rating ?? "—")}</td>
         </tr>`).join("") || `<tr><td colspan="5" class="empty">No drivers assigned yet</td></tr>`}
-      </tbody></table></div>`;
+      </tbody></table></div>
+    <div class="card"><h3 style="margin-bottom:10px">Fleet vehicles</h3>
+      <div id="fleet-vehicles"><div class="empty">Loading…</div></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:10px">
+        <select id="fv-type" class="drawer-input"><option value="CAR">Car</option><option value="MOPED">Moped</option><option value="VAN">Van</option><option value="TRUCK">Truck</option><option value="MOTORCYCLE">Motorcycle</option><option value="SPRINTER">Sprinter</option></select>
+        <input id="fv-makemodel" class="drawer-input" placeholder="Make & model" />
+        <input id="fv-color" class="drawer-input" placeholder="Color" />
+        <input id="fv-plate" class="drawer-input" placeholder="Plate" />
+        <input id="fv-ins" class="drawer-input" type="date" title="Insurance expiry" />
+        <input id="fv-insp" class="drawer-input" type="date" title="Inspection expiry" />
+        <button class="btn primary" id="fv-add">Add vehicle</button>
+      </div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Revenue split &amp; earnings (30d)</h3>
+      <div id="fleet-earnings"><div class="empty">Loading…</div></div></div>`;
   initPartnerFleetLive(root);
+  loadFleetVehicles(root).catch(() => {});
+  loadFleetEarnings(root).catch(() => {});
+  root.querySelector("#fv-add")?.addEventListener("click", async () => {
+    const body = {
+      serviceType: root.querySelector("#fv-type").value,
+      makeModel: root.querySelector("#fv-makemodel").value.trim(),
+      color: root.querySelector("#fv-color").value.trim() || undefined,
+      plateNumber: root.querySelector("#fv-plate").value.trim() || undefined,
+      insuranceExpiresAt: root.querySelector("#fv-ins").value || undefined,
+      inspectionExpiresAt: root.querySelector("#fv-insp").value || undefined,
+    };
+    if (!body.makeModel) return alert("Make & model is required.");
+    try {
+      await api("POST", "/v1/partner/fleet/vehicles", body);
+      loadFleetVehicles(root).catch(() => {});
+    } catch (err) { alert(err.message); }
+  });
+}
+
+async function loadFleetVehicles(root) {
+  const box = root.querySelector("#fleet-vehicles");
+  if (!box) return;
+  const { vehicles } = await api("GET", "/v1/partner/fleet/vehicles");
+  box.innerHTML = vehicles.length
+    ? `<table><thead><tr><th>Vehicle</th><th>Class</th><th>Plate</th><th>Docs</th><th>Status</th><th>Active shifts</th><th></th></tr></thead><tbody>${
+        vehicles.map((v) => `<tr>
+          <td><b>${esc(v.makeModel)}</b><br/><span class="muted">${esc(v.serviceType)}${v.color ? " · " + esc(v.color) : ""}</span></td>
+          <td>${esc(v.vehicleClass || "—")}</td>
+          <td>${esc(v.plateNumber || "—")}</td>
+          <td>${v.docsExpired ? '<span class="pill bad">expired</span>' : '<span class="pill ok">valid</span>'}<br/><span class="muted" style="font-size:11px">ins ${v.insuranceExpiresAt ? esc(String(v.insuranceExpiresAt).slice(0,10)) : "—"} · insp ${v.inspectionExpiresAt ? esc(String(v.inspectionExpiresAt).slice(0,10)) : "—"}</span></td>
+          <td><span class="pill ${v.isActive ? "ok" : "bad"}">${v.isActive ? "active" : "suspended"}</span> <span class="pill">${esc(v.verificationStatus)}</span></td>
+          <td>${v.activeShifts}</td>
+          <td><button class="btn small" data-veh-toggle="${esc(v.id)}" data-active="${v.isActive}">${v.isActive ? "Suspend" : "Reactivate"}</button></td>
+        </tr>`).join("")
+      }</tbody></table>`
+    : `<div class="empty">No fleet vehicles yet — add the first one above.</div>`;
+  box.querySelectorAll("[data-veh-toggle]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await api("PATCH", `/v1/partner/fleet/vehicles/${btn.dataset.vehToggle}`, { isActive: btn.dataset.active !== "true" });
+        loadFleetVehicles(root).catch(() => {});
+      } catch (err) { alert(err.message); }
+    });
+  });
+}
+
+async function loadFleetEarnings(root) {
+  const box = root.querySelector("#fleet-earnings");
+  if (!box) return;
+  const data = await api("GET", "/v1/partner/fleet/earnings?days=30");
+  const t = data.totals;
+  box.innerHTML = `
+    <div class="grid" style="margin-bottom:10px">
+      <div class="metric"><div class="value">${t.trips}</div><div class="label">Trips</div></div>
+      <div class="metric"><div class="value">${fmtAmd(t.grossAmd)}</div><div class="label">Gross fare</div></div>
+      <div class="metric"><div class="value">${fmtAmd(t.driverAmd)}</div><div class="label">Driver share</div></div>
+      <div class="metric"><div class="value">${fmtAmd(t.fleetAmd)}</div><div class="label">Fleet share</div></div>
+    </div>
+    <table><thead><tr><th>Driver</th><th>Split</th><th>Trips</th><th>Gross</th><th>Driver AMD</th><th>Fleet AMD</th><th>Set split</th></tr></thead>
+    <tbody>${data.drivers.map((d) => `<tr>
+      <td>${esc(d.name)}</td>
+      <td><span class="pill">${d.driverSharePercent}% driver</span></td>
+      <td>${d.trips}</td>
+      <td>${fmtAmd(d.grossAmd)}</td>
+      <td>${fmtAmd(d.driverAmd)}</td>
+      <td>${fmtAmd(d.fleetAmd)}</td>
+      <td><input type="number" min="1" max="95" value="${d.driverSharePercent}" data-split="${esc(d.driverProfileId)}" style="width:64px" />
+        <button class="btn small" data-save-split="${esc(d.driverProfileId)}">Save</button></td>
+    </tr>`).join("") || `<tr><td colspan="7" class="empty">No completed fleet trips in this period</td></tr>`}
+    </tbody></table>`;
+  box.querySelectorAll("[data-save-split]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const input = box.querySelector(`[data-split="${CSS.escape(btn.dataset.saveSplit)}"]`);
+      const pct = parseInt(input?.value ?? "", 10);
+      if (!Number.isFinite(pct) || pct < 1 || pct > 95) return alert("Split must be 1–95%.");
+      try {
+        await api("PATCH", `/v1/partner/fleet/drivers/${btn.dataset.saveSplit}/split`, { driverSharePercent: pct });
+        loadFleetEarnings(root).catch(() => {});
+      } catch (err) { alert(err.message); }
+    });
+  });
 }
 
 async function renderMerchant(root) {
@@ -91,7 +185,100 @@ async function renderMerchant(root) {
         <tr><td>${esc(b.name)}</td><td>${esc(b.address)}</td>
         <td><span class="pill ${b.isActive ? "ok" : "bad"}">${b.isActive ? "active" : "inactive"}</span></td></tr>`).join("")
         || `<tr><td colspan="3" class="empty">No branches</td></tr>`}
-      </tbody></table></div>`;
+      </tbody></table></div>
+    <div class="card"><h3 style="margin-bottom:10px">Request courier (delivery-only)</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px">
+        <input id="md-drop-label" class="drawer-input" placeholder="Drop-off address" />
+        <input id="md-drop-lat" class="drawer-input" placeholder="Drop-off lat" />
+        <input id="md-drop-lng" class="drawer-input" placeholder="Drop-off lng" />
+        <input id="md-recipient" class="drawer-input" placeholder="Recipient name" />
+        <input id="md-phone" class="drawer-input" placeholder="Recipient phone (+374…)" />
+        <select id="md-package" class="drawer-input"><option value="MOPED">Moped</option><option value="CAR">Car</option><option value="CARGO">Cargo</option></select>
+        <input id="md-cod" class="drawer-input" type="number" min="0" placeholder="COD amount AMD (optional)" />
+        <button class="btn primary" id="md-dispatch">Dispatch courier</button>
+      </div>
+      <div id="md-result" class="muted" style="margin-top:8px;font-size:12px"></div></div>
+    <div class="card"><h3 style="margin-bottom:10px">External delivery API keys</h3>
+      <div id="merchant-keys"><div class="empty">Loading…</div></div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <input id="mk-label" class="drawer-input" placeholder="Key label (e.g. POS system)" />
+        <button class="btn primary" id="mk-create">Create key</button>
+      </div>
+      <div id="mk-new" class="muted" style="margin-top:8px;font-size:12px"></div></div>`;
+  root.querySelector("#md-dispatch")?.addEventListener("click", async () => {
+    const out = root.querySelector("#md-result");
+    const lat = parseFloat(root.querySelector("#md-drop-lat").value);
+    const lng = parseFloat(root.querySelector("#md-drop-lng").value);
+    const cod = parseInt(root.querySelector("#md-cod").value, 10);
+    const dropLabel = root.querySelector("#md-drop-label").value.trim();
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !dropLabel) {
+      out.textContent = "Drop-off label, lat and lng are required.";
+      return;
+    }
+    out.textContent = "Dispatching…";
+    try {
+      // Pickup is the merchant storefront location; drop-off is what the
+      // merchant typed. Distance-based fare is computed server-side.
+      const overview = await api("GET", "/v1/partner/merchant/overview");
+      const storeLat = Number(overview?.merchant?.latitude);
+      const storeLng = Number(overview?.merchant?.longitude);
+      if (!Number.isFinite(storeLat) || !Number.isFinite(storeLng)) {
+        out.textContent = "Store location is not configured — set your storefront address/coordinates first.";
+        return;
+      }
+      const result = await api("POST", "/v1/merchant/quick-dispatch", {
+        pickup: {
+          lat: storeLat,
+          lng: storeLng,
+          label: overview?.merchant?.businessName ?? "Merchant pickup",
+        },
+        dropoff: { lat, lng: lng, label: dropLabel },
+        packageSize: root.querySelector("#md-package").value,
+        recipientName: root.querySelector("#md-recipient").value.trim() || undefined,
+        recipientPhone: root.querySelector("#md-phone").value.trim() || undefined,
+        codAmountAmd: Number.isFinite(cod) && cod > 0 ? cod : undefined,
+      });
+      out.innerHTML = `Dispatched — order <b>${esc(result.orderId)}</b> · ${fmtAmd(result.fareAmd)} · tracking: <a href="${esc(result.trackingUrl)}" target="_blank">${esc(result.trackingUrl)}</a>${result.recipientLinked ? " · recipient has Vonix app (notified)" : ""}`;
+    } catch (err) {
+      out.textContent = `Dispatch failed: ${err.message}`;
+    }
+  });
+  loadMerchantKeys(root).catch(() => {});
+  root.querySelector("#mk-create")?.addEventListener("click", async () => {
+    const label = root.querySelector("#mk-label").value.trim();
+    if (!label) return alert("Key label is required.");
+    try {
+      const { key } = await api("POST", "/v1/merchant/api-keys", { label });
+      const box = root.querySelector("#mk-new");
+      box.innerHTML = `New key (shown once — store it safely):<br/><code style="word-break:break-all">${esc(key.apiKey)}</code>`;
+      loadMerchantKeys(root).catch(() => {});
+    } catch (err) { alert(err.message); }
+  });
+}
+
+async function loadMerchantKeys(root) {
+  const box = root.querySelector("#merchant-keys");
+  if (!box) return;
+  const { keys } = await api("GET", "/v1/merchant/api-keys");
+  box.innerHTML = keys.length
+    ? `<table><thead><tr><th>Label</th><th>Prefix</th><th>Status</th><th>Last used</th><th></th></tr></thead><tbody>${
+        keys.map((k) => `<tr>
+          <td>${esc(k.label)}</td>
+          <td><code>${esc(k.keyPrefix)}…</code></td>
+          <td><span class="pill ${k.isActive ? "ok" : "bad"}">${k.isActive ? "active" : "revoked"}</span></td>
+          <td class="muted">${k.lastUsedAt ? esc(String(k.lastUsedAt).slice(0, 10)) : "never"}</td>
+          <td>${k.isActive ? `<button class="btn small" data-key-revoke="${esc(k.id)}">Revoke</button>` : ""}</td>
+        </tr>`).join("")
+      }</tbody></table>`
+    : `<div class="empty">No API keys yet.</div>`;
+  box.querySelectorAll("[data-key-revoke]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await api("DELETE", `/v1/merchant/api-keys/${btn.dataset.keyRevoke}`);
+        loadMerchantKeys(root).catch(() => {});
+      } catch (err) { alert(err.message); }
+    });
+  });
 }
 
 /* ---------- Live fleet stream ---------- */

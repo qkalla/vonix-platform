@@ -189,6 +189,14 @@ import {
 import { aiConciergeRoutes } from "./routes/aiConciergeController.js";
 import { adminPortalRoutes } from "./routes/adminPortal.js";
 import { partnerPortalRoutes } from "./routes/partnerPortal.js";
+import {
+  fleetDriverRoutes,
+  fleetPortalRoutes,
+  merchantDeliveryRoutes,
+  merchantExternalDeliveryRoutes,
+  driverPodRoutes,
+  publicTrackingRoutes,
+} from "./routes/fleetVehicles.js";
 import { partnerWebRoutes } from "./routes/partnerWeb.js";
 import { adminPartnerRoutes, adminStaffRoutes } from "./routes/adminPartners.js";
 import { adminEnterpriseRoutes, adminEventsRoutes } from "./routes/adminEnterprise.js";
@@ -622,6 +630,8 @@ export function buildServer() {
     { suffix: "driver", plugin: driverSuiteRoutes },
     { suffix: "driver/auth", plugin: driverAuthRoutes },
     { suffix: "driver", plugin: driverOnboardingRoutes },
+    { suffix: "driver", plugin: fleetDriverRoutes },
+    { suffix: "driver", plugin: driverPodRoutes },
     { suffix: "courier/moped", plugin: mopedCourierRoutes },
     { suffix: "identity", plugin: identityRoutes },
     { suffix: "drivers", plugin: driverRoutes },
@@ -684,6 +694,12 @@ export function buildServer() {
   }
   app.register(adminPortalRoutes, { prefix: "/admin" });
   app.register(partnerPortalRoutes, { prefix: "/v1/partner" });
+  app.register(fleetPortalRoutes, { prefix: "/v1/partner/fleet" });
+  app.register(merchantDeliveryRoutes, { prefix: "/v1/merchant" });
+  app.register(merchantDeliveryRoutes, { prefix: "/api/v1/merchant" });
+  app.register(merchantExternalDeliveryRoutes, { prefix: "/v1/merchant" });
+  app.register(merchantExternalDeliveryRoutes, { prefix: "/api/v1/merchant" });
+  app.register(publicTrackingRoutes);
   app.register(partnerFleetStreamRoutes, { prefix: "/v1/partner" });
   app.register(supportChatRoutes, { prefix: "/v1/support" });
   for (const prefix of ["/api/trip", "/api/v1/trip", "/v1/trip"]) {

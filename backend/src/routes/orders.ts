@@ -221,7 +221,8 @@ async function getCustomerOrderHistory(customerId: string, query: unknown) {
 
   }
   const orders = await prisma.order.findMany({
-    where: { customerId },
+    // Include merchant delivery-only orders where this user is the recipient.
+    where: { OR: [{ customerId }, { recipientUserId: customerId }] },
     select: {
       id: true,
       type: true,
@@ -264,12 +265,26 @@ async function getCustomerOrderHistory(customerId: string, query: unknown) {
           latitude: true,
           longitude: true,
           vehicleType: true,
+          serviceTier: true,
           vehicleMake: true,
           vehicleModel: true,
           vehicleYear: true,
           vehicleColor: true,
           vehicleRegistration: true,
           rating: true,
+          activeFleetVehicle: {
+            select: {
+              makeModel: true,
+              color: true,
+              plateNumber: true,
+              vehicleClass: true,
+            },
+          },
+          fleetAssignment: {
+            select: {
+              fleetPartner: { select: { name: true } },
+            },
+          },
           user: { select: { firstName: true, lastName: true, phone: true } },
         },
       },
@@ -356,20 +371,27 @@ async function getCustomerOrderHistory(customerId: string, query: unknown) {
             courierProfile: {
               fullName: `${order.driver.user.firstName} ${order.driver.user.lastName}`.trim(),
               phone: order.driver.user.phone ?? null,
+              driverPhoto: null,
               rating: Number(order.driver.rating),
               vehicleType: order.driver.vehicleType,
               vehicleMake: order.driver.vehicleMake,
               vehicleModel: order.driver.vehicleModel,
               vehicleYear: order.driver.vehicleYear,
-              vehicleColor: order.driver.vehicleColor,
-              vehicleMakeModel: [
-                order.driver.vehicleYear,
-                order.driver.vehicleMake,
-                order.driver.vehicleModel,
-              ]
-                .filter((v) => v != null && String(v).trim() !== "")
-                .join(" ") || null,
-              plateNumber: order.driver.vehicleRegistration,
+              vehicleColor: order.driver.activeFleetVehicle?.color ?? order.driver.vehicleColor,
+              vehicleMakeModel:
+                order.driver.activeFleetVehicle?.makeModel ??
+                ([
+                  order.driver.vehicleYear,
+                  order.driver.vehicleMake,
+                  order.driver.vehicleModel,
+                ]
+                  .filter((v) => v != null && String(v).trim() !== "")
+                  .join(" ") || null),
+              vehicleClass:
+                order.driver.activeFleetVehicle?.vehicleClass ?? order.driver.serviceTier,
+              plateNumber:
+                order.driver.activeFleetVehicle?.plateNumber ?? order.driver.vehicleRegistration,
+              fleetCompanyName: order.driver.fleetAssignment?.fleetPartner.name ?? null,
               vehicleRegistration: order.driver.vehicleRegistration,
             },
           }
@@ -1154,6 +1176,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         id: true,
         customerId: true,
         driverProfileId: true,
+        recipientUserId: true,
         driver: {
           select: {
             userId: true,
@@ -1167,6 +1190,19 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
             latitude: true,
             longitude: true,
             rating: true,
+            activeFleetVehicle: {
+              select: {
+                makeModel: true,
+                color: true,
+                plateNumber: true,
+                vehicleClass: true,
+              },
+            },
+            fleetAssignment: {
+              select: {
+                fleetPartner: { select: { name: true } },
+              },
+            },
             user: { select: { firstName: true, lastName: true, phone: true } },
           },
         },
@@ -1204,6 +1240,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     if (!order) throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     const permitted = [
       order.customerId,
+      order.recipientUserId,
       order.driver?.userId,
       order.merchant?.userId,
     ].includes(request.user.sub) || request.user.roles.includes(Role.ADMIN);
@@ -1214,14 +1251,22 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
           fullName: `${order.driver.user.firstName} ${order.driver.user.lastName}`.trim(),
           phone: order.driver.user.phone ?? null,
           vehicleMakeModel:
-            [
+            order.driver.activeFleetVehicle?.makeModel ??
+            ([
               order.driver.vehicleYear,
               order.driver.vehicleMake,
               order.driver.vehicleModel,
             ]
               .filter((v) => v != null && String(v).trim() !== "")
-              .join(" ") || null,
-          plateNumber: order.driver.vehicleRegistration,
+              .join(" ") || null),
+          vehicleClass:
+            order.driver.activeFleetVehicle?.vehicleClass ?? order.driver.serviceTier,
+          plateNumber:
+            order.driver.activeFleetVehicle?.plateNumber ?? order.driver.vehicleRegistration,
+          fleetCompanyName: order.driver.fleetAssignment?.fleetPartner.name ?? null,
+          driverPhoto: null,
+          driverRating: Number(order.driver.rating),
+          driverPhone: order.driver.user.phone ?? null,
           latitude:
             order.driver.latitude === null
               ? null
@@ -1244,6 +1289,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       select: {
         id: true, status: true, type: true, serviceTier: true, customerId: true,
         paymentMethod: true, driverTipAmd: true, deliveryDetails: true,
+        pickupProofKey: true, dropoffProofKey: true,
         driverProfileId: true, merchantId: true, storeStatus: true,
         fareAmd: true, waitingChargeAmd: true, deliveryFeeAmd: true,
         coinRedemptionAmd: true,
@@ -1510,6 +1556,33 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       status !== OrderStatus.CANCELLED
     ) {
       throw new ApiError(403, "FORBIDDEN", "Merchants cannot set this order status.");
+    }
+    // Mandatory proof-of-delivery: merchant courier deliveries and cargo
+    // trips require pickup + drop-off photos before DELIVERED/COMPLETED.
+    if (
+      isDriver &&
+      (status === OrderStatus.DELIVERED || status === OrderStatus.COMPLETED)
+    ) {
+      const details =
+        typeof order.deliveryDetails === "object" &&
+        order.deliveryDetails !== null &&
+        !Array.isArray(order.deliveryDetails)
+          ? (order.deliveryDetails as Record<string, unknown>)
+          : {};
+      const podRequired =
+        details.requiresPod === true ||
+        details.source === "merchant_quick_dispatch" ||
+        order.type === OrderType.CARGO ||
+        details.packageSize === "CARGO";
+      if (podRequired) {
+        if (!order.pickupProofKey || !order.dropoffProofKey) {
+          throw new ApiError(
+            409,
+            "POD_REQUIRED",
+            "Capture pickup and drop-off photos (POST /driver/orders/:id/pod) before marking this delivery complete.",
+          );
+        }
+      }
     }
     const updatedAt = new Date();
     await prisma.$transaction(async (tx) => {

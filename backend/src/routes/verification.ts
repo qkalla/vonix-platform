@@ -1036,6 +1036,30 @@ export async function adminVerificationRoutes(
         }
       });
     }
+    // Fleet vehicle auto-suspend: expired insurance/inspection suspends only
+    // the vehicle — never the driver's personal account or sibling vehicles.
+    const suspendedVehicles = await prisma.fleetVehicle.updateMany({
+      where: {
+        isActive: true,
+        OR: [
+          { insuranceExpiresAt: { lt: new Date(now) } },
+          { inspectionExpiresAt: { lt: new Date(now) } },
+        ],
+      },
+      data: { isActive: false },
+    });
+    if (suspendedVehicles.count > 0) {
+      await prisma.auditLog.create({
+        data: {
+          actorId: null,
+          actorEmail: "doc-compliance-sweep",
+          action: "fleet_vehicle.doc_expiry_suspend",
+          entityType: "FleetVehicle",
+          entityId: "bulk",
+          metadata: { suspendedCount: suspendedVehicles.count },
+        },
+      });
+    }
     const documents = await prisma.partnerDocument.findMany({
       orderBy: { createdAt: "desc" },
       take: 300,

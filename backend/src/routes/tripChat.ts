@@ -56,7 +56,8 @@ async function requireParticipant(
     include: participantOrderInclude(),
   });
   if (!order) throw new ApiError(404, "NOT_FOUND", "Trip not found.");
-  const isCustomer = order.customerId === user.sub;
+  const isCustomer =
+    order.customerId === user.sub || order.recipientUserId === user.sub;
   const isDriver = order.driver?.userId === user.sub;
   if (!isCustomer && !isDriver) {
     throw new ApiError(403, "FORBIDDEN", "You are not part of this trip.");
