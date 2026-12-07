@@ -49,6 +49,7 @@ const OFFICE_DOCUMENTS: Record<PartnerRole, string[]> = {
   ride_driver: [],
   cargo_driver: [],
   moped_courier: [],
+  fleet: [],
 };
 type DocumentKind =
   | "foodSafety"

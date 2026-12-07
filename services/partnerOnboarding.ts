@@ -32,7 +32,8 @@ export type PartnerRole =
   | "moped_courier"
   | "restaurant"
   | "retail_shop"
-  | "grocery_store";
+  | "grocery_store"
+  | "fleet";
 export type VerificationStatus =
   | "not_started"
   | "pending"
@@ -67,13 +68,14 @@ export type PasswordResetChallenge = OtpChallenge & {
 
 const prefixedEntityIdPattern =
   /^(usr|drv|mrt)_[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const partnerApplicationPrefix: Record<PartnerRole, "drv" | "mrt"> = {
+const partnerApplicationPrefix: Record<PartnerRole, "drv" | "mrt" | "usr"> = {
   ride_driver: "drv",
   cargo_driver: "drv",
   moped_courier: "drv",
   restaurant: "mrt",
   retail_shop: "mrt",
   grocery_store: "mrt",
+  fleet: "usr",
 };
 export class PartnerOnboardingApiError extends Error {
   constructor(
@@ -426,7 +428,8 @@ export async function getPartnerRole(): Promise<PartnerRole | null> {
     role === "moped_courier" ||
     role === "restaurant" ||
     role === "retail_shop" ||
-    role === "grocery_store"
+    role === "grocery_store" ||
+    role === "fleet"
     ? role
     : null;
 }

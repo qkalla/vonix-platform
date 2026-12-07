@@ -56,3 +56,9 @@ No API keys, secrets, credentials, database URLs, or environment values belong i
 - **Tip UI**: Not implemented. Backend has no `tipAmd` field on checkout payload and no `POST /orders/:id/tip` endpoint. Tip rows/chips are omitted from CheckoutScreen.
 - **Self pick-up UI**: Not implemented. Backend has no `supportsPickup` field on store detail and no pickup-mode checkout flow. Only delivery mode is shown; pickup toggle is omitted.
 - **Cursor pagination**: Activity/order history uses client-side slicing (20 items/page) because the API only supports `limit`, not cursor-based pagination. Backend should support `cursor`/`nextCursor` for efficient history scrolling.
+
+## Fleet Owner Portal
+
+- **Partner authentication for Fleet Owner**: The Fleet portal APIs already require `FLEET_PARTNER_ADMIN` and a server-bound `fleetPartnerId`, but `/v1/partner/auth` login/registration role schemas and role mapping do not accept a fleet role. Add the supported fleet login role and resolve the Fleet Partner application/status on the server before exposing fleet sign-in in the app. Until then, the client can only route a server-provisioned fleet session; it must not fabricate or bypass authorization.
+- **Fleet shift assignment**: Fleet-owner APIs expose each vehicle's active-shift count, but assigning a vehicle to a driver shift is only available through the driver-facing shift-start flow. Add a fleet-scoped assignment endpoint if owners are expected to assign shifts; the portal currently displays live shift state without offering assignment controls.
+- **Current revenue split for all assigned drivers**: `/v1/partner/fleet/earnings` includes driver split values only for drivers with completed trips in the requested period. Expose the current `driverSharePercent` for every active fleet assignment so the portal can edit splits even when a driver has no completed trip in the period.

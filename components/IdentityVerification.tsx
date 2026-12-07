@@ -83,6 +83,7 @@ const documentsByRole: Record<
     { kind: "tax_registration", title: "Tax registration certificate" },
     { kind: "health_permit", title: "Health / food safety permit" },
   ],
+  fleet: [],
 };
 
 const officeChecklistByRole: Record<PartnerRole, string[]> = {
@@ -122,6 +123,7 @@ const officeChecklistByRole: Record<PartnerRole, string[]> = {
     "Owner ID",
     "Corporate bank document",
   ],
+  fleet: [],
 };
 
 const gestureText: Record<LivenessGesture, string> = {
@@ -133,6 +135,7 @@ const gestureText: Record<LivenessGesture, string> = {
 };
 
 function dashboardPath(role: PartnerRole) {
+  if (role === "fleet") return "/fleet" as const;
   if (role === "restaurant") return "/restaurant" as const;
   if (role === "moped_courier") return "/moped" as const;
   if (role === "retail_shop" || role === "grocery_store") {

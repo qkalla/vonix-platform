@@ -31,7 +31,8 @@ export type PartnerProfileSnapshot = {
     | "moped_courier"
     | "restaurant"
     | "retail_shop"
-    | "grocery_store";
+    | "grocery_store"
+    | "fleet";
   applicationId: string;
   verificationStatus: "not_started" | "pending" | "approved" | "rejected";
 };
@@ -98,7 +99,8 @@ export async function getStoredPartnerProfileSnapshot(): Promise<PartnerProfileS
       role !== "moped_courier" &&
       role !== "restaurant" &&
       role !== "retail_shop" &&
-      role !== "grocery_store") ||
+      role !== "grocery_store" &&
+      role !== "fleet") ||
     !applicationId ||
     (verificationStatus !== "not_started" &&
       verificationStatus !== "pending" &&

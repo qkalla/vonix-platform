@@ -44,6 +44,7 @@ const businessRoleLabels: Record<PartnerRole, string> = {
   restaurant: "Restaurant",
   retail_shop: "Shop",
   grocery_store: "Supermarket",
+  fleet: "Fleet Owner",
 };
 
 export default function SettingsScreen() {

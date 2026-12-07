@@ -87,6 +87,12 @@ function PartnerEntry() {
           return;
         }
 
+        if (role === "fleet") {
+          markDestinationReady();
+          router.replace("/fleet");
+          return;
+        }
+
         let status: VerificationStatus;
         try {
           const current = await fetchVerificationStatus();

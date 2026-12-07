@@ -108,3 +108,11 @@
 - [ ] Orders tab remains open for verifiable cart restoration from a prior order; current history summaries do not provide the item/menu selection contract needed to safely reconstruct one
 - [ ] PASS 2 customer flows: ride lifecycle, checkout+tracking, store pages, orders tab — one flow per commit
 - [ ] PASS 3 Vonix Business: merchant, driver, fleet — one role per commit
+
+# Fleet Owner portal — first pass
+
+- [x] Added the client `fleet` partner role, secure profile snapshot parsing, and Business-app routing to `/fleet`; existing partner auth, logout, guest recovery, payment, and pricing logic were not changed.
+- [x] Added authenticated Fleet API helpers for the existing tenant-scoped overview, vehicle, map, earnings, vehicle-create, and driver-split endpoints. No fleet ID is accepted from the client.
+- [x] Added a native Fleet Owner dashboard with live Yerevan map markers, server-backed fleet/driver/vehicle/AMD earnings data, vehicle registration, and split editing for drivers returned by the earnings API; uses the shared kit, tokens, and dark-mode map.
+- [x] Loading, empty, error, and offline states are covered. No sample drivers, vehicles, map coordinates, or earnings are inserted.
+- [!] Backend gaps logged: Fleet partner sign-in role is not accepted by auth, owner-driven shift assignment is unavailable, and current driver split is omitted for drivers with no completed trip in the earnings period. These remain unimplemented client-side.

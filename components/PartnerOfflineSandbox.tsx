@@ -13,6 +13,7 @@ const ROLE_TITLES: Record<PartnerRole, string> = {
   restaurant: "Restaurant workspace",
   retail_shop: "Retail partner workspace",
   grocery_store: "Grocery partner workspace",
+  fleet: "Fleet Owner workspace",
 };
 
 export function PartnerOfflineSandbox({
@@ -45,7 +46,9 @@ export function PartnerOfflineSandbox({
             <View style={styles.roleIcon}>
               <Ionicons
                 name={
-                  role === "restaurant"
+                  role === "fleet"
+                    ? "business-outline"
+                    : role === "restaurant"
                     ? "restaurant-outline"
                     : role === "retail_shop" || role === "grocery_store"
                       ? "storefront-outline"

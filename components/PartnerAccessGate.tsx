@@ -101,7 +101,9 @@ export function PartnerAccessGate({
         }
         if (!allowedRoles.includes(role)) {
           router.replace(
-            role === "restaurant"
+            role === "fleet"
+              ? "/fleet"
+              : role === "restaurant"
               ? "/restaurant"
               : role === "moped_courier"
                 ? "/moped"
@@ -127,6 +129,10 @@ export function PartnerAccessGate({
             watchBusinessApproval(role, applicationId);
             return;
           }
+          grantAccess();
+          return;
+        }
+        if (role === "fleet") {
           grantAccess();
           return;
         }

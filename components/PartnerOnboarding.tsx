@@ -75,7 +75,7 @@ type AuthStep =
   | "forgotDone";
 const INTRO_FILE = new File(Paths.document, "vonix-business-intro-complete.txt");
 
-const roleMessageKey: Record<PartnerRole, BusinessMessageKey> = {
+const roleMessageKey: Partial<Record<PartnerRole, BusinessMessageKey>> = {
   ride_driver: "ride",
   cargo_driver: "cargo",
   moped_courier: "moped",
@@ -84,7 +84,7 @@ const roleMessageKey: Record<PartnerRole, BusinessMessageKey> = {
   grocery_store: "grocery",
 };
 
-const roleDescriptionKey: Record<PartnerRole, BusinessMessageKey> = {
+const roleDescriptionKey: Partial<Record<PartnerRole, BusinessMessageKey>> = {
   ride_driver: "rideDesc",
   cargo_driver: "cargoDesc",
   moped_courier: "mopedDesc",
@@ -93,7 +93,7 @@ const roleDescriptionKey: Record<PartnerRole, BusinessMessageKey> = {
   grocery_store: "groceryDesc",
 };
 
-const roleHighlightKey: Record<PartnerRole, BusinessMessageKey> = {
+const roleHighlightKey: Partial<Record<PartnerRole, BusinessMessageKey>> = {
   ride_driver: "rideHighlight",
   cargo_driver: "cargoHighlight",
   moped_courier: "mopedHighlight",
@@ -109,6 +109,7 @@ const roleIcon: Record<PartnerRole, keyof typeof Ionicons.glyphMap> = {
   restaurant: "restaurant-outline",
   retail_shop: "bag-handle-outline",
   grocery_store: "storefront-outline",
+  fleet: "business-outline",
 };
 
 const introSlides = [
@@ -342,8 +343,10 @@ export function PartnerOnboarding() {
         value.replaceAll(`{${name}}`, replacement),
       text(key),
     );
-  const roleName = (selectedRole: PartnerRole) =>
-    text(roleMessageKey[selectedRole]);
+  const roleName = (selectedRole: PartnerRole) => {
+    const key = roleMessageKey[selectedRole];
+    return key ? text(key) : "Fleet partner";
+  };
   const minimumRegistrationPasswordLength = __DEV__ ? 8 : 12;
   const registrationPasswordValid =
     password.length >= minimumRegistrationPasswordLength &&
@@ -1140,7 +1143,7 @@ export function PartnerOnboarding() {
                             {roleName(card)}
                           </Text>
                           <Text style={styles.roleShowcaseDesc}>
-                            {text(roleDescriptionKey[card])}
+                            {text(roleDescriptionKey[card] ?? "partnersBody")}
                           </Text>
                           <View style={styles.roleHighlightChip}>
                             <Ionicons
@@ -1149,7 +1152,7 @@ export function PartnerOnboarding() {
                               color={tokens.colors.blue}
                             />
                             <Text style={styles.roleHighlightText}>
-                              {text(roleHighlightKey[card])}
+                              {text(roleHighlightKey[card] ?? "ordersBody")}
                             </Text>
                           </View>
                           {(() => {

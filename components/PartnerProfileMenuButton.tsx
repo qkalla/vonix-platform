@@ -24,6 +24,7 @@ const roleLabels: Record<PartnerProfileSnapshot["role"], string> = {
   restaurant: "Restaurant",
   retail_shop: "Shop",
   grocery_store: "Supermarket",
+  fleet: "Fleet Owner",
 };
 
 const statusLabels: Record<PartnerProfileSnapshot["verificationStatus"], string> = {

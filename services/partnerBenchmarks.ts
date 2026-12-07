@@ -18,6 +18,7 @@ const ROLE_TO_KEY: Record<PartnerRole, string> = {
   restaurant: "restaurant",
   retail_shop: "retail_shop",
   grocery_store: "grocery_store",
+  fleet: "fleet",
 };
 
 /** Public earning benchmarks for the role selector; null when unavailable. */
