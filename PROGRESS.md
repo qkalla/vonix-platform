@@ -96,7 +96,7 @@
 - [x] PASS 1 kit: components/ui/kit.tsx finished — AppScreen, OfflineNotice, ScreenState (loading/error/empty/ready), Section, InfoRow, PlateBadge (hex removed); app/dev/gallery.tsx __DEV__-only showcase route
 - [x] Tests: api mocks updated (registerGuestSessionRecovery), stale vonixApi driver-payload expectation fixed; jest api/auth/vonixApi/globalRoutes/deliveryBooking/authGuard suites pass; tsc 0 errors
 - [x] Order tracking resilience subflow: pause order polling and driver-location subscription while offline or backgrounded; keep last-known order/location visible, show the shared reconnect banner, and refresh immediately on reconnect/foreground
-- [x] Checkout quote-integrity subflow: remove the hard-coded delivery estimate; show quote skeleton/retry/offline states and require an online server quote before enabling order submission
+- [x] Checkout quote-integrity subflow: show no local item/fee/total estimates, require a server quote before submission, expose quote failures with retry, and require shopper confirmation after a refreshed quote; stale-quote errors never auto-retry order creation
 - [x] Orders screen state subflow: add shared loading skeletons, offline recovery notice, visible fetch errors, and a refresh action that actually reloads history; include the server total in shared receipt summaries
 - [x] Rating integrity subflow: hide zero and non-finite ratings across customer ride/store/tracking and driver profile/partner detail surfaces; no placeholder score is shown
 - [x] Post-ride rating input subflow: start without a preselected score, require an explicit 1–5 star choice before submitting, and omit issue/compliment tags until selected

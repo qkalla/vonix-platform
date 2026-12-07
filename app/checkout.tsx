@@ -15,7 +15,6 @@ import {
 import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
 import { VonixMap } from "@/components/map/VonixMap";
 import { useTokens } from "@/components/ui/useTokens";
-import { getBundledStoreMeta } from "@/constants/yerevanCatalog";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import {
   deleteDraftBasket,
@@ -43,9 +42,8 @@ import { selectDestination } from "@/store/vonixSlices";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -61,7 +59,7 @@ import { ApiError } from "@/services/api";
 type HandoffOption = "leave_at_door" | "meet_outside" | "call_on_arrival";
 type UnavailableAction = "remove" | "call";
 
-/** Server error codes that mean "the quote is stale — re-quote and retry". */
+/** Server error codes that mean the shopper must review a refreshed quote. */
 const QUOTE_RETRY_CODES = new Set([
   "QUOTE_EXPIRED",
   "QUOTE_MISMATCH",
@@ -87,6 +85,10 @@ export default function CheckoutScreen() {
   const [loading, setLoading] = useState(true);
   const [quote, setQuote] = useState<FoodCheckoutQuote | null>(null);
   const [requote, setRequote] = useState(false);
+  const [quoteError, setQuoteError] = useState(false);
+  const [quoteRetryVersion, setQuoteRetryVersion] = useState(0);
+  const quoteRetryVersionRef = useRef(0);
+  const [orderError, setOrderError] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
 
   const [deliveryMode, setDeliveryMode] = useState<"delivery" | "pickup">(
@@ -207,62 +209,53 @@ export default function CheckoutScreen() {
     ],
   );
 
+  const retryQuote = useCallback(() => {
+    const nextVersion = quoteRetryVersionRef.current + 1;
+    quoteRetryVersionRef.current = nextVersion;
+    setQuote(null);
+    setQuoteError(false);
+    setRequote(true);
+    setQuoteRetryVersion(nextVersion);
+  }, []);
+
   useEffect(() => {
     if (!quoteSignature) {
       setQuote(null);
       setRequote(false);
+      setQuoteError(false);
       return undefined;
     }
     let alive = true;
+    const requestVersion = quoteRetryVersion;
     // Invalidate immediately: the old quoteId must never be used for the
     // new cart state while the fresh quote is in flight.
     setQuote(null);
     setRequote(true);
+    setQuoteError(false);
     const timer = setTimeout(() => {
       void fetchQuote()
         .then((liveQuote) => {
-          if (!alive) return;
+          if (!alive || requestVersion !== quoteRetryVersionRef.current) return;
           setQuote(liveQuote);
           setRequote(false);
+          setQuoteError(false);
         })
-        .catch(() => {
-          // Offline / bundled merchant: ordering still re-quotes on submit.
-          if (alive) setRequote(false);
+        .catch((cause) => {
+          if (!alive || requestVersion !== quoteRetryVersionRef.current) return;
+          console.warn("Could not retrieve checkout quote.", cause);
+          setQuote(null);
+          setQuoteError(true);
+          setRequote(false);
         });
     }, 400);
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [quoteSignature, fetchQuote]);
+  }, [quoteSignature, fetchQuote, quoteRetryVersion]);
 
-  const storeMeta = useMemo(
-    () => (basket ? getBundledStoreMeta(basket.merchantId) : undefined),
-    [basket],
-  );
-
-  const itemsSubtotalAmd = quote?.itemSubtotalAmd ?? basket?.totalAmd ?? 0;
-  // The server quote is the single source of truth for pricing — never
-  // override it with a local estimate (e.g. zeroing the fee for pickup).
-  const baseDeliveryFee =
-    quote?.deliveryFeeAmd ??
-    (deliveryMode === "pickup"
-      ? 0
-      : (typeof storeMeta?.freeDeliveryThresholdAmd === "number" &&
-        itemsSubtotalAmd >= storeMeta.freeDeliveryThresholdAmd
-          ? 0
-          : (storeMeta?.deliveryFeeAmd ?? 500)));
-  const serviceFeeAmd = quote?.serviceFeeAmd ?? 150;
-  const discountAmd =
-    quote && quote.promoDiscountAmd > 0
-      ? quote.promoDiscountAmd
-      : (appliedPromo?.discountAmd ?? 0);
-  const finalTotalAmd = quote
-    ? quote.totalAmd
-    : Math.max(
-        0,
-        itemsSubtotalAmd + baseDeliveryFee + serviceFeeAmd - discountAmd,
-      );
+  const discountAmd = quote?.promoDiscountAmd ?? 0;
+  const finalTotalAmd = quote?.totalAmd;
 
   const storeAvailability = quote?.availability ?? null;
   const storeClosed = storeAvailability ? !storeAvailability.openNow : false;
@@ -291,13 +284,17 @@ export default function CheckoutScreen() {
   const handleApplyPromo = useCallback(() => {
     const normalized = promoCode.trim().toUpperCase();
     if (!normalized || !basket) return;
+    if (!quote) {
+      setPromoError(t("food.quoteUnavailable"));
+      return;
+    }
     selectionHaptic();
     const vertical = basket.retailCategory ? "magasins" : "restaurants";
     const res = applyPromo(
       normalized,
-      itemsSubtotalAmd,
+      quote.itemSubtotalAmd,
       vertical,
-      baseDeliveryFee,
+      quote.deliveryFeeAmd,
     );
     if (res.success && res.appliedPromo) {
       setAppliedPromo(res.appliedPromo);
@@ -313,7 +310,7 @@ export default function CheckoutScreen() {
       });
       setPromoError(null);
     }
-  }, [promoCode, basket, itemsSubtotalAmd, baseDeliveryFee]);
+  }, [promoCode, basket, quote, t]);
 
   const disabledReason = useMemo(() => {
     if (!basket || basket.items.length === 0) return t("cart.emptyCart");
@@ -324,8 +321,9 @@ export default function CheckoutScreen() {
   }, [basket, deliveryMode, deliveryAddress, t]);
 
   const handlePlaceOrder = useCallback(async () => {
-    if (placing || !basket || disabledReason) return;
+    if (placing || !basket || !quote || disabledReason) return;
     setPlacing(true);
+    setOrderError(null);
     selectionHaptic();
 
     const detailParts = [
@@ -369,32 +367,18 @@ export default function CheckoutScreen() {
       });
 
     try {
-      // Never send a placeholder quoteId: when the cached quote is missing
-      // or expired, fetch a fresh server quote first so place-order always
-      // carries a valid, unexpired quoteId.
-      let activeQuote = quote;
-      if (!activeQuote || isFoodCheckoutQuoteExpired(activeQuote)) {
-        activeQuote = await fetchQuote();
-        setQuote(activeQuote);
+      if (isFoodCheckoutQuoteExpired(quote)) {
+        setQuote(null);
+        setQuoteError(false);
+        setRequote(true);
+        const freshQuote = await fetchQuote();
+        setQuote(freshQuote);
+        setQuoteError(false);
+        setRequote(false);
+        setOrderError(t("food.quoteExpired"));
+        return;
       }
-      let order;
-      try {
-        order = await submitWithQuote(activeQuote.quoteId);
-      } catch (cause) {
-        // A quote can expire or go stale between display and submit (cart
-        // edited elsewhere, TTL raced, promo state changed). Re-quote once
-        // transparently and retry instead of surfacing a hard failure.
-        if (
-          cause instanceof ApiError &&
-          QUOTE_RETRY_CODES.has(cause.code ?? "")
-        ) {
-          const freshQuote = await fetchQuote();
-          setQuote(freshQuote);
-          order = await submitWithQuote(freshQuote.quoteId);
-        } else {
-          throw cause;
-        }
-      }
+      const order = await submitWithQuote(quote.quoteId);
       await recordHabitOrder({
         vertical: isGroceryOrRetail ? "magasins" : "restaurants",
         merchantId: basket.merchantId,
@@ -409,12 +393,19 @@ export default function CheckoutScreen() {
     } catch (cause) {
       // AuthRequiredError means the sign-in sheet is already open.
       if (!(cause instanceof AuthRequiredError)) {
-        // Surface the exact backend error (STORE_CLOSED, QUOTE_EXPIRED, …)
-        // instead of masking every failure behind a generic message.
-        if (cause instanceof ApiError && cause.message) {
-          Alert.alert(t("food.orderError"), cause.message);
+        if (
+          cause instanceof ApiError &&
+          QUOTE_RETRY_CODES.has(cause.code ?? "")
+        ) {
+          setOrderError(t("food.quoteExpired"));
+          retryQuote();
         } else {
-          Alert.alert(t("food.orderError"), t("food.orderErrorBody"));
+          if (isFoodCheckoutQuoteExpired(quote)) {
+            setQuote(null);
+            setQuoteError(true);
+            setRequote(false);
+          }
+          setOrderError(t("food.orderErrorBody"));
         }
       }
     } finally {
@@ -436,6 +427,7 @@ export default function CheckoutScreen() {
     notes,
     quote,
     fetchQuote,
+    retryQuote,
     deliveryCoords,
     deliveryAddress,
     scheduledFor,
@@ -628,47 +620,32 @@ export default function CheckoutScreen() {
             {`Order from ${basket.merchantName}`}
           </Text>
 
-          {basket.items.map((line) => {
-            const addonsSum = (line.addons ?? []).reduce(
-              (s, a) => s + a.priceAmd,
-              0,
-            );
-            const lineTotal = (line.item.priceAmd + addonsSum) * line.quantity;
-            return (
-              <View key={line.key} style={styles.orderLineRow}>
-                <View
-                  style={[
-                    styles.qtyBadge,
-                    { backgroundColor: tokens.colors.surfaceMuted },
-                  ]}
-                >
-                  <Text
-                    variant="captionSmall"
-                    weight="bold"
-                    tabular
-                    style={{ color: tokens.colors.text }}
-                  >
-                    {`${line.quantity}×`}
-                  </Text>
-                </View>
+          {basket.items.map((line) => (
+            <View key={line.key} style={styles.orderLineRow}>
+              <View
+                style={[
+                  styles.qtyBadge,
+                  { backgroundColor: tokens.colors.surfaceMuted },
+                ]}
+              >
                 <Text
-                  variant="bodyCompact"
-                  numberOfLines={2}
-                  style={{ color: tokens.colors.text, flex: 1 }}
-                >
-                  {line.item.name}
-                </Text>
-                <Text
-                  variant="bodyCompact"
-                  weight="semibold"
+                  variant="captionSmall"
+                  weight="bold"
                   tabular
                   style={{ color: tokens.colors.text }}
                 >
-                  {formatAmd(lineTotal)}
+                  {`${line.quantity}×`}
                 </Text>
               </View>
-            );
-          })}
+              <Text
+                variant="bodyCompact"
+                numberOfLines={2}
+                style={{ color: tokens.colors.text, flex: 1 }}
+              >
+                {line.item.name}
+              </Text>
+            </View>
+          ))}
 
           {!isGroceryOrRetail ? (
             <View style={{ marginTop: 10 }}>
@@ -863,7 +840,11 @@ export default function CheckoutScreen() {
                 weight="semibold"
                 style={{ color: tokens.colors.success }}
               >
-                {`${appliedPromo.code} · -${formatAmd(appliedPromo.discountAmd)}`}
+                {quote
+                  ? quote.promoDiscountAmd > 0
+                    ? `${appliedPromo.code} · -${formatAmd(quote.promoDiscountAmd)}`
+                    : appliedPromo.code
+                  : `${appliedPromo.code} · ${t("checkout.recalculating")}`}
               </Text>
               <TouchableOpacity
                 onPress={() => {
@@ -887,28 +868,53 @@ export default function CheckoutScreen() {
 
         {/* Price breakdown */}
         <View style={styles.section}>
-          <PriceRow label={t("checkout.items")} amount={itemsSubtotalAmd} />
-          <PriceRow
-            label={t("checkout.deliveryFee")}
-            amount={baseDeliveryFee}
-          />
-          <PriceRow
-            label={t("checkout.serviceFee")}
-            amount={serviceFeeAmd}
-          />
-          {discountAmd > 0 ? (
-            <PriceRow
-              label={t("checkout.discount")}
-              amount={-discountAmd}
-              emphasis="discount"
-            />
+          {quote ? (
+            <>
+              <PriceRow
+                label={t("checkout.items")}
+                amount={quote.itemSubtotalAmd}
+              />
+              <PriceRow
+                label={t("checkout.deliveryFee")}
+                amount={quote.deliveryFeeAmd}
+              />
+              <PriceRow
+                label={t("checkout.serviceFee")}
+                amount={quote.serviceFeeAmd}
+              />
+              {discountAmd > 0 ? (
+                <PriceRow
+                  label={t("checkout.discount")}
+                  amount={-discountAmd}
+                  emphasis="discount"
+                />
+              ) : null}
+              <Divider style={{ marginVertical: 8 }} />
+              <PriceRow
+                label={t("checkout.total")}
+                amount={quote.totalAmd}
+                emphasis="total"
+              />
+            </>
           ) : null}
-          <Divider style={{ marginVertical: 8 }} />
-          <PriceRow
-            label={t("checkout.total")}
-            amount={finalTotalAmd}
-            emphasis="total"
-          />
+          {!quote ? (
+            <View style={{ gap: 10 }}>
+              {quoteError ? (
+                <Text
+                  variant="captionSmall"
+                  style={{ color: tokens.colors.danger }}
+                  accessibilityRole="alert"
+                >
+                  {t("food.quoteUnavailable")}
+                </Text>
+              ) : (
+                <>
+                  <Skeleton width="100%" height={16} radius={6} />
+                  <Skeleton width="72%" height={16} radius={6} />
+                </>
+              )}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -922,6 +928,19 @@ export default function CheckoutScreen() {
           },
         ]}
       >
+        {orderError ? (
+          <Text
+            variant="captionSmall"
+            style={{
+              color: tokens.colors.danger,
+              textAlign: "center",
+              marginBottom: 4,
+            }}
+            accessibilityRole="alert"
+          >
+            {orderError}
+          </Text>
+        ) : null}
         {requote ? (
           <Text
             variant="captionSmall"
@@ -933,6 +952,29 @@ export default function CheckoutScreen() {
           >
             {t("checkout.recalculating")}
           </Text>
+        ) : quoteError ? (
+          <View style={{ flexDirection: "row", justifyContent: "center", marginBottom: 4 }}>
+            <Text
+              variant="captionSmall"
+              style={{ color: tokens.colors.danger, marginRight: 8 }}
+              accessibilityRole="alert"
+            >
+              {t("food.quoteUnavailable")}
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("connectivity.retry")}
+              onPress={retryQuote}
+            >
+              <Text
+                variant="captionSmall"
+                weight="semibold"
+                style={{ color: tokens.colors.primary }}
+              >
+                {t("connectivity.retry")}
+              </Text>
+            </TouchableOpacity>
+          </View>
         ) : disabledReason ? (
           <Text
             variant="captionSmall"
@@ -956,14 +998,20 @@ export default function CheckoutScreen() {
               tabular
               style={{ color: tokens.colors.text }}
             >
-              {formatAmd(finalTotalAmd)}
+              {finalTotalAmd === undefined ? "—" : formatAmd(finalTotalAmd)}
             </Text>
           </View>
           <View style={{ flex: 1 }}>
             <PrimaryButton
               label={t("checkout.placeOrder")}
               loading={placing || requote}
-              disabled={Boolean(disabledReason) || placing || requote}
+              disabled={
+                Boolean(disabledReason) ||
+                placing ||
+                requote ||
+                !quote ||
+                quoteError
+              }
               onPress={() => void handlePlaceOrder()}
             />
           </View>
