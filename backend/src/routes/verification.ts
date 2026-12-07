@@ -991,6 +991,43 @@ export async function adminVerificationRoutes(
 
   app.get("/verification/documents", async (request) => {
     await requireAdmin(request);
+    // Expiry automation: documents expiring within 15 days are flagged;
+    // expired compliance documents auto-freeze the owning account.
+    const now = Date.now();
+    const warningHorizon = new Date(now + 15 * 24 * 3600 * 1000);
+    const expiredDocs = await prisma.partnerDocument.findMany({
+      where: { expiresAt: { lt: new Date(now) }, status: { not: "EXPIRED" } },
+      select: { id: true, userId: true, kind: true },
+      take: 200,
+    });
+    if (expiredDocs.length) {
+      const userIds = [...new Set(expiredDocs.map((d) => d.userId))];
+      await prisma.$transaction(async (tx) => {
+        await tx.partnerDocument.updateMany({
+          where: { id: { in: expiredDocs.map((d) => d.id) } },
+          data: { status: "EXPIRED" },
+        });
+        await tx.user.updateMany({
+          where: { id: { in: userIds }, suspendedAt: null },
+          data: {
+            suspendedAt: new Date(now),
+            verificationReason: "Compliance document expired — account frozen.",
+          },
+        });
+        for (const d of expiredDocs) {
+          await tx.auditLog.create({
+            data: {
+              actorId: null,
+              actorEmail: "doc-compliance-sweep",
+              action: "doc_compliance.expired_freeze",
+              entityType: "PartnerDocument",
+              entityId: d.id,
+              metadata: { userId: d.userId, kind: d.kind },
+            },
+          });
+        }
+      });
+    }
     const documents = await prisma.partnerDocument.findMany({
       orderBy: { createdAt: "desc" },
       take: 300,
@@ -1005,6 +1042,15 @@ export async function adminVerificationRoutes(
       documents: documents.map((doc) => ({
         ...doc,
         createdAt: doc.createdAt.toISOString(),
+        expiresAt: doc.expiresAt?.toISOString() ?? null,
+        daysToExpiry: doc.expiresAt
+          ? Math.ceil((doc.expiresAt.getTime() - now) / (24 * 3600 * 1000))
+          : null,
+        expiringSoon:
+          doc.expiresAt !== null &&
+          doc.expiresAt.getTime() >= now &&
+          doc.expiresAt.getTime() < warningHorizon.getTime() &&
+          doc.status !== "EXPIRED",
         accountId: accountByUser.get(doc.userId) ?? null,
       })),
     };

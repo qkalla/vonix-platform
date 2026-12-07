@@ -376,6 +376,84 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     return { worker: staff };
   });
 
+  app.get("/workers/:userId/detail", async (request) => {
+    requireRoles(request, STAFF_ONLY);
+    const { userId } = z.object({ userId: z.string().min(4).max(64) }).parse(request.params);
+    const staff = await prisma.staffProfile.findUnique({
+      where: { userId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            roles: true,
+            suspendedAt: true,
+            accountId: true,
+          },
+        },
+        office: { select: { id: true, name: true } },
+      },
+    });
+    if (!staff) throw new ApiError(404, "NOT_FOUND", "No staff profile for this user.");
+    const [openTickets, auditRows, manager] = await Promise.all([
+      prisma.supportTicket.count({
+        where: {
+          assignedStaffId: staff.id,
+          status: { in: ["OPEN", "IN_PROGRESS"] },
+        },
+      }),
+      prisma.auditLog.findMany({
+        where: { actorId: userId },
+        orderBy: { createdAt: "desc" },
+        take: 15,
+        select: {
+          action: true,
+          entityType: true,
+          entityId: true,
+          createdAt: true,
+          ip: true,
+        },
+      }),
+      staff.officeId
+        ? prisma.staffProfile.findFirst({
+            where: {
+              officeId: staff.officeId,
+              employmentStatus: "ACTIVE",
+              user: { roles: { has: Role.OFFICE_MANAGER } },
+            },
+            include: {
+              user: { select: { firstName: true, lastName: true, email: true } },
+            },
+          })
+        : prisma.staffProfile.findFirst({
+            where: {
+              employmentStatus: "ACTIVE",
+              user: { roles: { has: Role.SUPER_ADMIN } },
+            },
+            include: {
+              user: { select: { firstName: true, lastName: true, email: true } },
+            },
+          }),
+    ]);
+    return {
+      worker: staff,
+      reportingManager: manager?.user
+        ? {
+            name: `${manager.user.firstName} ${manager.user.lastName}`.trim(),
+            email: manager.user.email,
+            jobTitle: manager.jobTitle,
+          }
+        : null,
+      openTickets,
+      recentActions: auditRows.map((r) => ({
+        ...r,
+        createdAt: r.createdAt.toISOString(),
+      })),
+    };
+  });
+
   app.patch("/workers/:userId", async (request) => {
     requireRoles(request, HR_WRITE);
     const { userId } = z.object({ userId: z.string().min(4).max(64) }).parse(request.params);

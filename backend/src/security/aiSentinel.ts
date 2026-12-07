@@ -244,6 +244,139 @@ export async function aiSentinelRoutes(app: FastifyInstance): Promise<void> {
     });
     return { dismissed: true };
   });
+
+  /* ===== Real-time security & threat alarm feed ===== */
+
+  app.get("/security/threats", async () => {
+    await loadRedisSignals();
+    const now = Date.now();
+
+    // Active IP blocks (burst velocity + honeypot + manual bans).
+    const blockedKeys = await redis.keys("blocked:ip:*");
+    const honeypotKeys = await redis.keys("honeypot:tripped:*");
+    const threats: {
+      ip: string;
+      kind: string;
+      detail: string;
+      at: string | null;
+      banned: boolean;
+    }[] = [];
+    for (const key of blockedKeys.slice(0, 200)) {
+      const ip = key.slice("blocked:ip:".length);
+      const ttl = await redis.ttl(key);
+      threats.push({
+        ip,
+        kind: "ip_blocked",
+        detail: ttl > 0 ? `auto block, expires in ${Math.ceil(ttl / 60)}m` : "manual ban",
+        at: null,
+        banned: true,
+      });
+    }
+    for (const key of honeypotKeys.slice(0, 100)) {
+      const ip = key.slice("honeypot:tripped:".length);
+      threats.push({
+        ip,
+        kind: "honeypot_trip",
+        detail: "hit decoy endpoint repeatedly",
+        at: null,
+        banned: false,
+      });
+    }
+    // Live sentinel signals (failed auth / OTP / rate-limit spikes).
+    for (const s of signals.values()) {
+      if (now - s.lastSeen > SIGNAL_TTL_MS) continue;
+      if (s.authFails + s.otpFails + s.rateLimited <= 0) continue;
+      threats.push({
+        ip: s.ip,
+        kind: "sentinel_signal",
+        detail: `authFails=${s.authFails} otpFails=${s.otpFails} rateLimited=${s.rateLimited}${isSuspicious(s) ? " · SUSPICIOUS" : ""}`,
+        at: new Date(s.lastSeen).toISOString(),
+        banned: s.blocked,
+      });
+    }
+    // Recent autonomous security actions from the audit trail.
+    const auditRows = await prisma.auditLog.findMany({
+      where: {
+        OR: [
+          { action: { startsWith: "sentinel." } },
+          { action: { startsWith: "security." } },
+          { action: { contains: "block" } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: { action: true, entityId: true, metadata: true, createdAt: true, actorEmail: true },
+    });
+    const feed = [
+      ...auditRows.map((r) => ({
+        ip: (r.metadata as { ip?: string } | null)?.ip ?? r.entityId ?? "—",
+        kind: r.action,
+        detail: r.actorEmail ?? "",
+        at: r.createdAt.toISOString(),
+        banned: false,
+      })),
+      ...threats.map((t) => ({ ...t, at: t.at ?? new Date().toISOString() })),
+    ]
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, 100);
+    return { threats: feed };
+  });
+
+  const ipActionSchema = z
+    .object({
+      ip: z
+        .string()
+        .trim()
+        .min(7)
+        .max(64)
+        .regex(/^[0-9a-fA-F:.]+$/, "Invalid IP address."),
+    })
+    .strict();
+
+  app.post("/security/threats/ban", async (request) => {
+    const { ip } = ipActionSchema.parse(request.body ?? {});
+    if (isIpAllowed(ip, [])) {
+      throw new ApiError(403, "IP_ALLOWLISTED", "This IP is on the office allowlist and cannot be banned.");
+    }
+    // 30-day manual ban — assertNotBlocked treats any value as blocked.
+    await redis.set(`blocked:ip:${ip}`, "manual", "EX", 30 * 24 * 3600);
+    await prisma.auditLog.create({
+      data: {
+        actorId: request.user?.sub ?? null,
+        actorEmail: null,
+        action: "security.ip_ban",
+        entityType: "IpBlock",
+        entityId: ip,
+        metadata: { ip, manual: true },
+        ip: sentinelClientIp(request),
+      },
+    });
+    return { banned: true, ip };
+  });
+
+  app.post("/security/threats/unban", async (request) => {
+    const { ip } = ipActionSchema.parse(request.body ?? {});
+    await redis.del(
+      `blocked:ip:${ip}`,
+      `burst:ip:${ip}`,
+      `burst:ip:staff:${ip}`,
+      `honeypot:tripped:${ip}`,
+      `honeypot:strikes:${ip}`,
+      `sentinel:ip:${ip}`,
+    );
+    await prisma.auditLog.create({
+      data: {
+        actorId: request.user?.sub ?? null,
+        actorEmail: null,
+        action: "security.ip_unban",
+        entityType: "IpBlock",
+        entityId: ip,
+        metadata: { ip },
+        ip: sentinelClientIp(request),
+      },
+    });
+    return { banned: false, ip };
+  });
 }
 
 /**

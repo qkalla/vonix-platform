@@ -1,16 +1,24 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { assertStaffAccess } from "../staffAccess.js";
+import { recordAdminAudit } from "../audit.js";
+import { inspectUpload } from "../uploadGuard.js";
+import { encryptBytes } from "../fieldCrypto.js";
+import { createKycSignedDownload, putKycVaultObject } from "../media/r2.js";
+import { redis } from "../redis.js";
 import { Role } from "@prisma/client";
 
-const SCAN_TTL_MS = 30 * 60 * 1000;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const SCAN_TTL_MS = 10 * 60 * 1000;
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const SCAN_RL_LIMIT = 10; // requests per minute per IP on public scan endpoints
+const SCAN_RL_WINDOW_SECONDS = 60;
+const SCAN_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const scanRoot = fileURLToPath(
   new URL("../../private-uploads/kyc-scan/", import.meta.url),
 );
@@ -41,47 +49,193 @@ const pushTokenSchema = z
   .object({ token: z.string().trim().min(10).max(200) })
   .strict();
 
+function scanClientIp(request: FastifyRequest): string {
+  const fwd = request.headers["cf-connecting-ip"] ?? request.headers["x-forwarded-for"];
+  const raw = Array.isArray(fwd) ? fwd[0] : fwd;
+  return (raw ?? request.ip ?? "").split(",")[0]?.trim() || request.ip || "unknown";
+}
+
+function deviceFingerprint(request: FastifyRequest): string {
+  const ua = request.headers["user-agent"] ?? "";
+  return createHash("sha256")
+    .update(`${scanClientIp(request)}|${ua}`)
+    .digest("hex");
+}
+
+function deviceInfo(request: FastifyRequest): Record<string, unknown> {
+  const ua = String(request.headers["user-agent"] ?? "");
+  const kind = /ipad|tablet/i.test(ua)
+    ? "tablet"
+    : /mobile|iphone|android/i.test(ua)
+      ? "phone"
+      : "desktop";
+  const ip = scanClientIp(request);
+  const masked = ip.includes(".")
+    ? ip.split(".").map((p, i) => (i < 3 ? p : "x")).join(".")
+    : ip.slice(0, 6) + "…";
+  return { kind, ipMasked: masked, userAgent: ua.slice(0, 200) };
+}
+
+function generatePairingCode(): string {
+  const n = String(Math.floor(100000 + Math.random() * 900000));
+  return `${n.slice(0, 3)}-${n.slice(3)}`;
+}
+
+/** Strict 10 req/min per-IP throttle on the public scan surface. */
+async function assertScanRateLimit(request: FastifyRequest): Promise<void> {
+  const key = `kycscan:rl:${scanClientIp(request)}`;
+  const count = await redis.incr(key);
+  if (count === 1) await redis.expire(key, SCAN_RL_WINDOW_SECONDS);
+  if (count > SCAN_RL_LIMIT) {
+    throw new ApiError(429, "RATE_LIMITED", "Too many requests. Try again in a minute.");
+  }
+}
+
 function scanPageHtml(token: string): string {
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vonix KYC Scan</title>
-<style>body{font-family:-apple-system,sans-serif;max-width:520px;margin:24px auto;padding:0 16px;color:#111}
+<style>
+body{font-family:-apple-system,sans-serif;max-width:520px;margin:24px auto;padding:0 16px;color:#111;background:#fff}
 button{display:block;width:100%;padding:14px;font-size:16px;border:0;border-radius:12px;background:#0066ff;color:#fff;margin:12px 0}
-img{max-width:100%;border-radius:8px;margin:8px 0}video{width:100%;border-radius:12px}#status{color:#555;font-size:14px}</style></head>
-<body><h2>Vonix KYC document capture</h2>
-<p id="status">Photograph each document, then tap Finish.</p>
-<input id="cam" type="file" accept="image/*" capture="environment" multiple hidden />
-<button id="pick">Add photos</button>
-<div id="preview"></div>
-<button id="finish">Finish</button>
+img{max-width:100%;border-radius:8px;margin:8px 0}
+#status{color:#555;font-size:14px}
+#code{font-size:44px;font-weight:800;letter-spacing:6px;text-align:center;margin:18px 0;font-family:ui-monospace,monospace}
+.card{border:1px solid #e3e8ef;border-radius:16px;padding:16px;margin:12px 0}
+.hidden{display:none}
+</style></head>
+<body>
+<div id="pending" class="card hidden">
+  <h3 style="margin:0 0 6px">Pairing code</h3>
+  <div id="code"></div>
+  <p id="status" style="text-align:center">Waiting for VONIX OPS operator approval…</p>
+</div>
+<div id="capture" class="hidden">
+  <h2>Vonix KYC document capture</h2>
+  <p id="status2">Photograph each document, then tap Finish.</p>
+  <input id="cam" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple hidden />
+  <button id="pick">Add photos</button>
+  <div id="preview"></div>
+  <button id="finish">Finish</button>
+</div>
+<div id="done" class="card hidden"><h3>Done</h3><p id="status3"></p></div>
 <script>
 const token=${JSON.stringify(token)};
 const files=[];
+let uploadKey=null;
+const pending=document.getElementById('pending');
+const capture=document.getElementById('capture');
+const done=document.getElementById('done');
 const status=document.getElementById('status');
+const status2=document.getElementById('status2');
+const status3=document.getElementById('status3');
+const codeEl=document.getElementById('code');
+
+function show(el){pending.classList.add('hidden');capture.classList.add('hidden');done.classList.add('hidden');el.classList.remove('hidden');}
+function terminal(msg){show(done);status3.textContent=msg;}
+
 document.getElementById('pick').onclick=()=>document.getElementById('cam').click();
 document.getElementById('cam').onchange=e=>{
   for(const f of e.target.files){files.push(f);
     const img=document.createElement('img');img.src=URL.createObjectURL(f);
     document.getElementById('preview').appendChild(img);}
-  e.target.value='';status.textContent=files.length+' file(s) ready';};
+  e.target.value='';status2.textContent=files.length+' file(s) ready';};
+
+async function poll(){
+  try{
+    const r=await fetch('/kyc-scan/'+token+'/status');
+    if(r.status===429){status.textContent='Too many requests — retrying…';return;}
+    const s=await r.json();
+    if(s.status==='PENDING_APPROVAL'){
+      show(pending);
+      codeEl.textContent=s.pairingCode||'——————';
+      status.textContent='Waiting for VONIX OPS operator approval… ('+Math.max(0,Math.ceil((s.secondsLeft||0)/60))+' min left)';
+      return;
+    }
+    if(s.status==='APPROVED'){
+      uploadKey=s.uploadKey;
+      show(capture);
+      return;
+    }
+    if(s.status==='COMPLETED'){terminal('Documents sent to the KYC team. You can close this page.');return;}
+    if(s.status==='REJECTED'){terminal('This scan session was rejected by the operator.');return;}
+    terminal('This scan session has expired. Ask the operator for a new QR code.');
+  }catch(e){status.textContent='Connection problem — retrying…';}
+}
+poll();setInterval(poll,2500);
+
 document.getElementById('finish').onclick=async()=>{
-  if(!files.length){status.textContent='Add at least one photo first.';return;}
-  status.textContent='Uploading…';
-  const fd=new FormData();
-  files.forEach((f,i)=>fd.append('file'+i,f,f.name||('doc'+i+'.jpg')));
-  const up=await fetch('/kyc-scan/'+token+'/files',{method:'POST',body:fd});
-  if(!up.ok){status.textContent='Upload failed ('+up.status+'). Try again.';return;}
-  const fin=await fetch('/kyc-scan/'+token+'/finish',{method:'POST'});
-  status.textContent=fin.ok?'Done — documents sent to the KYC team. You can close this page.':'Saved, but finish failed ('+fin.status+').';};
+  if(!files.length){status2.textContent='Add at least one photo first.';return;}
+  status2.textContent='Uploading…';
+  for(let i=0;i<files.length;i++){
+    const fd=new FormData();fd.append('file',files[i],files[i].name||('doc'+i+'.jpg'));
+    const up=await fetch('/kyc-scan/'+token+'/files',{method:'POST',headers:{'x-scan-key':uploadKey||''},body:fd});
+    if(!up.ok){status2.textContent='Upload failed ('+up.status+'). The session may have expired — ask for a new QR code.';return;}
+  }
+  const fin=await fetch('/kyc-scan/'+token+'/finish',{method:'POST',headers:{'x-scan-key':uploadKey||''}});
+  if(fin.ok){terminal('Done — documents sent to the KYC team. You can close this page.');}
+  else{status2.textContent='Saved, but finish failed ('+fin.status+').';}
+};
 </script></body></html>`;
 }
 
-async function getOpenSession(token: string) {
+type ScanSession = NonNullable<
+  Awaited<ReturnType<typeof prisma.kycScanSession.findUnique>>
+>;
+
+async function getSessionByToken(token: string): Promise<ScanSession> {
   const session = await prisma.kycScanSession.findUnique({ where: { token } });
-  if (!session) throw new ApiError(404, "SCAN_SESSION_NOT_FOUND", "Scan session not found.");
-  if (session.status !== "OPEN" || session.expiresAt.getTime() < Date.now()) {
-    throw new ApiError(410, "SCAN_SESSION_EXPIRED", "This scan session expired or was completed.");
+  if (!session) {
+    throw new ApiError(404, "SCAN_SESSION_NOT_FOUND", "Scan session not found.");
   }
   return session;
+}
+
+async function expireIfNeeded(session: ScanSession): Promise<ScanSession> {
+  // Legacy sessions created before the pairing handshake used "OPEN".
+  if (session.status === "OPEN") {
+    return prisma.kycScanSession.update({
+      where: { id: session.id },
+      data: {
+        status: "PENDING_APPROVAL",
+        pairingCode: session.pairingCode ?? generatePairingCode(),
+      },
+    });
+  }
+  const expired =
+    session.expiresAt.getTime() < Date.now() ||
+    session.status === "EXPIRED";
+  if (expired && session.status !== "EXPIRED" && session.status !== "COMPLETED") {
+    return prisma.kycScanSession.update({
+      where: { id: session.id },
+      data: { status: "EXPIRED" },
+    });
+  }
+  return session;
+}
+
+/** Guards shared by phone upload/finish: APPROVED + device + one-time key. */
+function assertUploadAllowed(
+  request: FastifyRequest,
+  session: ScanSession,
+): void {
+  if (session.status !== "APPROVED") {
+    throw new ApiError(
+      403,
+      "SCAN_NOT_APPROVED",
+      "This scan session is not approved yet. Enter the pairing code shown on this page in VONIX OPS.",
+    );
+  }
+  if (!session.uploadKey) {
+    throw new ApiError(403, "SCAN_NOT_APPROVED", "This scan session is not approved yet.");
+  }
+  const provided = request.headers["x-scan-key"];
+  const key = Array.isArray(provided) ? provided[0] : provided;
+  if (key !== session.uploadKey) {
+    throw new ApiError(403, "SCAN_KEY_INVALID", "Invalid scan session key.");
+  }
+  if (session.deviceFingerprint && deviceFingerprint(request) !== session.deviceFingerprint) {
+    throw new ApiError(403, "SCAN_DEVICE_MISMATCH", "This session is bound to a different device.");
+  }
 }
 
 /** Staff-side scan session management (mounted under /v1/admin). */
@@ -99,24 +253,129 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
         staffUserId: request.user.sub,
         targetUserId: input.targetUserId ?? null,
         note: input.note ?? null,
+        status: "PENDING_APPROVAL",
+        pairingCode: generatePairingCode(),
         expiresAt: new Date(Date.now() + SCAN_TTL_MS),
       },
-      select: { token: true, expiresAt: true },
+      select: { token: true, pairingCode: true, expiresAt: true },
     });
-    return { token: session.token, scanPath: `/kyc-scan/${session.token}`, expiresAt: session.expiresAt };
+    return {
+      token: session.token,
+      pairingCode: session.pairingCode,
+      scanPath: `/kyc-scan/${session.token}`,
+      expiresAt: session.expiresAt,
+    };
   });
 
   app.get("/kyc/scan-sessions/:token", async (request) => {
     requireKycStaff(request);
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
-    const session = await prisma.kycScanSession.findUnique({ where: { token } });
-    if (!session) throw new ApiError(404, "SCAN_SESSION_NOT_FOUND", "Scan session not found.");
+    const session = await getSessionByToken(token);
     return {
       status: session.status,
+      pairingCode: session.pairingCode,
       expiresAt: session.expiresAt,
       files: session.files ?? [],
+      deviceInfo: session.deviceInfo ?? null,
+      approvedAt: session.approvedAt,
       completedAt: session.completedAt,
+      createdAt: session.createdAt,
     };
+  });
+
+  app.post("/kyc/scan-sessions/:token/approve", async (request) => {
+    requireKycStaff(request);
+    const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
+    const session = await expireIfNeeded(await getSessionByToken(token));
+    if (session.status !== "PENDING_APPROVAL") {
+      throw new ApiError(
+        409,
+        "SCAN_NOT_PENDING",
+        `This session is ${session.status.toLowerCase()} — it cannot be approved.`,
+      );
+    }
+    if (!session.deviceFingerprint) {
+      throw new ApiError(
+        409,
+        "PHONE_NOT_CHECKED_IN",
+        "The phone has not opened the scan page yet. Ask the operator to scan the QR code first.",
+      );
+    }
+    const updated = await prisma.kycScanSession.update({
+      where: { id: session.id },
+      data: {
+        status: "APPROVED",
+        uploadKey: randomBytes(32).toString("base64url"),
+        approvedAt: new Date(),
+        approvedByStaffId: request.user.sub,
+      },
+      select: { status: true, approvedAt: true },
+    });
+    await recordAdminAudit(request, {
+      action: "kyc_scan.approve",
+      entityType: "KycScanSession",
+      entityId: session.id,
+      metadata: { token, pairingCode: session.pairingCode, deviceInfo: session.deviceInfo },
+    });
+    return { ok: true, ...updated };
+  });
+
+  app.post("/kyc/scan-sessions/:token/reject", async (request) => {
+    requireKycStaff(request);
+    const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
+    const session = await expireIfNeeded(await getSessionByToken(token));
+    if (session.status === "COMPLETED" || session.status === "EXPIRED") {
+      throw new ApiError(409, "SCAN_TERMINAL", "This session is already closed.");
+    }
+    await prisma.kycScanSession.update({
+      where: { id: session.id },
+      data: { status: "REJECTED", completedAt: new Date() },
+    });
+    await recordAdminAudit(request, {
+      action: "kyc_scan.reject",
+      entityType: "KycScanSession",
+      entityId: session.id,
+      metadata: { token, pairingCode: session.pairingCode },
+    });
+    return { ok: true, status: "REJECTED" };
+  });
+
+  app.post("/kyc/scan-sessions/:token/finish", async (request) => {
+    requireKycStaff(request);
+    const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
+    const session = await expireIfNeeded(await getSessionByToken(token));
+    if (session.status === "COMPLETED" || session.status === "EXPIRED") {
+      throw new ApiError(409, "SCAN_TERMINAL", "This session is already closed.");
+    }
+    await prisma.kycScanSession.update({
+      where: { id: session.id },
+      data: { status: "EXPIRED", completedAt: new Date() },
+    });
+    await recordAdminAudit(request, {
+      action: "kyc_scan.finish",
+      entityType: "KycScanSession",
+      entityId: session.id,
+      metadata: { token, pairingCode: session.pairingCode },
+    });
+    return { ok: true, status: "EXPIRED" };
+  });
+
+  app.get("/kyc/scan-sessions/:token/files/:index/url", async (request) => {
+    requireKycStaff(request);
+    const params = z
+      .object({ token: z.string().min(8).max(128), index: z.coerce.number().int().min(0) })
+      .parse(request.params);
+    const session = await getSessionByToken(params.token);
+    const files = Array.isArray(session.files) ? (session.files as { objectKey?: string }[]) : [];
+    const objectKey = files[params.index]?.objectKey;
+    if (!objectKey) {
+      throw new ApiError(404, "FILE_NOT_FOUND", "No uploaded file at this index.");
+    }
+    const url = await createKycSignedDownload(objectKey);
+    if (!url) {
+      throw new ApiError(503, "STORAGE_UNAVAILABLE", "Document storage is not configured.");
+    }
+    return { url };
   });
 
   app.get("/kyc/scan-sessions", async (request) => {
@@ -127,10 +386,12 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
       select: {
         token: true,
         status: true,
+        pairingCode: true,
         note: true,
         expiresAt: true,
         completedAt: true,
         createdAt: true,
+        deviceInfo: true,
         targetUser: { select: { accountId: true, firstName: true, lastName: true } },
       },
     });
@@ -138,47 +399,108 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
   });
 }
 
-/** Public phone-capture page + upload (no auth — token is the capability). */
+/** Public phone-capture page + upload (no auth — token + pairing + device lock). */
 export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook("onRequest", async (request) => {
+    await assertScanRateLimit(request);
+  });
+
   app.get("/kyc-scan/:token", async (request, reply) => {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
-    await getOpenSession(token);
+    await getSessionByToken(token);
     reply.type("text/html");
     return scanPageHtml(token);
   });
 
+  app.get("/kyc-scan/:token/status", async (request) => {
+    const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
+    let session = await expireIfNeeded(await getSessionByToken(token));
+    const secondsLeft = Math.max(
+      0,
+      Math.floor((session.expiresAt.getTime() - Date.now()) / 1000),
+    );
+
+    // First phone check-in registers the device fingerprint while pending.
+    if (
+      session.status === "PENDING_APPROVAL" &&
+      !session.deviceFingerprint
+    ) {
+      session = await prisma.kycScanSession.update({
+        where: { id: session.id },
+        data: {
+          deviceFingerprint: deviceFingerprint(request),
+          deviceInfo: deviceInfo(request) as never,
+        },
+      });
+    }
+
+    const base = {
+      status: session.status,
+      pairingCode: session.pairingCode,
+      expiresAt: session.expiresAt,
+      secondsLeft,
+    };
+    if (session.status === "APPROVED") {
+      const fingerprintOk =
+        !session.deviceFingerprint ||
+        deviceFingerprint(request) === session.deviceFingerprint;
+      return fingerprintOk && session.uploadKey
+        ? { ...base, uploadKey: session.uploadKey }
+        : { ...base, uploadKey: null };
+    }
+    return { ...base, uploadKey: null };
+  });
+
   app.post("/kyc-scan/:token/files", async (request) => {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
-    const session = await getOpenSession(token);
+    const session = await expireIfNeeded(await getSessionByToken(token));
+    assertUploadAllowed(request, session);
+
     const parts = request.files();
     const dir = resolve(scanRoot, session.id);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const existing = Array.isArray(session.files) ? (session.files as unknown[]) : [];
     const added: Record<string, unknown>[] = [];
+
     for await (const part of parts) {
-      const buffer = await part.toBuffer();
-      if (buffer.length === 0 || buffer.length > MAX_FILE_BYTES) {
-        throw new ApiError(413, "FILE_TOO_LARGE", "Each file must be under 10 MB.");
+      const raw = await part.toBuffer();
+      if (raw.length === 0 || raw.length > MAX_FILE_BYTES) {
+        throw new ApiError(413, "FILE_TOO_LARGE", "Each file must be under 8 MB.");
       }
-      const mime = part.mimetype.toLowerCase();
-      const ok =
-        mime === "application/pdf" ||
-        mime === "image/jpeg" ||
-        mime === "image/png" ||
-        mime === "image/jpg" ||
-        mime === "image/webp" ||
-        mime === "image/heic";
-      if (!ok) {
-        throw new ApiError(400, "UNSUPPORTED_FILE", "Only PDF, JPG, JPEG, PNG images are accepted.");
+      const declared = part.mimetype.toLowerCase();
+      if (!SCAN_IMAGE_MIMES.has(declared)) {
+        throw new ApiError(
+          415,
+          "UNSUPPORTED_FILE",
+          "Only JPG, PNG and WebP images are accepted.",
+        );
       }
-      const ext = mime === "application/pdf" ? "pdf" : mime.includes("png") ? "png" : "jpg";
-      const name = `${randomUUID()}.${ext}`;
-      await writeFile(join(dir, name), buffer, { mode: 0o600 });
+      // Magic-byte verification + EXIF/metadata strip via sharp re-encode.
+      const clean = await inspectUpload(raw, declared);
+      if (!SCAN_IMAGE_MIMES.has(clean.mime)) {
+        throw new ApiError(415, "UNSUPPORTED_FILE", "Only JPG, PNG and WebP images are accepted.");
+      }
+      const ext = clean.mime === "image/png" ? "png" : clean.mime === "image/webp" ? "webp" : "jpg";
+      const vaultKey = `${"kyc-vault"}/scan/${session.id}/${randomUUID()}.${ext}.enc`;
+      const encrypted = encryptBytes(clean.buffer);
+      const storedKey =
+        (await putKycVaultObject({
+          key: vaultKey,
+          body: encrypted,
+          contentType: "application/octet-stream",
+        })) ?? null;
+      let objectKey = storedKey;
+      if (!objectKey) {
+        // Fallback: encrypted payload on local disk when R2 is not configured.
+        const name = `${randomUUID()}.enc`;
+        await writeFile(join(dir, name), encrypted, { mode: 0o600 });
+        objectKey = `kyc-scan-local/${session.id}/${name}`;
+      }
       added.push({
-        name: part.filename || name,
-        mime,
-        size: buffer.length,
-        objectKey: `kyc-scan/${session.id}/${name}`,
+        name: part.filename || `document-${added.length + 1}.${ext}`,
+        mime: clean.mime,
+        size: clean.size,
+        objectKey,
         uploadedAt: new Date().toISOString(),
       });
     }
@@ -194,14 +516,15 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
 
   app.post("/kyc-scan/:token/finish", async (request) => {
     const { token } = z.object({ token: z.string().min(8).max(128) }).parse(request.params);
-    const session = await getOpenSession(token);
+    const session = await expireIfNeeded(await getSessionByToken(token));
+    assertUploadAllowed(request, session);
     const files = Array.isArray(session.files) ? session.files : [];
     if (files.length === 0) {
       throw new ApiError(400, "NO_FILES", "Upload at least one document before finishing.");
     }
     await prisma.kycScanSession.update({
       where: { id: session.id },
-      data: { status: "COMPLETED", completedAt: new Date() },
+      data: { status: "COMPLETED", completedAt: new Date(), uploadKey: null },
     });
     return { ok: true };
   });

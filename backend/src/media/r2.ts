@@ -159,3 +159,27 @@ export async function createKycSignedDownload(key: string): Promise<string | nul
   const command = new GetObjectCommand({ Bucket: cfg.bucket, Key: key });
   return getSignedUrl(s3, command, { expiresIn: 300 });
 }
+
+/**
+ * Server-side write into the private kyc-vault prefix (already-encrypted
+ * payloads). Returns the object key, or null when R2 is not configured.
+ */
+export async function putKycVaultObject(input: {
+  key: string;
+  body: Buffer;
+  contentType: string;
+}): Promise<string | null> {
+  const s3 = getClient();
+  const cfg = r2Config();
+  if (!s3 || !cfg) return null;
+  if (!input.key.startsWith(`${KYC_VAULT_PREFIX}/`)) return null;
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: cfg.bucket,
+      Key: input.key,
+      Body: input.body,
+      ContentType: input.contentType,
+    }),
+  );
+  return input.key;
+}

@@ -64,3 +64,36 @@ export function decryptPII(value: string | null | undefined): string | null {
     return null;
   }
 }
+
+/**
+ * AES-256-GCM encryption for binary payloads (KYC vault objects).
+ * Output: v1.{iv}.{tag}.{ciphertext} (base64url segments joined by ".").
+ */
+export function encryptBytes(plaintext: Buffer): Buffer {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", fieldEncryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  return Buffer.concat([
+    Buffer.from(FIELD_PREFIX),
+    iv,
+    cipher.getAuthTag(),
+    ciphertext,
+  ]);
+}
+
+export function decryptBytes(payload: Buffer): Buffer | null {
+  try {
+    // Layout: "v1:" (3 bytes) | iv (12) | tag (16) | ciphertext
+    if (payload.length < 3 + 12 + 16 || payload.subarray(0, 3).toString() !== FIELD_PREFIX) {
+      return null;
+    }
+    const iv = payload.subarray(3, 15);
+    const tag = payload.subarray(15, 31);
+    const ciphertext = payload.subarray(31);
+    const decipher = createDecipheriv("aes-256-gcm", fieldEncryptionKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  } catch {
+    return null;
+  }
+}

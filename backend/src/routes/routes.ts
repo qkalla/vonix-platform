@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { FastifyInstance } from "fastify";
-import { env } from "../config.js";
 import { calculateFare, cargoAddOnFareAmd } from "../fare.js";
 import { calculatePricingReceipt } from "../pricing.js";
 import { ApiError } from "../errors.js";
@@ -19,15 +18,7 @@ import { applyWelcomeDiscount } from "../pricing.js";
 import { welcomeDiscountForCustomer } from "../welcomePromotion.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
 import { resolvePromoDiscount } from "../promoPricing.js";
-
-type OSRMRouteResponse = {
-  code?: unknown;
-  routes?: unknown;
-};
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { calculateVehicleRoute } from "../geo/routing.js";
 
 export async function routeRoutes(app: FastifyInstance): Promise<void> {
   app.post("/push-token", async (request) => {
@@ -62,123 +53,30 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
       await app.authenticate(request);
     }
     const input = routeQuoteSchema.parse(request.body);
-    const coordinates = [
+    const routePoints = [
       input.origin,
       ...(input.stops ?? []),
       input.destination,
-    ].map(({ lat, lng }) => `${lng},${lat}`).join(";");
-    const url = new URL(
-      `/route/v1/driving/${coordinates}`,
-      `${env.OSRM_ROUTING_BASE_URL.replace(/\/+$/, "")}/`,
-    );
-    url.searchParams.set("overview", "full");
-    url.searchParams.set("geometries", "geojson");
-    url.searchParams.set("steps", "false");
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        signal: AbortSignal.timeout(8_000),
-        headers: { Accept: "application/json" },
-      });
-    } catch (cause) {
-      const timedOut =
-        cause instanceof Error && cause.name === "TimeoutError";
-      request.log.warn(
-        { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-        "OSRM route request failed.",
-      );
-      throw new ApiError(
-        timedOut ? 504 : 503,
-        timedOut ? "ROUTE_PROVIDER_TIMEOUT" : "ROUTE_PROVIDER_UNAVAILABLE",
-        timedOut
-          ? "The route provider did not respond in time."
-          : "The route provider is temporarily unavailable.",
-      );
-    }
-
-    if (!response.ok) {
-      request.log.warn(
-        { statusCode: response.status },
-        "OSRM route request returned an error status.",
-      );
-      throw new ApiError(
-        502,
-        "ROUTE_PROVIDER_ERROR",
-        "The route provider could not calculate this trip.",
-      );
-    }
-
-    let body: OSRMRouteResponse;
-    try {
-      body = (await response.json()) as OSRMRouteResponse;
-    } catch (cause) {
-      request.log.warn(
-        { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-        "OSRM returned invalid JSON.",
-      );
-      throw new ApiError(
-        502,
-        "INVALID_ROUTE_PROVIDER_RESPONSE",
-        "The route provider returned an invalid response.",
-      );
-    }
-
-    const candidate = Array.isArray(body.routes) ? body.routes[0] : null;
-    if (body.code !== "Ok" || !isRecord(candidate)) {
-      request.log.warn(
-        { osrmCode: typeof body.code === "string" ? body.code : "UNKNOWN" },
-        "OSRM could not produce a route for the requested waypoints.",
-      );
+    ];
+    const routeVehicle =
+      input.service === "cargo"
+        ? ("cargo" as const)
+        : input.service === "moped"
+          ? ("moped" as const)
+          : ("car" as const);
+    const routed = await calculateVehicleRoute(routePoints, routeVehicle);
+    if (!routed) {
       throw new ApiError(
         422,
         "ROUTE_NOT_FOUND",
-        "No drivable route was found between these locations. Try selecting a different pickup or drop-off point.",
+        "No route was found between these locations. Try selecting a different pickup or drop-off point.",
       );
     }
-    if (
-      !isRecord(candidate.geometry) ||
-      !Array.isArray(candidate.geometry.coordinates) ||
-      candidate.geometry.coordinates.length < 2 ||
-      typeof candidate.distance !== "number" ||
-      !Number.isFinite(candidate.distance) ||
-      candidate.distance <= 0 ||
-      typeof candidate.duration !== "number" ||
-      !Number.isFinite(candidate.duration) ||
-      candidate.duration <= 0
-    ) {
-      request.log.warn(
-        { osrmCode: body.code },
-        "OSRM returned a route with unusable geometry or metrics.",
-      );
-      throw new ApiError(
-        422,
-        "INVALID_ROUTE",
-        "The route provider returned an unusable route for these locations. Try selecting a different pickup or drop-off point.",
-      );
-    }
-
-    const routeCoordinates = candidate.geometry.coordinates;
-    const coordinatesAreValid = routeCoordinates.every(
-      (point: unknown) =>
-        Array.isArray(point) &&
-        point.length === 2 &&
-        typeof point[0] === "number" &&
-        Number.isFinite(point[0]) &&
-        point[0] >= -180 &&
-        point[0] <= 180 &&
-        typeof point[1] === "number" &&
-        Number.isFinite(point[1]) &&
-        point[1] >= -90 &&
-        point[1] <= 90,
-    );
-    if (!coordinatesAreValid) {
-      throw new ApiError(
-        502,
-        "INVALID_ROUTE_GEOMETRY",
-        "The route provider returned invalid route geometry.",
-      );
-    }
+    const candidate = {
+      distance: routed.distanceMeters,
+      duration: routed.durationSeconds,
+    };
+    const routeCoordinates = routed.coordinates;
 
     const scheduledPickup = input.scheduledPickupAt
       ? new Date(input.scheduledPickupAt)

@@ -246,6 +246,59 @@ export async function adminEnterpriseRoutes(app: FastifyInstance): Promise<void>
   });
 
   /* Per-agent support quality: avg rating, resolved volume, low-rating flags. */
+  app.post("/support/tickets/:ticketId/escalate", async (request) => {
+    requireStaff(request, SUPPORT_STAFF);
+    const { ticketId } = z
+      .object({ ticketId: z.string().min(4).max(64) })
+      .strict()
+      .parse(request.params);
+    const { department } = z
+      .object({ department: z.enum(["FINANCE", "ENGINEERING", "KYC"]) })
+      .strict()
+      .parse(request.body ?? {});
+    const ticket = await prisma.supportTicket.findUnique({
+      where: { id: ticketId },
+      select: {
+        id: true,
+        referenceId: true,
+        status: true,
+        orderId: true,
+        customerId: true,
+        escalatedTo: true,
+      },
+    });
+    if (!ticket) throw new ApiError(404, "NOT_FOUND", "Ticket not found.");
+    if (["RESOLVED", "CLOSED", "EXPIRED"].includes(ticket.status)) {
+      throw new ApiError(409, "TICKET_CLOSED", "Closed tickets cannot be escalated.");
+    }
+    const updated = await prisma.supportTicket.update({
+      where: { id: ticketId },
+      data: {
+        escalatedTo: department,
+        escalatedAt: new Date(),
+        status: ticket.status === "OPEN" ? "IN_PROGRESS" : ticket.status,
+      },
+      select: { id: true, escalatedTo: true, escalatedAt: true, status: true },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: request.user?.sub ?? null,
+        actorEmail: null,
+        action: "support.ticket_escalate",
+        entityType: "SupportTicket",
+        entityId: ticketId,
+        metadata: {
+          department,
+          referenceId: ticket.referenceId,
+          orderId: ticket.orderId,
+          customerId: ticket.customerId,
+        },
+        ip: request.ip ?? null,
+      },
+    });
+    return updated;
+  });
+
   app.get("/support/agent-stats", async (request) => {
     requireStaff(request, SUPPORT_STAFF);
     const grouped = await prisma.supportTicketRating.groupBy({
@@ -714,6 +767,306 @@ export async function adminEventsRoutes(app: FastifyInstance): Promise<void> {
     }
     await app.authenticate(request);
     await assertStaffAccess(request);
+  });
+
+  /* ===== Orders & rides — full searchable history ===== */
+
+  const adminOrderQuerySchema = z
+    .object({
+      q: z.string().trim().min(1).max(120).optional(),
+      status: z.string().trim().max(40).optional(),
+      type: z.string().trim().max(40).optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(100),
+    })
+    .strict();
+
+  app.get("/orders", async (request) => {
+    requireStaff(request, ALL_STAFF);
+    const { q, status, type, limit } = adminOrderQuerySchema.parse(request.query ?? {});
+    const statusFilter =
+      status && Object.values(OrderStatus).includes(status as OrderStatus)
+        ? { status: status as OrderStatus }
+        : {};
+    const typeFilter = type ? { type: type as never } : {};
+    const orders = await prisma.order.findMany({
+      where: {
+        AND: [
+          statusFilter,
+          typeFilter,
+          q
+            ? {
+                OR: [
+                  { id: { contains: q, mode: "insensitive" } },
+                  { pickupLabel: { contains: q, mode: "insensitive" } },
+                  { dropoffLabel: { contains: q, mode: "insensitive" } },
+                  {
+                    customer: {
+                      OR: [
+                        { firstName: { contains: q, mode: "insensitive" } },
+                        { lastName: { contains: q, mode: "insensitive" } },
+                        { phone: { contains: q, mode: "insensitive" } },
+                        { email: { contains: q, mode: "insensitive" } },
+                        { accountId: { contains: q, mode: "insensitive" } },
+                      ],
+                    },
+                  },
+                  {
+                    driver: {
+                      user: {
+                        OR: [
+                          { firstName: { contains: q, mode: "insensitive" } },
+                          { lastName: { contains: q, mode: "insensitive" } },
+                          { phone: { contains: q, mode: "insensitive" } },
+                        ],
+                      },
+                    },
+                  },
+                  { merchant: { businessName: { contains: q, mode: "insensitive" } } },
+                ],
+              }
+            : {},
+        ],
+      },
+      select: {
+        id: true,
+        orderNumber: true,
+        type: true,
+        status: true,
+        isOnHold: true,
+        fareAmd: true,
+        currency: true,
+        pickupLabel: true,
+        dropoffLabel: true,
+        createdAt: true,
+        customer: {
+          select: {
+            accountId: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+        driver: {
+          select: {
+            user: { select: { firstName: true, lastName: true } },
+          },
+        },
+        merchant: { select: { businessName: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
+    return {
+      orders: orders.map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        type: o.type,
+        status: o.status,
+        isOnHold: o.isOnHold,
+        fareAmd: o.fareAmd,
+        currency: o.currency,
+        pickupLabel: o.pickupLabel,
+        dropoffLabel: o.dropoffLabel,
+        createdAt: o.createdAt,
+        customer: o.customer
+          ? {
+              name: `${o.customer.firstName} ${o.customer.lastName}`.trim(),
+              accountId: o.customer.accountId,
+            }
+          : null,
+        driver: o.driver?.user
+          ? { name: `${o.driver.user.firstName} ${o.driver.user.lastName}`.trim() }
+          : null,
+        merchant: o.merchant?.businessName ?? null,
+      })),
+    };
+  });
+
+  /* ===== Fleets — vehicle fleet registry, consolidated wallets, payouts ===== */
+
+  const FINANCE_STAFF = [
+    Role.ADMIN,
+    Role.SUPER_ADMIN,
+    Role.FINANCE_MANAGER,
+    Role.FINANCE_ACCOUNTANT,
+    Role.FINANCE_OPS,
+  ] as const;
+
+  app.get("/fleets", async (request) => {
+    requireStaff(request, ALL_STAFF);
+    const fleets = await prisma.fleetPartner.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        assignments: {
+          where: { endedAt: null },
+          select: { driverProfileId: true },
+        },
+      },
+    });
+    const driverIds = fleets.flatMap((f) => f.assignments.map((a) => a.driverProfileId));
+    const [members, payouts] = await Promise.all([
+      prisma.user.findMany({
+        where: { fleetPartnerId: { in: fleets.map((f) => f.id) } },
+        select: {
+          id: true,
+          fleetPartnerId: true,
+          firstName: true,
+          lastName: true,
+          accountId: true,
+          roles: true,
+        },
+      }),
+      driverIds.length
+        ? prisma.payoutRequest.findMany({
+            where: { driverProfileId: { in: driverIds }, status: "PENDING" },
+            select: { id: true, driverProfileId: true, amountAmd: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const memberIds = members.map((m) => m.id);
+    const entityDocs = memberIds.length
+      ? await prisma.partnerDocument.findMany({
+          where: {
+            userId: { in: memberIds },
+            OR: [
+              { legalEntityType: { not: null } },
+              { tin: { not: null } },
+              { iban: { not: null } },
+            ],
+          },
+          orderBy: { createdAt: "desc" },
+          select: {
+            userId: true,
+            legalEntityType: true,
+            tin: true,
+            iban: true,
+            idramPhone: true,
+          },
+        })
+      : [];
+    const docByUser = new Map<string, (typeof entityDocs)[number]>();
+    for (const d of entityDocs) {
+      if (!docByUser.has(d.userId)) docByUser.set(d.userId, d);
+    }
+    const payoutsByDriver = new Map<string, typeof payouts>();
+    for (const p of payouts) {
+      const list = payoutsByDriver.get(p.driverProfileId) ?? [];
+      list.push(p);
+      payoutsByDriver.set(p.driverProfileId, list);
+    }
+    return {
+      fleets: fleets.map((f) => {
+        const fleetMembers = members.filter((m) => m.fleetPartnerId === f.id);
+        const owner =
+          fleetMembers.find((m) => m.roles.includes(Role.FLEET_PARTNER_ADMIN)) ??
+          fleetMembers[0] ??
+          null;
+        const ownerDoc = owner ? docByUser.get(owner.id) : undefined;
+        const pendingPayouts = f.assignments.flatMap((a) =>
+          (payoutsByDriver.get(a.driverProfileId) ?? []).map((p) => ({
+            id: p.id,
+            amountAmd: p.amountAmd,
+          })),
+        );
+        return {
+          id: f.id,
+          name: f.name,
+          sector: f.sector,
+          isActive: f.isActive,
+          owner: owner
+            ? {
+                name: `${owner.firstName} ${owner.lastName}`.trim(),
+                accountId: owner.accountId,
+              }
+            : null,
+          driverCount: f.assignments.length,
+          legalEntityType: ownerDoc?.legalEntityType ?? null,
+          tin: ownerDoc?.tin ?? null,
+          iban: ownerDoc?.iban ?? null,
+          idramPhone: ownerDoc?.idramPhone ?? null,
+          pendingPayouts,
+        };
+      }),
+    };
+  });
+
+  app.get("/fleets/:fleetId/wallet", async (request) => {
+    requireStaff(request, ALL_STAFF);
+    const { fleetId } = z
+      .object({ fleetId: z.string().min(1).max(128) })
+      .strict()
+      .parse(request.params);
+    const fleet = await prisma.fleetPartner.findUnique({
+      where: { id: fleetId },
+      include: {
+        assignments: {
+          where: { endedAt: null },
+          select: {
+            driver: {
+              select: {
+                id: true,
+                user: { select: { firstName: true, lastName: true, accountId: true } },
+                wallet: { select: { escrowBalanceAmd: true, cashDebtAmd: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!fleet) throw new ApiError(404, "NOT_FOUND", "Fleet not found.");
+    const drivers = fleet.assignments.map((a) => ({
+      name: `${a.driver.user.firstName} ${a.driver.user.lastName}`.trim(),
+      accountId: a.driver.user.accountId,
+      availableBalanceAmd: a.driver.wallet?.escrowBalanceAmd ?? 0,
+      pendingCashCommissionAmd: a.driver.wallet?.cashDebtAmd ?? 0,
+    }));
+    const pendingCashCommissionAmd = drivers.reduce(
+      (sum, d) => sum + d.pendingCashCommissionAmd,
+      0,
+    );
+    const lastPayout = await prisma.payoutRequest.findFirst({
+      where: {
+        driverProfileId: { in: fleet.assignments.map((a) => a.driver.id) },
+        status: { in: ["PAID", "COMPLETED"] },
+      },
+      orderBy: { processedAt: "desc" },
+      select: { processedAt: true },
+    });
+    return {
+      fleet: { id: fleet.id, name: fleet.name },
+      wallet: {
+        availableBalanceAmd: drivers.reduce((s, d) => s + d.availableBalanceAmd, 0),
+        pendingCashCommissionAmd,
+        lastPayoutAt: lastPayout?.processedAt ?? null,
+        driverCount: drivers.length,
+        drivers,
+      },
+    };
+  });
+
+  app.post("/fleets/payouts/:payoutId/resolve", async (request) => {
+    requireStaff(request, FINANCE_STAFF);
+    const { payoutId } = z
+      .object({ payoutId: z.string().min(1).max(128) })
+      .strict()
+      .parse(request.params);
+    const { action } = z
+      .object({ action: z.enum(["PAID", "FAILED"]) })
+      .strict()
+      .parse(request.body ?? {});
+    const payout = await prisma.payoutRequest.findUnique({ where: { id: payoutId } });
+    if (!payout) throw new ApiError(404, "NOT_FOUND", "Payout request not found.");
+    if (payout.status !== "PENDING") {
+      throw new ApiError(409, "ALREADY_RESOLVED", "This payout was already resolved.");
+    }
+    const updated = await prisma.payoutRequest.update({
+      where: { id: payoutId },
+      data: { status: action, processedAt: new Date() },
+    });
+    await audit(request.user.sub, "FLEET_PAYOUT_RESOLVED", "PAYOUT_REQUEST", payoutId, {
+      action,
+      amountAmd: payout.amountAmd,
+    });
+    return updated;
   });
 
   app.get("/events", async (request, reply) => {
