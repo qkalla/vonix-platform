@@ -1,7 +1,8 @@
 import { AppText as Text } from "@/components/ui";
 import React from "react";
 import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator, Keyboard, Linking, Platform, ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Animated, Easing, Keyboard, Linking, Platform, ScrollView, Share, StyleSheet, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
@@ -71,6 +72,7 @@ const NavigateCard = ({
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
+  const insets = useSafeAreaInsets();
   const dispatch = useDispatch<AppDispatch>();
   const router = useRouter();
   const origin = useSelector(selectOrigin);
@@ -80,6 +82,7 @@ const NavigateCard = ({
   const quoteError = useSelector(selectQuoteError);
   const quoteStatus = useSelector(selectQuoteStatus);
   const bookingState = useSelector(selectBooking);
+  const activeBooking = Boolean(bookingState.requestId);
   const [selectedFilter, setSelectedFilter] = React.useState<ServiceFilter>(
     filterForServiceType(service),
   );
@@ -98,12 +101,41 @@ const NavigateCard = ({
     undefined,
     0,
     selectedFilter === "comfort" ? "comfort" : "start",
+    undefined,
+    undefined,
+    undefined,
+    !activeBooking,
   );
   const { getCurrentLocation, loading: locationLoading, error: locationError } =
     useCurrentLocation();
   const booking = useBookingFlow();
-  const activeBooking = Boolean(bookingState.requestId);
   const isMatching = activeBooking && !bookingState.driver;
+  const searchProgress = React.useRef(new Animated.Value(0)).current;
+  const [searchTrackWidth, setSearchTrackWidth] = React.useState(0);
+  React.useEffect(() => {
+    if (!isMatching) {
+      searchProgress.stopAnimation();
+      searchProgress.setValue(0);
+      return;
+    }
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(searchProgress, {
+          toValue: 1,
+          duration: 1_600,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+        Animated.timing(searchProgress, {
+          toValue: 0,
+          duration: 0,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [isMatching, searchProgress]);
   const etaDestination =
     bookingState.requestStatus === "in_progress" ? destination : origin;
   const driverRoute = useOSRMRoute(
@@ -144,12 +176,15 @@ const NavigateCard = ({
     quoteStatus === "ready" &&
     !activeBooking &&
     !booking.isSubmitting;
-  const fareText = quote
+  const fareAmd = activeBooking
+    ? bookingState.lockedFareAmd
+    : quote?.fareAmd ?? null;
+  const fareText = fareAmd !== null
     ? new Intl.NumberFormat("hy-AM", {
         style: "currency",
         currency: "AMD",
         maximumFractionDigits: 0,
-      }).format(quote.fareAmd)
+      }).format(fareAmd)
     : null;
   const distanceText = quote
     ? `${(quote.distanceMeters / 1000).toFixed(1)} km`
@@ -168,8 +203,14 @@ const NavigateCard = ({
     cargo: "Vonix Cargo",
     airport: "Airport transfer",
   };
+  const lockedFilter =
+    bookingState.lockedFareTier === "electro"
+      ? "select"
+      : bookingState.lockedFareTier;
   const selectedTierName =
-    service === "taxi" ? tierNames[selectedFilter] : t(serviceKeys[service]);
+    service === "taxi"
+      ? tierNames[activeBooking && lockedFilter ? lockedFilter : selectedFilter]
+      : t(serviceKeys[service]);
   const driverInitials = bookingState.driver?.name
     .split(/\s+/)
     .filter(Boolean)
@@ -217,38 +258,70 @@ const NavigateCard = ({
           contentContainerStyle={[
             styles.activeContent,
             compact && styles.compactActiveContent,
+            { paddingBottom: Math.max(insets.bottom, 16) + 12 },
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.activeHeadingRow}>
-            <View style={styles.activeHeadingCopy}>
-              <Text style={[styles.heading, { color: tokens.colors.text }]}>
-                {isMatching
-                  ? t("booking.searchingTitle")
-                  : bookingState.requestStatus === "in_progress"
-                    ? t("status.progress")
-                    : t("status.arriving")}
-              </Text>
-              <Text style={[styles.activeSubtitle, { color: tokens.colors.muted }]}>{selectedTierName}</Text>
-            </View>
-            {fareText ? <Text style={[styles.fare, { color: tokens.colors.text }]}>{fareText}</Text> : null}
-          </View>
-          {isMatching ? (
-            <View style={styles.searchStatusRow}>
-              <ActivityIndicator size="small" color={tokens.colors.blue} />
-              <View style={styles.searchCopy}>
-                <Text style={[styles.bookingStatus, { color: tokens.colors.text }]}>
+            {isMatching ? (
+              <View style={styles.matchingHeadingCopy}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.heading, styles.matchingTitle, { color: tokens.colors.text }]}
+                >
                   {bookingState.rematchGeneration > 0
                     ? t("booking.searchingAgain")
                     : t("status.matching")}
                 </Text>
-                <Text style={[styles.quoteDetails, { color: tokens.colors.muted }]}>
-                  {bookingState.rematchGeneration > 0
-                    ? t("booking.searchingAgainSubtitle")
-                    : t("booking.searchingSubtitle")}
+                <Text
+                  numberOfLines={1}
+                  style={[styles.activeSubtitle, { color: tokens.colors.muted }]}
+                >
+                  {fareText
+                    ? `${selectedTierName} · ${fareText}`
+                    : selectedTierName}
                 </Text>
               </View>
+            ) : (
+              <>
+                <View style={styles.activeHeadingCopy}>
+                  <Text style={[styles.heading, { color: tokens.colors.text }]}>
+                    {bookingState.requestStatus === "in_progress"
+                      ? t("status.progress")
+                      : t("status.arriving")}
+                  </Text>
+                  <Text style={[styles.activeSubtitle, { color: tokens.colors.muted }]}>{selectedTierName}</Text>
+                </View>
+                {fareText ? <Text style={[styles.fare, { color: tokens.colors.text }]}>{fareText}</Text> : null}
+              </>
+            )}
+          </View>
+          {isMatching ? (
+            <View
+              accessibilityLabel={t("status.matching")}
+              accessibilityRole="progressbar"
+              onLayout={({ nativeEvent }) =>
+                setSearchTrackWidth(nativeEvent.layout.width)
+              }
+              style={[styles.searchProgressTrack, { backgroundColor: tokens.colors.border }]}
+            >
+              <Animated.View
+                style={[
+                  styles.searchProgressFill,
+                  {
+                    backgroundColor: tokens.colors.blue,
+                    transform: [
+                      {
+                        translateX: searchProgress.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [-48, searchTrackWidth],
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              />
             </View>
           ) : bookingState.driver ? (
             <>
@@ -490,7 +563,15 @@ const NavigateCard = ({
             disabled={!canBook}
             onPress={() => {
               selectionHaptic();
-              void booking.book();
+              void booking.book(
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                selectedFilter === "comfort" ? "comfort" : "start",
+              );
             }}
             style={[
               styles.primaryButton,
@@ -582,12 +663,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   compactCard: {
     flex: 0,
-    borderRadius: tokens.radii.card,
-    borderTopWidth: 1,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
-    overflow: "hidden",
+    borderRadius: 0,
+    borderTopWidth: 0,
+    borderWidth: 0,
+    borderColor: "transparent",
+    backgroundColor: "transparent",
+    overflow: "visible",
   },
   content: {
     paddingHorizontal: tokens.spacing.lg,
@@ -613,6 +694,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     gap: tokens.spacing.md,
   },
   activeHeadingCopy: { flex: 1, gap: tokens.spacing.xxs },
+  matchingHeadingCopy: { flex: 1, gap: tokens.spacing.xxs },
+  matchingTitle: { marginBottom: 0 },
   activeSubtitle: {
     color: tokens.colors.muted,
     fontSize: tokens.typography.caption.fontSize,
@@ -682,13 +765,22 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.colors.border,
   },
+  searchProgressTrack: {
+    height: 4,
+    overflow: "hidden",
+    borderRadius: tokens.radii.pill,
+  },
   searchStatusRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.md,
     paddingVertical: tokens.spacing.xs,
   },
-  searchCopy: { flex: 1, gap: tokens.spacing.xxs },
+  searchProgressFill: {
+    width: 48,
+    height: "100%",
+    borderRadius: tokens.radii.pill,
+  },
   driverRow: {
     flexDirection: "row",
     alignItems: "center",

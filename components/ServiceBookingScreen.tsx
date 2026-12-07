@@ -856,6 +856,7 @@ export function ServiceBookingScreen({
       isRide ? rideOptions : undefined,
       undefined,
       appliedPromoCode || undefined,
+      isRide ? rideFareClassForFilter(selectedFilter) : undefined,
     );
   };
   const navigateBack = () => {

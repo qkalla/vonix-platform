@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
+  isActiveTripSnapshot,
   loadActiveTripSnapshot,
   saveActiveTripSnapshot,
   type ActiveTripSnapshot,
@@ -60,5 +61,20 @@ describe("active passenger trip storage", () => {
     await expect(loadActiveTripSnapshot()).rejects.toThrow(
       "Stored active trip has an invalid format.",
     );
+  });
+
+  it("validates stored quote IDs and fares independently", () => {
+    const lockedTrip = {
+      ...activeTrip,
+      service: "taxi" as const,
+      quoteId: "route-quote-1",
+      fareAmd: 900,
+      fareTier: "start" as const,
+    };
+
+    expect(isActiveTripSnapshot(lockedTrip)).toBe(true);
+    expect(isActiveTripSnapshot({ ...lockedTrip, quoteId: undefined })).toBe(true);
+    expect(isActiveTripSnapshot({ ...lockedTrip, quoteId: "" })).toBe(false);
+    expect(isActiveTripSnapshot({ ...lockedTrip, fareAmd: 900.5 })).toBe(false);
   });
 });

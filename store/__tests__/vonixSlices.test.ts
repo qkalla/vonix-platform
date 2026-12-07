@@ -38,6 +38,8 @@ describe("Vonix booking state", () => {
           location: { lat: 40.1814, lng: 44.5152 },
         },
         startedAt: "2026-11-02T18:00:00.000Z",
+        quoteId: "route-quote-moped-1",
+        fareAmd: 900,
         etaAt: "2026-11-02T18:05:00.000Z",
         routeDurationSeconds: 300,
       }),
@@ -61,6 +63,8 @@ describe("Vonix booking state", () => {
       requestRematched({ requestId: "ord_123e4567-e89b-42d3-a456-426614174000" }),
     );
 
+    expect(state.lockedQuoteId).toBe("route-quote-moped-1");
+    expect(state.lockedFareAmd).toBe(900);
     expect(state.requestStatus).toBe("matching");
     expect(state.bookingStatus).toBe("active");
     expect(state.driver).toBeNull();
@@ -85,6 +89,43 @@ describe("Vonix booking state", () => {
     );
     expect(state.etaAt).toBe("2026-11-02T18:04:30.000Z");
     expect(state.routeDurationSeconds).toBe(270);
+
+    state = reducer(
+      state,
+      restoreActiveTrip({
+        requestId: "ord_123e4567-e89b-42d3-a456-426614174000",
+        status: "matching",
+        service: "moped",
+        origin: {
+          description: "Republic Square",
+          location: { lat: 40.1776, lng: 44.5126 },
+        },
+        destination: {
+          description: "Northern Avenue",
+          location: { lat: 40.1814, lng: 44.5152 },
+        },
+        startedAt: "2026-11-02T18:00:00.000Z",
+      }),
+    );
+    expect(state.lockedQuoteId).toBe("route-quote-moped-1");
+    expect(state.lockedFareAmd).toBe(900);
+  });
+
+  it("keeps the selected ride tier with its exact confirmed fare", () => {
+    const state = reducer(
+      undefined,
+      bookingSucceeded({
+        requestId: "request-locked-fare",
+        status: "matching",
+        quoteId: "route-quote-comfort-1",
+        fareAmd: 900,
+        fareTier: "comfort",
+      }),
+    );
+
+    expect(state.lockedQuoteId).toBe("route-quote-comfort-1");
+    expect(state.lockedFareAmd).toBe(900);
+    expect(state.lockedFareTier).toBe("comfort");
   });
 
   it("retains the selected cargo vehicle and minimized driver navigation state", () => {
@@ -160,7 +201,12 @@ describe("Vonix booking state", () => {
     let state = reducer(undefined, { type: "init" });
     state = reducer(
       state,
-      bookingSucceeded({ requestId: "request-1", status: "matching" })
+      bookingSucceeded({
+        requestId: "request-1",
+        status: "matching",
+        quoteId: "quote-test",
+        fareAmd: 900,
+      })
     );
     state = reducer(
       state,
@@ -257,7 +303,12 @@ describe("Vonix booking state", () => {
     let state = reducer(undefined, { type: "init" });
     state = reducer(
       state,
-      bookingSucceeded({ requestId: "request-1", status: "matching" })
+      bookingSucceeded({
+        requestId: "request-1",
+        status: "matching",
+        quoteId: "quote-test",
+        fareAmd: 900,
+      })
     );
 
     state = reducer(
@@ -315,7 +366,12 @@ describe("Vonix booking state", () => {
     let state = reducer(undefined, { type: "init" });
     state = reducer(
       state,
-      bookingSucceeded({ requestId: "request-current", status: "matching" }),
+      bookingSucceeded({
+        requestId: "request-current",
+        status: "matching",
+        quoteId: "quote-test",
+        fareAmd: 900,
+      }),
     );
 
     state = reducer(
@@ -356,7 +412,12 @@ describe("Vonix booking state", () => {
     let state = reducer(undefined, { type: "init" });
     state = reducer(
       state,
-      bookingSucceeded({ requestId: "request-1", status: "matching" }),
+      bookingSucceeded({
+        requestId: "request-1",
+        status: "matching",
+        quoteId: "quote-test",
+        fareAmd: 900,
+      }),
     );
     state = reducer(
       state,
@@ -409,7 +470,12 @@ describe("Vonix booking state", () => {
     let state = reducer(undefined, { type: "init" });
     state = reducer(
       state,
-      bookingSucceeded({ requestId: "request-1", status: "matching" }),
+      bookingSucceeded({
+        requestId: "request-1",
+        status: "matching",
+        quoteId: "quote-test",
+        fareAmd: 900,
+      }),
     );
     state = reducer(
       state,

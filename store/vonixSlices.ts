@@ -8,6 +8,7 @@ import type {
   Coordinate,
   CargoVehicleClass,
   Driver,
+  FareTier,
   RequestStatus,
   RootState,
   RouteQuote,
@@ -26,6 +27,9 @@ const initialState: VonixState = {
   cargoVehicleClass: "small_van",
   driverNavigationMinimized: false,
   quote: null,
+  lockedQuoteId: null,
+  lockedFareAmd: null,
+  lockedFareTier: null,
   quoteStatus: "idle",
   quoteError: null,
   quoteEpoch: 0,
@@ -223,6 +227,9 @@ export const vonixSlices = createSlice({
         requestId: string;
         status: RequestStatus;
         startedAt?: string;
+        quoteId: string;
+        fareAmd: number;
+        fareTier?: FareTier;
       }>
     ) {
       state.bookingStatus = "active";
@@ -230,6 +237,9 @@ export const vonixSlices = createSlice({
       state.requestId = action.payload.requestId;
       state.terminalRequestId = null;
       state.activeStartedAt = action.payload.startedAt ?? null;
+      state.lockedQuoteId = action.payload.quoteId;
+      state.lockedFareAmd = action.payload.fareAmd;
+      state.lockedFareTier = action.payload.fareTier ?? null;
       state.etaAt = null;
       state.routeDurationSeconds = null;
       state.completedRequestId = null;
@@ -242,6 +252,8 @@ export const vonixSlices = createSlice({
       state.quoteEpoch += 1;
     },
     restoreActiveTrip(state, action: PayloadAction<ActiveTripSnapshot>) {
+      const restoringSameRequest =
+        state.requestId === action.payload.requestId;
       state.requestId = action.payload.requestId;
       state.terminalRequestId = null;
       state.activeStartedAt = action.payload.startedAt;
@@ -253,6 +265,15 @@ export const vonixSlices = createSlice({
       state.destination = action.payload.destination;
       state.stops = [];
       state.quote = null;
+      state.lockedQuoteId =
+        action.payload.quoteId ??
+        (restoringSameRequest ? state.lockedQuoteId : null);
+      state.lockedFareAmd =
+        action.payload.fareAmd ??
+        (restoringSameRequest ? state.lockedFareAmd : null);
+      state.lockedFareTier =
+        action.payload.fareTier ??
+        (restoringSameRequest ? state.lockedFareTier : null);
       state.quoteStatus = "idle";
       state.quoteEpoch += 1;
       state.driver = null;
@@ -342,7 +363,7 @@ export const vonixSlices = createSlice({
           service: state.service,
           origin: state.origin,
           destination: state.destination,
-          fareAmd: state.quote?.fareAmd ?? null,
+          fareAmd: state.quote?.fareAmd ?? state.lockedFareAmd,
           distanceMeters: state.quote?.distanceMeters ?? null,
           durationSeconds: state.quote?.durationSeconds ?? null,
           driver: state.driver
@@ -351,14 +372,15 @@ export const vonixSlices = createSlice({
           completedAt: occurredAt,
         };
         state.completedTrip = summary;
-        if (state.quote) {
+        const fareAmd = state.quote?.fareAmd ?? state.lockedFareAmd;
+        if (fareAmd !== null) {
           const trip: TripHistoryItem = {
             requestId: state.requestId,
             status,
             service: state.service,
             origin: state.origin,
             destination: state.destination,
-            fareAmd: state.quote.fareAmd,
+            fareAmd,
             completedAt: occurredAt,
           };
           if (!state.history.some((item) => item.requestId === trip.requestId)) {
@@ -377,6 +399,9 @@ export const vonixSlices = createSlice({
         state.terminalRequestId = requestId;
         state.requestId = null;
         state.quote = null;
+        state.lockedQuoteId = null;
+        state.lockedFareAmd = null;
+        state.lockedFareTier = null;
         state.quoteStatus = "idle";
         state.quoteError = null;
         state.quoteEpoch += 1;
@@ -451,6 +476,9 @@ export const vonixSlices = createSlice({
       state.completedRequestId = null;
       state.completedTrip = null;
       state.requestStatus = null;
+      state.lockedQuoteId = null;
+      state.lockedFareAmd = null;
+      state.lockedFareTier = null;
       state.driver = null;
       state.driverLocation = null;
       state.rematchGeneration = 0;
@@ -465,6 +493,9 @@ export const vonixSlices = createSlice({
       state.stops = [];
       state.destination = null;
       state.quote = null;
+      state.lockedQuoteId = null;
+      state.lockedFareAmd = null;
+      state.lockedFareTier = null;
       state.quoteStatus = "idle";
       state.quoteError = null;
       state.quoteEpoch += 1;
@@ -488,6 +519,9 @@ export const vonixSlices = createSlice({
       state.stops = [];
       state.destination = null;
       state.quote = null;
+      state.lockedQuoteId = null;
+      state.lockedFareAmd = null;
+      state.lockedFareTier = null;
       state.quoteStatus = "idle";
       state.quoteError = null;
       state.quoteEpoch += 1;
@@ -581,6 +615,9 @@ export const selectBooking = createSelector(
     (state: RootState) => state.vonix.cancellationPending,
     (state: RootState) => state.vonix.bookingError,
     (state: RootState) => state.vonix.rematchGeneration,
+    (state: RootState) => state.vonix.lockedQuoteId,
+    (state: RootState) => state.vonix.lockedFareAmd,
+    (state: RootState) => state.vonix.lockedFareTier,
   ],
   (
     requestId,
@@ -595,7 +632,10 @@ export const selectBooking = createSelector(
     bookingStatus,
     cancellationPending,
     bookingError,
-    rematchGeneration
+    rematchGeneration,
+    lockedQuoteId,
+    lockedFareAmd,
+    lockedFareTier
   ) => ({
     requestId,
     terminalRequestId,
@@ -610,6 +650,9 @@ export const selectBooking = createSelector(
     cancellationPending,
     bookingError,
     rematchGeneration,
+    lockedQuoteId,
+    lockedFareAmd,
+    lockedFareTier,
   })
 );
 

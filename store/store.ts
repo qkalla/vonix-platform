@@ -78,6 +78,15 @@ historyPersistence.startListening({
               origin: state.origin,
               destination: state.destination,
               startedAt: state.activeStartedAt,
+              ...(state.lockedQuoteId
+                ? { quoteId: state.lockedQuoteId }
+                : {}),
+              ...(state.lockedFareAmd !== null
+                ? { fareAmd: state.lockedFareAmd }
+                : {}),
+              ...(state.lockedFareTier
+                ? { fareTier: state.lockedFareTier }
+                : {}),
               ...(state.etaAt ? { etaAt: state.etaAt } : {}),
               ...(state.routeDurationSeconds === null
                 ? {}

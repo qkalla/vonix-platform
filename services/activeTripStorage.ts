@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { ServiceType, VonixPlace } from "@/type";
+import type { FareTier, ServiceType, VonixPlace } from "@/type";
 
 const STORAGE_KEY = "vonix.passenger.activeTrip";
 const ORDER_ID_PATTERN =
@@ -24,6 +24,9 @@ export type ActiveTripSnapshot = {
   origin: VonixPlace;
   destination: VonixPlace;
   startedAt: string;
+  quoteId?: string;
+  fareAmd?: number;
+  fareTier?: FareTier;
   etaAt?: string;
   routeDurationSeconds?: number;
 };
@@ -60,6 +63,21 @@ export function isActiveTripSnapshot(value: unknown): value is ActiveTripSnapsho
     isPlace(snapshot.destination) &&
     typeof snapshot.startedAt === "string" &&
     Number.isFinite(Date.parse(snapshot.startedAt)) &&
+    (snapshot.quoteId === undefined ||
+      (typeof snapshot.quoteId === "string" &&
+        snapshot.quoteId.trim().length > 0 &&
+        snapshot.quoteId.length <= 200)) &&
+    (snapshot.fareAmd === undefined ||
+      (typeof snapshot.fareAmd === "number" &&
+        Number.isSafeInteger(snapshot.fareAmd) &&
+        snapshot.fareAmd > 0)) &&
+    (snapshot.fareTier === undefined ||
+      snapshot.fareTier === "start" ||
+      snapshot.fareTier === "comfort" ||
+      snapshot.fareTier === "comfort_plus" ||
+      snapshot.fareTier === "electro" ||
+      snapshot.fareTier === "multi_place" ||
+      snapshot.fareTier === "business") &&
     (snapshot.etaAt === undefined ||
       (typeof snapshot.etaAt === "string" &&
         Number.isFinite(Date.parse(snapshot.etaAt)))) &&

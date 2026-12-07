@@ -84,6 +84,11 @@ function MopedRouteEstimateProbe() {
   return null;
 }
 
+function DisabledRouteEstimateProbe() {
+  useRouteEstimate(undefined, 0, "start", undefined, undefined, undefined, false);
+  return null;
+}
+
 describe("useRouteEstimate", () => {
   afterEach(() => {
     jest.clearAllMocks();
@@ -169,6 +174,42 @@ describe("useRouteEstimate", () => {
 
     expect(requestRouteQuote).toHaveBeenCalledTimes(1);
     expect(mockState.vonix.quoteStatus).toBe("ready");
+    act(() => renderer?.unmount());
+  });
+
+  it("does not refresh an active trip quote", async () => {
+    mockState = {
+      vonix: {
+        origin: {
+          location: { lat: 40.1792, lng: 44.5151 },
+          description: "Republic Square",
+        },
+        destination: {
+          location: { lat: 40.19, lng: 44.52 },
+          description: "Cascade",
+        },
+        stops: [],
+        service: "taxi",
+        quote: { id: "locked-quote", fareAmd: 900 },
+        quoteStatus: "ready",
+        quoteError: null,
+      },
+    };
+
+    let renderer: TestRenderer.ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        React.createElement(DisabledRouteEstimateProbe),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(requestRouteQuote).not.toHaveBeenCalled();
+    expect(mockState.vonix.quoteStatus).toBe("ready");
+    expect(mockState.vonix.quote).toEqual({
+      id: "locked-quote",
+      fareAmd: 900,
+    });
     act(() => renderer?.unmount());
   });
 

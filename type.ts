@@ -112,6 +112,14 @@ export type RouteQuote = {
   trafficSegments?: TrafficSegment[];
 };
 
+export type FareTier =
+  | "start"
+  | "comfort"
+  | "comfort_plus"
+  | "electro"
+  | "multi_place"
+  | "business";
+
 export interface VonixState {
   origin: VonixPlace | null;
   stops: (VonixPlace | null)[];
@@ -120,6 +128,9 @@ export interface VonixState {
   cargoVehicleClass: CargoVehicleClass;
   driverNavigationMinimized: boolean;
   quote: RouteQuote | null;
+  lockedQuoteId: string | null;
+  lockedFareAmd: number | null;
+  lockedFareTier: FareTier | null;
   quoteStatus: "idle" | "loading" | "ready" | "failed";
   quoteError: string | null;
   quoteEpoch: number;

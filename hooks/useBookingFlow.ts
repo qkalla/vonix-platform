@@ -36,7 +36,7 @@ import { ApiError } from "@/services/api";
 import { getStoredPaymentMethod } from "@/services/paymentMethod";
 import { successHaptic } from "@/services/haptics";
 import { subscribeToOrderStatus } from "@/services/trackingSocket";
-import type { RequestStatus, RootState } from "@/type";
+import type { FareTier, RequestStatus, RootState } from "@/type";
 import { AuthRequiredError } from "@/services/authGuard";
 
 const requestProgression: readonly RequestStatus[] = [
@@ -106,6 +106,15 @@ export function useBookingFlow() {
       ...(status === "matching" || booking.routeDurationSeconds === null
         ? {}
         : { routeDurationSeconds: booking.routeDurationSeconds }),
+      ...(booking.lockedQuoteId
+        ? { quoteId: booking.lockedQuoteId }
+        : {}),
+      ...(booking.lockedFareAmd !== null
+        ? { fareAmd: booking.lockedFareAmd }
+        : {}),
+      ...(booking.lockedFareTier
+        ? { fareTier: booking.lockedFareTier }
+        : {}),
     };
     void saveActiveTripSnapshot(snapshot).catch((cause: unknown) => {
       console.error("Could not persist the passenger order state.", cause);
@@ -117,6 +126,9 @@ export function useBookingFlow() {
     booking.etaAt,
     booking.requestId,
     booking.routeDurationSeconds,
+    booking.lockedQuoteId,
+    booking.lockedFareAmd,
+    booking.lockedFareTier,
     activeStartedAt,
     destination,
     origin,
@@ -175,6 +187,7 @@ export function useBookingFlow() {
     rideOptions?: import("@/type").RideOptions,
     contactNotes?: { pickupNote?: string; dropoffNote?: string },
     promoCode?: string,
+    fareTier?: FareTier,
   ) => {
     if (
       bookingRequestInFlight.current ||
@@ -214,7 +227,15 @@ export function useBookingFlow() {
           : {}),
       });
       const startedAt = new Date().toISOString();
-      dispatch(bookingSucceeded({ ...result, startedAt }));
+      dispatch(
+        bookingSucceeded({
+          ...result,
+          startedAt,
+          quoteId: quote.id,
+          fareAmd: quote.fareAmd,
+          ...(fareTier ? { fareTier } : {}),
+        }),
+      );
       try {
         const tripSnapshot = {
           requestId: result.requestId,
@@ -223,6 +244,9 @@ export function useBookingFlow() {
           origin,
           destination,
           startedAt,
+          quoteId: quote.id,
+          fareAmd: quote.fareAmd,
+          ...(fareTier ? { fareTier } : {}),
         };
         await saveActiveTripSnapshot(tripSnapshot);
         await upsertActiveRide(tripSnapshot);

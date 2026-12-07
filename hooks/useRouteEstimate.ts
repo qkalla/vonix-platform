@@ -25,6 +25,7 @@ export function useRouteEstimate(
   deliveryCapacity?: MopedCapacityDetails,
   promoCode?: string,
   cargoDetails?: CargoQuoteDetails,
+  enabled = true,
 ): void {
   const dispatch = useDispatch<AppDispatch>();
   const origin = useSelector(selectOrigin);
@@ -85,6 +86,7 @@ export function useRouteEstimate(
 
   useEffect(() => {
     if (
+      !enabled ||
       originLat === undefined ||
       originLng === undefined ||
       destinationLat === undefined ||
@@ -186,6 +188,7 @@ export function useRouteEstimate(
     rideClass,
     scheduledPickupAt,
     promoCode,
+    enabled,
     service,
     stops,
     routeStops,

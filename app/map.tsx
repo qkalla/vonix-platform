@@ -164,11 +164,13 @@ export default function MapScreen() {
           >
             <Ionicons name="arrow-back" size={22} color={tokens.colors.onPrimary} />
           </TouchableOpacity>
-          <View style={styles.trackingTitle}>
-            <Text numberOfLines={1} style={styles.trackingStatus}>
-              {screenTitle}
-            </Text>
-          </View>
+          {!isSearching ? (
+            <View style={styles.trackingTitle}>
+              <Text numberOfLines={1} style={styles.trackingStatus}>
+                {screenTitle}
+              </Text>
+            </View>
+          ) : null}
         </View>
       ) : (
         <View

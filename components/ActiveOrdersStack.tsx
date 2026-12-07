@@ -170,6 +170,9 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
                   description: order.dropoffLabel,
                 },
             startedAt: order.createdAt ?? new Date().toISOString(),
+            ...(Number.isSafeInteger(order.fareAmd) && order.fareAmd > 0
+                ? { fareAmd: order.fareAmd }
+                : {}),
           }),
         );
         if (result.driver) {
