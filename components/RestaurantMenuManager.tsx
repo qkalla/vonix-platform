@@ -653,7 +653,7 @@ export function RestaurantMenuManager() {
                       <Image
                         source={category.icon}
                         resizeMode="contain"
-                        style={styles.categoryChipIcon}
+                        style={styles.categoryChipIconSmall}
                       />
                       <Text
                         style={[
@@ -1017,7 +1017,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   categoryChipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
   categoryChipText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   categoryChipTextActive: { color: tokens.colors.blue },
-  categoryChipIcon: { width: 22, height: 22 },
+  categoryChipIcon: { width: 64, height: 64 },
+  categoryChipIconSmall: { width: 32, height: 32 },
   categoryCount: { color: tokens.colors.muted, fontSize: 10, fontWeight: "700" },
   sectionHeading: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700" },
   sectionChoice: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.button, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },

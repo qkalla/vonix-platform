@@ -448,7 +448,12 @@ export default function RestaurantsScreen() {
               selectionHaptic();
               setCuisineFilter(null);
             }}
-            style={styles.categoryItem}
+            style={[
+              styles.categoryTile,
+              darkMode && styles.categoryTileDark,
+              !cuisineFilter && styles.categoryTileSelected,
+              darkMode && !cuisineFilter && styles.categoryTileSelectedDark,
+            ]}
           >
             <Image
               accessible={false}
@@ -457,26 +462,15 @@ export default function RestaurantsScreen() {
               style={styles.categoryImage}
             />
             <Text
-              numberOfLines={1}
+              numberOfLines={2}
               style={[
                 styles.categoryLabel,
                 { color: tokens.colors.textMuted },
-                !cuisineFilter && {
-                  color: tokens.colors.primary,
-                  fontWeight: "700",
-                },
+                !cuisineFilter && styles.categoryLabelSelected,
               ]}
             >
               {t("food.cat.all")}
             </Text>
-            {!cuisineFilter ? (
-              <View
-                style={[
-                  styles.categoryUnderline,
-                  { backgroundColor: tokens.colors.primary },
-                ]}
-              />
-            ) : null}
           </TouchableOpacity>
           {availableCuisineCategories.map((cat) => {
             const selected = cuisineFilter === cat.id;
@@ -490,7 +484,12 @@ export default function RestaurantsScreen() {
                   selectionHaptic();
                   setCuisineFilter(selected ? null : cat.id);
                 }}
-                style={styles.categoryItem}
+                style={[
+                  styles.categoryTile,
+                  darkMode && styles.categoryTileDark,
+                  selected && styles.categoryTileSelected,
+                  darkMode && selected && styles.categoryTileSelectedDark,
+                ]}
               >
                 <Image
                   accessible={false}
@@ -499,26 +498,15 @@ export default function RestaurantsScreen() {
                   style={styles.categoryImage}
                 />
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   style={[
                     styles.categoryLabel,
                     { color: tokens.colors.textMuted },
-                    selected && {
-                      color: tokens.colors.primary,
-                      fontWeight: "700",
-                    },
+                    selected && styles.categoryLabelSelected,
                   ]}
                 >
                   {label}
                 </Text>
-                {selected ? (
-                  <View
-                    style={[
-                      styles.categoryUnderline,
-                      { backgroundColor: tokens.colors.primary },
-                    ]}
-                  />
-                ) : null}
               </TouchableOpacity>
             );
           })}
@@ -775,27 +763,39 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     gap: 8,
   },
-  categoryItem: {
-    width: 76,
-    minHeight: 76,
+  categoryTile: {
+    width: 86,
+    height: 96,
+    borderRadius: 16,
+    backgroundColor: "#F5F6F8",
     alignItems: "center",
-    justifyContent: "flex-start",
-    gap: 4,
-    paddingHorizontal: 2,
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
   },
-  categoryImage: { width: 48, height: 48 },
+  categoryTileSelected: {
+    borderWidth: 2,
+    borderColor: "#EA580C",
+    backgroundColor: "#FFF4ED",
+  },
+  categoryImage: { width: 54, height: 54 },
   categoryLabel: {
-    maxWidth: 76,
-    fontSize: 10,
-    fontWeight: "500",
+    maxWidth: 78,
+    fontSize: 12,
+    fontWeight: "600",
     textAlign: "center",
+    lineHeight: 14,
   },
-  categoryUnderline: {
-    position: "absolute",
-    bottom: 0,
-    width: 28,
-    height: 2,
-    borderRadius: 1,
+  categoryLabelSelected: {
+    color: "#EA580C",
+  },
+  categoryTileDark: {
+    backgroundColor: "#1C1E24",
+  },
+  categoryTileSelectedDark: {
+    backgroundColor: "#2A1608",
+    borderColor: "#FB923C",
   },
   filterChipsRow: {
     paddingVertical: 10,

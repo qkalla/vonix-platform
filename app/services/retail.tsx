@@ -252,7 +252,14 @@ export default function RetailServiceScreen() {
                 router.setParams({ vertical: item.id === "all" ? undefined : item.id });
                 setSelectedCategory(item.id);
               }}
-              style={styles.browseItem}
+              style={[
+                styles.browseItem,
+                active && {
+                  borderWidth: 2,
+                  borderColor: tokens.colors.blue,
+                  backgroundColor: darkMode ? "#0B1624" : "#EBF3FF",
+                },
+              ]}
             >
               <View style={styles.categoryIconBox}>
                 <Image
@@ -262,10 +269,9 @@ export default function RetailServiceScreen() {
                   style={styles.categoryArtwork}
                 />
               </View>
-              <Text numberOfLines={1} style={[styles.browseLabel, active && styles.browseLabelActive]}>
+              <Text numberOfLines={2} style={[styles.browseLabel, active && styles.browseLabelActive]}>
                 {item.label}
               </Text>
-              {active ? <View style={styles.browseUnderline} /> : null}
             </TapScale>
           );
         })}
@@ -367,10 +373,21 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   addressText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   listingSearchBar: { marginHorizontal: tokens.spacing.md, marginTop: tokens.spacing.xs },
   browseRow: { gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.md, paddingTop: tokens.spacing.sm, paddingBottom: tokens.spacing.xs, paddingRight: tokens.spacing.md },
-  browseItem: { width: 64, minHeight: 78, alignItems: "center", gap: tokens.spacing.xxs, paddingVertical: tokens.spacing.xxs },
-  categoryIconBox: { width: 52, height: 52, alignItems: "center", justifyContent: "center", backgroundColor: tokens.colors.transparent },
-  categoryArtwork: { width: 44, height: 44 },
-  browseLabel: { maxWidth: 68, color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500", textAlign: "center" },
+  browseItem: {
+    width: 86,
+    height: 96,
+    borderRadius: 16,
+    backgroundColor: "#F5F6F8",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    marginRight: tokens.spacing.xs,
+  },
+  categoryIconBox: { width: 54, height: 54, alignItems: "center", justifyContent: "center" },
+  categoryArtwork: { width: 54, height: 54 },
+  browseLabel: { maxWidth: 78, color: tokens.colors.text, fontSize: 12, fontWeight: "600", textAlign: "center", lineHeight: 14 },
   browseLabelActive: { color: tokens.colors.blue },
   browseUnderline: { width: 30, height: 2, borderRadius: 1, backgroundColor: tokens.colors.blue },
   pillSection: { marginHorizontal: tokens.spacing.md, marginTop: tokens.spacing.xs },

@@ -2,8 +2,12 @@ import type { ImageSourcePropType } from "react-native";
 import { CATEGORY_VISUALS, getCategoryVisual } from "@/services/categoryVisuals";
 
 /**
- * Standardized transparent 3D PNG assets (assets/3d/categories/) mapped per category
- * so no two categories share a misleading duplicate asset.
+ * Unified 3D category artwork registry — one exact real 3D render per
+ * category across Food, Market, Pharmacy, Shops and Beauty. Mirrors the
+ * mapping used by `constants/fluentCategories.ts` so every card (customer
+ * rails, filters and the Vonix Business category pickers) shows the same
+ * true model for a category name. No vector fallbacks, no duplicate candy
+ * (`sweets.png`) icons.
  */
 export const CATEGORY_ICONS = {
   // Hubs
@@ -12,8 +16,7 @@ export const CATEGORY_ICONS = {
   grocery: require("@/assets/3d/categories/grocery.png"),
   boutiques: require("@/assets/3d/categories/hub_boutiques.png"),
   pharmacy: require("@/assets/3d/categories/pharmacy.png"),
-  pharmacy_beauty: require("@/assets/3d/categories/beauty.png"),
-  courier: require("@/assets/3d/categories/hub_courier.png"),
+  beauty: require("@/assets/3d/categories/beauty.png"),
 
   // Food cuisines
   pizza: require("@/assets/3d/categories/pizza.png"),
@@ -21,29 +24,70 @@ export const CATEGORY_ICONS = {
   shawarma: require("@/assets/3d/categories/shawarma.png"),
   kebab: require("@/assets/3d/categories/kebab.png"),
   khachapuri: require("@/assets/3d/categories/khachapuri.png"),
+  armenian_cuisine: require("@/assets/categories/food/armenian_cuisine.png"),
+  sushi: require("@/assets/categories/food/sushi_japanese.png"),
+  sushi_japanese: require("@/assets/categories/food/sushi_japanese.png"),
   chicken: require("@/assets/3d/categories/chicken.png"),
+  fried_chicken_fastfood: require("@/assets/3d/categories/chicken.png"),
   pasta: require("@/assets/3d/categories/pasta.png"),
-  poke: require("@/assets/3d/categories/poke.png"),
-  steaks: require("@/assets/3d/categories/steaks.png"),
+  pasta_italian: require("@/assets/3d/categories/pasta.png"),
+  asian_wok: require("@/assets/3d/categories/wok.png"),
   wok: require("@/assets/3d/categories/wok.png"),
+  steaks: require("@/assets/3d/categories/steaks.png"),
+  poke: require("@/assets/3d/categories/poke.png"),
+  salads: require("@/assets/categories/food/salads.png"),
+  salads_healthy: require("@/assets/categories/food/salads.png"),
+  soups: require("@/assets/categories/food/soups_stews.png"),
+  soups_stews: require("@/assets/categories/food/soups_stews.png"),
+  breakfast: require("@/assets/categories/food/breakfast_brunch.png"),
+  breakfast_brunch: require("@/assets/categories/food/breakfast_brunch.png"),
+  desserts: require("@/assets/categories/food/desserts.png"),
+  desserts_cakes: require("@/assets/categories/food/desserts.png"),
+  ice_cream: require("@/assets/categories/food/ice_cream.png"),
+  coffee_tea: require("@/assets/3d/categories/coffee_tea.png"),
   cafes: require("@/assets/3d/categories/coffee_tea.png"),
-  bars: require("@/assets/3d/categories/bars.png"),
-  soups: require("@/assets/3d/food_ramen.png"),
+  drinks: require("@/assets/categories/food/drinks.png"),
+  fresh_juices_smoothies: require("@/assets/categories/food/drinks.png"),
 
-  // Market & shop departments
-  dairy: require("@/assets/3d/categories/dairy_eggs.png"),
+  // Market / grocery departments
+  fruits_veg: require("@/assets/3d/categories/fruits_veg.png"),
+  dairy_eggs: require("@/assets/3d/categories/dairy_eggs.png"),
+  bakery: require("@/assets/categories/market/bakery.png"),
+  meat: require("@/assets/categories/market/meat.png"),
+  butchery: require("@/assets/categories/market/meat.png"),
   seafood: require("@/assets/3d/categories/seafood.png"),
-  vegetables: require("@/assets/3d/categories/fruits_veg.png"),
+  drinks_water: require("@/assets/categories/market/drinks_water.png"),
   snacks: require("@/assets/3d/categories/snacks.png"),
-  baby: require("@/assets/3d/categories/baby_kids.png"),
+  sweets: require("@/assets/categories/market/sweets.png"),
   household: require("@/assets/3d/categories/household.png"),
+  household_cleaning: require("@/assets/3d/categories/household.png"),
+  baby: require("@/assets/3d/categories/baby_kids.png"),
+  baby_kids: require("@/assets/3d/categories/baby_kids.png"),
+  kids_baby: require("@/assets/3d/categories/baby_kids.png"),
+  organic_health: require("@/assets/categories/market/organic_health.png"),
+  pet_supplies: require("@/assets/categories/market/pet_supplies.png"),
+
+  // Pharmacy
   pain: require("@/assets/3d/categories/pain.png"),
-  haircare: require("@/assets/3d/categories/haircare.png"),
+  vitamins: require("@/assets/categories/food/sub_vitamins.png"),
+  firstaid: require("@/assets/categories/food/sub_firstaid.png"),
+
+  // Shops
   bouquets: require("@/assets/3d/categories/bouquets.png"),
+  flowers: require("@/assets/3d/categories/bouquets.png"),
   roses: require("@/assets/3d/categories/roses.png"),
   gifts: require("@/assets/3d/categories/gifts.png"),
-  occasions: require("@/assets/3d/categories/occasions.png"),
+  gifts_stationery: require("@/assets/3d/categories/gifts.png"),
   electronics: require("@/assets/3d/categories/electronics.png"),
+  fashion: require("@/assets/categories/market/womens_fashion.png"),
+  womens_fashion: require("@/assets/categories/market/womens_fashion.png"),
+  home_decor: require("@/assets/categories/market/home_decor.png"),
+
+  // Beauty
+  haircare: require("@/assets/3d/categories/haircare.png"),
+  salon_barber: require("@/assets/3d/categories/haircare.png"),
+  skincare: require("@/assets/categories/food/sub_skincare.png"),
+  cosmetics: require("@/assets/categories/food/sub_cosmetics.png"),
 } as const satisfies Record<string, ImageSourcePropType>;
 
 export type CategoryIconKey = keyof typeof CATEGORY_ICONS;
@@ -60,9 +104,12 @@ export function getCategoryIcon(id: string): ImageSourcePropType | undefined {
 
 /**
  * Safe resolver: free-form catalog/category text in, a bundled studio icon out.
- * Returns undefined instead of throwing so callers can fall back to an Ionicon.
+ * Returns undefined instead of throwing so callers can show a neutral
+ * placeholder — never a vector `[X]` icon.
  */
-export function getIconForText(...parts: (string | null | undefined)[]): ImageSourcePropType | undefined {
+export function getIconForText(
+  ...parts: (string | null | undefined)[]
+): ImageSourcePropType | undefined {
   const flat = parts
     .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
     .join(" ")

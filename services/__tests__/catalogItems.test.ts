@@ -15,15 +15,6 @@ const item = (
 });
 
 describe("customerFacingMenu", () => {
-  it("does not expose bundled catalog fallback items", () => {
-    const result = customerFacingMenu({
-      source: "bundled_catalog",
-      items: [item("fallback", "Lavash", "Traditional bread")],
-    });
-
-    expect(result).toEqual({ items: [], unavailable: true });
-  });
-
   it("filters placeholder menu rows while preserving real items", () => {
     const realItem = item("real", "Armenian coffee", "Freshly ground");
     const result = customerFacingMenu({

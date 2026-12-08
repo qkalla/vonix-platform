@@ -29,10 +29,6 @@ export function customerFacingMenu(result: FoodMenuResult): {
   items: FoodMenuItem[];
   unavailable: boolean;
 } {
-  if (result.source === "bundled_catalog") {
-    return { items: [], unavailable: true };
-  }
-
   const items = result.items
     .filter(
       (item) => !isPlaceholderMenuItem(item) && !isRawLocaleKey(item.name),

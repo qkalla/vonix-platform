@@ -6,16 +6,10 @@ import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
 import { assertServiceAvailable } from "@/services/promotions";
 import type { AppLanguage } from "@/services/language";
 import type { DynamicGeoPoint } from "@/type";
-import {
-  BUNDLED_STORES,
-  getBundledStoreMeta,
-  getFallbackMenuForStore,
-} from "@/constants/yerevanCatalog";
 
 export type FoodDataSource =
   | "network"
-  | "offline_cache"
-  | "bundled_catalog";
+  | "offline_cache";
 export type FoodCatalogResult = {
   restaurants: FoodRestaurant[];
   source: FoodDataSource;
@@ -324,191 +318,6 @@ export type FoodCheckoutQuote = {
 const foodCacheDirectory = FileSystem.documentDirectory
   ? `${FileSystem.documentDirectory}vonix-food-cache/`
   : null;
-
-const bundledRestaurantData: readonly {
-  id: string;
-  region: FoodRestaurant["region"];
-  town: string;
-  category?: FoodRestaurant["category"];
-  retailCategory?: FoodRestaurant["retailCategory"];
-  names: Record<AppLanguage, string>;
-  photoAsset?: number;
-  promoBadge?: string;
-}[] = [
-  {
-    id: "lavash-yerevan",
-    region: "Yerevan",
-    town: "Yerevan",
-    names: {
-      en: "Lavash",
-      ru: "Лаваш",
-      hy: "Լավաշ",
-      fr: "Lavash",
-    },
-    promoBadge: "-20%",
-  },
-  {
-    id: "sherep-yerevan",
-    region: "Yerevan",
-    town: "Yerevan",
-    names: {
-      en: "Sherep",
-      ru: "Шереп",
-      hy: "Շերեփ",
-      fr: "Sherep",
-    },
-    promoBadge: "-40%",
-  },
-  {
-    id: "tavern-yerevan",
-    region: "Yerevan",
-    town: "Yerevan",
-    names: {
-      en: "Tavern Yerevan",
-      ru: "Таверна Ереван",
-      hy: "Տավերն Երևան",
-      fr: "Tavern Yerevan",
-    },
-  },
-  {
-    id: "dolmama-yerevan",
-    region: "Yerevan",
-    town: "Yerevan",
-    names: {
-      en: "Dolmama",
-      ru: "Долмама",
-      hy: "Դոլմամա",
-      fr: "Dolmama",
-    },
-  },
-  {
-    id: "the-club-yerevan",
-    region: "Yerevan",
-    town: "Yerevan",
-    names: {
-      en: "The Club",
-      ru: "Клуб",
-      hy: "Քլաբ",
-      fr: "The Club",
-    },
-  },
-  {
-    id: "ponchik-monchik-gyumri",
-    region: "Regional Armenia",
-    town: "Gyumri",
-    names: {
-      en: "Ponchik-Monchik",
-      ru: "Пончик-Мончик",
-      hy: "Պոնչիկ-Մոնչիկ",
-      fr: "Ponchik-Monchik",
-    },
-  },
-  {
-    id: "aregak-gyumri",
-    region: "Regional Armenia",
-    town: "Gyumri",
-    names: {
-      en: "Aregak Bakery & Café",
-      ru: "Пекарня «Арегак»",
-      hy: "Արեգակ հացատուն",
-      fr: "Aregak Bakery & Café",
-    },
-  },
-  {
-    id: "herbs-honey-gyumri",
-    region: "Regional Armenia",
-    town: "Gyumri",
-    names: {
-      en: "Herbs & Honey",
-      ru: "Herbs & Honey",
-      hy: "Herbs & Honey",
-      fr: "Herbs & Honey",
-    },
-  },
-  {
-    id: "kchuch-dilijan",
-    region: "Regional Armenia",
-    town: "Dilijan",
-    names: {
-      en: "Kchuch",
-      ru: "Кчуч",
-      hy: "Կճուճ",
-      fr: "Kchuch",
-    },
-  },
-  {
-    id: "flying-ostrich-dilijan",
-    region: "Regional Armenia",
-    town: "Dilijan",
-    names: {
-      en: "Flying Ostrich",
-      ru: "Летучий страус",
-      hy: "Թռչող ջայլամ",
-      fr: "Flying Ostrich",
-    },
-  },
-  {
-    id: "yerevan-city-grocery",
-    region: "Yerevan",
-    town: "Yerevan",
-    category: "grocery",
-    retailCategory: "grocery",
-    names: {
-      en: "Yerevan City",
-      ru: "Yerevan City",
-      hy: "Երևան Սիթի",
-      fr: "Yerevan City",
-    },
-    photoAsset: require("../assets/food/yerevan-city-logo.png"),
-  },
-  {
-    id: "sas-grocery",
-    region: "Yerevan",
-    town: "Yerevan",
-    category: "grocery",
-    retailCategory: "grocery",
-    names: {
-      en: "SAS Supermarket",
-      ru: "Супермаркет SAS",
-      hy: "SAS սուպերմարկետ",
-      fr: "Supermarché SAS",
-    },
-    photoAsset: require("../assets/food/sas-supermarket-logo.png"),
-  },
-];
-
-function bundledRestaurants(language: AppLanguage): FoodRestaurant[] {
-  return BUNDLED_STORES.map((restaurant) => ({
-    id: restaurant.id,
-    name: restaurant.names[language] ?? restaurant.names.en,
-    town: restaurant.town,
-    region: restaurant.region,
-    category: restaurant.category,
-    retailCategory: restaurant.retailCategory,
-    photoAsset: restaurant.photoAsset,
-    promoBadge: restaurant.promoBadge,
-    rating: restaurant.rating,
-    ratingCount: restaurant.ratingCount,
-    deliveryMinutes: restaurant.deliveryMinutes,
-    minimumOrderAmd: restaurant.minimumOrderAmd,
-    deliveryFeeAmd: restaurant.deliveryFeeAmd,
-    freeDeliveryThresholdAmd: restaurant.freeDeliveryThresholdAmd,
-    isOpen: restaurant.isOpen,
-    opensAt: restaurant.opensAt,
-    closesAt: restaurant.closesAt,
-    cuisineTags: restaurant.cuisineTags,
-  }));
-}
-
-function bundledGroceryStores(
-  language: AppLanguage,
-  existingIds: ReadonlySet<string> = new Set(),
-): FoodRestaurant[] {
-  return bundledRestaurants(language).filter(
-    (restaurant) =>
-      restaurant.category === "grocery" && !existingIds.has(restaurant.id),
-  );
-}
 
 function foodCachePath(key: string): string | null {
   return foodCacheDirectory
@@ -823,24 +632,18 @@ export async function getCuratedRestaurants(
       cacheKey,
       parseRestaurantCatalog,
     );
-    if (cached) {
-      const existingIds = new Set(cached.map((r) => r.id));
+    if (cached && cached.length > 0) {
       return {
-        restaurants: [...cached, ...bundledGroceryStores(language, existingIds)],
+        restaurants: cached,
         source: "offline_cache",
       };
     }
-    console.warn("Using the bundled Vonix food catalog while offline.", cause);
-    return {
-      restaurants: bundledRestaurants(language),
-      source: "bundled_catalog",
-    };
+    throw cause;
   }
   const restaurants = parseRestaurantCatalog(response);
   await writeCachedFood(cacheKey, { restaurants });
-  const existingIds = new Set(restaurants.map((r) => r.id));
   return {
-    restaurants: [...restaurants, ...bundledGroceryStores(language, existingIds)],
+    restaurants,
     source: "network",
   };
 }
@@ -961,16 +764,6 @@ export async function getRestaurantMenu(
     const cached = await readCachedFood(cacheKey, parseRestaurantMenu);
     if (cached && cached.length > 0) {
       return { items: cached, source: "offline_cache" };
-    }
-    const bundledMeta = getBundledStoreMeta(restaurantId);
-    if (bundledMeta) {
-      return {
-        items: getFallbackMenuForStore(restaurantId, {
-          category: bundledMeta.category,
-          retailCategory: bundledMeta.retailCategory,
-        }),
-        source: "bundled_catalog",
-      };
     }
     throw cause;
   }

@@ -13,7 +13,6 @@ import { ProductGridCard } from "@/components/commerce/ProductCards";
 import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
-import { getBundledStoreMeta } from "@/constants/yerevanCatalog";
 import {
   deleteDraftBasket,
   draftBasketFromCart,
@@ -32,7 +31,7 @@ import { useAppTheme } from "@/services/theme";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Image,
   Platform,
@@ -182,12 +181,9 @@ export default function CartScreen() {
     [activeBasket, router],
   );
 
-  const storeMeta = useMemo(
-    () => (activeBasket ? getBundledStoreMeta(activeBasket.merchantId) : undefined),
-    [activeBasket],
-  );
 
-  const freeThreshold = storeMeta?.freeDeliveryThresholdAmd;
+
+  const freeThreshold = undefined;
   const remainingForFree =
     typeof freeThreshold === "number" && activeBasket
       ? Math.max(0, freeThreshold - activeBasket.totalAmd)

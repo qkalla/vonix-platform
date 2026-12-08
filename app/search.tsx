@@ -13,8 +13,6 @@ import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
 import { MonogramTile } from "@/components/commerce/StoreMedia";
 import { useTokens } from "@/components/ui/useTokens";
 import { API_BASE_URL } from "@/config";
-import { getFallbackMenuForStore } from "@/constants/yerevanCatalog";
-import { getCuratedRestaurants } from "@/services/foodOrders";
 import {
   getRecentSearches,
   recordSearch,
@@ -25,7 +23,6 @@ import { useLanguage } from "@/services/language";
 import { formatAmd } from "@/services/orderTotals";
 import {
   fetchUnifiedSearch,
-  type SearchItem,
   type SearchMerchant,
   type UnifiedSearchResult,
 } from "@/services/search";
@@ -128,73 +125,7 @@ export default function UnifiedSearchScreen() {
         }
       } catch {
         if (signal?.aborted) return;
-        // Fallback to curated Yerevan catalog search when offline
-        try {
-          const catalog = await getCuratedRestaurants(language);
-          const lower = q.toLowerCase();
-          const matchedMerchants: SearchMerchant[] = catalog.restaurants
-            .filter(
-              (r) =>
-                r.name.toLowerCase().includes(lower) ||
-                (r.cuisineTags ?? []).some((tag) =>
-                  tag.toLowerCase().includes(lower),
-                ),
-            )
-            .slice(0, 8)
-            .map((r) => ({
-              id: r.id,
-              name: r.name,
-              category: r.retailCategory ?? r.category,
-              imageUrl: r.photoUrl ?? null,
-              open: r.isOpen === true,
-              verified: true,
-              distanceKm:
-                typeof r.distanceMeters === "number"
-                  ? r.distanceMeters / 1000
-                  : null,
-              etaMinutes: r.deliveryMinutes,
-              latitude: r.nearestBranch?.location.lat ?? 40.1792,
-              longitude: r.nearestBranch?.location.lng ?? 44.4991,
-            }));
-
-          const matchedItems: SearchItem[] = [];
-          for (const store of catalog.restaurants) {
-            const menu = getFallbackMenuForStore(store.id, store);
-            for (const item of menu) {
-              if (
-                item.name.toLowerCase().includes(lower) ||
-                item.description.toLowerCase().includes(lower)
-              ) {
-                matchedItems.push({
-                  id: item.id,
-                  name: item.name,
-                  baseName: item.name,
-                  description: item.description,
-                  priceAmd: item.priceAmd,
-                  currency: "AMD",
-                  imageUrl: item.photoUrl ?? null,
-                  requiresPrescription: item.requiresPrescription,
-                  merchantId: store.id,
-                  merchantName: store.name,
-                  category: store.retailCategory ?? store.category,
-                  sectionName: item.sectionName ?? "Menu",
-                });
-              }
-              if (matchedItems.length >= 16) break;
-            }
-            if (matchedItems.length >= 16) break;
-          }
-
-          setResult({
-            query: q,
-            merchants: matchedMerchants,
-            sections: [],
-            items: matchedItems,
-          });
-          setFailed(false);
-        } catch {
-          setFailed(true);
-        }
+        setFailed(true);
       } finally {
         if (!signal?.aborted) setSearching(false);
       }

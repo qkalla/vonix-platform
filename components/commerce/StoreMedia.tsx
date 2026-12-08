@@ -143,7 +143,7 @@ export function StoreLogo({
     >
       <Image
         source={source}
-        resizeMode="cover"
+        resizeMode="contain"
         style={{
           width: size - 4,
           height: size - 4,

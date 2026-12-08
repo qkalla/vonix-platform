@@ -1,11 +1,4 @@
-import {
-  AppText as Text,
-  EmptyState,
-  ErrorState,
-  IconButton,
-  SearchBar,
-  SecondaryButton,
-} from "@/components/ui";
+import { AppText as Text, IconButton, SearchBar } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -46,7 +39,6 @@ import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
 import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 import { formatRatingDisplay } from "@/components/commerce/StoreMedia";
-import { customerFacingMenu } from "@/components/commerce/catalogItems";
 import { selectionHaptic } from "@/services/haptics";
 import { subscribeToOrderStatus } from "@/services/trackingSocket";
 import {
@@ -192,12 +184,12 @@ const browseCategoryArt: Record<BrowseCategory, number> = {
   baby: require("@/assets/3d/categories/baby_kids.png"),
   electronics: require("@/assets/3d/categories/electronics.png"),
   boutiques: require("@/assets/3d/categories/hub_boutiques.png"),
-  firstaid: require("@/assets/3d/categories/pharmacy.png"),
-  vitamins: require("@/assets/3d/categories/pharmacy.png"),
+  firstaid: require("@/assets/categories/food/sub_firstaid.png"),
+  vitamins: require("@/assets/categories/food/sub_vitamins.png"),
   coldflu: require("@/assets/3d/categories/pain.png"),
   pain: require("@/assets/3d/categories/pain.png"),
-  skincare: require("@/assets/3d/categories/beauty.png"),
-  cosmetics: require("@/assets/3d/categories/beauty.png"),
+  skincare: require("@/assets/categories/food/sub_skincare.png"),
+  cosmetics: require("@/assets/categories/food/sub_cosmetics.png"),
   gifts: require("@/assets/3d/categories/gifts.png"),
   bouquets: require("@/assets/3d/categories/bouquets.png"),
   occasions: require("@/assets/3d/categories/occasions.png"),
@@ -205,13 +197,13 @@ const browseCategoryArt: Record<BrowseCategory, number> = {
   plants: require("@/assets/3d/categories/roses.png"),
   allergy: require("@/assets/3d/categories/pharmacy.png"),
   vegetables: require("@/assets/3d/categories/fruits_veg.png"),
-  meat: require("@/assets/3d/categories/steaks.png"),
+  meat: require("@/assets/categories/market/meat.png"),
   seafood: require("@/assets/3d/categories/seafood.png"),
   dairy: require("@/assets/3d/categories/dairy_eggs.png"),
-  beverages: require("@/assets/3d/categories/bars.png"),
+  beverages: require("@/assets/categories/market/drinks_water.png"),
   snacks: require("@/assets/3d/categories/snacks.png"),
-  sweets: require("@/assets/3d/categories/snacks.png"),
-  bakery: require("@/assets/3d/categories/khachapuri.png"),
+  sweets: require("@/assets/categories/market/sweets.png"),
+  bakery: require("@/assets/categories/market/bakery.png"),
   fruits: require("@/assets/3d/categories/fruits_veg.png"),
 };
 
@@ -441,7 +433,6 @@ export default function FoodScreen() {
     useState<FoodDataSource>("network");
   const [restaurant, setRestaurant] = useState<FoodRestaurant | null>(null);
   const [menu, setMenu] = useState<FoodMenuItem[]>([]);
-  const [menuUnavailable, setMenuUnavailable] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [detailItem, setDetailItem] = useState<FoodMenuItem | null>(null);
   const pendingFoodAddRef = useRef<{
@@ -985,7 +976,6 @@ export default function FoodScreen() {
     menuRequest.current = controller;
     setLoading(true);
     setError(null);
-    setMenuUnavailable(false);
     setRestaurant(selected);
     setCart([]);
     setCheckoutQuote(null);
@@ -996,9 +986,7 @@ export default function FoodScreen() {
         draftRestorePending.current = false;
         return;
       }
-      const customerMenu = customerFacingMenu(nextMenu);
-      setMenu(customerMenu.items);
-      setMenuUnavailable(customerMenu.unavailable);
+      setMenu(nextMenu.items);
       setMenuCategoryOverride(null);
       setFoodDataSource(nextMenu.source);
       const draft = await findDraftBasket(selected.id).catch(() => null);
@@ -1248,9 +1236,8 @@ export default function FoodScreen() {
     }
 
     const menuResult = await getRestaurantMenu(selectedRestaurant.id, language);
-    const customerMenu = customerFacingMenu(menuResult);
     const stagedLines: CartLine[] = result.items.map((requested) => {
-      const item = customerMenu.items.find(({ id }) => id === requested.menuItemId);
+      const item = menuResult.items.find(({ id }) => id === requested.menuItemId);
       if (!item || item.priceAmd !== requested.unitPriceAmd) {
         throw new Error("A requested item changed in the live catalog. Search again.");
       }
@@ -1279,8 +1266,7 @@ export default function FoodScreen() {
       }
     }
     setRestaurant(selectedRestaurant);
-    setMenu(customerMenu.items);
-    setMenuUnavailable(customerMenu.unavailable);
+    setMenu(menuResult.items);
     setCart(mergedCart);
     setConfigurations({});
     setCheckoutQuote(null);
@@ -1709,38 +1695,7 @@ export default function FoodScreen() {
             contentContainerStyle={[styles.menuList, catalogGrid && styles.menuGridList]}
             keyboardShouldPersistTaps="handled"
           >
-            {menuUnavailable ? (
-              <ErrorState
-                title={t("food.menuUnavailable")}
-                description={t("food.loadStoreFailed")}
-                retryLabel={t("connectivity.retry")}
-                onRetry={() => {
-                  if (restaurant) void openRestaurant(restaurant);
-                }}
-              />
-            ) : visibleMenu.length === 0 ? (
-              <EmptyState
-                icon="search-outline"
-                title={
-                  searchQuery.trim()
-                    ? t("food.noMatchingItems")
-                    : t("food.menuEmpty")
-                }
-                description={
-                  searchQuery.trim()
-                    ? t("food.noMatchingHint")
-                    : t("food.menuEmpty")
-                }
-                action={
-                  searchQuery.trim() ? (
-                    <SecondaryButton
-                      label={t("common.clearSearch")}
-                      onPress={() => setSearchQuery("")}
-                    />
-                  ) : undefined
-                }
-              />
-            ) : visibleMenu.map((item) => {
+            {visibleMenu.map((item) => {
               const matchingLines = cart.filter((line) => line.item.id === item.id);
               const totalQty = matchingLines.reduce((sum, line) => sum + line.quantity, 0);
               const lineKey = matchingLines[0]?.key;
@@ -2202,13 +2157,9 @@ function RestaurantListingCard({
         ) : (
           <View style={styles.restaurantPlaceholder}><Text style={styles.restaurantInitial}>{restaurant.name.trim().charAt(0).toLocaleUpperCase()}</Text></View>
         )}
-        {restaurant.deliveryMinutes > 0 ? (
-          <View style={styles.deliveryTimePill}>
-            <Text style={styles.deliveryTimeText}>
-              〜{restaurant.deliveryMinutes} min
-            </Text>
-          </View>
-        ) : null}
+        <View style={styles.deliveryTimePill}>
+          <Text style={styles.deliveryTimeText}>〜{restaurant.deliveryMinutes} min</Text>
+        </View>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={favorite ? "Remove favorite" : "Add favorite"} onPress={() => setFavorite((value) => !value)} style={styles.favoriteButton}>
           <Ionicons name={favorite ? "heart" : "heart-outline"} size={18} color={favorite ? tokens.colors.danger : tokens.colors.text} />
         </TouchableOpacity>

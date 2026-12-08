@@ -112,7 +112,7 @@ export function StoreCard({
             <StoreLogo
               name={store.name}
               photoUrl={store.photoUrl}
-              size={68}
+              size={100}
             />
           </View>
         )}
@@ -322,10 +322,11 @@ const styles = StyleSheet.create({
   },
   logoFallback: {
     width: "100%",
-    aspectRatio: 16 / 9,
+    height: 156,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
+    padding: 20,
     overflow: "hidden",
   },
   promoPill: {

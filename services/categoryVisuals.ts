@@ -37,9 +37,9 @@ export type MarketDepartmentId =
 export type CategoryVisual = {
   id: string;
   group: CategoryVisualGroup;
-  /** Standardized 35-degree isometric transparent 3D PNG cutout in assets/3d/categories/ */
+  /** Exact real 3D render bound to this category — never a duplicate candy icon. */
   source?: ImageSourcePropType;
-  /** Crisp vector fallback when a dedicated 3D render is not yet generated */
+  /** Vector fallback only for categories with no 3D render generated yet. */
   iconName: keyof typeof Ionicons.glyphMap;
   accentColor: string;
 };
@@ -98,7 +98,7 @@ export const FOOD_CATEGORY_VISUALS: Record<FoodCategoryId, CategoryVisual> = {
   sushi: {
     id: "sushi",
     group: "food",
-    source: require("@/assets/categories/food/sushi.png"),
+    source: require("@/assets/categories/food/sushi_japanese.png"),
     iconName: "fish-outline",
     accentColor: "#EC4899",
   },
@@ -112,7 +112,7 @@ export const FOOD_CATEGORY_VISUALS: Record<FoodCategoryId, CategoryVisual> = {
   soups: {
     id: "soups",
     group: "food",
-    source: require("@/assets/3d/food_ramen.png"),
+    source: require("@/assets/categories/food/soups_stews.png"),
     iconName: "cafe-outline",
     accentColor: "#EA580C",
   },
@@ -154,6 +154,7 @@ export const FOOD_CATEGORY_VISUALS: Record<FoodCategoryId, CategoryVisual> = {
   combo_meals: {
     id: "combo_meals",
     group: "food",
+    source: require("@/assets/3d/categories/chicken.png"),
     iconName: "fast-food-outline",
     accentColor: "#7C3AED",
   },
@@ -172,14 +173,14 @@ export const MARKET_DEPARTMENT_VISUALS: Record<
   fruits_veg: {
     id: "fruits_veg",
     group: "market",
-    source: require("@/assets/categories/market/vegetables.png"),
+    source: require("@/assets/3d/categories/fruits_veg.png"),
     iconName: "leaf-outline",
     accentColor: "#16A34A",
   },
   dairy_eggs: {
     id: "dairy_eggs",
     group: "market",
-    source: require("@/assets/categories/market/dairy.png"),
+    source: require("@/assets/3d/categories/dairy_eggs.png"),
     iconName: "egg-outline",
     accentColor: "#0EA5E9",
   },
@@ -199,41 +200,42 @@ export const MARKET_DEPARTMENT_VISUALS: Record<
   beverages: {
     id: "beverages",
     group: "market",
-    source: require("@/assets/categories/market/beverages.png"),
+    source: require("@/assets/categories/market/drinks_water.png"),
     iconName: "water-outline",
     accentColor: "#2563EB",
   },
   snacks: {
     id: "snacks",
     group: "market",
-    source: require("@/assets/categories/market/sweets.png"),
+    source: require("@/assets/3d/categories/snacks.png"),
     iconName: "sparkles-outline",
     accentColor: "#F59E0B",
   },
   household: {
     id: "household",
     group: "market",
-    source: require("@/assets/categories/market/household.png"),
+    source: require("@/assets/3d/categories/household.png"),
     iconName: "home-outline",
     accentColor: "#4F46E5",
   },
   baby_kids: {
     id: "baby_kids",
     group: "market",
-    source: require("@/assets/categories/market/baby.png"),
+    source: require("@/assets/3d/categories/baby_kids.png"),
     iconName: "happy-outline",
     accentColor: "#EC4899",
   },
   pets: {
     id: "pets",
     group: "market",
+    source: require("@/assets/categories/market/pet_supplies.png"),
     iconName: "paw-outline",
     accentColor: "#9333EA",
   },
   pharmacy: {
     id: "pharmacy",
     group: "market",
-    source: require("@/assets/categories/market/pharmacy.png"),
+    source: require("@/assets/3d/categories/pharmacy.png"),
     iconName: "medkit-outline",
     accentColor: "#10B981",
   },
@@ -288,13 +290,6 @@ export const EXTRA_CATEGORY_VISUALS: Record<string, CategoryVisual> = {
     iconName: "bag-outline",
     accentColor: "#8B5CF6",
   },
-  courier: {
-    id: "courier",
-    group: "hub",
-    source: require("@/assets/3d/categories/hub_courier.png"),
-    iconName: "cube-outline",
-    accentColor: "#2563EB",
-  },
   khachapuri: {
     id: "khachapuri",
     group: "food",
@@ -304,6 +299,13 @@ export const EXTRA_CATEGORY_VISUALS: Record<string, CategoryVisual> = {
   },
   chicken: {
     id: "chicken",
+    group: "food",
+    source: require("@/assets/3d/categories/chicken.png"),
+    iconName: "flame-outline",
+    accentColor: "#EA580C",
+  },
+  fried_chicken_fastfood: {
+    id: "fried_chicken_fastfood",
     group: "food",
     source: require("@/assets/3d/categories/chicken.png"),
     iconName: "flame-outline",
@@ -330,17 +332,17 @@ export const EXTRA_CATEGORY_VISUALS: Record<string, CategoryVisual> = {
     iconName: "restaurant-outline",
     accentColor: "#EA580C",
   },
-  bars: {
-    id: "bars",
+  asian_wok: {
+    id: "asian_wok",
     group: "food",
-    source: require("@/assets/3d/categories/bars.png"),
-    iconName: "wine-outline",
-    accentColor: "#7C3AED",
+    source: require("@/assets/3d/categories/wok.png"),
+    iconName: "restaurant-outline",
+    accentColor: "#EA580C",
   },
   seafood: {
     id: "seafood",
     group: "market",
-    source: require("@/assets/categories/market/seafood.png"),
+    source: require("@/assets/3d/categories/seafood.png"),
     iconName: "fish-outline",
     accentColor: "#0284C7",
   },
@@ -351,8 +353,22 @@ export const EXTRA_CATEGORY_VISUALS: Record<string, CategoryVisual> = {
     iconName: "sparkles-outline",
     accentColor: "#DB2777",
   },
+  salon_barber: {
+    id: "salon_barber",
+    group: "market",
+    source: require("@/assets/3d/categories/haircare.png"),
+    iconName: "sparkles-outline",
+    accentColor: "#DB2777",
+  },
   gifts: {
     id: "gifts",
+    group: "market",
+    source: require("@/assets/3d/categories/gifts.png"),
+    iconName: "gift-outline",
+    accentColor: "#E11D48",
+  },
+  gifts_stationery: {
+    id: "gifts_stationery",
     group: "market",
     source: require("@/assets/3d/categories/gifts.png"),
     iconName: "gift-outline",
@@ -372,6 +388,13 @@ export const EXTRA_CATEGORY_VISUALS: Record<string, CategoryVisual> = {
     iconName: "flower-outline",
     accentColor: "#EC4899",
   },
+  flowers: {
+    id: "flowers",
+    group: "market",
+    source: require("@/assets/3d/categories/bouquets.png"),
+    iconName: "flower-outline",
+    accentColor: "#EC4899",
+  },
   pain: {
     id: "pain",
     group: "market",
@@ -379,12 +402,236 @@ export const EXTRA_CATEGORY_VISUALS: Record<string, CategoryVisual> = {
     iconName: "medkit-outline",
     accentColor: "#10B981",
   },
-  occasions: {
-    id: "occasions",
+  vitamins: {
+    id: "vitamins",
     group: "market",
-    source: require("@/assets/3d/categories/occasions.png"),
-    iconName: "gift-outline",
+    source: require("@/assets/categories/food/sub_vitamins.png"),
+    iconName: "medkit-outline",
+    accentColor: "#10B981",
+  },
+  firstaid: {
+    id: "firstaid",
+    group: "market",
+    source: require("@/assets/categories/food/sub_firstaid.png"),
+    iconName: "medkit-outline",
+    accentColor: "#10B981",
+  },
+  skincare: {
+    id: "skincare",
+    group: "market",
+    source: require("@/assets/categories/food/sub_skincare.png"),
+    iconName: "sparkles-outline",
+    accentColor: "#E11D48",
+  },
+  cosmetics: {
+    id: "cosmetics",
+    group: "market",
+    source: require("@/assets/categories/food/sub_cosmetics.png"),
+    iconName: "sparkles-outline",
+    accentColor: "#E11D48",
+  },
+  beauty_cosmetics: {
+    id: "beauty_cosmetics",
+    group: "market",
+    source: require("@/assets/3d/categories/beauty.png"),
+    iconName: "sparkles-outline",
+    accentColor: "#E11D48",
+  },
+  armenian_cuisine: {
+    id: "armenian_cuisine",
+    group: "food",
+    source: require("@/assets/categories/food/armenian_cuisine.png"),
+    iconName: "restaurant-outline",
+    accentColor: "#DC2626",
+  },
+  khorovats_grill: {
+    id: "khorovats_grill",
+    group: "food",
+    source: require("@/assets/3d/categories/kebab.png"),
+    iconName: "flame-outline",
+    accentColor: "#DC2626",
+  },
+  khachapuri_lavash: {
+    id: "khachapuri_lavash",
+    group: "food",
+    source: require("@/assets/3d/categories/khachapuri.png"),
+    iconName: "pizza-outline",
+    accentColor: "#D97706",
+  },
+  arabic_middle_eastern: {
+    id: "arabic_middle_eastern",
+    group: "food",
+    source: require("@/assets/3d/categories/kebab.png"),
+    iconName: "restaurant-outline",
+    accentColor: "#F97316",
+  },
+  shawarma_wraps: {
+    id: "shawarma_wraps",
+    group: "food",
+    source: require("@/assets/3d/categories/shawarma.png"),
+    iconName: "restaurant-outline",
+    accentColor: "#F97316",
+  },
+  sushi_japanese: {
+    id: "sushi_japanese",
+    group: "food",
+    source: require("@/assets/categories/food/sushi_japanese.png"),
+    iconName: "fish-outline",
+    accentColor: "#EC4899",
+  },
+  pasta_italian: {
+    id: "pasta_italian",
+    group: "food",
+    source: require("@/assets/3d/categories/pasta.png"),
+    iconName: "restaurant-outline",
+    accentColor: "#D97706",
+  },
+  soups_stews: {
+    id: "soups_stews",
+    group: "food",
+    source: require("@/assets/categories/food/soups_stews.png"),
+    iconName: "cafe-outline",
+    accentColor: "#EA580C",
+  },
+  salads_healthy: {
+    id: "salads_healthy",
+    group: "food",
+    source: require("@/assets/categories/food/salads.png"),
+    iconName: "leaf-outline",
+    accentColor: "#10B981",
+  },
+  breakfast_brunch: {
+    id: "breakfast_brunch",
+    group: "food",
+    source: require("@/assets/categories/food/breakfast_brunch.png"),
+    iconName: "cafe-outline",
+    accentColor: "#B45309",
+  },
+  desserts_cakes: {
+    id: "desserts_cakes",
+    group: "food",
+    source: require("@/assets/categories/food/desserts.png"),
+    iconName: "ice-cream-outline",
+    accentColor: "#DB2777",
+  },
+  ice_cream: {
+    id: "ice_cream",
+    group: "food",
+    source: require("@/assets/categories/food/ice_cream.png"),
+    iconName: "ice-cream-outline",
+    accentColor: "#DB2777",
+  },
+  fresh_juices_smoothies: {
+    id: "fresh_juices_smoothies",
+    group: "food",
+    source: require("@/assets/categories/food/drinks.png"),
+    iconName: "wine-outline",
+    accentColor: "#0284C7",
+  },
+  vegan_vegetarian: {
+    id: "vegan_vegetarian",
+    group: "food",
+    source: require("@/assets/categories/food/salads.png"),
+    iconName: "leaf-outline",
+    accentColor: "#10B981",
+  },
+  kids_meals: {
+    id: "kids_meals",
+    group: "food",
+    source: require("@/assets/3d/categories/baby_kids.png"),
+    iconName: "happy-outline",
+    accentColor: "#7C3AED",
+  },
+  bakery_market: {
+    id: "bakery_market",
+    group: "market",
+    source: require("@/assets/categories/market/bakery.png"),
+    iconName: "nutrition-outline",
+    accentColor: "#B45309",
+  },
+  butchery: {
+    id: "butchery",
+    group: "market",
+    source: require("@/assets/categories/market/meat.png"),
+    iconName: "flame-outline",
+    accentColor: "#B91C1C",
+  },
+  dairy: {
+    id: "dairy",
+    group: "market",
+    source: require("@/assets/3d/categories/dairy_eggs.png"),
+    iconName: "egg-outline",
+    accentColor: "#0EA5E9",
+  },
+  drinks_water: {
+    id: "drinks_water",
+    group: "market",
+    source: require("@/assets/categories/market/drinks_water.png"),
+    iconName: "water-outline",
+    accentColor: "#2563EB",
+  },
+  sweets: {
+    id: "sweets",
+    group: "market",
+    source: require("@/assets/categories/market/sweets.png"),
+    iconName: "sparkles-outline",
+    accentColor: "#F59E0B",
+  },
+  household_cleaning: {
+    id: "household_cleaning",
+    group: "market",
+    source: require("@/assets/3d/categories/household.png"),
+    iconName: "home-outline",
+    accentColor: "#4F46E5",
+  },
+  kids_baby: {
+    id: "kids_baby",
+    group: "market",
+    source: require("@/assets/3d/categories/baby_kids.png"),
+    iconName: "happy-outline",
+    accentColor: "#EC4899",
+  },
+  organic_health: {
+    id: "organic_health",
+    group: "market",
+    source: require("@/assets/categories/market/organic_health.png"),
+    iconName: "leaf-outline",
+    accentColor: "#16A34A",
+  },
+  pet_supplies: {
+    id: "pet_supplies",
+    group: "market",
+    source: require("@/assets/categories/market/pet_supplies.png"),
+    iconName: "paw-outline",
+    accentColor: "#9333EA",
+  },
+  womens_fashion: {
+    id: "womens_fashion",
+    group: "market",
+    source: require("@/assets/categories/market/womens_fashion.png"),
+    iconName: "bag-outline",
     accentColor: "#8B5CF6",
+  },
+  mens_fashion: {
+    id: "mens_fashion",
+    group: "market",
+    source: require("@/assets/categories/market/womens_fashion.png"),
+    iconName: "bag-outline",
+    accentColor: "#8B5CF6",
+  },
+  home_decor: {
+    id: "home_decor",
+    group: "market",
+    source: require("@/assets/categories/market/home_decor.png"),
+    iconName: "home-outline",
+    accentColor: "#4F46E5",
+  },
+  electronics_shop: {
+    id: "electronics_shop",
+    group: "market",
+    source: require("@/assets/3d/categories/electronics.png"),
+    iconName: "hardware-chip-outline",
+    accentColor: "#2563EB",
   },
 };
 
@@ -404,6 +651,7 @@ const ALIASES: Record<string, string> = {
   baby: "baby_kids",
   kids: "baby_kids",
   pet: "pets",
+  pets_supplies: "pet_supplies",
   promo: "promotions",
   offers: "promotions",
   combo: "combo_meals",
@@ -411,8 +659,15 @@ const ALIASES: Record<string, string> = {
   soup: "soups",
   salad: "salads",
   dessert: "desserts",
-  sweets: "desserts",
+  sweets: "sweets",
   drink: "drinks",
+  juice: "drinks",
+  smoothie: "drinks",
+  vitamin: "vitamins",
+  vitamins_supplements: "vitamins",
+  first_aid: "firstaid",
+  skincare_beauty: "skincare",
+  makeup: "cosmetics",
 };
 
 export const CATEGORY_VISUALS: Record<string, CategoryVisual> = {
@@ -440,7 +695,7 @@ export function getCategoryVisualForText(
     (left, right) => right[0].length - left[0].length,
   );
   for (const [key, visual] of ordered) {
-    if (flat.includes(key)) return visual;
+    if (visual.source && flat.includes(key)) return visual;
   }
   for (const [alias, target] of Object.entries(ALIASES)) {
     if (flat.includes(alias)) return CATEGORY_VISUALS[target];
