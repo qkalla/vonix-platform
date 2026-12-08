@@ -3,7 +3,7 @@
 NEXT: T1
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
-  commit:
+  commit: 9a9fb5e4
 - [ ] T1 One pricing engine (Glovo-style zones) for delivery, ride, moped, cargo
   commit:
 - [ ] T2 Stability: background freeze, timeouts, polling, watchdog
