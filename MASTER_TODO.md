@@ -1,6 +1,6 @@
 # Vonix Master Task State
 
-NEXT: T5
+NEXT: T6
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
@@ -12,8 +12,8 @@ NEXT: T5
   commit: f268bf21
 - [x] T4 Promo/ad/sponsored backend engine
   commit: 31a5680c
-- [ ] T5 Consumer promos and working discount checkout flow
-  commit:
+- [x] T5 Consumer promos and working discount checkout flow
+  commit: 2615fbba
 - [ ] T6 OPS Announcements upgrade
   commit:
 - [ ] T7 Merchant onboarding order and server enforcement
