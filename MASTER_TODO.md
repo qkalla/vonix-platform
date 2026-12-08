@@ -1,6 +1,6 @@
 # Vonix Master Task State
 
-NEXT: T3
+NEXT: T4
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
@@ -8,8 +8,8 @@ NEXT: T3
   commit: 66a8dc0d
 - [x] T2 Stability: background freeze, timeouts, polling, watchdog
   commit: aa9177a8
-- [ ] T3 Category tiles: shared CategoryRail and proper hub layout
-  commit:
+- [x] T3 Category tiles: shared CategoryRail and proper hub layout
+  commit: f268bf21
 - [ ] T4 Promo/ad/sponsored backend engine
   commit:
 - [ ] T5 Consumer promos and working discount checkout flow
