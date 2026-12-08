@@ -1,11 +1,11 @@
 # Vonix Master Task State
 
-NEXT: T1
+NEXT: T2
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
-- [ ] T1 One pricing engine (Glovo-style zones) for delivery, ride, moped, cargo
-  commit:
+- [x] T1 One pricing engine (Glovo-style zones) for delivery, ride, moped, cargo
+  commit: 66a8dc0d
 - [ ] T2 Stability: background freeze, timeouts, polling, watchdog
   commit:
 - [ ] T3 Category tiles: shared CategoryRail and proper hub layout
