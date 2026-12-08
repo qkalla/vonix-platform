@@ -77,9 +77,15 @@ const HomeScreen = () => {
 
   const loadAnnouncements = useCallback(async () => {
     const [list, topBanners, bottomBanners] = await Promise.all([
-      fetchActiveAnnouncements(language),
-      fetchActiveAnnouncements(language, "HOME_HEADER"),
-      fetchActiveAnnouncements(language, "HOME_BOTTOM"),
+      fetchActiveAnnouncements(language, undefined, undefined, {
+        location: origin?.location,
+      }),
+      fetchActiveAnnouncements(language, "HOME_HEADER", undefined, {
+        location: origin?.location,
+      }),
+      fetchActiveAnnouncements(language, "HOME_BOTTOM", undefined, {
+        location: origin?.location,
+      }),
     ]);
     const top = [
       ...topBanners,
@@ -112,7 +118,7 @@ const HomeScreen = () => {
         setActivePopup(eligible);
       }
     }
-  }, [language]);
+  }, [language, origin?.location?.lat, origin?.location?.lng]);
 
   useEffect(() => {
     void Promise.resolve().then(() => loadAnnouncements());
@@ -140,7 +146,9 @@ const HomeScreen = () => {
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
+      let appActive = AppState.currentState === "active";
       const load = async () => {
+        if (!appActive) return;
         if (!isSignedIn) {
           setActiveOrders([]);
           return;
@@ -155,10 +163,15 @@ const HomeScreen = () => {
         }
       };
       void load();
+      const appStateSubscription = AppState.addEventListener("change", (state) => {
+        appActive = state === "active";
+        if (appActive) void load();
+      });
       const timer = setInterval(load, 10_000);
       return () => {
         cancelled = true;
         clearInterval(timer);
+        appStateSubscription.remove();
       };
     }, [isSignedIn]),
   );

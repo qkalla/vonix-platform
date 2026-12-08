@@ -33,3 +33,17 @@ Apple revoke call (logged, never blocks deactivation).
    native function and the `authorizationCode` field are included.
 3. Verify: logout → Orders tab disappears for guest; deactivate → 401/403
    ACCOUNT_SUSPENDED flow shows the deactivated screen.
+
+## T2 background resume test (both apps)
+
+1. Open Vonix or Vonix Business and wait until the first meaningful screen is ready.
+2. Send the app to the background for 10 seconds, then return to the foreground.
+3. Repeat the background/foreground cycle 10 times quickly. The app must stay on
+   the current screen and must not show the startup splash again.
+4. While backgrounded, verify polling and live-data intervals stop. Returning to
+   foreground should produce one immediate refresh, not a rapid retry loop.
+5. Enable airplane mode, background the app, wait 10 seconds, reconnect and
+   foreground. The cached signed-in state must remain; an active network session
+   refresh may complete asynchronously.
+6. During an active ride or order, do not leave the app; backgrounding may pause
+   tracking heartbeats and must reconnect once foregrounded.

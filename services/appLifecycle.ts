@@ -4,10 +4,55 @@ import { syncActiveOrderState } from "@/store/store";
 import { ensureRemoteConfig } from "@/services/promotions";
 
 const FOREGROUND_REFRESH_MS = 2 * 60 * 1000;
-const SOFT_RESTART_MS = 20 * 60 * 1000;
 
 let backgroundedAt: number | null = null;
 let initialized = false;
+const FOREGROUND_RESUME_TIMEOUT_MS = 4_000;
+
+export type AppLifecycleState = {
+  bootReady: boolean;
+  appState: "active" | "background" | "inactive" | "unknown" | "extension";
+};
+
+export type AppLifecycleEvent =
+  | { type: "COLD_START" }
+  | { type: "APP_STATE_CHANGED"; appState: "active" | "background" | "inactive" | "unknown" | "extension" }
+  | { type: "REFRESH_TIMEOUT" }
+  | { type: "UNAUTHORIZED" }
+  | { type: "ONLINE" }
+  | { type: "OFFLINE" };
+
+export function appLifecycle(
+  state: AppLifecycleState,
+  event: AppLifecycleEvent,
+): AppLifecycleState {
+  if (event.type === "COLD_START") {
+    return { ...state, bootReady: true };
+  }
+  if (event.type === "APP_STATE_CHANGED") {
+    return { ...state, appState: event.appState };
+  }
+  if (event.type === "UNAUTHORIZED") {
+    return { ...state, bootReady: false, appState: "active" };
+  }
+  return state;
+}
+
+async function withForegroundRefreshTimeout(
+  work: Promise<unknown>,
+): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), FOREGROUND_RESUME_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /** Registered by feature modules that hold live pricing/catalog state. */
 const foregroundRefreshers = new Set<() => void | Promise<void>>();
@@ -22,29 +67,53 @@ export function registerForegroundRefresher(
 }
 
 async function refreshLiveData(): Promise<void> {
-  await Promise.allSettled([
-    ...[...foregroundRefreshers].map((refresher) =>
-      Promise.resolve().then(() => refresher()),
-    ),
-    syncActiveOrderState().catch(() => undefined),
-    ensureRemoteConfig().catch(() => undefined),
-  ]);
+  await withForegroundRefreshTimeout(
+    Promise.allSettled([
+      ...[...foregroundRefreshers].map((refresher) =>
+        Promise.resolve().then(() => refresher()),
+      ),
+      syncActiveOrderState().catch(() => undefined),
+      ensureRemoteConfig().catch(() => undefined),
+    ]),
+  );
 }
 
 /**
- * Yandex-style foreground lifecycle:
- *  - < 2 min background: keep screen/cart intact, silently refresh live
- *    prices, branch status and order state on return to foreground.
- *  - 2–20 min: additionally rotate the Ed25519 session via the refresh
- *    token so quotes never hit an expired-token wall.
- *  - > 20 min: clean soft restart — reload the JS bundle so the app
- *    reboots through the loading screen and re-syncs geolocation,
- *    branches and neondb data from scratch.
+ * Foreground lifecycle:
+ *  - keep screen/cart intact on short background periods
+ *  - refresh live data with a hard 4 second timeout
+ *  - rotate the session after 2 minutes
+ *  - never reset the app to a full-screen splash
  */
 export function initAppLifecycle(): void {
   if (initialized) return;
   initialized = true;
+  let lifecycleState: AppLifecycleState = {
+    bootReady: false,
+    appState: AppState.currentState,
+  };
+  lifecycleState = appLifecycle(lifecycleState, { type: "COLD_START" });
+  if (__DEV__) {
+    let watchdogLastTick = Date.now();
+    const watchdog = setInterval(() => {
+      if (AppState.currentState !== "active") return;
+      const now = Date.now();
+      if (now - watchdogLastTick > 500) {
+        console.warn("[Vonix] JS thread blocked for more than 500 ms.");
+      }
+      watchdogLastTick = now;
+    }, 250);
+    AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        watchdogLastTick = Date.now();
+      }
+    });
+  }
   AppState.addEventListener("change", (state) => {
+    lifecycleState = appLifecycle(lifecycleState, {
+      type: "APP_STATE_CHANGED",
+      appState: state,
+    });
     if (state !== "active") {
       if (backgroundedAt === null) backgroundedAt = Date.now();
       return;
@@ -52,31 +121,13 @@ export function initAppLifecycle(): void {
     const elapsed =
       backgroundedAt === null ? 0 : Date.now() - backgroundedAt;
     backgroundedAt = null;
-    if (elapsed >= SOFT_RESTART_MS) {
-      void softRestart();
-      return;
-    }
     if (elapsed >= FOREGROUND_REFRESH_MS) {
       // Silent session rotation — failures fall back to the normal
       // 401 → refresh path inside api.ts on the next request.
-      void refreshApiAccessToken().catch(() => undefined);
+      void withForegroundRefreshTimeout(
+        refreshApiAccessToken().catch(() => undefined),
+      );
     }
     void refreshLiveData();
   });
-}
-
-async function softRestart(): Promise<void> {
-  try {
-    const Updates = await import("expo-updates");
-    if (Updates.isEnabled) {
-      await Updates.reloadAsync();
-      return;
-    }
-  } catch {
-    // expo-updates unavailable (dev client / Expo Go) — fall through.
-  }
-  // Fallback: force the root layout back through its boot phase by
-  // reloading the JS runtime is not possible without expo-updates, so
-  // degrade to a full live-data resync instead of a stale session.
-  await refreshLiveData();
 }
