@@ -56,3 +56,6 @@ audit/
 ios/build-*/
 ios-business/build-*/
 ios-business/build-business/
+
+ios/build-vonix/
+ios-business/build-business/
