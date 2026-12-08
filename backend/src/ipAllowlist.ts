@@ -1,9 +1,8 @@
 /**
  * IPv4/IPv6 CIDR + exact-address matching for staff/office IP allowlists.
  * Entries may be exact IPs ("10.0.0.5"), CIDRs ("10.0.0.0/24"), or IPv6
- * literals. Anything unparseable is ignored — an allowlist that cannot be
- * parsed never blocks traffic (fail-open for ops safety; real enforcement
- * still requires at least one valid entry to be present).
+ * literals. Unparseable entries are ignored. A configured allowlist rejects
+ * requests whose source IP is missing or does not match a valid entry.
  */
 
 function ipv4ToInt(ip: string): number | null {
@@ -27,7 +26,7 @@ function normalizeIp(ip: string): string {
 
 export function isIpAllowed(clientIp: string, allowlist: string[]): boolean {
   const ip = normalizeIp(clientIp.trim());
-  if (!ip) return true;
+  if (!ip) return false;
   const ipV4 = ipv4ToInt(ip);
   for (const rawEntry of allowlist) {
     const entry = rawEntry.trim();
@@ -48,7 +47,7 @@ export function isIpAllowed(clientIp: string, allowlist: string[]): boolean {
 /**
  * Collects the effective allowlist for a staff member: per-worker CIDRs take
  * precedence; when empty, the worker's office CIDRs apply. Returns null when
- * no restriction is configured (allow all).
+ * no IP restriction is configured; identity and MFA checks remain independent.
  */
 export function effectiveStaffAllowlist(input: {
   staffCidrs: string[];

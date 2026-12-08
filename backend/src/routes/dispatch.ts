@@ -21,6 +21,8 @@ import { recordFullCardRefund } from "../merchantAcceptance.js";
 import { cellFor, cellProximityRank } from "../geo/h3Index.js";
 import { canDriverServeOrder } from "../dispatchService.js";
 import { generateSupportReferenceId } from "./supportChat.js";
+import { assertStaffAccess } from "../staffAccess.js";
+import { requireAdminView } from "../staffRbac.js";
 
 const optionsSchema = z.object({
   service: z.enum(["taxi", "moped", "cargo"]),
@@ -150,7 +152,17 @@ function requireAuthenticatedAdminId(request: FastifyRequest): string {
 }
 
 export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/state-duty/monthly", { preHandler: app.authenticate }, async (request) => {
+  const requireDispatchAdminAccess = async (request: FastifyRequest) => {
+    await app.authenticate(request);
+    await assertStaffAccess(request, {
+      requireStaffProfile: true,
+      enforceNetworkForSuperAdmin: true,
+    });
+    requireAdminView(request);
+    requireAdmin(request);
+  };
+
+  app.get("/state-duty/monthly", { preHandler: requireDispatchAdminAccess }, async (request) => {
     requireAdmin(request);
     const period = z.object({
       year: z.coerce.number().int().min(2020).max(2200),
@@ -428,7 +440,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  app.get("/admin/overview", { preHandler: app.authenticate }, async (request) => {
+  app.get("/admin/overview", { preHandler: requireDispatchAdminAccess }, async (request) => {
     requireAdmin(request);
     const [orders, drivers, merchants] = await Promise.all([
       prisma.order.findMany({
@@ -497,7 +509,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
     return { orders, drivers, merchants, generatedAt: new Date().toISOString() };
   });
 
-  app.get("/admin/options", { preHandler: app.authenticate }, async (request) => {
+  app.get("/admin/options", { preHandler: requireDispatchAdminAccess }, async (request) => {
     requireAdmin(request);
     return {
       services: Object.values(OrderType),
@@ -509,7 +521,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  app.post("/admin/orders/reassign", { preHandler: app.authenticate }, async (request) => {
+  app.post("/admin/orders/reassign", { preHandler: requireDispatchAdminAccess }, async (request) => {
     const adminUserId = requireAuthenticatedAdminId(request);
     const input = reassignSchema.parse(request.body);
     const now = new Date();
@@ -666,7 +678,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
    * Every action is audited and broadcast over the order-status channel so
    * the consumer app, merchant dashboard and driver app update live.
    */
-  app.post("/admin/orders/:orderId/control", { preHandler: app.authenticate }, async (request) => {
+  app.post("/admin/orders/:orderId/control", { preHandler: requireDispatchAdminAccess }, async (request) => {
     const adminUserId = requireAuthenticatedAdminId(request);
     const { orderId } = z
       .object({ orderId: z.string().min(1).max(128) })
@@ -768,7 +780,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     "/admin/drivers/:driverProfileId/cash-settlements",
-    { preHandler: app.authenticate },
+    { preHandler: requireDispatchAdminAccess },
     async (request) => {
     const adminUserId = requireAuthenticatedAdminId(request);
     const { driverProfileId } = adminDriverParamsSchema.parse(request.params);
@@ -848,7 +860,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     "/admin/drivers/:driverProfileId/unblock",
-    { preHandler: app.authenticate },
+    { preHandler: requireDispatchAdminAccess },
     async (request) => {
       const adminUserId = requireAuthenticatedAdminId(request);
       const { driverProfileId } = adminDriverParamsSchema.parse(request.params);
@@ -902,7 +914,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  app.post("/admin/customers/compensation", { preHandler: app.authenticate }, async (request) => {
+  app.post("/admin/customers/compensation", { preHandler: requireDispatchAdminAccess }, async (request) => {
     const adminUserId = requireAuthenticatedAdminId(request);
     const input = compensationSchema.parse(request.body);
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000);
@@ -957,7 +969,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
     return { id: entry.id, customerId: entry.userId, amountCoins: entry.amount, expiresAt: entry.expiresAt };
   });
 
-  app.get("/admin/tickets", { preHandler: app.authenticate }, async (request) => {
+  app.get("/admin/tickets", { preHandler: requireDispatchAdminAccess }, async (request) => {
     requireAdmin(request);
     const query = z.object({
       status: z.enum(["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]).optional(),
@@ -978,7 +990,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
     return { tickets, nextCursor: tickets.length === 100 ? tickets.at(-1)?.id ?? null : null };
   });
 
-  app.post("/admin/tickets", { preHandler: app.authenticate }, async (request) => {
+  app.post("/admin/tickets", { preHandler: requireDispatchAdminAccess }, async (request) => {
     const adminUserId = requireAuthenticatedAdminId(request);
     const input = ticketCreateSchema.parse(request.body);
     const ticket = await prisma.$transaction(async (transaction) => {
@@ -1021,7 +1033,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
     return ticket;
   });
 
-  app.patch("/admin/tickets/:ticketId", { preHandler: app.authenticate }, async (request) => {
+  app.patch("/admin/tickets/:ticketId", { preHandler: requireDispatchAdminAccess }, async (request) => {
     const adminUserId = requireAuthenticatedAdminId(request);
     const { ticketId } = z.object({ ticketId: z.string().min(1).max(128) }).strict().parse(request.params);
     const input = ticketUpdateSchema.parse(request.body);

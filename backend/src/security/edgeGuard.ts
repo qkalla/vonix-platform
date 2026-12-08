@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import { isDispatchAdminPath } from "./dispatchAdminPath.js";
 
 const EDGE_HEADER = "x-vonix-edge-secret";
 const ADMIN_EDGE_HEADERS = [
@@ -34,11 +35,11 @@ function headerValue(
  * rejected with a plain 404 (never 403) so probes cannot distinguish
  * protected routes from missing ones.
  *
- * /v1/admin/* and /api/v1/admin/* are guarded separately by
+ * Admin APIs and administrative dispatch aliases are guarded separately by
  * VONIX_ADMIN_EDGE_SECRET (injected only on the ops hostname) via
  * X-Vonix-Admin-Secret; missing or invalid credentials also return 404.
- * When the admin secret is not configured, admin routes fall back to staff
- * auth + IP allowlist only.
+ * When the admin secret is not configured, those routes fall back to staff
+ * auth + IP allowlist enforcement.
  *
  * Add at ROOT scope via app.addHook("onRequest", edgeSecretOnRequest) —
  * register() would encapsulate the hook to an empty route set.
@@ -71,6 +72,14 @@ export function resetEdgeSecretCache(): void {
 
 const NOT_FOUND = { error: "Not Found" };
 
+export function isAdminEdgePath(url: string): boolean {
+  return (
+    ADMIN_PATH_PREFIXES.some(
+      (prefix) => url === prefix || url.startsWith(`${prefix}/`),
+    ) || isDispatchAdminPath(url)
+  );
+}
+
 export async function edgeSecretOnRequest(
   request: { url: string; headers: Record<string, unknown>; headersDistinct?: never },
   reply: { code: (n: number) => { send: (b: unknown) => unknown } },
@@ -79,7 +88,7 @@ export async function edgeSecretOnRequest(
   if (!url) return undefined;
   const headers = request.headers as Record<string, string | string[] | undefined>;
 
-  if (ADMIN_PATH_PREFIXES.some((prefix) => url.startsWith(prefix))) {
+  if (isAdminEdgePath(url)) {
     const adminSecret = adminEdgeSecret();
     if (!adminSecret) return undefined;
     const value = ADMIN_EDGE_HEADERS.map((name) =>

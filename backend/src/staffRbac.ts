@@ -1,6 +1,7 @@
 import type { FastifyRequest } from "fastify";
 import { Role } from "@prisma/client";
 import { ApiError } from "./errors.js";
+import { isDispatchAdminPath } from "./security/dispatchAdminPath.js";
 
 /**
  * Strict per-view RBAC for the VONIX OPS control plane.
@@ -38,9 +39,10 @@ function pathOnly(url: string): string {
   return url.split("?")[0] ?? url;
 }
 
-/** Maps an /admin API path (after the /admin prefix) to its OPS view id. */
+/** Maps an admin API path or protected dispatch alias to its OPS view id. */
 export function adminViewForPath(url: string): string | null {
   const path = pathOnly(url);
+  if (isDispatchAdminPath(path)) return "operations";
   const m = /^\/(?:api\/)?(?:v1\/)?admin\/?(.*)$/.exec(path);
   if (!m) return null;
   const rest = `/${m[1] ?? ""}`;
@@ -76,7 +78,11 @@ export function adminViewForPath(url: string): string | null {
 
 /** True for any URL under the admin API surface. */
 export function isAdminApiPath(url: string): boolean {
-  return /^\/(?:api\/)?(?:v1\/)?admin\//.test(pathOnly(url));
+  const path = pathOnly(url);
+  return (
+    /^\/(?:api\/)?(?:v1\/)?admin\//.test(path) ||
+    isDispatchAdminPath(path)
+  );
 }
 
 /**

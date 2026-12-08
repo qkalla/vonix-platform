@@ -2,19 +2,21 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { env } from "./config.js";
 import { ApiError } from "./errors.js";
+import { isDispatchAdminPath } from "./security/dispatchAdminPath.js";
 
 const OPS_PATH = /^\/(?:api\/)?(?:v1\/)?(?:admin|ops)(?:\/|$)/;
 const ASSERTION_HEADER = "cf-access-jwt-assertion";
 
-function isOpsPath(url: string): boolean {
-  return OPS_PATH.test(url.split("?")[0] ?? "/");
+export function isOpsPath(url: string): boolean {
+  const path = url.split("?")[0] ?? "/";
+  return OPS_PATH.test(path) || isDispatchAdminPath(path);
 }
 
 /**
  * Cloudflare Access edge verification for VONIX OPS. Active only when
  * CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are configured; verifies the
- * Cf-Access-Jwt-Assertion JWT against the team JWKS so ops endpoints are
- * unreachable unless the request passed Cloudflare Access.
+ * Cf-Access-Jwt-Assertion JWT against the team JWKS so ops endpoints and
+ * administrative dispatch aliases require Cloudflare Access.
  */
 export async function cfAccessGuard(request: FastifyRequest): Promise<void> {
   if (!env.CF_ACCESS_TEAM_DOMAIN || !env.CF_ACCESS_AUD) return;

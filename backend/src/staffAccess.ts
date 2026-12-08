@@ -1,8 +1,13 @@
 import type { FastifyRequest } from "fastify";
 import { Role } from "@prisma/client";
 import { prisma } from "./db.js";
-import { ApiError } from "./errors.js";
+import { ApiError, unauthorized } from "./errors.js";
 import { effectiveStaffAllowlist, isIpAllowed } from "./ipAllowlist.js";
+
+export interface StaffAccessOptions {
+  requireStaffProfile?: boolean;
+  enforceNetworkForSuperAdmin?: boolean;
+}
 
 /** Every role that grants access to the company operations surface. */
 export const ALL_STAFF_ROLES: Role[] = [
@@ -34,15 +39,23 @@ export function isStaffRole(role: Role | string): boolean {
 }
 
 /**
- * Post-authentication staff guard applied to every /v1/admin route:
+ * Post-authentication staff guard for protected admin routes:
  *  - suspended staff profiles are cut off immediately
  *  - office/worker CIDR allowlists are enforced (SUPER_ADMIN bypasses for
  *    break-glass recovery; an empty allowlist means unrestricted)
- * Runs after app.authenticate — request.user is populated.
+ *  - TOTP enrollment is required independently of the IP allowlist
+ * Runs after app.authenticate — request.user is populated. Callers may require
+ * a profile and disable the SUPER_ADMIN network bypass for stricter surfaces.
  */
-export async function assertStaffAccess(request: FastifyRequest): Promise<void> {
+export async function assertStaffAccess(
+  request: FastifyRequest,
+  options: StaffAccessOptions = {},
+): Promise<void> {
   const user = request.user;
-  if (!user?.sub) return;
+  if (!user?.sub) {
+    if (options.requireStaffProfile) throw unauthorized();
+    return;
+  }
   const staff = await prisma.staffProfile.findUnique({
     where: { userId: user.sub },
     select: {
@@ -57,7 +70,10 @@ export async function assertStaffAccess(request: FastifyRequest): Promise<void> 
     // Anti-bypass: a user holding a staff role must have a StaffProfile so
     // suspension, allowlists, and 2FA can never be skipped. Only applies to
     // staff-role holders; regular consumers have no profile by design.
-    if (hasStaffRole && !user.roles?.includes(Role.SUPER_ADMIN)) {
+    if (
+      options.requireStaffProfile ||
+      (hasStaffRole && !user.roles?.includes(Role.SUPER_ADMIN))
+    ) {
       throw new ApiError(
         403,
         "STAFF_PROFILE_REQUIRED",
@@ -67,15 +83,29 @@ export async function assertStaffAccess(request: FastifyRequest): Promise<void> 
     return;
   }
   if (staff.employmentStatus === "SUSPENDED") {
-    throw new ApiError(403, "STAFF_SUSPENDED", "This staff account is suspended.");
+    throw new ApiError(
+      403,
+      "STAFF_SUSPENDED",
+      "This staff account is suspended.",
+    );
+  }
+  if (staff.employmentStatus !== "ACTIVE") {
+    throw new ApiError(
+      403,
+      "STAFF_INACTIVE",
+      "This staff account is not active.",
+    );
   }
   const allowlist = effectiveStaffAllowlist({
     staffCidrs: staff.allowedCidrs,
     officeCidrs: staff.office?.allowedCidrs ?? [],
   });
-  if (!allowlist) return;
   const isSuperAdmin = user.roles?.includes(Role.SUPER_ADMIN) ?? false;
-  if (!isSuperAdmin && !isIpAllowed(request.ip, allowlist)) {
+  if (
+    allowlist &&
+    (!isSuperAdmin || options.enforceNetworkForSuperAdmin) &&
+    !isIpAllowed(request.ip, allowlist)
+  ) {
     throw new ApiError(
       403,
       "IP_NOT_ALLOWED",
