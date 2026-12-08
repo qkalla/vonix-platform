@@ -11,6 +11,7 @@ import { InteractiveSheet } from "@/components/InteractiveSheet";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useMapPinpoint } from "@/hooks/useMapPinpoint";
+import { useCurrentLocation } from "@/hooks/useCurrentLocation";
 import {
   selectBooking,
   selectDestination,
@@ -40,6 +41,7 @@ export default function MapScreen() {
   const service = useSelector(selectService);
   useBookingFlow();
   const pinpoint = useMapPinpoint();
+  const { getCurrentLocation, loading: locationLoading } = useCurrentLocation();
   const [mapAreaHeight, setMapAreaHeight] = useState(0);
   const [sheetVisibleHeight, setSheetVisibleHeight] = useState(0);
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
@@ -95,6 +97,13 @@ export default function MapScreen() {
   };
   const confirmPinpoint = () => {
     void pinpoint.confirm();
+  };
+  const centerPinpointOnCurrentLocation = async () => {
+    const coordinate = await getCurrentLocation();
+    const target = pinpoint.target;
+    if (!coordinate || !target) return;
+    pinpoint.start(target, coordinate);
+    pinpoint.handleCenterChange(coordinate);
   };
   useEffect(() => {
     if (!routeOrderId || !viewedOrderTerminal) return;
@@ -220,6 +229,9 @@ export default function MapScreen() {
                       targetLabel: pinpointTargetLabel,
                       address: pinpoint.description,
                       resolving: pinpoint.resolving,
+                      locating: locationLoading,
+                      onUseCurrentLocation: () =>
+                        void centerPinpointOnCurrentLocation(),
                       onConfirm: confirmPinpoint,
                       onCancel: pinpoint.cancel,
                     }

@@ -12,11 +12,11 @@ import {
 import { useLanguage } from "@/services/language";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef } from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { Image, StyleSheet, TouchableOpacity, View } from "react-native";
 import {
   formatRatingDisplay,
   StoreCover,
-  StoreLogo,
+  getStoreInitials,
 } from "@/components/commerce/StoreMedia";
 
 export type StoreCardProps = {
@@ -40,7 +40,12 @@ export function StoreCard({
   const isRail = variant === "rail";
   const isCompact = isGrid || isRail;
   const isOpen = store.isOpen !== false;
-  const hasCoverImage = Boolean(store.coverImageUrl || store.photoAsset);
+  const hasCoverImage = Boolean(store.coverImageUrl);
+  const brandLogoSource = store.photoAsset
+    ? store.photoAsset
+    : store.photoUrl
+      ? { uri: store.photoUrl }
+      : null;
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMinutes =
     Number.isFinite(store.deliveryMinutes) && store.deliveryMinutes > 0
@@ -96,8 +101,8 @@ export function StoreCard({
           <StoreCover
             name={store.name}
             photoUrl={store.coverImageUrl}
-            photoAsset={store.photoAsset}
-            aspectRatio={16 / 9}
+            height={isCompact ? undefined : 176}
+            aspectRatio={isCompact ? 16 / 9 : undefined}
             radius={16}
             isOpen={isOpen}
             opensAt={store.opensAt}
@@ -109,11 +114,22 @@ export function StoreCard({
               { backgroundColor: tokens.colors.surfaceMuted },
             ]}
           >
-            <StoreLogo
-              name={store.name}
-              photoUrl={store.photoUrl}
-              size={100}
-            />
+            {brandLogoSource ? (
+              <Image
+                accessibilityLabel={`${store.name} logo`}
+                source={brandLogoSource}
+                resizeMode="contain"
+                style={styles.brandLogo}
+              />
+            ) : (
+              <Text
+                accessibilityLabel={store.name}
+                weight="bold"
+                style={{ color: tokens.colors.textMuted, fontSize: 32 }}
+              >
+                {getStoreInitials(store.name)}
+              </Text>
+            )}
           </View>
         )}
 
@@ -223,15 +239,6 @@ export function StoreCard({
           </View>
         ) : null}
 
-        {hasCoverImage ? (
-          <View style={styles.logoAnchor}>
-            <StoreLogo
-              name={store.name}
-              photoUrl={store.photoUrl}
-              size={48}
-            />
-          </View>
-        ) : null}
       </View>
 
       <View style={isCompact ? styles.bodyCompact : styles.body}>
@@ -322,12 +329,16 @@ const styles = StyleSheet.create({
   },
   logoFallback: {
     width: "100%",
-    height: 156,
+    height: 176,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    padding: 20,
+    padding: 28,
     overflow: "hidden",
+  },
+  brandLogo: {
+    width: "100%",
+    height: "100%",
   },
   promoPill: {
     position: "absolute",
@@ -354,11 +365,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 9999,
-  },
-  logoAnchor: {
-    position: "absolute",
-    left: 12,
-    bottom: -22,
   },
   body: {
     paddingTop: 28,

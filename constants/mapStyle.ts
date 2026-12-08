@@ -1,4 +1,5 @@
 import { Theme } from "@/constants/Theme";
+import { MapPalette } from "@/constants/tokens";
 import type { StyleSpecification } from "@maplibre/maplibre-react-native";
 import type { ExpressionSpecification, FilterSpecification } from "@maplibre/maplibre-gl-style-spec";
 
@@ -79,13 +80,8 @@ export function createVonixMapStyle(
   darkMode: boolean,
   language: MapLanguage = "hy",
 ): StyleSpecification {
-  const land = darkMode ? "#0A0A0A" : "#F3F5F8";
-  const road = darkMode ? "#202020" : Theme.brand.white;
-  const roadOutline = darkMode ? "#353535" : "#BFC8D4";
-  const text = darkMode ? "#F5F5F5" : "#202B3A";
-  const mutedText = darkMode ? "#B8B8B8" : "#465568";
-  const park = darkMode ? "#14231B" : "#D6E8D5";
-  const building = darkMode ? "#171717" : "#D5DBE3";
+  const palette = darkMode ? MapPalette.dark : MapPalette.light;
+  const { land, roadOutline, text, mutedText, park, building } = palette;
 
   return {
     version: 8,
@@ -112,7 +108,7 @@ export function createVonixMapStyle(
         source: "carto",
         "source-layer": "water",
         filter: ["==", ["geometry-type"], "Polygon"],
-        paint: { "fill-color": darkMode ? "#10202A" : "#ACD6EA" },
+        paint: { "fill-color": palette.water },
       },
       {
         id: "waterway",
@@ -121,7 +117,7 @@ export function createVonixMapStyle(
         "source-layer": "water",
         filter: ["==", ["geometry-type"], "LineString"],
         paint: {
-          "line-color": darkMode ? "#1B3442" : "#9CC8DC",
+          "line-color": palette.waterway,
           "line-width": [
             "interpolate",
             ["linear"],
@@ -148,7 +144,7 @@ export function createVonixMapStyle(
         "source-layer": "landuse",
         filter: ["in", ["get", "kind"], URBAN_LANDUSE_KINDS] as unknown as FilterSpecification,
         paint: {
-          "fill-color": darkMode ? "#111A14" : "#E5ECE3",
+          "fill-color": palette.landuse,
           "fill-opacity": 0.7,
         },
       },
@@ -161,7 +157,7 @@ export function createVonixMapStyle(
         minzoom: 13,
         paint: {
           "fill-color": building,
-          "fill-outline-color": darkMode ? "#2A2A2A" : "#BBC5D1",
+          "fill-outline-color": palette.buildingOutline,
           "fill-opacity": 0.9,
         },
       },
@@ -176,9 +172,9 @@ export function createVonixMapStyle(
             "match",
             ["get", "kind_detail"],
             ["motorway", "motorway_link", "trunk", "trunk_link"],
-            darkMode ? "#9D7138" : "#E2AD58",
+            palette.motorway,
             ["primary", "primary_link"],
-            darkMode ? "#766548" : "#EAD1A5",
+            palette.primaryRoad,
             roadOutline,
           ]),
           "line-width": asExpr([
@@ -209,12 +205,12 @@ export function createVonixMapStyle(
             "match",
             ["get", "kind_detail"],
             ["motorway", "motorway_link", "trunk", "trunk_link"],
-            darkMode ? "#334155" : "#DCE3EE",
+            palette.motorway,
             ["primary", "primary_link"],
-            darkMode ? "#374151" : "#F1F5F9",
+            palette.primaryRoad,
             ["secondary", "secondary_link", "tertiary", "tertiary_link"],
-            darkMode ? "#2B2B2B" : "#E4E9F0",
-            road,
+            palette.secondaryRoad,
+            palette.localRoad,
           ]),
           "line-width": asExpr([
             "interpolate",
@@ -346,12 +342,12 @@ export function createVonixMapStyle(
             "match",
             ["get", "kind"],
             ["hospital", "clinic", "doctors", "pharmacy", "chemist", "dentist"],
-            darkMode ? "#F87171" : "#DC2626",
+            palette.healthPoi,
             ["bus_stop", "station", "subway", "train_station", "tram_stop", "taxi", "parking", "fuel"],
-            darkMode ? Theme.brand.blueLight : Theme.brand.blue,
-            darkMode ? Theme.brand.blueLight : Theme.brand.blue,
+            palette.transitPoi,
+            palette.transitPoi,
           ]),
-          "circle-stroke-color": darkMode ? "#121820" : Theme.brand.white,
+          "circle-stroke-color": palette.poiStroke,
           "circle-stroke-width": 1.5,
         },
       },

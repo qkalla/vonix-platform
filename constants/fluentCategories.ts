@@ -26,7 +26,7 @@ export const FOOD_FLUENT_CATEGORIES: readonly FluentCategory[] = [
   { id: "burgers", label: "Burgers", icon: require("@/assets/3d/categories/burgers.png"), keywords: ["burger", "cheeseburger", "fast food", "grill"] },
   { id: "pizza", label: "Pizza", icon: require("@/assets/3d/categories/pizza.png"), keywords: ["pizza", "pizzeria", "italian"] },
   { id: "sushi_japanese", label: "Sushi & Japanese", icon: require("@/assets/categories/food/sushi_japanese.png"), keywords: ["sushi", "japanese", "ramen", "rolls", "wok", "asian", "poke"] },
-  { id: "fried_chicken_fastfood", label: "Fast Food & Fried Chicken", icon: require("@/assets/3d/categories/chicken.png"), keywords: ["chicken", "fried", "fast food", "kfc", "wings", "fries", "nuggets", "burger"] },
+  { id: "fried_chicken_fastfood", label: "Fast Food & Fried Chicken", icon: require("@/assets/categories/food/fried_chicken_fastfood.png"), keywords: ["chicken", "fried", "fast food", "kfc", "wings", "fries", "nuggets", "burger"] },
   { id: "pasta_italian", label: "Pasta & Italian", icon: require("@/assets/3d/categories/pasta.png"), keywords: ["pasta", "spaghetti", "lasagna", "italian", "risotto", "gnocchi"] },
   { id: "asian_wok", label: "Asian & Wok", icon: require("@/assets/3d/categories/wok.png"), keywords: ["asian", "wok", "stir fry", "noodle", "chinese", "thai", "takeout", "bento"] },
   { id: "soups_stews", label: "Soups & Hot Meals", icon: require("@/assets/categories/food/soups_stews.png"), keywords: ["soup", "stew", "hot meal", "borscht", "lagman", "plov", "goulash", "casserole"] },

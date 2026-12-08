@@ -101,6 +101,49 @@ export type ColorTokens = {
   readonly [Key in keyof typeof LightPalette]: string;
 };
 
+export const MapPalette = {
+  light: {
+    land: "#F7F9F6",
+    road: "#FFFFFF",
+    roadOutline: "#AEBAC7",
+    text: "#1B2735",
+    mutedText: "#516174",
+    park: "#C9E6C6",
+    landuse: "#E1E9DE",
+    building: "#CCD7E3",
+    buildingOutline: "#A7B5C4",
+    water: "#9DCEE5",
+    waterway: "#79B9D2",
+    motorway: "#D6932F",
+    primaryRoad: "#E8C278",
+    secondaryRoad: "#D6DEE8",
+    localRoad: "#FFFFFF",
+    healthPoi: "#C9363E",
+    transitPoi: "#0066FF",
+    poiStroke: "#FFFFFF",
+  },
+  dark: {
+    land: "#101914",
+    road: "#26342C",
+    roadOutline: "#48594D",
+    text: "#E7EFEA",
+    mutedText: "#B0BDB4",
+    park: "#1B3927",
+    landuse: "#1A271E",
+    building: "#26352C",
+    buildingOutline: "#3A4B40",
+    water: "#153143",
+    waterway: "#21485A",
+    motorway: "#D5A354",
+    primaryRoad: "#776548",
+    secondaryRoad: "#37463C",
+    localRoad: "#26342C",
+    healthPoi: "#F87171",
+    transitPoi: "#4C91FF",
+    poiStroke: "#121820",
+  },
+} as const;
+
 export const FontFamilies = {
   regular: "Inter_400Regular",
   medium: "Inter_500Medium",

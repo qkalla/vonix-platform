@@ -207,6 +207,9 @@ function RideTariffCard({
         <View style={styles.tariffPriceRow}>
           <Text
             numberOfLines={1}
+            tabular
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
             style={[
               styles.tariffFare,
               isDark && { color: tokens.colors.text },
@@ -473,11 +476,11 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffCard: {
     position: "relative",
     overflow: "visible",
-    width: 98,
-    minHeight: 118,
+    width: 112,
+    minHeight: 142,
     paddingHorizontal: 8,
     paddingTop: 8,
-    paddingBottom: 9,
+    paddingBottom: 14,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: tokens.colors.border,
@@ -508,7 +511,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: 16,
   },
   tariffArtwork: {
-    height: 58,
+    height: 62,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 4,

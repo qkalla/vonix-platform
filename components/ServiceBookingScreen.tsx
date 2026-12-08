@@ -159,7 +159,7 @@ export function ServiceBookingScreen({
   scheduledPickupAt,
   initialTarget,
 }: Props) {
-  const { getCurrentLocation } = useCurrentLocation();
+  const { getCurrentLocation, loading: locationLoading } = useCurrentLocation();
   const dispatch = useDispatch<AppDispatch>();
   const router = useRouter();
   const { language, t } = useLanguage();
@@ -187,13 +187,16 @@ export function ServiceBookingScreen({
       )
     : Math.round(windowHeight * 0.58);
   const sheetSnapHeights = [
-    Math.round(windowHeight * 0.34),
+    isRide
+      ? Math.max(184, Math.round(windowHeight * 0.22))
+      : Math.round(windowHeight * 0.34),
     defaultBookingSheetHeight,
     Math.round(windowHeight * 0.82),
   ] as const;
   const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1 | 2>(
     isRide ? 1 : 2,
   );
+  const isRidePeek = isRide && bookingSheetSnap === 0;
   const deliverySheetExpanded = bookingSheetSnap === 2;
   const sheetHeight = sheetSnapHeights[bookingSheetSnap];
   const [sheetHeightAnimated] = useState(() => new Animated.Value(sheetHeight));
@@ -260,6 +263,9 @@ export function ServiceBookingScreen({
   const [sheetHandlePanHandlers] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_event, gestureState) =>
+        Math.abs(gestureState.dy) > 5 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
+      onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
         Math.abs(gestureState.dy) > 5 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
       onPanResponderGrant: () => {
@@ -733,6 +739,19 @@ export function ServiceBookingScreen({
     Keyboard.dismiss();
   };
 
+  const centerPinpointOnCurrentLocation = async () => {
+    const coordinate = await getCurrentLocation();
+    const activeTarget = pinpoint.target;
+    if (!coordinate || !activeTarget) return;
+    pinpoint.start(activeTarget, coordinate);
+    pinpoint.handleCenterChange(coordinate);
+    cameraFocusNonce.current += 1;
+    setCameraFocus({
+      location: coordinate,
+      key: `pin-gps:${coordinate.lat.toFixed(5)},${coordinate.lng.toFixed(5)}:${cameraFocusNonce.current}`,
+    });
+  };
+
   const pinpointTargetLabel = (() => {
     if (!pinpoint.target) return "";
     if (pinpoint.target.kind === "stop") {
@@ -1131,6 +1150,33 @@ export function ServiceBookingScreen({
               </TouchableOpacity>
             </View>
           ) : null}
+          {!searchFocused && isRidePeek && !pinpoint.active ? (
+            <View
+              {...sheetHandlePanHandlers}
+              style={styles.ridePeekSummary}
+            >
+              <View style={styles.ridePeekCopy}>
+                <Text numberOfLines={1} style={styles.ridePeekPickup}>
+                  {origin?.description ?? t("booking.pickup")}
+                </Text>
+                <Text numberOfLines={1} style={styles.ridePeekDestination}>
+                  {destination?.description ?? t("booking.dropoff")}
+                </Text>
+              </View>
+              <TouchableOpacity
+                accessibilityLabel={t("booking.expandDeliveryOptions")}
+                accessibilityRole="button"
+                onPress={() => setBookingSheetSnap(1)}
+                style={styles.ridePeekExpand}
+              >
+                <Ionicons
+                  name="chevron-up"
+                  size={20}
+                  color={tokens.colors.blue}
+                />
+              </TouchableOpacity>
+            </View>
+          ) : null}
           {searchFocused ? (
             <View style={styles.searchHeading}>{bookingHeading}</View>
           ) : null}
@@ -1184,11 +1230,15 @@ export function ServiceBookingScreen({
             targetLabel={pinpointTargetLabel}
             address={pinpoint.description}
             resolving={pinpoint.resolving}
+            locating={locationLoading}
+            onUseCurrentLocation={() =>
+              void centerPinpointOnCurrentLocation()
+            }
             onConfirm={confirmPinpoint}
             onCancel={pinpoint.cancel}
           />
         ) : null}
-        {!searchFocused && !pinpoint.active ? (
+        {!searchFocused && !pinpoint.active && !isRidePeek ? (
           <ScrollView
             style={[
               styles.bookingScroll,
@@ -1209,7 +1259,10 @@ export function ServiceBookingScreen({
             }}
             showsVerticalScrollIndicator={false}
           >
-        <View style={[styles.routeCard, uiDark && styles.darkRouteCard]}>
+        <View
+          {...sheetHandlePanHandlers}
+          style={[styles.routeCard, uiDark && styles.darkRouteCard]}
+        >
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={t("booking.pickup")}
@@ -1435,40 +1488,42 @@ export function ServiceBookingScreen({
           />
         ) : null}
         {isRide ? (
-          <ServicePicker
-            category="ride"
-            selected={selectedFilter}
-            availableFilters={RIDE_FILTERS}
-            disabled={booking.isSubmitting}
-            onSelect={setRideFilter}
-            forceDark={uiDark}
-            fareByFilter={Object.fromEntries(
-              RIDE_FILTERS.map((filter) => {
-                const categoryQuote =
-                  rideCategoryQuotes[rideFareClassForFilter(filter)];
-                return [
-                  filter,
-                  selectedFilter === filter
-                    ? (quote?.fareAmd ?? categoryQuote?.fareAmd)
-                    : categoryQuote?.fareAmd,
-                ];
-              }),
-            )}
-            fareDiscountByFilter={Object.fromEntries(
-              RIDE_FILTERS.map((filter) => {
-                const categoryQuote =
-                  rideCategoryQuotes[rideFareClassForFilter(filter)];
-                return [
-                  filter,
-                  selectedFilter === filter
-                    ? (quote?.welcomeDiscountAmd ??
-                      categoryQuote?.welcomeDiscountAmd)
-                    : categoryQuote?.welcomeDiscountAmd,
-                ];
-              }),
-            )}
-            etaMinutes={estimatedEtaMinutes}
-          />
+          <View {...sheetHandlePanHandlers} style={styles.ridePickerDragRegion}>
+            <ServicePicker
+              category="ride"
+              selected={selectedFilter}
+              availableFilters={RIDE_FILTERS}
+              disabled={booking.isSubmitting}
+              onSelect={setRideFilter}
+              forceDark={uiDark}
+              fareByFilter={Object.fromEntries(
+                RIDE_FILTERS.map((filter) => {
+                  const categoryQuote =
+                    rideCategoryQuotes[rideFareClassForFilter(filter)];
+                  return [
+                    filter,
+                    selectedFilter === filter
+                      ? (quote?.fareAmd ?? categoryQuote?.fareAmd)
+                      : categoryQuote?.fareAmd,
+                  ];
+                }),
+              )}
+              fareDiscountByFilter={Object.fromEntries(
+                RIDE_FILTERS.map((filter) => {
+                  const categoryQuote =
+                    rideCategoryQuotes[rideFareClassForFilter(filter)];
+                  return [
+                    filter,
+                    selectedFilter === filter
+                      ? (quote?.welcomeDiscountAmd ??
+                        categoryQuote?.welcomeDiscountAmd)
+                      : categoryQuote?.welcomeDiscountAmd,
+                  ];
+                }),
+              )}
+              etaMinutes={estimatedEtaMinutes}
+            />
+          </View>
         ) : null}
         {isRide && bookingSheetSnap === 2 ? (
           <View style={styles.expandedRideDetails}>
@@ -1482,6 +1537,18 @@ export function ServiceBookingScreen({
               <Text style={styles.expandedRideTitle} numberOfLines={1}>
                 {selectedCategoryLabel}
               </Text>
+            </View>
+            <View style={styles.expandedRideMeta}>
+              {deliveryFareAmd !== undefined ? (
+                <Text style={styles.expandedRidePrice} tabular>
+                  {formatAmd(deliveryFareAmd)}
+                </Text>
+              ) : null}
+              {estimatedEtaMinutes !== undefined ? (
+                <Text style={styles.expandedRideEta} tabular>
+                  {`${estimatedEtaMinutes} ${t("vehicle.minutesAway")}`}
+                </Text>
+              ) : null}
             </View>
             <View style={styles.rideAmenityRow}>
               <TouchableOpacity
@@ -2063,6 +2130,22 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     gap: tokens.spacing.md,
   },
   expandedRideArtwork: { width: 140, height: 74 },
+  expandedRideMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.md,
+    paddingBottom: tokens.spacing.xs,
+  },
+  expandedRidePrice: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.cardTitle.fontSize,
+    fontWeight: "700",
+  },
+  expandedRideEta: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
   expandedRideTitle: {
     flex: 1,
     color: tokens.colors.text,
@@ -2322,6 +2405,37 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   sheetGrabberDark: {
     backgroundColor: tokens.colors.muted,
+  },
+  ridePeekSummary: {
+    minHeight: 54,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+  },
+  ridePeekCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  ridePeekPickup: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+  },
+  ridePeekDestination: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "600",
+  },
+  ridePeekExpand: {
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ridePickerDragRegion: {
+    minHeight: 148,
+    justifyContent: "center",
   },
   routeCard: {
     paddingHorizontal: 9,

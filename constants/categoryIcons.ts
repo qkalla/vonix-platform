@@ -27,8 +27,8 @@ export const CATEGORY_ICONS = {
   armenian_cuisine: require("@/assets/categories/food/armenian_cuisine.png"),
   sushi: require("@/assets/categories/food/sushi_japanese.png"),
   sushi_japanese: require("@/assets/categories/food/sushi_japanese.png"),
-  chicken: require("@/assets/3d/categories/chicken.png"),
-  fried_chicken_fastfood: require("@/assets/3d/categories/chicken.png"),
+  chicken: require("@/assets/categories/food/fried_chicken_fastfood.png"),
+  fried_chicken_fastfood: require("@/assets/categories/food/fried_chicken_fastfood.png"),
   pasta: require("@/assets/3d/categories/pasta.png"),
   pasta_italian: require("@/assets/3d/categories/pasta.png"),
   asian_wok: require("@/assets/3d/categories/wok.png"),
@@ -93,9 +93,12 @@ export const CATEGORY_ICONS = {
 export type CategoryIconKey = keyof typeof CATEGORY_ICONS;
 
 export function getCategoryIcon(id: string): ImageSourcePropType | undefined {
+  const normalized = id.trim().toLowerCase().replace(/[\s-]+/gu, "_");
+  if (normalized === "chicken" || normalized === "fried_chicken_fastfood") {
+    return CATEGORY_ICONS.fried_chicken_fastfood;
+  }
   const visual = getCategoryVisual(id);
   if (visual?.source) return visual.source;
-  const normalized = id.trim().toLowerCase().replace(/[\s-]+/gu, "_");
   if (normalized in CATEGORY_ICONS) {
     return CATEGORY_ICONS[normalized as CategoryIconKey];
   }
@@ -115,6 +118,9 @@ export function getIconForText(
     .join(" ")
     .toLowerCase();
   if (!flat) return undefined;
+  if (/\b(?:fried\s+)?chicken\b|\bpoultry\b/u.test(flat)) {
+    return CATEGORY_ICONS.fried_chicken_fastfood;
+  }
   const entries = Object.entries(CATEGORY_VISUALS);
   const ordered = [...entries].sort((left, right) => right[0].length - left[0].length);
   for (const [key, visual] of ordered) {

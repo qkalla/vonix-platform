@@ -13,6 +13,8 @@ export function PinpointPanel({
   resolving,
   onConfirm,
   onCancel,
+  onUseCurrentLocation,
+  locating = false,
   style,
 }: {
   targetLabel: string;
@@ -20,6 +22,8 @@ export function PinpointPanel({
   resolving: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  onUseCurrentLocation?: () => void;
+  locating?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useLanguage();
@@ -72,6 +76,25 @@ export function PinpointPanel({
               ? t("locationPicker.resolving")
               : (address ?? t("pinpoint.dragHint"))}
           </Text>
+          {onUseCurrentLocation ? (
+            <TouchableOpacity
+              accessibilityLabel={t("booking.useCurrentLocation")}
+              accessibilityRole="button"
+              disabled={locating}
+              onPress={onUseCurrentLocation}
+              style={styles.locateButton}
+            >
+              {locating ? (
+                <ActivityIndicator size="small" color={tokens.colors.blue} />
+              ) : (
+                <Ionicons
+                  name="locate-outline"
+                  size={20}
+                  color={tokens.colors.blue}
+                />
+              )}
+            </TouchableOpacity>
+          ) : null}
         </View>
         <View style={styles.actions}>
           <TouchableOpacity
@@ -158,6 +181,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "500",
     lineHeight: tokens.typography.caption.lineHeight,
+  },
+  locateButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
   },
   actions: { flexDirection: "row", gap: tokens.spacing.sm },
   cancelButton: {

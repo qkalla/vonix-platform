@@ -63,6 +63,8 @@ const NavigateCard = ({
     targetLabel: string;
     address: string | null;
     resolving: boolean;
+    locating?: boolean;
+    onUseCurrentLocation?: () => void;
     onConfirm: () => void;
     onCancel: () => void;
   } | null;
@@ -250,6 +252,8 @@ const NavigateCard = ({
           targetLabel={pinpoint.targetLabel}
           address={pinpoint.address}
           resolving={pinpoint.resolving}
+          locating={pinpoint.locating}
+          onUseCurrentLocation={pinpoint.onUseCurrentLocation}
           onConfirm={pinpoint.onConfirm}
           onCancel={pinpoint.onCancel}
         />

@@ -43,6 +43,7 @@ import {
   ActivityIndicator,
   AppState,
   Image,
+  Modal,
   Platform,
   RefreshControl,
   ScrollView,
@@ -50,7 +51,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   FOOD_FLUENT_CATEGORIES,
   fluentLabelKey,
@@ -105,6 +106,7 @@ export default function RestaurantsScreen() {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { cuisine } = useLocalSearchParams<{ cuisine?: string }>();
   const {
     origin: liveOrigin,
@@ -119,6 +121,10 @@ export default function RestaurantsScreen() {
   const [restaurants, setRestaurants] = useState<FoodRestaurant[]>([]);
   const [promoBanners, setPromoBanners] = useState<LiveAnnouncement[]>([]);
   const [cuisineFilter, setCuisineFilter] = useState<string | null>(
+    cuisine ?? null,
+  );
+  const [cuisineSheetVisible, setCuisineSheetVisible] = useState(false);
+  const [draftCuisineFilter, setDraftCuisineFilter] = useState<string | null>(
     cuisine ?? null,
   );
   const [activeChips, setActiveChips] = useState<Set<FoodFilterChip>>(new Set());
@@ -453,6 +459,15 @@ export default function RestaurantsScreen() {
               darkMode && styles.categoryTileDark,
               !cuisineFilter && styles.categoryTileSelected,
               darkMode && !cuisineFilter && styles.categoryTileSelectedDark,
+              {
+                backgroundColor: !cuisineFilter
+                  ? tokens.colors.primarySoft
+                  : tokens.colors.surfaceMuted,
+                borderColor: !cuisineFilter
+                  ? tokens.colors.blue
+                  : tokens.colors.border,
+                borderWidth: 1,
+              },
             ]}
           >
             <Image
@@ -467,6 +482,7 @@ export default function RestaurantsScreen() {
                 styles.categoryLabel,
                 { color: tokens.colors.textMuted },
                 !cuisineFilter && styles.categoryLabelSelected,
+                !cuisineFilter && { color: tokens.colors.blue },
               ]}
             >
               {t("food.cat.all")}
@@ -489,6 +505,15 @@ export default function RestaurantsScreen() {
                   darkMode && styles.categoryTileDark,
                   selected && styles.categoryTileSelected,
                   darkMode && selected && styles.categoryTileSelectedDark,
+                  {
+                    backgroundColor: selected
+                      ? tokens.colors.primarySoft
+                      : tokens.colors.surfaceMuted,
+                    borderColor: selected
+                      ? tokens.colors.blue
+                      : tokens.colors.border,
+                    borderWidth: 1,
+                  },
                 ]}
               >
                 <Image
@@ -503,6 +528,7 @@ export default function RestaurantsScreen() {
                     styles.categoryLabel,
                     { color: tokens.colors.textMuted },
                     selected && styles.categoryLabelSelected,
+                    selected && { color: tokens.colors.blue },
                   ]}
                 >
                   {label}
@@ -510,7 +536,197 @@ export default function RestaurantsScreen() {
               </TouchableOpacity>
             );
           })}
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="More cuisines and dishes"
+            onPress={() => {
+              selectionHaptic();
+              setDraftCuisineFilter(cuisineFilter);
+              setCuisineSheetVisible(true);
+            }}
+            style={[
+              styles.categoryTile,
+              styles.moreCategoryTile,
+              {
+                backgroundColor: tokens.colors.surfaceMuted,
+                borderColor: tokens.colors.border,
+              },
+            ]}
+          >
+            <Ionicons name="add" size={28} color={tokens.colors.blue} />
+            <Text
+              numberOfLines={1}
+              style={[styles.categoryLabel, { color: tokens.colors.text }]}
+            >
+              More
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
+
+        <Modal
+          animationType="slide"
+          transparent
+          visible={cuisineSheetVisible}
+          onRequestClose={() => setCuisineSheetVisible(false)}
+        >
+          <View style={styles.cuisineModalRoot}>
+            <TouchableOpacity
+              accessibilityLabel={t("booking.cancel")}
+              accessibilityRole="button"
+              activeOpacity={1}
+              onPress={() => setCuisineSheetVisible(false)}
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: tokens.colors.scrim },
+              ]}
+            />
+            <View
+              style={[
+                styles.cuisineSheet,
+                {
+                  backgroundColor: tokens.colors.surface,
+                  borderColor: tokens.colors.border,
+                  paddingBottom: Math.max(insets.bottom, 16) + 12,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.cuisineSheetHandle,
+                  { backgroundColor: tokens.colors.border },
+                ]}
+              />
+              <View style={styles.cuisineSheetHeading}>
+                <View style={styles.cuisineSheetHeadingCopy}>
+                  <Text
+                    weight="bold"
+                    style={[
+                      styles.cuisineSheetTitle,
+                      { color: tokens.colors.text },
+                    ]}
+                  >
+                    Cuisines &amp; Dishes
+                  </Text>
+                  <Text
+                    variant="caption"
+                    style={{ color: tokens.colors.textMuted }}
+                  >
+                    Choose a category to refine nearby restaurants
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  accessibilityLabel={t("booking.cancel")}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => setCuisineSheetVisible(false)}
+                  style={styles.cuisineCloseButton}
+                >
+                  <Ionicons
+                    name="close"
+                    size={21}
+                    color={tokens.colors.text}
+                  />
+                </TouchableOpacity>
+              </View>
+              <ScrollView
+                contentContainerStyle={styles.cuisineGrid}
+                showsVerticalScrollIndicator={false}
+              >
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: draftCuisineFilter === null }}
+                  onPress={() => setDraftCuisineFilter(null)}
+                  style={[
+                    styles.cuisineGridTile,
+                    {
+                      backgroundColor:
+                        draftCuisineFilter === null
+                          ? tokens.colors.primarySoft
+                          : tokens.colors.surfaceMuted,
+                      borderColor:
+                        draftCuisineFilter === null
+                          ? tokens.colors.blue
+                          : tokens.colors.border,
+                    },
+                  ]}
+                >
+                  <Image
+                    accessible={false}
+                    source={require("@/assets/3d/categories/hub_restaurants.png")}
+                    resizeMode="contain"
+                    style={styles.cuisineGridImage}
+                  />
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      styles.cuisineGridLabel,
+                      { color: tokens.colors.text },
+                    ]}
+                  >
+                    {t("food.cat.all")}
+                  </Text>
+                </TouchableOpacity>
+                {FOOD_FLUENT_CATEGORIES.map((category) => {
+                  const selected = draftCuisineFilter === category.id;
+                  return (
+                    <TouchableOpacity
+                      key={category.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => setDraftCuisineFilter(category.id)}
+                      style={[
+                        styles.cuisineGridTile,
+                        {
+                          backgroundColor: selected
+                            ? tokens.colors.primarySoft
+                            : tokens.colors.surfaceMuted,
+                          borderColor: selected
+                            ? tokens.colors.blue
+                            : tokens.colors.border,
+                        },
+                      ]}
+                    >
+                      <Image
+                        accessible={false}
+                        source={category.icon}
+                        resizeMode="contain"
+                        style={styles.cuisineGridImage}
+                      />
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          styles.cuisineGridLabel,
+                          { color: tokens.colors.text },
+                        ]}
+                      >
+                        {t(fluentLabelKey("food", category.id))}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => {
+                  selectionHaptic();
+                  setCuisineFilter(draftCuisineFilter);
+                  setCuisineSheetVisible(false);
+                }}
+                style={[
+                  styles.cuisineApplyButton,
+                  { backgroundColor: tokens.colors.blue },
+                ]}
+              >
+                <Text
+                  weight="semibold"
+                  style={{ color: tokens.colors.onPrimary }}
+                >
+                  Apply
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
 
         {/* Unclipped horizontal filter chips */}
         <ScrollView
@@ -764,38 +980,110 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   categoryTile: {
-    width: 86,
+    width: 92,
     height: 96,
     borderRadius: 16,
-    backgroundColor: "#F5F6F8",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
     paddingVertical: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
   },
   categoryTileSelected: {
-    borderWidth: 2,
-    borderColor: "#EA580C",
-    backgroundColor: "#FFF4ED",
+    borderWidth: 1,
   },
   categoryImage: { width: 54, height: 54 },
   categoryLabel: {
-    maxWidth: 78,
-    fontSize: 12,
+    width: "100%",
+    fontSize: 11,
     fontWeight: "600",
     textAlign: "center",
-    lineHeight: 14,
+    lineHeight: 13,
   },
   categoryLabelSelected: {
-    color: "#EA580C",
+    fontWeight: "700",
   },
-  categoryTileDark: {
-    backgroundColor: "#1C1E24",
+  categoryTileDark: {},
+  categoryTileSelectedDark: {},
+  moreCategoryTile: {
+    borderWidth: 1,
   },
-  categoryTileSelectedDark: {
-    backgroundColor: "#2A1608",
-    borderColor: "#FB923C",
+  cuisineModalRoot: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  cuisineSheet: {
+    maxHeight: "84%",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+    paddingHorizontal: 18,
+  },
+  cuisineSheetHandle: {
+    alignSelf: "center",
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    marginBottom: 16,
+  },
+  cuisineSheetHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 14,
+  },
+  cuisineSheetHeadingCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  cuisineSheetTitle: {
+    fontSize: 20,
+    lineHeight: 26,
+  },
+  cuisineCloseButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cuisineGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingBottom: 12,
+  },
+  cuisineGridTile: {
+    flexBasis: "23%",
+    minHeight: 100,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderRadius: 14,
+  },
+  cuisineGridImage: {
+    width: 52,
+    height: 52,
+  },
+  cuisineGridLabel: {
+    width: "100%",
+    minHeight: 28,
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  cuisineApplyButton: {
+    minHeight: 52,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
+    marginTop: 10,
   },
   filterChipsRow: {
     paddingVertical: 10,

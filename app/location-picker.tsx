@@ -31,7 +31,7 @@ import {
 } from "@/store/vonixSlices";
 import type { Coordinate, VonixPlace } from "@/type";
 
-const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.5151 };
+const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.4991 };
 
 export default function LocationPickerScreen() {
   const router = useRouter();
@@ -169,7 +169,14 @@ export default function LocationPickerScreen() {
       // Keep the coordinate even if reverse geocoding is unavailable.
     }
     const place = { location: coordinate, description };
+    sequence.current += 1;
+    dragSequence.current += 1;
+    if (dragTimer.current) clearTimeout(dragTimer.current);
+    dragTimer.current = null;
+    setDragPin(false);
+    dispatch(target === "origin" ? setOrigin(place) : setDestination(place));
     setPin({ coordinate, place });
+    searchInputRef.current?.blur();
     cameraRef.current?.easeTo({
       center: [coordinate.lng, coordinate.lat],
       zoom: 17,
