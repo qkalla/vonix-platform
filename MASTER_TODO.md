@@ -1,6 +1,6 @@
 # Vonix Master Task State
 
-NEXT: T6
+NEXT: T7
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
@@ -14,8 +14,8 @@ NEXT: T6
   commit: 31a5680c
 - [x] T5 Consumer promos and working discount checkout flow
   commit: 2615fbba
-- [ ] T6 OPS Announcements upgrade
-  commit:
+- [x] T6 OPS Announcements upgrade
+  commit: aafd1e72
 - [ ] T7 Merchant onboarding order and server enforcement
   commit:
 - [ ] T8 Saved / Done hook across Vonix Business
