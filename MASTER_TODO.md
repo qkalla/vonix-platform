@@ -1,6 +1,6 @@
 # Vonix Master Task State
 
-NEXT: T9
+NEXT: T10a
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
@@ -20,8 +20,8 @@ NEXT: T9
   commit: 3a123185
 - [x] T8 Saved / Done hook across Vonix Business
   commit: b28e1a6e
-- [ ] T9 Legal info and private fields
-  commit:
+- [x] T9 Legal info and private fields
+  commit: 644e8e89
 - [ ] T10a OPS foundation: security, shared table, RBAC
   commit:
 - [ ] T10b OPS overview dashboard and alert center
