@@ -94,6 +94,7 @@ export default function CheckoutScreen() {
   const [quote, setQuote] = useState<FoodCheckoutQuote | null>(null);
   const [requote, setRequote] = useState(false);
   const [quoteError, setQuoteError] = useState(false);
+  const [quoteErrorMessage, setQuoteErrorMessage] = useState<string | null>(null);
   const [quoteRetryVersion, setQuoteRetryVersion] = useState(0);
   const quoteRetryVersionRef = useRef(0);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -235,6 +236,7 @@ export default function CheckoutScreen() {
     quoteRetryVersionRef.current = nextVersion;
     setQuote(null);
     setQuoteError(false);
+    setQuoteErrorMessage(null);
     setRequote(true);
     setQuoteRetryVersion(nextVersion);
   }, []);
@@ -244,6 +246,7 @@ export default function CheckoutScreen() {
       setQuote(null);
       setRequote(false);
       setQuoteError(false);
+      setQuoteErrorMessage(null);
       return undefined;
     }
     let alive = true;
@@ -254,6 +257,7 @@ export default function CheckoutScreen() {
     setQuote(null);
     setRequote(true);
     setQuoteError(false);
+    setQuoteErrorMessage(null);
     const timer = setTimeout(() => {
       void fetchQuote(controller.signal)
         .then((liveQuote) => {
@@ -261,12 +265,18 @@ export default function CheckoutScreen() {
           setQuote(liveQuote);
           setRequote(false);
           setQuoteError(false);
+          setQuoteErrorMessage(null);
         })
         .catch((cause) => {
           if (!alive || requestVersion !== quoteRetryVersionRef.current) return;
           console.warn("Could not retrieve checkout quote.", cause);
           setQuote(null);
           setQuoteError(true);
+          setQuoteErrorMessage(
+            cause instanceof ApiError || cause instanceof AuthRequiredError
+              ? cause.message.trim() || null
+              : null,
+          );
           setRequote(false);
         });
     }, 400);
@@ -396,10 +406,12 @@ export default function CheckoutScreen() {
       if (isFoodCheckoutQuoteExpired(quote)) {
         setQuote(null);
         setQuoteError(false);
+        setQuoteErrorMessage(null);
         setRequote(true);
         const freshQuote = await fetchQuote();
         setQuote(freshQuote);
         setQuoteError(false);
+        setQuoteErrorMessage(null);
         setRequote(false);
         setOrderError(t("food.quoteExpired"));
         return;
@@ -429,6 +441,7 @@ export default function CheckoutScreen() {
           if (isFoodCheckoutQuoteExpired(quote)) {
             setQuote(null);
             setQuoteError(true);
+            setQuoteErrorMessage(null);
             setRequote(false);
           }
           setOrderError(t("food.orderErrorBody"));
@@ -958,7 +971,7 @@ export default function CheckoutScreen() {
                   style={{ color: tokens.colors.danger }}
                   accessibilityRole="alert"
                 >
-                  {t("food.quoteUnavailable")}
+                  {quoteErrorMessage ?? t("food.quoteUnavailable")}
                 </Text>
               ) : (
                 <>
@@ -1012,7 +1025,7 @@ export default function CheckoutScreen() {
               style={{ color: tokens.colors.danger, marginRight: 8 }}
               accessibilityRole="alert"
             >
-              {t("food.quoteUnavailable")}
+              {quoteErrorMessage ?? t("food.quoteUnavailable")}
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
