@@ -36,5 +36,5 @@ NEXT: T11
   commit: existing
 - [x] T10g OPS support, compliance and remote config
   commit: existing
-- [ ] T11 Final QA and handover
+- [x] T11 Final QA and handover
   commit:
