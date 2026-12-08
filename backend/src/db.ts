@@ -4,7 +4,6 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { env } from "./config.js";
 import { sanitizeDatabaseEnv, sanitizePostgresUrl } from "./dbEnv.js";
-
 // Ensure implicit PrismaClient instances (scripts, tooling) also receive a
 // TLS-compatible URL before any client is constructed.
 sanitizeDatabaseEnv();

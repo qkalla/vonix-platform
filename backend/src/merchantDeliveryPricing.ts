@@ -1,5 +1,53 @@
 import { DeliveryVertical, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
+import { detectYerevanDistrict } from "./yerevanDistricts.js";
+
+export const DELIVERY_RINGS = [
+  { maxKm: 2.0, feeAmd: 390, label: "Ring 1" },
+  { maxKm: 4.0, feeAmd: 590, label: "Ring 2" },
+  { maxKm: 6.5, feeAmd: 790, label: "Ring 3" },
+  { maxKm: Number.POSITIVE_INFINITY, feeAmd: 990, label: "Ring 4" },
+] as const;
+
+const DISTRICT_MODIFIERS: Record<string, number> = {
+  Avan: 50,
+  Nubarashen: 50,
+  Davtashen: 30,
+};
+
+export function deliveryFeeForDistanceKm(distanceKm: number): number {
+  const ring = DELIVERY_RINGS.find((candidate) => distanceKm <= candidate.maxKm);
+  return ring?.feeAmd ?? DELIVERY_RINGS[DELIVERY_RINGS.length - 1]!.feeAmd;
+}
+
+export function merchantDeliveryFeeAmd(input: {
+  branchLat: number;
+  branchLng: number;
+  customerLat: number;
+  customerLng: number;
+}): {
+  feeAmd: number;
+  distanceKm: number;
+  ringLabel: string;
+  district: string | null;
+} {
+  const distanceKm = haversineDistanceKm(
+    { lat: input.branchLat, lng: input.branchLng },
+    { lat: input.customerLat, lng: input.customerLng },
+  );
+  const ring =
+    DELIVERY_RINGS.find((candidate) => distanceKm <= candidate.maxKm) ??
+    DELIVERY_RINGS[DELIVERY_RINGS.length - 1]!;
+  const district = detectYerevanDistrict(input.branchLat, input.branchLng);
+  const modifier = district ? (DISTRICT_MODIFIERS[district] ?? 0) : 0;
+
+  return {
+    feeAmd: Math.max(0, ring.feeAmd + modifier),
+    distanceKm,
+    ringLabel: ring.label,
+    district,
+  };
+}
 
 export const DELIVERY_VERTICALS = [
   DeliveryVertical.RESTAURANT,

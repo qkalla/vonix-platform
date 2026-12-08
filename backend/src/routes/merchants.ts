@@ -54,6 +54,7 @@ import {
 import { merchantIdSchema, orderIdSchema } from "../entityIds.js";
 import { encryptPII } from "../fieldCrypto.js";
 import { branchOpenNow } from "../branchOperations.js";
+import { detectYerevanDistrict } from "../yerevanDistricts.js";
 import { dispatchCapacityForOrder } from "../dispatchService.js";
 import { PARTNER_AGREEMENT_VERSION } from "../partnerAgreements.js";
 import { geocodeAddress } from "./places.js";
@@ -2513,7 +2514,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
           address: input.address,
           latitude: coordinates.lat,
           longitude: coordinates.lng,
-          district: null,
+          district: detectYerevanDistrict(coordinates.lat, coordinates.lng),
           resolvedAddress: input.address,
           ...(input.operatingHours ? { operatingHours: input.operatingHours } : {}),
           ...(input.openStatus ? { openStatus: input.openStatus } : {}),
@@ -2577,42 +2578,6 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
           message: "Provide both coordinates or neither.",
           path: ["latitude"],
         });
-
-        app.delete("/me/branches/:branchId", async (request, reply) => {
-          const { branchId } = z.object({ branchId: z.string().cuid() }).strict().parse(request.params);
-          const merchant = await prisma.merchantProfile.findUnique({
-            where: { userId: request.user.sub },
-            select: { id: true },
-          });
-          if (!merchant) {
-            throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
-          }
-          await prisma.$transaction(async (tx) => {
-            const branch = await tx.merchantBranch.findFirst({
-              where: { id: branchId, merchantId: merchant.id },
-              select: { id: true },
-            });
-            if (!branch) {
-              throw new ApiError(404, "BRANCH_NOT_FOUND", "Merchant branch not found.");
-            }
-            const activeOrders = await tx.order.count({
-              where: {
-                merchantBranchId: branchId,
-                status: { notIn: [OrderStatus.DELIVERED, OrderStatus.COMPLETED, OrderStatus.CANCELLED] },
-              },
-            });
-            if (activeOrders > 0) {
-              throw new ApiError(
-                409,
-                "BRANCH_HAS_ACTIVE_ORDERS",
-                "A branch with active orders cannot be deleted.",
-              );
-            }
-            await tx.merchantBranch.delete({ where: { id: branchId } });
-          });
-          await invalidateMerchantCatalog(merchant.id);
-          return reply.code(204).send();
-        });
       }
       if (Object.keys(value).length === 0) {
         context.addIssue({ code: "custom", message: "Provide at least one field." });
@@ -2646,7 +2611,13 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         ...(input.address === undefined ? {} : { address: input.address }),
         ...(coordinates ? { latitude: coordinates.lat, longitude: coordinates.lng } : {}),
         ...(input.isActive === undefined ? {} : { isActive: input.isActive }),
-        ...(input.district === undefined ? {} : { district: input.district }),
+        ...(input.district !== undefined
+          ? { district: input.district }
+          : coordinates
+            ? {
+                district: detectYerevanDistrict(coordinates.lat, coordinates.lng),
+              }
+            : {}),
         ...(input.resolvedAddress === undefined
           ? {}
           : { resolvedAddress: input.resolvedAddress ?? input.address ?? null }),
@@ -2701,6 +2672,42 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       latitude: Number(branch.latitude),
       longitude: Number(branch.longitude),
     };
+  });
+
+  app.delete("/me/branches/:branchId", async (request, reply) => {
+    const { branchId } = z.object({ branchId: z.string().cuid() }).strict().parse(request.params);
+    const merchant = await prisma.merchantProfile.findUnique({
+      where: { userId: request.user.sub },
+      select: { id: true },
+    });
+    if (!merchant) {
+      throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
+    }
+    await prisma.$transaction(async (tx) => {
+      const branch = await tx.merchantBranch.findFirst({
+        where: { id: branchId, merchantId: merchant.id },
+        select: { id: true },
+      });
+      if (!branch) {
+        throw new ApiError(404, "BRANCH_NOT_FOUND", "Merchant branch not found.");
+      }
+      const activeOrders = await tx.order.count({
+        where: {
+          merchantBranchId: branchId,
+          status: { notIn: [OrderStatus.DELIVERED, OrderStatus.COMPLETED, OrderStatus.CANCELLED] },
+        },
+      });
+      if (activeOrders > 0) {
+        throw new ApiError(
+          409,
+          "BRANCH_HAS_ACTIVE_ORDERS",
+          "A branch with active orders cannot be deleted.",
+        );
+      }
+      await tx.merchantBranch.delete({ where: { id: branchId } });
+    });
+    await invalidateMerchantCatalog(merchant.id);
+    return reply.code(204).send();
   });
 
   app.patch("/me/categories/:sectionId", async (request) => {

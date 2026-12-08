@@ -19,7 +19,6 @@ import { welcomeDiscountForCustomer } from "../welcomePromotion.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
 import { resolvePromoDiscount } from "../promoPricing.js";
 import { calculateVehicleRoute } from "../geo/routing.js";
-
 export const ROUTE_QUOTE_TTL_SECONDS = 10 * 60;
 
 export async function routeRoutes(app: FastifyInstance): Promise<void> {

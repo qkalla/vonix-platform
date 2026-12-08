@@ -1666,7 +1666,8 @@ model StaffProfile {
 model Announcement {
   id             String   @id @default(cuid())
   type           String   // POPUP | BANNER | PUSH
-  // Campaign placement; null falls back to legacy `type` behaviour.
+  // Campaign placement supports POPUP, HOME_HEADER, FOOD_HEADER, MARKET_HEADER,
+  // and SPONSORED_TOP_RESULT; null falls back to legacy `type` behaviour.
   placement      String?
   service        String?
   targetZoneId   String?

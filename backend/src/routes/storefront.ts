@@ -216,8 +216,8 @@ function toRestaurantPayload(
     phone: merchant.user.phone ?? null,
     lat: Number(merchant.latitude),
     lng: Number(merchant.longitude),
-    town: nearestBranch.district?.trim() || "Your area",
-    region: nearestBranch.district?.trim() || "Your area",
+    town: nearestBranch.district?.trim() || null,
+    region: nearestBranch.district?.trim() || null,
     address: deliveryLocation ? nearestBranch.address : merchant.address,
     photoUrl: merchant.imageUrl ?? undefined,
     coverImageUrl: (() => {
@@ -240,7 +240,6 @@ function toRestaurantPayload(
     featuredRank: merchant.featuredRank,
     priorityScore: merchant.priorityScore,
     ...(sponsoredCampaignId ? { sponsoredCampaignId } : {}),
-    rating: 0,
     ...(deliveryLocation ? { distanceMeters } : {}),
     ...(deliveryLocation
       ? {

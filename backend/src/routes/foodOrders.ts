@@ -332,7 +332,7 @@ async function buildQuote(
     deliveryLocation,
     fulfillmentBranches,
     merchant,
-    null,
+    input.preferredBranchId ?? null,
   );
   const nearestBranch = fulfillment.branch;
   const resolvedDeliveryAddress =

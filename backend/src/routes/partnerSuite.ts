@@ -10,6 +10,7 @@ import { DRIVER_ROLES, MERCHANT_ROLES, requireAnyRole } from "../accessControl.j
 import { hashSecret, verifySecret } from "../security.js";
 import { assertDeletionAllowed } from "../accountLifecycle.js";
 import { decryptPII, encryptPII } from "../fieldCrypto.js";
+import { detectYerevanDistrict } from "../yerevanDistricts.js";
 
 const PAYOUT_METHODS = ["arca", "visa", "idram", "telcell", "bank"] as const;
 const STORE_STATUSES = ["open", "busy", "paused", "closed"] as const;
@@ -599,6 +600,14 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
       patch.ownerIdNumber = encryptPII(patch.ownerIdNumber);
     }
     const next: Record<string, unknown> = { ...current, ...patch };
+    // Auto-detect the Yerevan district for the primary store location on
+    // every profile save and keep the resolved address alongside it.
+    const storeLat = Number(merchant.latitude);
+    const storeLng = Number(merchant.longitude);
+    if (Number.isFinite(storeLat) && Number.isFinite(storeLng)) {
+      const district = detectYerevanDistrict(storeLat, storeLng);
+      if (district) next.district = district;
+    }
     if (merchant.address) next.resolvedAddress = merchant.address;
     await prisma.merchantProfile.update({
       where: { id: merchant.id },
