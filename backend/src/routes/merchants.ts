@@ -96,6 +96,7 @@ const merchantSchema = z
     businessName: z.string().trim().min(2).max(160),
     category: z.enum(CatalogCategory),
     address: z.string().trim().min(2).max(300),
+    shopActivity: z.string().trim().min(2).max(80).optional(),
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
     imageUrl: secureImageUrl.optional(),
@@ -675,7 +676,15 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         firstName: true,
         lastName: true,
         merchantProfile: {
-          select: { id: true, verificationStatus: true },
+          select: {
+            id: true,
+            verificationStatus: true,
+            businessName: true,
+            category: true,
+            address: true,
+            latitude: true,
+            longitude: true,
+          },
         },
       },
     });
@@ -684,6 +693,20 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         404,
         "ACCOUNT_NOT_FOUND",
         "Merchant account not found."
+      );
+    }
+    if (
+      !account.merchantProfile ||
+      !account.merchantProfile.businessName.trim() ||
+      !account.merchantProfile.address.trim() ||
+      !account.merchantProfile.category ||
+      !Number.isFinite(Number(account.merchantProfile.latitude)) ||
+      !Number.isFinite(Number(account.merchantProfile.longitude))
+    ) {
+      throw new ApiError(
+        409,
+        "ORGANIZATION_SETUP_REQUIRED",
+        "Complete organization setup before submitting KYC documents.",
       );
     }
     if (
@@ -1065,8 +1088,15 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         accountId: true,
         merchantProfile: {
           select: {
+            id: true,
             verificationStatus: true,
             verificationReason: true,
+            businessName: true,
+            category: true,
+            address: true,
+            latitude: true,
+            longitude: true,
+            storeSettings: true,
             documents: { select: { type: true } },
           },
         },
@@ -1100,6 +1130,24 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       accountId: account.accountId,
       verificationStatus,
       verificationReason: account.merchantProfile?.verificationReason ?? null,
+      organization: account.merchantProfile
+        ? {
+            id: account.merchantProfile.id,
+            businessName: account.merchantProfile.businessName,
+            category: account.merchantProfile.category,
+            address: account.merchantProfile.address,
+            latitude: Number(account.merchantProfile.latitude),
+            longitude: Number(account.merchantProfile.longitude),
+            storeSettings: (() => {
+              const settings = account.merchantProfile?.storeSettings;
+              if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+                return {};
+              }
+              const activity = (settings as Record<string, unknown>).shopActivity;
+              return typeof activity === "string" ? { shopActivity: activity } : {};
+            })(),
+          }
+        : null,
     };
   });
 
@@ -1141,14 +1189,24 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
           serviceAgreementAcceptedAt: agreement.acceptedAt,
           serviceAgreementVersion: agreement.version,
           ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}),
+          ...(input.shopActivity
+            ? {
+                storeSettings: {
+                  shopActivity: input.shopActivity,
+                } satisfies Prisma.InputJsonValue,
+              }
+            : {}),
         },
         select: {
           id: true,
           businessName: true,
           category: true,
           address: true,
+          latitude: true,
+          longitude: true,
           imageUrl: true,
           isVerified: true,
+          storeSettings: true,
         },
       });
       await tx.$executeRaw`
@@ -1158,7 +1216,141 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       `;
       return created;
     });
-    return reply.code(201).send({ merchant: profile });
+    return reply.code(201).send({
+      merchant: {
+        ...profile,
+        latitude: Number(profile.latitude),
+        longitude: Number(profile.longitude),
+      },
+    });
+  });
+
+  app.patch("/me/organization", async (request) => {
+    if (!request.user.roles.some((role) => merchantRoles.has(role))) {
+      throw new ApiError(403, "FORBIDDEN", "Merchant access is required.");
+    }
+    const input = z
+      .object({
+        businessName: z.string().trim().min(2).max(160).optional(),
+        category: z.enum(CatalogCategory).optional(),
+        address: z.string().trim().min(2).max(300).optional(),
+        shopActivity: z.string().trim().min(2).max(80).nullable().optional(),
+        latitude: z.number().finite().min(-90).max(90).optional(),
+        longitude: z.number().finite().min(-180).max(180).optional(),
+      })
+      .strict()
+      .superRefine((value, context) => {
+        if (!Object.keys(value).length) {
+          context.addIssue({ code: "custom", message: "Provide at least one organization field." });
+        }
+        if ((value.latitude === undefined) !== (value.longitude === undefined)) {
+          context.addIssue({
+            code: "custom",
+            message: "Provide both coordinates or neither.",
+            path: ["latitude"],
+          });
+        }
+      })
+      .parse(request.body);
+    const merchant = await prisma.merchantProfile.findUnique({
+      where: { userId: request.user.sub },
+      select: { id: true, businessName: true, address: true, latitude: true, longitude: true, storeSettings: true },
+    });
+    if (!merchant) {
+      throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
+    }
+    const address = input.address ?? merchant.address;
+    const coordinates =
+      input.latitude !== undefined && input.longitude !== undefined
+        ? { lat: input.latitude, lng: input.longitude }
+        : input.address !== undefined
+          ? await geocodeAddress(address)
+          : null;
+    const settings =
+      merchant.storeSettings &&
+      typeof merchant.storeSettings === "object" &&
+      !Array.isArray(merchant.storeSettings)
+        ? { ...(merchant.storeSettings as Record<string, unknown>) }
+        : {};
+    if (input.shopActivity !== undefined) {
+      settings.shopActivity = input.shopActivity;
+    }
+    const updated = await prisma.$transaction(async (tx) => {
+      const profile = await tx.merchantProfile.update({
+        where: { id: merchant.id },
+        data: {
+          ...(input.businessName === undefined ? {} : { businessName: input.businessName }),
+          ...(input.category === undefined ? {} : { category: input.category }),
+          ...(input.address === undefined ? {} : { address }),
+          ...(coordinates
+            ? { latitude: coordinates.lat, longitude: coordinates.lng }
+            : {}),
+          ...(input.shopActivity === undefined
+            ? {}
+            : { storeSettings: settings as Prisma.InputJsonValue }),
+        },
+        select: {
+          id: true,
+          businessName: true,
+          category: true,
+          address: true,
+          latitude: true,
+          longitude: true,
+          storeSettings: true,
+        },
+      });
+      if (coordinates || input.businessName !== undefined || input.address !== undefined) {
+        const primaryBranch = await tx.merchantBranch.findFirst({
+          where: { merchantId: merchant.id },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true },
+        });
+        const branchData = {
+          ...(input.businessName === undefined ? {} : { name: input.businessName }),
+          ...(input.address === undefined ? {} : { address }),
+          ...(coordinates
+            ? {
+                latitude: coordinates.lat,
+                longitude: coordinates.lng,
+                resolvedAddress: address,
+              }
+            : {}),
+        };
+        if (primaryBranch) {
+          await tx.merchantBranch.update({
+            where: { id: primaryBranch.id },
+            data: branchData,
+          });
+        } else {
+          await tx.merchantBranch.create({
+            data: {
+              merchantId: merchant.id,
+              name: input.businessName ?? merchant.businessName,
+              address,
+              latitude: coordinates?.lat ?? Number(merchant.latitude),
+              longitude: coordinates?.lng ?? Number(merchant.longitude),
+              resolvedAddress: address,
+            },
+          });
+        }
+      }
+      if (coordinates) {
+        await tx.$executeRaw`
+          UPDATE "MerchantProfile"
+          SET "location" = ST_SetSRID(ST_MakePoint(${coordinates.lng}, ${coordinates.lat}), 4326)
+          WHERE "id" = ${merchant.id}
+        `;
+      }
+      return profile;
+    });
+    await invalidateMerchantCatalog(merchant.id);
+    return {
+      merchant: {
+        ...updated,
+        latitude: Number(updated.latitude),
+        longitude: Number(updated.longitude),
+      },
+    };
   });
 
   app.get("/me", async (request) => {
@@ -2385,6 +2577,42 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
           message: "Provide both coordinates or neither.",
           path: ["latitude"],
         });
+
+        app.delete("/me/branches/:branchId", async (request, reply) => {
+          const { branchId } = z.object({ branchId: z.string().cuid() }).strict().parse(request.params);
+          const merchant = await prisma.merchantProfile.findUnique({
+            where: { userId: request.user.sub },
+            select: { id: true },
+          });
+          if (!merchant) {
+            throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
+          }
+          await prisma.$transaction(async (tx) => {
+            const branch = await tx.merchantBranch.findFirst({
+              where: { id: branchId, merchantId: merchant.id },
+              select: { id: true },
+            });
+            if (!branch) {
+              throw new ApiError(404, "BRANCH_NOT_FOUND", "Merchant branch not found.");
+            }
+            const activeOrders = await tx.order.count({
+              where: {
+                merchantBranchId: branchId,
+                status: { notIn: [OrderStatus.DELIVERED, OrderStatus.COMPLETED, OrderStatus.CANCELLED] },
+              },
+            });
+            if (activeOrders > 0) {
+              throw new ApiError(
+                409,
+                "BRANCH_HAS_ACTIVE_ORDERS",
+                "A branch with active orders cannot be deleted.",
+              );
+            }
+            await tx.merchantBranch.delete({ where: { id: branchId } });
+          });
+          await invalidateMerchantCatalog(merchant.id);
+          return reply.code(204).send();
+        });
       }
       if (Object.keys(value).length === 0) {
         context.addIssue({ code: "custom", message: "Provide at least one field." });
@@ -2474,6 +2702,64 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       longitude: Number(branch.longitude),
     };
   });
+
+  app.patch("/me/categories/:sectionId", async (request) => {
+    const { sectionId } = z.object({ sectionId: z.string().cuid() }).strict().parse(request.params);
+    const merchant = await prisma.merchantProfile.findUnique({
+      where: { userId: request.user.sub },
+      select: { id: true },
+    });
+      if (!merchant) {
+        throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
+      }
+      const input = sectionSchema.partial().strict().parse(request.body);
+      if (!Object.keys(input).length) {
+        throw new ApiError(400, "EMPTY_UPDATE", "Provide at least one category field to update.");
+      }
+      const section = await prisma.menuSection.findFirst({
+        where: { id: sectionId, merchantId: merchant.id },
+        select: { id: true },
+      });
+      if (!section) {
+        throw new ApiError(404, "CATEGORY_NOT_FOUND", "Catalog category not found.");
+      }
+      const category = await prisma.menuSection.update({
+        where: { id: section.id },
+        data: {
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.sortOrder === undefined ? {} : { sortOrder: input.sortOrder }),
+          ...(input.i18n === undefined ? {} : { i18n: input.i18n }),
+          ...(input.iconUrl === undefined ? {} : { iconUrl: input.iconUrl }),
+        },
+        select: { id: true, name: true, sortOrder: true },
+      });
+      await invalidateMerchantCatalog(merchant.id);
+      return { ...category, items: [] };
+    });
+
+    app.delete("/me/categories/:sectionId", async (request, reply) => {
+      const { sectionId } = z.object({ sectionId: z.string().cuid() }).strict().parse(request.params);
+      const merchant = await prisma.merchantProfile.findUnique({
+        where: { userId: request.user.sub },
+        select: { id: true },
+      });
+      if (!merchant) {
+        throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
+      }
+      const section = await prisma.menuSection.findFirst({
+        where: { id: sectionId, merchantId: merchant.id },
+        select: { id: true, _count: { select: { items: true } } },
+      });
+      if (!section) {
+        throw new ApiError(404, "CATEGORY_NOT_FOUND", "Catalog category not found.");
+      }
+      if (section._count.items > 0) {
+        throw new ApiError(409, "CATEGORY_NOT_EMPTY", "Move or delete the products before deleting this category.");
+      }
+      await prisma.menuSection.delete({ where: { id: section.id } });
+      await invalidateMerchantCatalog(merchant.id);
+      return reply.code(204).send();
+    });
 
   app.post("/me/categories", async (request, reply) => {
     const merchant = await prisma.merchantProfile.findUnique({
@@ -2779,6 +3065,25 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
     const merchant = await prisma.merchantProfile.findUnique({
       where: { userId: request.user.sub },
       select: { id: true },
+    });
+
+    app.delete("/me/products/:productId", async (request, reply) => {
+      const { productId } = z.object({ productId: z.string().cuid() }).strict().parse(request.params);
+      const merchant = await prisma.merchantProfile.findUnique({
+        where: { userId: request.user.sub },
+        select: { id: true },
+      });
+      if (!merchant) {
+        throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
+      }
+      const deleted = await prisma.catalogItem.deleteMany({
+        where: { id: productId, section: { merchantId: merchant.id } },
+      });
+      if (!deleted.count) {
+        throw new ApiError(404, "PRODUCT_NOT_FOUND", "Catalog product not found.");
+      }
+      await invalidateMerchantCatalog(merchant.id);
+      return reply.code(204).send();
     });
     if (!merchant) {
       throw new ApiError(
