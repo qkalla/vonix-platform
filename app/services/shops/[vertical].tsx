@@ -7,6 +7,8 @@ import {
   SectionHeader,
   StickyCartBar,
 } from "@/components/ui";
+import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
+import { ServicePromoCarousel } from "@/components/commerce/ServicePromoCarousel";
 import {
   ItemBottomSheet,
   type ItemSheetSelection,
@@ -21,7 +23,10 @@ import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
 import { getIconForText } from "@/constants/categoryIcons";
-import { getShopVertical } from "@/constants/shopCatalog";
+import {
+  getShopVertical,
+  type ShopVertical,
+} from "@/constants/shopCatalog";
 import { sortStoresByDistance } from "@/constants/storeProximity";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import { selectDestination } from "@/store/vonixSlices";
@@ -41,17 +46,20 @@ import {
 } from "@/services/foodOrders";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import {
+  Redirect,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AppState,
-  Image,
   Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -59,15 +67,21 @@ import { SafeAreaView } from "react-native-safe-area-context";
 const BEAUTY_CHIPS = ["Skincare", "Haircare", "Makeup", "Fragrance"] as const;
 
 export default function ShopsVerticalScreen() {
+  const { vertical } = useLocalSearchParams<{ vertical?: string }>();
+  const verticalDef = getShopVertical(vertical);
+  if (!verticalDef || verticalDef.id === "pharmacy") {
+    return <Redirect href={verticalDef ? "/services/pharmacy" : "/services/shops"} />;
+  }
+  return <ShopsVerticalContent verticalDef={verticalDef} />;
+}
+
+function ShopsVerticalContent({ verticalDef }: { verticalDef: ShopVertical }) {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
   const { origin: liveOrigin, label: liveOriginLabel } = useLiveOrigin();
   const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
-  const { vertical } = useLocalSearchParams<{ vertical?: string }>();
-
-  const verticalDef = vertical ? getShopVertical(vertical) : undefined;
   const isBeauty = verticalDef?.id === "beauty";
 
   const [loading, setLoading] = useState(true);
@@ -161,6 +175,21 @@ export default function ShopsVerticalScreen() {
     );
     return sections;
   }, [isBeauty, products]);
+  const categoryItems = useMemo(
+    () => [
+      {
+        id: "all",
+        label: t("food.cat.all"),
+        artwork: verticalDef.icon,
+      },
+      ...availableFilterChips.map((section) => ({
+        id: section,
+        label: section,
+        artwork: getIconForText(section) ?? verticalDef.icon,
+      })),
+    ],
+    [availableFilterChips, t, verticalDef],
+  );
 
   const visibleProducts = useMemo(() => {
     let list = products;
@@ -314,93 +343,14 @@ export default function ShopsVerticalScreen() {
           onClear={() => setSearchQuery("")}
         />
 
-        {availableFilterChips.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsRow}
-          >
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityState={{ selected: selectedSection === null }}
-              onPress={() => setSelectedSection(null)}
-              style={styles.categoryItem}
-            >
-              {verticalDef?.icon ? (
-                <Image
-                  accessible={false}
-                  source={verticalDef.icon}
-                  resizeMode="contain"
-                  style={styles.categoryArtwork}
-                />
-              ) : null}
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.categoryLabel,
-                  { color: tokens.colors.textMuted },
-                  selectedSection === null && {
-                    color: tokens.colors.primary,
-                    fontWeight: "700",
-                  },
-                ]}
-              >
-                {t("food.cat.all")}
-              </Text>
-              {selectedSection === null ? (
-                <View
-                  style={[
-                    styles.categoryUnderline,
-                    { backgroundColor: tokens.colors.primary },
-                  ]}
-                />
-              ) : null}
-            </TouchableOpacity>
-            {availableFilterChips.map((sec) => {
-              const active = selectedSection === sec;
-              const artwork = getIconForText(sec) ?? verticalDef?.icon;
-              return (
-                <TouchableOpacity
-                  key={sec}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setSelectedSection(active ? null : sec)}
-                  style={styles.categoryItem}
-                >
-                  {artwork ? (
-                    <Image
-                      accessible={false}
-                      source={artwork}
-                      resizeMode="contain"
-                      style={styles.categoryArtwork}
-                    />
-                  ) : null}
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.categoryLabel,
-                      { color: tokens.colors.textMuted },
-                      active && {
-                        color: tokens.colors.primary,
-                        fontWeight: "700",
-                      },
-                    ]}
-                  >
-                    {sec}
-                  </Text>
-                  {active ? (
-                    <View
-                      style={[
-                        styles.categoryUnderline,
-                        { backgroundColor: tokens.colors.primary },
-                      ]}
-                    />
-                  ) : null}
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        ) : null}
+        <ServicePromoCarousel service={isBeauty ? "BEAUTY" : "SHOP"} />
+        <MarketplaceCategoryStrip
+          items={categoryItems}
+          selectedId={selectedSection ?? "all"}
+          onSelect={(id) =>
+            setSelectedSection(id === "all" ? null : id)
+          }
+        />
 
         {loading ? (
           <View style={{ marginTop: 16 }}>
@@ -543,32 +493,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 32,
-  },
-  chipsRow: {
-    paddingVertical: 12,
-    gap: 8,
-  },
-  categoryItem: {
-    width: 76,
-    minHeight: 76,
-    alignItems: "center",
-    justifyContent: "flex-start",
-    gap: 4,
-    paddingHorizontal: 2,
-  },
-  categoryArtwork: { width: 48, height: 48 },
-  categoryLabel: {
-    maxWidth: 76,
-    fontSize: 10,
-    fontWeight: "500",
-    textAlign: "center",
-  },
-  categoryUnderline: {
-    position: "absolute",
-    bottom: 0,
-    width: 28,
-    height: 2,
-    borderRadius: 1,
   },
   gridRow: {
     flexDirection: "row",

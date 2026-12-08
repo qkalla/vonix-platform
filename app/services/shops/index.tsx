@@ -6,12 +6,13 @@ import {
   SecondaryButton,
   SectionHeader,
 } from "@/components/ui";
-import { TapScale } from "@/components/ui/VonixMotion";
 import {
   CommerceOfflineBanner,
   StoreListSkeleton,
 } from "@/components/commerce/Skeletons";
+import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
 import { StoreCard } from "@/components/commerce/StoreCard";
+import { ServicePromoCarousel } from "@/components/commerce/ServicePromoCarousel";
 import { OrderAgainShelf } from "@/components/OrderAgainShelf";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
@@ -37,7 +38,6 @@ import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AppState,
-  Image,
   Platform,
   RefreshControl,
   ScrollView,
@@ -84,7 +84,9 @@ export default function ShopsScreen() {
           catalog.restaurants.filter(
             (r) =>
               Boolean(r.retailCategory) &&
-              r.retailCategory !== "grocery",
+              !["grocery", "pharmacy", "beauty"].includes(
+                r.retailCategory ?? "",
+              ),
           ),
         );
         setShops(
@@ -126,11 +128,20 @@ export default function ShopsScreen() {
   }, [shops, searchQuery]);
 
   const allVerticals = useMemo(() => SHOP_VERTICALS, []);
+  const categoryItems = useMemo(
+    () =>
+      allVerticals.map((vertical) => ({
+        id: vertical.id,
+        label: vertical.label,
+        artwork: vertical.icon,
+      })),
+    [allVerticals],
+  );
 
   const addressLabel =
     deliveryPlace?.description?.trim() ||
     liveOriginLabel ||
-    "Armenia";
+    "Your area";
 
   return (
     <SafeAreaView
@@ -202,65 +213,21 @@ export default function ShopsScreen() {
           onClear={() => setSearchQuery("")}
           style={{ marginTop: 12 }}
         />
+        <ServicePromoCarousel service="SHOP" />
 
-        {/* All 15 Shop Verticals (Bolt-style 2-column category grid) */}
         {!searchQuery.trim() ? (
-          <View style={styles.verticalGrid}>
-            {allVerticals.map((vertical) => (
-              <TapScale
-                key={vertical.id}
-                accessibilityRole="button"
-                accessibilityLabel={vertical.label}
-                onPress={() => {
-                  selectionHaptic();
-                  if (vertical.id === "pharmacy") {
-                    router.push("/services/pharmacy");
-                  } else {
-                    router.push(`/services/shops/${vertical.id}`);
-                  }
-                }}
-                style={[
-                  styles.verticalTile,
-                  {
-                    backgroundColor: tokens.colors.surfaceMuted,
-                    borderColor: tokens.colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.verticalTopRow}>
-                  <Image
-                    accessible={false}
-                    source={vertical.icon}
-                    resizeMode="contain"
-                    style={styles.verticalArt}
-                  />
-                  <Ionicons
-                    name="chevron-forward"
-                    size={16}
-                    color={tokens.colors.textSubtle}
-                  />
-                </View>
-                <Text
-                  variant="label"
-                  weight="semibold"
-                  numberOfLines={1}
-                  style={{ color: tokens.colors.text, marginTop: 10 }}
-                >
-                  {vertical.label}
-                </Text>
-                <Text
-                  variant="captionSmall"
-                  numberOfLines={1}
-                  style={{ color: tokens.colors.textMuted, marginTop: 2 }}
-                >
-                  {vertical.subcategories
-                    .slice(0, 2)
-                    .map((s) => s.label)
-                    .join(" · ")}
-                </Text>
-              </TapScale>
-            ))}
-          </View>
+          <MarketplaceCategoryStrip
+            items={categoryItems}
+            selectedId={null}
+            onSelect={(id) => {
+              selectionHaptic();
+              if (id === "pharmacy") {
+                router.push("/services/pharmacy");
+              } else {
+                router.push(`/services/shops/${id}`);
+              }
+            }}
+          />
         ) : null}
 
         {!searchQuery.trim() ? <OrderAgainShelf vertical="magasins" /> : null}
@@ -329,26 +296,5 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 9999,
     maxWidth: "100%",
-  },
-  verticalGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginTop: 16,
-  },
-  verticalTile: {
-    width: "48.4%",
-    padding: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  verticalTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  verticalArt: {
-    width: 40,
-    height: 40,
   },
 });

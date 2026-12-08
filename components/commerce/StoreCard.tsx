@@ -103,8 +103,7 @@ export function StoreCard({
           <StoreCover
             name={store.name}
             photoUrl={store.coverImageUrl}
-            height={isCompact ? undefined : 176}
-            aspectRatio={isCompact ? 16 / 9 : undefined}
+            aspectRatio={16 / 9}
             radius={16}
             isOpen={isOpen}
             opensAt={store.opensAt}
@@ -113,7 +112,10 @@ export function StoreCard({
           <View
             style={[
               styles.logoFallback,
-              { backgroundColor: tokens.colors.surfaceMuted },
+              {
+                aspectRatio: 16 / 9,
+                backgroundColor: tokens.colors.surfaceMuted,
+              },
             ]}
           >
             {brandLogoSource ? (
@@ -331,7 +333,6 @@ const styles = StyleSheet.create({
   },
   logoFallback: {
     width: "100%",
-    height: 176,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",

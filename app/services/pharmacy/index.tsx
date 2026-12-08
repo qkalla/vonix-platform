@@ -12,11 +12,13 @@ import {
   ItemBottomSheet,
   type ItemSheetSelection,
 } from "@/components/commerce/ItemBottomSheet";
+import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
 import { ProductGridCard } from "@/components/commerce/ProductCards";
 import {
   CommerceOfflineBanner,
   ProductGridSkeleton,
 } from "@/components/commerce/Skeletons";
+import { ServicePromoCarousel } from "@/components/commerce/ServicePromoCarousel";
 import { customerFacingMenu } from "@/components/commerce/catalogItems";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
@@ -47,12 +49,10 @@ import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AppState,
-  Image,
   Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -62,7 +62,7 @@ export default function PharmacyScreen() {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
-  const { origin: liveOrigin, label: liveOriginLabel } = useLiveOrigin();
+  const { origin: liveOrigin } = useLiveOrigin();
   const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
 
   const [loading, setLoading] = useState(true);
@@ -93,6 +93,23 @@ export default function PharmacyScreen() {
     }
     return Array.from(sections.values());
   }, [products]);
+  const categoryItems = useMemo(
+    () => [
+      {
+        id: "all",
+        label: t("food.cat.all"),
+        artwork: require("@/assets/3d/categories/pharmacy.png"),
+      },
+      ...productSections.map((section) => ({
+        id: section,
+        label: section,
+        artwork:
+          getIconForText(section) ??
+          require("@/assets/3d/categories/pharmacy.png"),
+      })),
+    ],
+    [productSections, t],
+  );
 
   const refreshBaskets = useCallback(async () => {
     const all = await loadDraftBaskets();
@@ -139,7 +156,7 @@ export default function PharmacyScreen() {
         setRefreshing(false);
       }
     },
-    [language],
+    [deliveryPlace, language],
   );
 
   useFocusEffect(
@@ -316,6 +333,7 @@ export default function PharmacyScreen() {
           placeholder={t("food.searchPharmacy")}
           onClear={() => setSearchQuery("")}
         />
+        <ServicePromoCarousel service="PHARMACY" />
 
         {/* Trust row */}
         <View
@@ -338,96 +356,14 @@ export default function PharmacyScreen() {
           </Text>
         </View>
 
-        {/* Category tiles */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryRail}
-        >
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityState={{ selected: selectedCategory === null }}
-            onPress={() => {
-              selectionHaptic();
-              setSelectedCategory(null);
-            }}
-            style={styles.categoryItem}
-          >
-            <Image
-              accessible={false}
-              source={require("@/assets/3d/categories/pharmacy.png")}
-              resizeMode="contain"
-              style={styles.categoryArtwork}
-            />
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.categoryLabel,
-                { color: tokens.colors.textMuted },
-                selectedCategory === null && {
-                  color: tokens.colors.primary,
-                  fontWeight: "700",
-                },
-              ]}
-            >
-              {t("food.cat.all")}
-            </Text>
-            {selectedCategory === null ? (
-              <View
-                style={[
-                  styles.categoryUnderline,
-                  { backgroundColor: tokens.colors.primary },
-                ]}
-              />
-            ) : null}
-          </TouchableOpacity>
-          {productSections.map((section) => {
-            const active = selectedCategory === section;
-            return (
-              <TouchableOpacity
-                key={section}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  selectionHaptic();
-                  setSelectedCategory(active ? null : section);
-                }}
-                style={styles.categoryItem}
-              >
-                <Image
-                  accessible={false}
-                  source={
-                    getIconForText(section) ??
-                    require("@/assets/3d/categories/pharmacy.png")
-                  }
-                  resizeMode="contain"
-                  style={styles.categoryArtwork}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.categoryLabel,
-                    { color: tokens.colors.textMuted },
-                    active && {
-                      color: tokens.colors.primary,
-                      fontWeight: "700",
-                    },
-                  ]}
-                >
-                  {section}
-                </Text>
-                {active ? (
-                  <View
-                    style={[
-                      styles.categoryUnderline,
-                      { backgroundColor: tokens.colors.primary },
-                    ]}
-                  />
-                ) : null}
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        <MarketplaceCategoryStrip
+          items={categoryItems}
+          selectedId={selectedCategory ?? "all"}
+          onSelect={(id) => {
+            selectionHaptic();
+            setSelectedCategory(id === "all" ? null : id);
+          }}
+        />
 
         {loading ? (
           <View style={{ marginTop: 16 }}>
@@ -594,33 +530,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 12,
     marginTop: 12,
-  },
-  categoryRail: {
-    paddingTop: 14,
-    paddingBottom: 8,
-    gap: 8,
-  },
-  categoryItem: {
-    width: 76,
-    minHeight: 76,
-    alignItems: "center",
-    justifyContent: "flex-start",
-    gap: 4,
-    paddingHorizontal: 2,
-  },
-  categoryArtwork: { width: 48, height: 48 },
-  categoryLabel: {
-    maxWidth: 76,
-    fontSize: 10,
-    fontWeight: "500",
-    textAlign: "center",
-  },
-  categoryUnderline: {
-    position: "absolute",
-    bottom: 0,
-    width: 28,
-    height: 2,
-    borderRadius: 1,
   },
   gridRow: {
     flexDirection: "row",

@@ -1,4 +1,4 @@
-// Pure, dependency-free money/cart helpers shared by CartScreen & CheckoutScreen.
+// Pure, dependency-free money/cart helpers shared by the cart and checkout flows.
 // Kept free of React imports so they are unit-testable and reusable.
 
 export type CartLine = { priceAmd: number; quantity: number };
