@@ -125,6 +125,7 @@ const announcementSchema = z.object({
   placement: z.enum(CAMPAIGN_PLACEMENTS).nullable().optional(),
   service: z.enum(["ALL", "RIDE", "MOPED", "CARGO", "DELIVERY", "RESTAURANT", "GROCERY", "PHARMACY", "SHOP", "BEAUTY"]).nullable().optional(),
   merchantId: z.string().trim().min(4).max(64).nullable().optional(),
+  targetZoneId: z.string().cuid().nullable().optional(),
   bannerImageUrl: z.string().trim().min(8).max(400_000).nullable().optional(),
   themeStyle: z.record(z.string(), z.unknown()).nullable().optional(),
   titleEn: z.string().trim().min(2).max(200),
@@ -147,7 +148,35 @@ const announcementSchema = z.object({
   frequencyCap: z.number().int().min(1).max(100).optional(),
   priority: z.number().int().min(0).max(100).optional(),
   isActive: z.boolean().optional(),
-}).strict();
+}).strict().superRefine((value, context) => {
+  if (!value.isActive) return;
+  if (!value.bannerImageUrl && !value.imageUrl) {
+    context.addIssue({
+      code: "custom",
+      path: ["bannerImageUrl"],
+      message: "Live campaigns require a banner image.",
+    });
+  }
+  if (!value.ctaRoute || !/^\/(?:store\/|services\/|ride-selection|moped|cargo|checkout)/.test(value.ctaRoute)) {
+    context.addIssue({
+      code: "custom",
+      path: ["ctaRoute"],
+      message: "Live campaigns require a valid app CTA route.",
+    });
+  }
+  if (
+    value.placement === "SPONSORED_FOOD_TOP" ||
+    value.placement === "SPONSORED_MARKET_TOP"
+  ) {
+    if (!value.merchantId) {
+      context.addIssue({
+        code: "custom",
+        path: ["merchantId"],
+        message: "Sponsored placements require an existing merchant.",
+      });
+    }
+  }
+});
 const legalSchema = z.object({
   kind: z.enum(["TERMS", "PRIVACY"]),
   locale: z.enum(["en", "hy", "ru", "fr"]).default("en"),
@@ -806,11 +835,21 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
         throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant not found.");
       }
     }
+    if (input.targetZoneId) {
+      const zone = await prisma.deliveryZone.findUnique({
+        where: { id: input.targetZoneId },
+        select: { id: true, isActive: true },
+      });
+      if (!zone || !zone.isActive) {
+        throw new ApiError(400, "INVALID_TARGET_ZONE", "Select an active delivery zone.");
+      }
+    }
     const row = await prisma.announcement.create({
       data: {
         type: input.type,
         placement: input.placement ?? null,
         service: input.service ?? null,
+        targetZoneId: input.targetZoneId ?? null,
         merchantId: input.merchantId ?? null,
         bannerImageUrl: input.bannerImageUrl ?? null,
         ...(input.themeStyle != null
@@ -863,6 +902,20 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
       data.merchant = patch.merchantId
         ? { connect: { id: patch.merchantId } }
         : { disconnect: true };
+    }
+    if (patch.targetZoneId !== undefined) {
+      if (patch.targetZoneId) {
+        const zone = await prisma.deliveryZone.findUnique({
+          where: { id: patch.targetZoneId },
+          select: { id: true, isActive: true },
+        });
+        if (!zone || !zone.isActive) {
+          throw new ApiError(400, "INVALID_TARGET_ZONE", "Select an active delivery zone.");
+        }
+        data.targetZone = { connect: { id: patch.targetZoneId } };
+      } else {
+        data.targetZone = { disconnect: true };
+      }
     }
     if (patch.bannerImageUrl !== undefined) data.bannerImageUrl = patch.bannerImageUrl;
     if (patch.themeStyle !== undefined) {

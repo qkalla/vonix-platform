@@ -15,6 +15,7 @@ export const CAMPAIGN_PLACEMENTS = [
   "HOME_HEADER",
   "HOME_BOTTOM",
   "MAIN_HOME_BANNER",
+  "HOME_BELOW_SERVICES",
   "SERVICE_OPENING_HEADER",
   "VERTICAL_PROMO_STRIP",
   "FOOD_HEADER",
@@ -27,6 +28,8 @@ export const CAMPAIGN_PLACEMENTS = [
   "CARGO_HEADER",
   "DELIVERY_HEADER",
   "SPONSORED_TOP_RESULT",
+  "SPONSORED_FOOD_TOP",
+  "SPONSORED_MARKET_TOP",
 ] as const;
 export type CampaignPlacement = (typeof CAMPAIGN_PLACEMENTS)[number];
 
@@ -79,6 +82,7 @@ const PLACEMENT_CTA: Record<CampaignPlacement, Record<Locale, string>> = {
   HOME_HEADER: { en: "Shop now", ru: "Смотреть", hy: "Դիտել", fr: "Voir" },
   HOME_BOTTOM: { en: "Explore offers", ru: "Смотреть акции", hy: "Դիտել առաջարկները", fr: "Voir les offres" },
   MAIN_HOME_BANNER: { en: "Explore Vonix", ru: "Смотреть", hy: "Դիտել", fr: "Découvrir" },
+  HOME_BELOW_SERVICES: { en: "Explore offers", ru: "Смотреть акции", hy: "Դիտել առաջարկները", fr: "Voir les offres" },
   SERVICE_OPENING_HEADER: { en: "Continue", ru: "Продолжить", hy: "Շարունակել", fr: "Continuer" },
   VERTICAL_PROMO_STRIP: { en: "Browse offers", ru: "Смотреть", hy: "Դիտել", fr: "Voir les offres" },
   FOOD_HEADER: { en: "Order food", ru: "Заказать еду", hy: "Պատվիրել", fr: "Commander" },
@@ -91,6 +95,8 @@ const PLACEMENT_CTA: Record<CampaignPlacement, Record<Locale, string>> = {
   CARGO_HEADER: { en: "Book cargo", ru: "Заказать грузовую перевозку", hy: "Պատվիրել բեռնափոխադրում", fr: "Réserver un transport" },
   DELIVERY_HEADER: { en: "Order delivery", ru: "Заказать доставку", hy: "Պատվիրել առաքում", fr: "Commander une livraison" },
   SPONSORED_TOP_RESULT: { en: "Visit store", ru: "В магазин", hy: "Դիտել", fr: "Voir la boutique" },
+  SPONSORED_FOOD_TOP: { en: "Visit restaurant", ru: "В ресторан", hy: "Դիտել ռեստորանը", fr: "Voir le restaurant" },
+  SPONSORED_MARKET_TOP: { en: "Visit market", ru: "В магазин", hy: "Դիտել խանութը", fr: "Voir le marché" },
 };
 
 const PLACEMENT_ROUTE: Record<CampaignPlacement, string> = {
@@ -99,6 +105,7 @@ const PLACEMENT_ROUTE: Record<CampaignPlacement, string> = {
   HOME_HEADER: "/(tabs)",
   HOME_BOTTOM: "/(tabs)",
   MAIN_HOME_BANNER: "/(tabs)",
+  HOME_BELOW_SERVICES: "/(tabs)",
   SERVICE_OPENING_HEADER: "/(tabs)",
   VERTICAL_PROMO_STRIP: "/services/food",
   FOOD_HEADER: "/services/food",
@@ -111,6 +118,8 @@ const PLACEMENT_ROUTE: Record<CampaignPlacement, string> = {
   CARGO_HEADER: "/services/cargo",
   DELIVERY_HEADER: "/services/food",
   SPONSORED_TOP_RESULT: "/store/merchant",
+  SPONSORED_FOOD_TOP: "/store/merchant",
+  SPONSORED_MARKET_TOP: "/store/merchant",
 };
 
 /** Escape user-supplied text before embedding in SVG/XML. */
