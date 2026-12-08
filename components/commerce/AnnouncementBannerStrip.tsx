@@ -12,11 +12,11 @@ import {
 } from "@/services/announcements";
 import { selectionHaptic } from "@/services/haptics";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
+  AppState,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -103,7 +103,7 @@ export function AnnouncementBannerStrip({
     const timer = setInterval(() => {
       const next = (currentIndex + 1) % visibleAnnouncements.length;
       scrollToIndex(next);
-    }, 4000);
+    }, 4500);
     return () => clearInterval(timer);
   }, [currentIndex, paused, scrollToIndex, visibleAnnouncements.length]);
 
@@ -113,6 +113,14 @@ export function AnnouncementBannerStrip({
     },
     [],
   );
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") resumeRotation();
+      else pauseRotation();
+    });
+    return () => subscription.remove();
+  }, [pauseRotation, resumeRotation]);
 
   if (visibleAnnouncements.length === 0) return null;
 
@@ -176,40 +184,43 @@ export function AnnouncementBannerStrip({
                       style={StyleSheet.absoluteFill}
                     />
                   ) : (
-                    <LinearGradient
-                      colors={["#0047CC", "#0066FF"]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={StyleSheet.absoluteFill}
+                    <View
+                      style={[
+                        StyleSheet.absoluteFill,
+                        { backgroundColor: tokens.colors.primary },
+                      ]}
                     />
                   )}
-                  <LinearGradient
-                    colors={["rgba(15,23,42,0.05)", "rgba(15,23,42,0.72)"]}
-                    start={{ x: 0, y: 0.3 }}
-                    end={{ x: 0, y: 1 }}
-                    style={StyleSheet.absoluteFill}
-                  />
-                  <View style={styles.copy}>
+                  <View
+                    style={[
+                      styles.copy,
+                      { backgroundColor: tokens.colors.surface },
+                    ]}
+                  >
                     <Text
                       variant="label"
                       weight="bold"
                       numberOfLines={1}
-                      style={styles.title}
+                      style={[styles.title, { color: tokens.colors.text }]}
                     >
                       {item.title}
                     </Text>
                     <Text
                       variant="captionSmall"
                       numberOfLines={2}
-                      style={styles.body}
+                      style={[styles.body, { color: tokens.colors.textMuted }]}
                     >
                       {item.body}
                     </Text>
                     <View style={styles.ctaRow}>
-                      <Text variant="captionSmall" weight="bold" style={styles.ctaText}>
+                      <Text
+                        variant="captionSmall"
+                        weight="bold"
+                        style={[styles.ctaText, { color: tokens.colors.primary }]}
+                      >
                         {item.ctaLabel ?? "Explore"}
                       </Text>
-                      <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                      <Ionicons name="arrow-forward" size={12} color={tokens.colors.primary} />
                     </View>
                   </View>
                 </View>

@@ -13,11 +13,11 @@ import {
 } from "@/services/announcements";
 import type { PromoCode } from "@/services/promotions";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
+  AppState,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -39,8 +39,7 @@ type HeroSlide = {
   title: string;
   subtitle: string;
   ctaLabel: string;
-  image: ImageSourcePropType;
-  gradient: readonly [string, string];
+  image: ImageSourcePropType | null;
   badgeIcon: keyof typeof Ionicons.glyphMap;
   action:
     | { kind: "promo"; code: string; vertical: PromoCode["appliesTo"] }
@@ -48,7 +47,7 @@ type HeroSlide = {
     | { kind: "route"; route: string };
 };
 
-const AUTO_ROTATE_MS = 4000;
+const AUTO_ROTATE_MS = 4500;
 
 export function PromoCarousel({
   promos,
@@ -74,11 +73,10 @@ export function PromoCarousel({
   );
 
   const slides = useMemo<HeroSlide[]>(() => {
-    const announcementSlides: HeroSlide[] = announcements.flatMap((a, idx) => {
+    const announcementSlides: HeroSlide[] = announcements.flatMap((a) => {
       const imageUrl = resolveAnnouncementImageUrl(a.imageUrl);
       if (
         a.type !== "BANNER" ||
-        !imageUrl ||
         isAnnouncementDismissed(a.id, a.placement, a.service)
       ) {
         return [];
@@ -89,30 +87,21 @@ export function PromoCarousel({
         title: a.title,
         subtitle: a.body,
         ctaLabel: a.ctaLabel ?? "Explore",
-        image: { uri: imageUrl },
-        gradient:
-          idx % 2 === 0
-            ? ["#0047CC", "#0066FF"]
-            : ["#1E1B4B", "#4F46E5"],
+        image: imageUrl ? { uri: imageUrl } : null,
         badgeIcon: "megaphone-outline",
         action: { kind: "announcement", announcement: a },
       }];
     });
 
-    const promoSlides: HeroSlide[] = promos.flatMap((promo, idx) => {
+    const promoSlides: HeroSlide[] = promos.flatMap((promo) => {
       const imageUrl = resolveAnnouncementImageUrl(promo.imageUrl);
-      if (!imageUrl) return [];
       return [{
         id: `promo-${promo.code}`,
         eyebrow: promo.code,
         title: promo.title,
         subtitle: promo.subtitle,
         ctaLabel: "Apply",
-        image: { uri: imageUrl },
-        gradient:
-          idx % 2 === 0
-            ? ["#0047CC", "#0066FF"]
-            : ["#0F172A", "#1E293B"],
+        image: imageUrl ? { uri: imageUrl } : null,
         badgeIcon: "pricetag",
         action: { kind: "promo", code: promo.code, vertical: promo.appliesTo },
       }];
@@ -153,6 +142,17 @@ export function PromoCarousel({
       if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        scheduleResumeAutoRotate();
+      } else {
+        pauseAutoRotate();
+      }
+    });
+    return () => subscription.remove();
+  }, [pauseAutoRotate, scheduleResumeAutoRotate]);
 
   useEffect(() => {
     if (slides.length <= 1 || isUserInteracting) return;
@@ -237,15 +237,11 @@ export function PromoCarousel({
             accessibilityLabel={`${slide.title}. ${slide.eyebrow}`}
             onPress={() => handleSlidePress(slide)}
             style={{ width: CARD_WIDTH }}
-            contentStyle={[styles.cardInner, { width: CARD_WIDTH }]}
+            contentStyle={[
+              styles.cardInner,
+              { width: CARD_WIDTH, backgroundColor: tokens.colors.primary },
+            ]}
           >
-            <LinearGradient
-              colors={slide.gradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-
             <View style={styles.leftCol}>
               <View style={styles.eyebrowPill}>
                 <Ionicons name={slide.badgeIcon} size={11} color="#FFFFFF" />
@@ -283,13 +279,15 @@ export function PromoCarousel({
               </View>
             </View>
 
-            <View style={styles.artWrap}>
-              <Image
-                source={slide.image}
-                resizeMode="cover"
-                style={styles.artwork}
-              />
-            </View>
+            {slide.image ? (
+              <View style={styles.artWrap}>
+                <Image
+                  source={slide.image}
+                  resizeMode="cover"
+                  style={styles.artwork}
+                />
+              </View>
+            ) : null}
           </TapScale>
         ))}
       </ScrollView>
