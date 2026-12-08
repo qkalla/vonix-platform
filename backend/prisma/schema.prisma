@@ -645,6 +645,7 @@ model DeliveryZone {
   surgeMultiplier          Decimal           @default(1) @db.Decimal(5, 2)
   maxDeliveryKm            Decimal           @default(25) @db.Decimal(7, 2)
   priority                 Int               @default(0)
+  announcements            Announcement[]
   createdAt                DateTime          @default(now())
   updatedAt                DateTime          @updatedAt
 
@@ -1668,6 +1669,8 @@ model Announcement {
   // Campaign placement; null falls back to legacy `type` behaviour.
   placement      String?
   service        String?
+  targetZoneId   String?
+  targetZone     DeliveryZone? @relation(fields: [targetZoneId], references: [id], onDelete: SetNull)
   merchantId     String?
   merchant       MerchantProfile? @relation(fields: [merchantId], references: [id], onDelete: SetNull)
   bannerImageUrl String?
@@ -1700,11 +1703,13 @@ model Announcement {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   frequencyHits  AnnouncementFrequencyHit[]
+  clickHits      AnnouncementClickHit[]
 
   @@index([type, isActive, startsAt])
   @@index([placement, isActive, startsAt])
   @@index([placement, service, isActive, startsAt])
   @@index([merchantId])
+  @@index([targetZoneId])
 }
 
 /** Server-side frequency-cap ledger: one row per banner shown to a
@@ -1719,6 +1724,18 @@ model AnnouncementFrequencyHit {
 
   @@index([announcementId, userId, shownAt])
   @@index([announcementId, deviceId, shownAt])
+}
+
+model AnnouncementClickHit {
+  id             String       @id @default(cuid())
+  announcementId String
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  userId         String?
+  deviceId       String?
+  clickedAt      DateTime     @default(now())
+
+  @@index([announcementId, userId, clickedAt])
+  @@index([announcementId, deviceId, clickedAt])
 }
 
 model LegalDocument {

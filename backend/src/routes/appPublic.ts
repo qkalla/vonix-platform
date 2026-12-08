@@ -9,6 +9,7 @@ import { listActiveCampaignBanners } from "./campaigns.js";
 import { resolveActiveCelebration } from "../celebrations.js";
 import { listPublicPromos } from "../promoPricing.js";
 import { smsDeliveryEnabled } from "../smsProvider.js";
+import { deliveryZoneContainsPoint } from "../merchantDeliveryPricing.js";
 
 const publicQuerySchema = z.object({
   audience: z.enum(["CLIENT", "BUSINESS"]).default("CLIENT"),
@@ -81,8 +82,13 @@ const announcementQuerySchema = z
     type: z.enum(["POPUP", "BANNER", "PUSH"]).optional(),
     placement: z.enum(ANNOUNCEMENT_PLACEMENTS).optional(),
     service: z.enum(PROMOTION_SERVICES).optional(),
+    lat: z.coerce.number().finite().min(-90).max(90).optional(),
+    lng: z.coerce.number().finite().min(-180).max(180).optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => (value.lat === undefined) === (value.lng === undefined), {
+    message: "Both latitude and longitude are required together.",
+  });
 
 /** Optional Bearer auth for public endpoints — returns user id or null. */
 async function optionalUserId(request: FastifyRequest): Promise<string | null> {
@@ -113,11 +119,24 @@ export async function listLocalizedActiveAnnouncements(
   options?: {
     placement?: string | undefined;
     service?: string | undefined;
+    location?: { lat: number; lng: number } | undefined;
     userId?: string | null | undefined;
     deviceId?: string | null | undefined;
   },
 ) {
   const now = new Date();
+  const matchingZoneIds = options?.location
+    ? (
+        await prisma.deliveryZone.findMany({
+          where: { isActive: true },
+          select: { id: true, polygon: true },
+        })
+      )
+        .filter((zone) =>
+          deliveryZoneContainsPoint(zone.polygon, options.location!),
+        )
+        .map((zone) => zone.id)
+    : [];
   const rows = await prisma.announcement.findMany({
     where: {
       isActive: true,
@@ -125,6 +144,12 @@ export async function listLocalizedActiveAnnouncements(
       OR: [{ endsAt: null }, { endsAt: { gte: now } }],
       AND: [
         { OR: [{ segment: "ALL" }, { segment }] },
+        {
+          OR: [
+            { targetZoneId: null },
+            ...(options?.location ? [{ targetZoneId: { in: matchingZoneIds } }] : []),
+          ],
+        },
         ...(options?.service
           ? [{ OR: [{ service: options.service }, { service: "ALL" }, { service: null }] }]
           : []),
@@ -133,7 +158,7 @@ export async function listLocalizedActiveAnnouncements(
       ...(options?.placement ? { placement: options.placement } : {}),
     },
     orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
-    take: 50,
+    take: 4,
     include: {
       merchant: {
         select: { id: true, businessName: true, slug: true, imageUrl: true, category: true },
@@ -309,7 +334,15 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
       query.locale,
       query.segment,
       query.type,
-      { placement: query.placement, service: query.service, userId, deviceId },
+      {
+        placement: query.placement,
+        service: query.service,
+        ...(query.lat !== undefined && query.lng !== undefined
+          ? { location: { lat: query.lat, lng: query.lng } }
+          : {}),
+        userId,
+        deviceId,
+      },
     );
     return { announcements };
   });
@@ -357,7 +390,7 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
 };
 
 export const promotionRoutes: FastifyPluginAsync = async (app) => {
-  app.get("/active", async (request) => {
+  app.get("/active", async (request, reply) => {
     const query = announcementQuerySchema.parse(request.query ?? {});
     const [userId, deviceId] = await Promise.all([
       optionalUserId(request),
@@ -369,9 +402,18 @@ export const promotionRoutes: FastifyPluginAsync = async (app) => {
         query.locale,
         query.segment,
         query.type,
-        { placement: query.placement, service: query.service, userId, deviceId },
+        {
+          placement: query.placement,
+          service: query.service,
+          ...(query.lat !== undefined && query.lng !== undefined
+            ? { location: { lat: query.lat, lng: query.lng } }
+            : {}),
+          userId,
+          deviceId,
+        },
       ),
     ]);
+    reply.header("Cache-Control", "public, max-age=60");
     return { promotions: promos, promos, campaigns };
   });
 };
@@ -386,21 +428,43 @@ export const announcementPublicRoutes: FastifyPluginAsync = async (app) => {
       Promise.resolve(requestDeviceId(request)),
     ]);
     try {
-      const [updated] = await prisma.$transaction([
-        prisma.announcement.update({
+      const dayStart = new Date();
+      dayStart.setUTCHours(0, 0, 0, 0);
+      const existingHit = await prisma.announcementFrequencyHit.findFirst({
+        where: {
+          announcementId: id,
+          shownAt: { gte: dayStart },
+          OR: [
+            ...(userId ? [{ userId }] : []),
+            ...(deviceId ? [{ deviceId }] : []),
+          ],
+        },
+        select: { id: true },
+      });
+      if (existingHit) {
+        const existing = await prisma.announcement.findUnique({
+          where: { id },
+          select: { id: true, impressions: true, clicks: true },
+        });
+        if (!existing) throw new Error("missing announcement");
+        return { ok: true, deduplicated: true, announcement: existing };
+      }
+      const updated = await prisma.$transaction(async (tx) => {
+        const result = await tx.announcement.update({
           where: { id },
           data: { impressions: { increment: 1 } },
           select: { id: true, impressions: true, clicks: true },
-        }),
-        prisma.announcementFrequencyHit.create({
+        });
+        await tx.announcementFrequencyHit.create({
           data: {
             announcementId: id,
             ...(userId ? { userId } : {}),
             ...(deviceId ? { deviceId } : {}),
           },
-        }),
-      ]);
-      return { ok: true, announcement: updated };
+        });
+        return result;
+      });
+      return { ok: true, deduplicated: false, announcement: updated };
     } catch {
       throw new ApiError(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement not found.");
     }
@@ -411,12 +475,47 @@ export const announcementPublicRoutes: FastifyPluginAsync = async (app) => {
       .object({ id: z.string().trim().min(1).max(128) })
       .parse(request.params);
     try {
-      const updated = await prisma.announcement.update({
-        where: { id },
-        data: { clicks: { increment: 1 } },
-        select: { id: true, impressions: true, clicks: true },
+      const [userId, deviceId] = await Promise.all([
+        optionalUserId(request),
+        Promise.resolve(requestDeviceId(request)),
+      ]);
+      const dayStart = new Date();
+      dayStart.setUTCHours(0, 0, 0, 0);
+      const existingHit = await prisma.announcementClickHit.findFirst({
+        where: {
+          announcementId: id,
+          clickedAt: { gte: dayStart },
+          OR: [
+            ...(userId ? [{ userId }] : []),
+            ...(deviceId ? [{ deviceId }] : []),
+          ],
+        },
+        select: { id: true },
       });
-      return { ok: true, announcement: updated };
+      if (existingHit) {
+        const existing = await prisma.announcement.findUnique({
+          where: { id },
+          select: { id: true, impressions: true, clicks: true },
+        });
+        if (!existing) throw new Error("missing announcement");
+        return { ok: true, deduplicated: true, announcement: existing };
+      }
+      const updated = await prisma.$transaction(async (tx) => {
+        const result = await tx.announcement.update({
+          where: { id },
+          data: { clicks: { increment: 1 } },
+          select: { id: true, impressions: true, clicks: true },
+        });
+        await tx.announcementClickHit.create({
+          data: {
+            announcementId: id,
+            ...(userId ? { userId } : {}),
+            ...(deviceId ? { deviceId } : {}),
+          },
+        });
+        return result;
+      });
+      return { ok: true, deduplicated: false, announcement: updated };
     } catch {
       throw new ApiError(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement not found.");
     }

@@ -75,3 +75,13 @@
   - Driver (`/v1/driver/*`): `GET demand-zones`, `GET/POST payouts`, `PATCH dispatch-preferences`.
   - Merchant (`/v1/merchants/*` and `/v1/partner/*` where applicable): promotions CRUD + sponsored toggle, reviews list/reply, store status/settings, staff CRUD, finance statement, analytics KPIs, support tickets.
 - **Schema**: new models `MerchantStaff`, `PartnerLedgerEntry`, `PayoutRequest`, `MerchantPromotion`, `PartnerSupportTicket`; new JSON columns `MerchantProfile.storeSettings`, `DriverProfile.dispatchPreferences`; `Review.merchantReply`/`merchantRepliedAt`. **Run `prisma migrate deploy` (or `migrate dev` for local) before/with the Render deploy.**
+
+## T4/T7 campaign targeting and click dedupe
+
+Deploy migrations in this order:
+1. `20261218160000_campaign_delivery_zone_targeting`
+2. `20261218234500_announcement_click_dedupe`
+
+Then deploy backend code. `/v1/promotions/active` remains public and now
+supports `placement`, `service`, `lat`, `lng`, and `locale`; responses are
+limited to 4 live announcements and cache for 60 seconds.
