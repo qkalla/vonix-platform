@@ -1,6 +1,6 @@
 # Vonix Master Task State
 
-NEXT: T11
+NEXT: DONE
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
@@ -37,4 +37,4 @@ NEXT: T11
 - [x] T10g OPS support, compliance and remote config
   commit: existing
 - [x] T11 Final QA and handover
-  commit:
+  commit: dbc2f6be
