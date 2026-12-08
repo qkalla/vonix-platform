@@ -255,6 +255,14 @@ enum CatalogCategory {
   SHOP
 }
 
+enum DeliveryVertical {
+  RESTAURANT
+  MARKET
+  PHARMACY
+  SHOP
+  BEAUTY
+}
+
 enum OrderType {
   RIDE
   EXPRESS_MOPED
@@ -582,6 +590,9 @@ model MerchantProfile {
   serviceAgreementAcceptedAt DateTime?
   serviceAgreementVersion    String?
   storeSettings              Json?
+  deliveryFeeOverrideAmd     Int?
+  deliveryFreeThresholdAmd   Int?
+  deliveryPromoFeeAmd        Int?
   imageUrl                   String?
   menuSections               MenuSection[]
   documents                  MerchantDocument[]
@@ -600,6 +611,39 @@ model MerchantProfile {
   @@index([latitude, longitude])
   @@index([isVerified, acceptsOrders, isSponsored, featuredRank])
   @@index([category, isVerified, acceptsOrders, isPinned, pinRank, priorityScore])
+}
+
+model DeliveryZone {
+  id                       String            @id @default(cuid())
+  name                     String            @db.VarChar(120)
+  isActive                 Boolean           @default(true)
+  polygon                  Json
+  serviceTypes             DeliveryVertical[]
+  baseFeeAmd               Int               @default(500)
+  includedKm               Decimal           @default(2) @db.Decimal(7, 2)
+  perKmAmd                 Int               @default(150)
+  minOrderAmd              Int               @default(0)
+  freeDeliveryThresholdAmd Int?
+  surgeMultiplier          Decimal           @default(1) @db.Decimal(5, 2)
+  maxDeliveryKm            Decimal           @default(25) @db.Decimal(7, 2)
+  priority                 Int               @default(0)
+  createdAt                DateTime          @default(now())
+  updatedAt                DateTime          @updatedAt
+
+  @@index([isActive, priority, updatedAt])
+  @@index([serviceTypes], type: Gin)
+}
+
+model DeliveryPricingRule {
+  id                       String   @id @default("default")
+  baseFeeAmd               Int      @default(500)
+  includedKm               Decimal  @default(2) @db.Decimal(7, 2)
+  perKmAmd                 Int      @default(150)
+  minOrderAmd              Int      @default(0)
+  freeDeliveryThresholdAmd Int?
+  surgeMultiplier          Decimal  @default(1) @db.Decimal(5, 2)
+  maxDeliveryKm            Decimal  @default(25) @db.Decimal(7, 2)
+  updatedAt                DateTime @updatedAt
 }
 
 model MerchantBranch {

@@ -551,7 +551,7 @@ export function RestaurantMenuManager() {
                 </Text>
                 <Text numberOfLines={2} style={styles.muted}>
                   {pickedLocation?.address ??
-                    "Search Yerevan, drop a pin, or use your GPS location."}
+                    "Search an address, drop a pin, or use your GPS location."}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={tokens.colors.muted} />

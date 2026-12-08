@@ -274,6 +274,27 @@ export default function AdminDispatchScreen() {
       ? { lat, lng }
       : null;
   };
+  const mapLocations = overview
+    ? [
+        ...overview.drivers.map((driver) =>
+          point(driver.latitude, driver.longitude),
+        ),
+        ...overview.orders.flatMap((order) => [
+          order.driver
+            ? point(order.driver.latitude, order.driver.longitude)
+            : null,
+          point(order.pickupLatitude, order.pickupLongitude),
+        ]),
+        ...overview.merchants.flatMap((merchant) =>
+          merchant.branches.map((branch) =>
+            point(branch.latitude, branch.longitude),
+          ),
+        ),
+      ]
+    : [];
+  const mapCenter = mapLocations.find(
+    (location): location is NonNullable<typeof location> => location !== null,
+  );
   const background = tokens.colors.background;
   const card = tokens.colors.surface;
   const foreground = tokens.colors.text;
@@ -350,11 +371,11 @@ export default function AdminDispatchScreen() {
 
             <View style={[styles.mapCard, { backgroundColor: card }]}>
               <View style={styles.sectionHeading}>
-                <Text style={[styles.sectionTitle, { color: foreground }]}>Yerevan live fleet</Text>
+                <Text style={[styles.sectionTitle, { color: foreground }]}>Live fleet</Text>
                 <Text style={[styles.muted, { color: muted }]}>Refreshes every 15 seconds</Text>
               </View>
               <View style={styles.map}>
-                <VonixMap darkMode={darkMode} initialCenter={{ lat: 40.1792, lng: 44.5151 }} initialZoom={12.5} style={StyleSheet.absoluteFill}>
+                {mapCenter ? <VonixMap darkMode={darkMode} initialCenter={mapCenter} initialZoom={12.5} style={StyleSheet.absoluteFill}>
                   {overview.drivers.map((driver) => {
                     const coordinate = point(driver.latitude, driver.longitude);
                     return coordinate ? (
@@ -389,7 +410,13 @@ export default function AdminDispatchScreen() {
                       ) : null;
                     }),
                   )}
-                </VonixMap>
+                </VonixMap> : (
+                  <View style={[StyleSheet.absoluteFill, styles.center]}>
+                    <Text style={[styles.muted, { color: muted }]}>
+                      Live location data is not available yet.
+                    </Text>
+                  </View>
+                )}
               </View>
               <Text style={[styles.mapLegend, { color: muted }]}>Blue: drivers · Red: active orders · Gold: open merchants</Text>
             </View>

@@ -22,7 +22,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
 import { getIconForText } from "@/constants/categoryIcons";
 import { getShopVertical } from "@/constants/shopCatalog";
-import { sortStoresByArea } from "@/constants/yerevanCatalog";
+import { sortStoresByDistance } from "@/constants/storeProximity";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import { selectDestination } from "@/store/vonixSlices";
 import { useSelector } from "react-redux";
@@ -105,10 +105,9 @@ export default function ShopsVerticalScreen() {
           deliveryPlace?.location,
           { fresh: isRefresh },
         );
-        const filtered = sortStoresByArea(
+        const filtered = sortStoresByDistance(
           catalog.restaurants.filter((r) => r.retailCategory === verticalDef?.id),
           deliveryPlace?.location,
-          deliveryPlace?.description || liveOriginLabel,
         );
         setShops(filtered);
         if (filtered[0]) {

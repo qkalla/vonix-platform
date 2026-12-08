@@ -119,7 +119,7 @@ export default function DevGalleryScreen() {
 
       <Demo label="Section + info rows (flat, no card)">
         <Section title="Order details" subtitle="Flat section header">
-          <InfoRow label="Pickup" value="Yerevan Center" icon="location-outline" showDivider />
+          <InfoRow label="Pickup" value="Selected pickup point" icon="location-outline" showDivider />
           <InfoRow label="Drop-off" value="Kentron, 12" icon="flag-outline" showDivider />
           <InfoRow label="Payment" value="Cash on delivery" icon="cash-outline" />
         </Section>

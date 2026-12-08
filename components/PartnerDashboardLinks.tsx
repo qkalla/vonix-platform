@@ -20,6 +20,7 @@ export type PartnerDashboardView =
   | "staff"
   | "promotions"
   | "reviews"
+  | "deliveryPricing"
   | "profile"
   | "courierDispatch";
 
@@ -50,6 +51,7 @@ const merchantLinks: readonly LinkItem[] = [
   { label: "Analytics", icon: "stats-chart-outline", view: "analytics" },
   { label: "Catalog", icon: "albums-outline", view: "catalog" },
   { label: "Promotions", icon: "pricetag-outline", view: "promotions" },
+  { label: "Delivery pricing", icon: "bicycle-outline", view: "deliveryPricing" },
   { label: "Reviews", icon: "star-half-outline", view: "reviews" },
   { label: "Payouts", icon: "card-outline", view: "payouts" },
   { label: "Staff", icon: "people-outline", view: "staff" },

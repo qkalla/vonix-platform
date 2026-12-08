@@ -25,7 +25,7 @@ import {
   getVonixPointsSummary,
   type VonixPointsSummary,
 } from "@/services/vonixApi";
-import { sortStoresByArea } from "@/constants/yerevanCatalog";
+import { sortStoresByDistance } from "@/constants/storeProximity";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import {
   getCuratedRestaurants,
@@ -202,11 +202,7 @@ export default function MarketsScreen() {
         );
         const filtered = catalog.restaurants.filter(isGroceryMarketStore);
         setMarkets(
-          sortStoresByArea(
-            filtered,
-            deliveryPlace?.location,
-            deliveryPlace?.description || liveOriginLabel,
-          ),
+          sortStoresByDistance(filtered, deliveryPlace?.location),
         );
       } catch (cause) {
         setError(
@@ -274,7 +270,11 @@ export default function MarketsScreen() {
       );
     }
     if (activeChips.has("fastest")) {
-      list.sort((a, b) => a.deliveryMinutes - b.deliveryMinutes);
+      list.sort(
+        (a, b) =>
+          (a.deliveryMinutes ?? Number.MAX_SAFE_INTEGER) -
+          (b.deliveryMinutes ?? Number.MAX_SAFE_INTEGER),
+      );
     }
     return list;
   }, [markets, selectedCategory, activeChips, searchQuery]);
@@ -298,7 +298,11 @@ export default function MarketsScreen() {
   const fastMarkets = useMemo(
     () =>
       visibleMarkets.filter(
-        (m) => m.isOpen === true && m.deliveryMinutes > 0 && m.deliveryMinutes <= 20,
+        (m) =>
+          m.isOpen === true &&
+          typeof m.deliveryMinutes === "number" &&
+          m.deliveryMinutes > 0 &&
+          m.deliveryMinutes <= 20,
       ),
     [visibleMarkets],
   );
@@ -321,9 +325,8 @@ export default function MarketsScreen() {
 
   const rawAddress =
     deliveryPlace?.description?.trim() ||
-    liveOriginLabel ||
-    "Yerevan";
-  const addressLabel = dedupeAddressLabel(rawAddress) || "Yerevan";
+    (liveOriginResolved ? liveOriginLabel : "Your area");
+  const addressLabel = dedupeAddressLabel(rawAddress) || "Your area";
 
   const showCuratedRails =
     !selectedCategory &&
@@ -648,7 +651,8 @@ export default function MarketsScreen() {
                         >
                           {market.name}
                         </Text>
-                        {market.deliveryMinutes > 0 ? (
+                        {typeof market.deliveryMinutes === "number" &&
+                        market.deliveryMinutes > 0 ? (
                           <Text
                             variant="captionSmall"
                             numberOfLines={1}

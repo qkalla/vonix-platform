@@ -85,7 +85,7 @@ export function createVonixMapStyle(
 
   return {
     version: 8,
-    name: "Vonix Yerevan",
+    name: "Vonix",
     glyphs: `https://tiles.basemaps.cartocdn.com/v/${CARTO_TILESET_VERSION}/fonts/{fontstack}/{range}.pbf?key=${CARTO_API_KEY}`,
     sources: {
       carto: {

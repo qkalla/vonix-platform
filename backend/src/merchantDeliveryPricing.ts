@@ -1,49 +1,233 @@
-import { haversineDistanceKm } from "./merchantBranchRouting.js";
-import { detectYerevanDistrict } from "./yerevanDistricts.js";
+import { DeliveryVertical, type PrismaClient } from "@prisma/client";
+import { z } from "zod";
 
-/**
- * Concentric-circle delivery pricing for merchant (food/grocery/pharmacy)
- * orders. Distance is measured branch → customer as the crow flies; the
- * ring schedule is intentionally cheaper than aggregator benchmarks
- * (Yandex Eats / Glovo start ~500–700 AMD for short hops).
- */
-export const DELIVERY_RINGS = [
-  { maxKm: 2.0, feeAmd: 390, label: "Ring 1" },
-  { maxKm: 4.0, feeAmd: 590, label: "Ring 2" },
-  { maxKm: 6.5, feeAmd: 790, label: "Ring 3" },
-  { maxKm: Number.POSITIVE_INFINITY, feeAmd: 990, label: "Ring 4" },
+export const DELIVERY_VERTICALS = [
+  DeliveryVertical.RESTAURANT,
+  DeliveryVertical.MARKET,
+  DeliveryVertical.PHARMACY,
+  DeliveryVertical.SHOP,
+  DeliveryVertical.BEAUTY,
 ] as const;
 
-/** Small per-district modifiers (AMD) — premium/remote districts cost slightly more. */
-const DISTRICT_MODIFIERS: Record<string, number> = {
-  Avan: 50,
-  Nubarashen: 50,
-  Davtashen: 30,
+const positionSchema = z.tuple([
+  z.number().finite().min(-180).max(180),
+  z.number().finite().min(-90).max(90),
+]);
+
+const ringSchema = z
+  .array(positionSchema)
+  .min(4)
+  .max(1_000)
+  .refine((ring) => {
+    const first = ring[0];
+    const last = ring[ring.length - 1];
+    return first?.[0] === last?.[0] && first?.[1] === last?.[1];
+  }, "Polygon rings must be closed.");
+
+export const deliveryPolygonSchema = z
+  .object({
+    type: z.literal("Polygon"),
+    coordinates: z.array(ringSchema).min(1).max(20),
+  })
+  .strict();
+
+const pricingFields = {
+  baseFeeAmd: z.number().int().min(0).max(100_000),
+  includedKm: z.number().finite().min(0).max(500),
+  perKmAmd: z.number().int().min(0).max(100_000),
+  minOrderAmd: z.number().int().min(0).max(10_000_000),
+  freeDeliveryThresholdAmd: z.number().int().min(0).max(10_000_000).nullable(),
+  surgeMultiplier: z.number().finite().min(1).max(5),
+  maxDeliveryKm: z.number().finite().gt(0).max(500),
 };
 
-export function deliveryFeeForDistanceKm(distanceKm: number): number {
-  const ring = DELIVERY_RINGS.find((r) => distanceKm <= r.maxKm) ?? DELIVERY_RINGS[DELIVERY_RINGS.length - 1]!;
-  return ring.feeAmd;
+export const deliveryPricingRuleSchema = z.object(pricingFields).strict();
+
+export const deliveryZoneSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120),
+    isActive: z.boolean().optional(),
+    polygon: deliveryPolygonSchema,
+    serviceTypes: z.array(z.enum(DELIVERY_VERTICALS)).min(1).max(5),
+    ...pricingFields,
+    priority: z.number().int().min(0).max(10_000).optional(),
+  })
+  .strict();
+
+export const deliveryZonePatchSchema = deliveryZoneSchema
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field.");
+
+export const deliveryPricingRulePatchSchema = deliveryPricingRuleSchema
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field.");
+
+export const DEFAULT_DELIVERY_PRICING_RULE = {
+  baseFeeAmd: 500,
+  includedKm: 2,
+  perKmAmd: 150,
+  minOrderAmd: 0,
+  freeDeliveryThresholdAmd: null,
+  surgeMultiplier: 1,
+  maxDeliveryKm: 25,
+} as const;
+
+export type MerchantDeliveryOverrides = {
+  deliveryFeeOverrideAmd: number | null;
+  deliveryFreeThresholdAmd: number | null;
+  deliveryPromoFeeAmd: number | null;
+};
+
+export type DeliveryPrice = {
+  deliveryFeeAmd: number;
+  distanceKm: number;
+  zoneName: string;
+  etaMinutes: number;
+  minOrderAmd: number;
+  currency: "AMD";
+  pricingSource: "zone" | "default";
+};
+
+type DeliveryPoint = { lat: number; lng: number };
+type Polygon = z.infer<typeof deliveryPolygonSchema>;
+type PricingRule = z.infer<typeof deliveryPricingRuleSchema>;
+
+function containsPoint(polygon: Polygon, point: DeliveryPoint): boolean {
+  const insideRing = (ring: Polygon["coordinates"][number]) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [x1, y1] = ring[i]!;
+      const [x2, y2] = ring[j]!;
+      const intersects =
+        y1 > point.lat !== y2 > point.lat &&
+        point.lng < ((x2 - x1) * (point.lat - y1)) / (y2 - y1) + x1;
+      if (intersects) inside = !inside;
+    }
+    return inside;
+  };
+
+  if (!insideRing(polygon.coordinates[0]!)) return false;
+  return !polygon.coordinates.slice(1).some(insideRing);
 }
 
-export function merchantDeliveryFeeAmd(input: {
-  branchLat: number;
-  branchLng: number;
-  customerLat: number;
-  customerLng: number;
-}): { feeAmd: number; distanceKm: number; ringLabel: string; district: string | null } {
-  const distanceKm = haversineDistanceKm(
-    { lat: input.branchLat, lng: input.branchLng },
-    { lat: input.customerLat, lng: input.customerLng },
-  );
-  const base = deliveryFeeForDistanceKm(distanceKm);
-  const district = detectYerevanDistrict(input.branchLat, input.branchLng);
-  const modifier = district ? (DISTRICT_MODIFIERS[district] ?? 0) : 0;
-  const ring = DELIVERY_RINGS.find((r) => distanceKm <= r.maxKm) ?? DELIVERY_RINGS[DELIVERY_RINGS.length - 1]!;
+function distanceFee(rule: PricingRule, distanceKm: number): number {
+  const raw =
+    (rule.baseFeeAmd +
+      Math.max(0, distanceKm - rule.includedKm) * rule.perKmAmd) *
+    rule.surgeMultiplier;
+  return Math.round(raw / 50) * 50;
+}
+
+export async function getDefaultDeliveryPricingRule(
+  db: PrismaClient,
+): Promise<PricingRule> {
+  const rule = await db.deliveryPricingRule.findUnique({
+    where: { id: "default" },
+  });
+  if (!rule) return DEFAULT_DELIVERY_PRICING_RULE;
   return {
-    feeAmd: Math.max(0, base + modifier),
-    distanceKm,
-    ringLabel: ring.label,
-    district,
+    baseFeeAmd: rule.baseFeeAmd,
+    includedKm: Number(rule.includedKm),
+    perKmAmd: rule.perKmAmd,
+    minOrderAmd: rule.minOrderAmd,
+    freeDeliveryThresholdAmd: rule.freeDeliveryThresholdAmd,
+    surgeMultiplier: Number(rule.surgeMultiplier),
+    maxDeliveryKm: Number(rule.maxDeliveryKm),
   };
+}
+
+export async function calculateMerchantDeliveryPrice(
+  db: PrismaClient,
+  input: {
+    vertical: DeliveryVertical;
+    store: DeliveryPoint;
+    customer: DeliveryPoint;
+    distanceKm: number;
+    etaMinutes?: number;
+    subtotalAmd: number;
+    merchant: MerchantDeliveryOverrides;
+  },
+): Promise<DeliveryPrice> {
+  const distanceKm = Number.isFinite(input.distanceKm)
+    ? Math.max(0, input.distanceKm)
+    : haversineDistanceKm(input.store, input.customer) * 1.32;
+  const [defaultRule, zones] = await Promise.all([
+    getDefaultDeliveryPricingRule(db),
+    db.deliveryZone.findMany({
+      where: {
+        isActive: true,
+        serviceTypes: { has: input.vertical },
+      },
+      orderBy: [{ priority: "desc" }, { updatedAt: "desc" }],
+      take: 250,
+    }),
+  ]);
+
+  const zone = zones.find((candidate) => {
+    const polygon = deliveryPolygonSchema.safeParse(candidate.polygon);
+    if (!polygon.success || distanceKm > Number(candidate.maxDeliveryKm)) {
+      return false;
+    }
+    return (
+      containsPoint(polygon.data, input.store) ||
+      containsPoint(polygon.data, input.customer)
+    );
+  });
+  const pricingSource = zone ? "zone" : "default";
+  const rule: PricingRule = zone
+    ? {
+        baseFeeAmd: zone.baseFeeAmd,
+        includedKm: Number(zone.includedKm),
+        perKmAmd: zone.perKmAmd,
+        minOrderAmd: zone.minOrderAmd,
+        freeDeliveryThresholdAmd: zone.freeDeliveryThresholdAmd,
+        surgeMultiplier: Number(zone.surgeMultiplier),
+        maxDeliveryKm: Number(zone.maxDeliveryKm),
+      }
+    : defaultRule;
+
+  let deliveryFeeAmd = distanceFee(rule, distanceKm);
+  if (input.merchant.deliveryFeeOverrideAmd !== null) {
+    deliveryFeeAmd = input.merchant.deliveryFeeOverrideAmd;
+  }
+  if (input.merchant.deliveryPromoFeeAmd !== null) {
+    deliveryFeeAmd = input.merchant.deliveryPromoFeeAmd;
+  }
+  const freeThresholdAmd =
+    input.merchant.deliveryFreeThresholdAmd ??
+    rule.freeDeliveryThresholdAmd;
+  if (
+    freeThresholdAmd !== null &&
+    input.subtotalAmd >= freeThresholdAmd
+  ) {
+    deliveryFeeAmd = 0;
+  }
+
+  return {
+    deliveryFeeAmd,
+    distanceKm,
+    zoneName: zone?.name ?? "Distance rate",
+    etaMinutes:
+      input.etaMinutes !== undefined
+        ? Math.max(1, Math.ceil(input.etaMinutes))
+        : Math.max(1, Math.ceil((distanceKm / 20) * 60) + 3),
+    minOrderAmd: rule.minOrderAmd,
+    currency: "AMD",
+    pricingSource,
+  };
+}
+
+export function haversineDistanceKm(
+  a: DeliveryPoint,
+  b: DeliveryPoint,
+): number {
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const latitudeDelta = toRadians(b.lat - a.lat);
+  const longitudeDelta = toRadians(b.lng - a.lng);
+  const value =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(toRadians(a.lat)) *
+      Math.cos(toRadians(b.lat)) *
+      Math.sin(longitudeDelta / 2) ** 2;
+  return 6_371 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }

@@ -37,17 +37,6 @@ import {
 export type SearchTarget = "origin" | "destination";
 
 const EARTH_RADIUS_KM = 6371;
-const YEREVAN_SEARCH_CENTER = { lat: 40.1792, lng: 44.4991 };
-const YEREVAN_SEARCH_RADIUS_KM = 35;
-const EREBUNI_MALL: PlaceSearchResult = {
-  id: "yerevan:erebuni-mall",
-  placeId: "yerevan:erebuni-mall",
-  label: "Erebuni Mall",
-  subtitle: "17/1 Erebuni St, Yerevan, Armenia",
-  title: "Erebuni Mall",
-  category: "mall",
-  location: { lat: 40.1419, lng: 44.5094 },
-};
 
 function distanceKm(
   from: { lat: number; lng: number },
@@ -66,31 +55,6 @@ function distanceKm(
 
 function formatSuggestionDistance(km: number): string {
   return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
-}
-
-function verifiedYerevanLandmark(query: string): PlaceSearchResult | null {
-  const normalized = query
-    .normalize("NFKC")
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-  const isErebuniMall =
-    (normalized.includes("erebuni") && normalized.includes("mall")) ||
-    (normalized.includes("էրեբունի") && normalized.includes("մոլ"));
-  return isErebuniMall ? EREBUNI_MALL : null;
-}
-
-function isWithinYerevanSearchArea(place: PlaceSearchResult): boolean {
-  return (
-    distanceKm(YEREVAN_SEARCH_CENTER, place.location) <=
-    YEREVAN_SEARCH_RADIUS_KM
-  );
-}
-
-function yerevanBiasedQuery(query: string): string {
-  return /\byerevan\b|\barmenia\b/i.test(query)
-    ? query
-    : `${query}, Yerevan, Armenia`;
 }
 
 const CATEGORY_ICON_NAMES: Record<
@@ -252,26 +216,15 @@ export default function SearchBar({
     const timer = setTimeout(() => {
       setSearchingQuery(searchTerm);
       setSearchFailure(null);
-      const verifiedLandmark = verifiedYerevanLandmark(searchTerm);
-      if (verifiedLandmark) {
-        setSearchResult({
-          query: searchTerm,
-          suggestions: [verifiedLandmark],
-        });
-        setSearchingQuery("");
-        return;
-      }
       void searchPlaces(
-        yerevanBiasedQuery(searchTerm),
+        searchTerm,
         controller.signal,
         language,
       )
         .then((results) => {
           setSearchResult({
             query: searchTerm,
-            suggestions: results
-              .filter(isWithinYerevanSearchArea)
-              .slice(0, 6),
+            suggestions: results.slice(0, 6),
           });
         })
         .catch((cause: unknown) => {

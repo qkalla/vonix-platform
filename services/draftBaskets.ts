@@ -23,7 +23,7 @@ export type DraftBasket = {
   items: DraftBasketItem[];
   itemCount: number;
   totalAmd: number;
-  deliveryMinutes: number;
+  deliveryMinutes?: number;
   updatedAt: string;
   createdAt: string;
   expiresAt: string;
@@ -53,7 +53,10 @@ function isDraftBasket(value: unknown): value is DraftBasket {
     ) &&
     typeof value.itemCount === "number" &&
     typeof value.totalAmd === "number" &&
-    typeof value.deliveryMinutes === "number" &&
+    (value.deliveryMinutes === undefined ||
+      (typeof value.deliveryMinutes === "number" &&
+        Number.isInteger(value.deliveryMinutes) &&
+        value.deliveryMinutes > 0)) &&
     typeof value.updatedAt === "string" &&
     Number.isFinite(Date.parse(value.updatedAt)) &&
     (value.createdAt === undefined ||
@@ -188,7 +191,7 @@ export function draftBasketFromCart(input: {
   storeCategory: string | null;
   retailCategory: string | null;
   items: DraftBasketItem[];
-  deliveryMinutes: number;
+  deliveryMinutes?: number;
   createdAt?: string;
 }): DraftBasket | null {
   if (!input.items.length) return null;
@@ -203,7 +206,9 @@ export function draftBasketFromCart(input: {
     items: input.items,
     itemCount: draftBasketItemCount(input.items),
     totalAmd: draftBasketTotalAmd(input.items),
-    deliveryMinutes: input.deliveryMinutes,
+    ...(input.deliveryMinutes !== undefined
+      ? { deliveryMinutes: input.deliveryMinutes }
+      : {}),
     updatedAt: new Date().toISOString(),
     createdAt,
     expiresAt: new Date(Date.parse(createdAt) + DRAFT_BASKET_TTL_MS).toISOString(),

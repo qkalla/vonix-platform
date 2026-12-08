@@ -4,6 +4,11 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const VIEWS_KEY = "vonix.announcementViews.v1";
 const DISMISSED_SPONSOR_KEY = "vonix.dismissedSponsorBanner.v1";
+const ANNOUNCEMENT_CACHE_MS = 30_000;
+const announcementCache = new Map<
+  string,
+  { updatedAt: number; items: LiveAnnouncement[] }
+>();
 
 export type AnnouncementPlacement =
   | "POPUP"
@@ -159,7 +164,18 @@ export async function fetchActiveAnnouncements(
   locale: AppLanguage,
   placement?: AnnouncementPlacement,
   service?: AnnouncementService,
+  options?: { fresh?: boolean },
 ): Promise<LiveAnnouncement[]> {
+  const cacheKey = `${locale}:${placement ?? "all"}:${service ?? "all"}`;
+  const cached = announcementCache.get(cacheKey);
+  if (
+    !options?.fresh &&
+    cached &&
+    Date.now() - cached.updatedAt < ANNOUNCEMENT_CACHE_MS
+  ) {
+    return cached.items;
+  }
+
   try {
     const params = new URLSearchParams({ locale });
     if (placement) params.set("placement", placement);
@@ -177,11 +193,13 @@ export async function fetchActiveAnnouncements(
       },
     );
     const list = Array.isArray(res.announcements) ? res.announcements : [];
-    return list
+    const items = list
       .map(parseAnnouncement)
       .filter((item): item is LiveAnnouncement => item !== null);
+    announcementCache.set(cacheKey, { updatedAt: Date.now(), items });
+    return items;
   } catch {
-    return [];
+    return cached?.items ?? [];
   }
 }
 

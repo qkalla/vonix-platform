@@ -54,7 +54,6 @@ import {
 import { merchantIdSchema, orderIdSchema } from "../entityIds.js";
 import { encryptPII } from "../fieldCrypto.js";
 import { branchOpenNow } from "../branchOperations.js";
-import { detectYerevanDistrict } from "../yerevanDistricts.js";
 import { dispatchCapacityForOrder } from "../dispatchService.js";
 import { PARTNER_AGREEMENT_VERSION } from "../partnerAgreements.js";
 import {
@@ -2274,7 +2273,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         address: input.address,
         latitude: input.latitude,
         longitude: input.longitude,
-        district: detectYerevanDistrict(input.latitude, input.longitude),
+        district: null,
         resolvedAddress: input.address,
         ...(input.operatingHours ? { operatingHours: input.operatingHours } : {}),
         ...(input.openStatus ? { openStatus: input.openStatus } : {}),
@@ -2331,10 +2330,6 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
     if (!existing) {
       throw new ApiError(404, "BRANCH_NOT_FOUND", "Merchant branch not found.");
     }
-    const nextLat = input.latitude ?? Number(existing.latitude);
-    const nextLng = input.longitude ?? Number(existing.longitude);
-    const coordsChanged =
-      input.latitude !== undefined || input.longitude !== undefined;
     const updated = await prisma.merchantBranch.updateMany({
       where: { id: branchId, merchantId: merchant.id },
       data: {
@@ -2343,9 +2338,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         ...(input.latitude === undefined ? {} : { latitude: input.latitude }),
         ...(input.longitude === undefined ? {} : { longitude: input.longitude }),
         ...(input.isActive === undefined ? {} : { isActive: input.isActive }),
-        ...(input.district === undefined
-          ? {}
-          : { district: input.district ?? detectYerevanDistrict(nextLat, nextLng) }),
+        ...(input.district === undefined ? {} : { district: input.district }),
         ...(input.resolvedAddress === undefined
           ? {}
           : { resolvedAddress: input.resolvedAddress ?? input.address ?? null }),
@@ -2356,9 +2349,6 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         ...(input.itemAvailability === undefined
           ? {}
           : { itemAvailability: input.itemAvailability ?? Prisma.DbNull }),
-        ...(coordsChanged && input.district === undefined
-          ? { district: detectYerevanDistrict(nextLat, nextLng) }
-          : {}),
       },
     });
     if (updated.count !== 1) {

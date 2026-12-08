@@ -97,6 +97,9 @@ export function CheckoutScreen({
     hasQuote &&
     connectionState === "online" &&
     lines.length > 0 &&
+    quote !== null &&
+    quote.meetsMinimumOrder &&
+    quote.requiresAddressSelection === false &&
     !placing;
   const specialInstructions = buildSpecialInstructions({
     handoffLabel: handoff ? t(`food.handoff.${handoff}`) : undefined,
@@ -312,6 +315,17 @@ export function CheckoutScreen({
             <>
               <ReceiptRow styles={styles} label={t("food.itemsSubtotal")} value={formatAmd(quote.itemSubtotalAmd)} />
               <ReceiptRow styles={styles} label={t("food.deliveryFee")} value={formatAmd(quote.deliveryFeeAmd)} />
+              <Text style={styles.sectionHint}>
+                {`${quote.deliveryZoneName} · ${quote.deliveryDistanceKm.toFixed(1)} km · ~${quote.deliveryEtaMinutes} min`}
+              </Text>
+              {!quote.meetsMinimumOrder ? (
+                <Text style={styles.sectionHint}>
+                  {`Minimum order: ${formatAmd(quote.minimumOrderAmd)}`}
+                </Text>
+              ) : null}
+              {quote.requiresAddressSelection ? (
+                <Text style={styles.sectionHint}>{t("food.chooseAddressForQuote")}</Text>
+              ) : null}
               <ReceiptRow styles={styles} label={t("food.serviceFee")} value={formatAmd(quote.serviceFeeAmd)} />
               {quote.welcomeDiscountAmd > 0 ? (
                 <ReceiptRow styles={styles} label={t("promo.welcomeDiscount")} value={`−${formatAmd(quote.welcomeDiscountAmd)}`} />

@@ -16,7 +16,7 @@ import { OrderAgainShelf } from "@/components/OrderAgainShelf";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens } from "@/components/ui/useTokens";
 import { SHOP_VERTICALS } from "@/constants/shopCatalog";
-import { sortStoresByArea } from "@/constants/yerevanCatalog";
+import { sortStoresByDistance } from "@/constants/storeProximity";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import {
   getCuratedRestaurants,
@@ -88,11 +88,7 @@ export default function ShopsScreen() {
           ),
         );
         setShops(
-          sortStoresByArea(
-            filtered,
-            deliveryPlace?.location,
-            deliveryPlace?.description || liveOriginLabel,
-          ),
+          sortStoresByDistance(filtered, deliveryPlace?.location),
         );
       } catch (cause) {
         setError(

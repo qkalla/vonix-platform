@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, Linking, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PartnerAccessGate } from "@/components/PartnerAccessGate";
 import { ScreenHeader } from "@/components/ScreenHeader";
@@ -310,17 +310,6 @@ export function RestaurantBusinessOnboarding() {
     }
   };
 
-  const openOfficeMap = async () => {
-    try {
-      await Linking.openURL(
-        "https://maps.apple.com/?q=Vonix%20Yerevan%20Headquarters"
-      );
-    } catch (cause) {
-      console.error("Could not open the merchant office map.", cause);
-      setError("Maps could not be opened on this device.");
-    }
-  };
-
   return (
     <PartnerAccessGate
       allowedRoles={MERCHANT_ROLES}
@@ -453,29 +442,10 @@ export function RestaurantBusinessOnboarding() {
                 ))}
               </View>
               <View style={styles.officeCard}>
-                <Text style={styles.sectionTitle}>Vonix Yerevan office</Text>
+                <Text style={styles.sectionTitle}>Office verification</Text>
                 <Text style={styles.body}>
-                  The confirmed street address and office phone number are not
-                  listed in the app yet. Please confirm the address, phone, and
-                  working hours before travelling.
-                </Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => void openOfficeMap()}
-                  style={styles.officeMapButton}
-                >
-                  <Ionicons
-                    name="map-outline"
-                    size={18}
-                    color={tokens.colors.blue}
-                  />
-                  <Text style={styles.officeMapLabel}>
-                    Search Vonix Yerevan in Apple Maps
-                  </Text>
-                </TouchableOpacity>
-                <Text style={styles.caption}>
-                  This is an approximate search, not a confirmed office
-                  location.
+                  Contact support to confirm the current verification location
+                  and appointment details before travelling.
                 </Text>
               </View>
               {error ? (
@@ -578,7 +548,7 @@ export function RestaurantBusinessOnboarding() {
                   setSearchingAddress(false);
                   setError("");
                 }}
-                placeholder="Search the business address in Yerevan"
+                placeholder="Search the business address"
                 placeholderTextColor={tokens.colors.muted}
                 style={styles.input}
                 value={businessAddress}

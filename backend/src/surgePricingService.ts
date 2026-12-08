@@ -9,12 +9,6 @@ import { searchNearbyDrivers } from "./redis.js";
 import { MAX_SURGE_MULTIPLIER } from "./pricing.js";
 import type { DispatchCoordinate } from "./dispatchService.js";
 
-const yerevanZones = [
-  { name: "Kentron", latitude: 40.1792, longitude: 44.5151, radiusMeters: 3_000 },
-  { name: "Abovyan", latitude: 40.1845, longitude: 44.522, radiusMeters: 1_800 },
-  { name: "Tumanyan", latitude: 40.181, longitude: 44.5105, radiusMeters: 1_500 },
-] as const;
-
 const FAIR_MAX_MULTIPLIER = 1.5;
 const ADMIN_MAX_MULTIPLIER = 2.5;
 const MAX_CONDITION_FACTOR = 1.25;
@@ -104,24 +98,16 @@ export async function calculateSurgePricing(input: {
       manualOverrideUntil: true,
     },
   });
-  const zoneCandidates = dbZones.length
-    ? dbZones.map((z) => ({
-        name: z.name,
-        latitude: Number(z.latitude),
-        longitude: Number(z.longitude),
-        radiusMeters: z.radiusMeters,
-        baseMultiplier: Number(z.baseMultiplier),
-        multiplierCap: z.multiplierCap === null ? null : Number(z.multiplierCap),
-        pricingLocked: z.pricingLocked,
-        manualOverrideUntil: z.manualOverrideUntil,
-      }))
-    : yerevanZones.map((z) => ({
-        ...z,
-        baseMultiplier: 1,
-        multiplierCap: null,
-        pricingLocked: false,
-        manualOverrideUntil: null,
-      }));
+  const zoneCandidates = dbZones.map((z) => ({
+    name: z.name,
+    latitude: Number(z.latitude),
+    longitude: Number(z.longitude),
+    radiusMeters: z.radiusMeters,
+    baseMultiplier: Number(z.baseMultiplier),
+    multiplierCap: z.multiplierCap === null ? null : Number(z.multiplierCap),
+    pricingLocked: z.pricingLocked,
+    manualOverrideUntil: z.manualOverrideUntil,
+  }));
   const zone = zoneCandidates
     .map((candidate) => ({
       candidate,
@@ -224,7 +210,7 @@ export async function calculateSurgePricing(input: {
   const weatherSurchargeAmd =
     Math.round(input.baseFeeAmd * conditionFactor) - input.baseFeeAmd;
   return {
-    zone: zone?.name ?? "Yerevan",
+    zone: zone?.name ?? "Your area",
     h3Cell: zoneConditions?.h3Cell ?? null,
     baseFeeAmd: input.baseFeeAmd,
     weatherCondition,

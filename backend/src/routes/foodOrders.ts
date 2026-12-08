@@ -1,4 +1,6 @@
 import {
+  CatalogCategory,
+  DeliveryVertical,
   OrderStatus,
   OrderType,
   Prisma,
@@ -45,7 +47,7 @@ import {
   branchItemAvailable,
   selectFulfillmentBranch,
 } from "../branchOperations.js";
-import { merchantDeliveryFeeAmd } from "../merchantDeliveryPricing.js";
+import { calculateMerchantDeliveryPrice } from "../merchantDeliveryPricing.js";
 import { calculateSurgePricing } from "../surgePricingService.js";
 import {
   foodStoreCategory,
@@ -85,8 +87,8 @@ const cartLineSchema = z.object({
 }).strict();
 const quoteSchema = z.object({
   restaurantId: merchantIdSchema,
-  deliveryLocation: coordinateSchema,
-  deliveryAddress: z.string().trim().min(1).max(200),
+  deliveryLocation: coordinateSchema.optional(),
+  deliveryAddress: z.string().trim().max(200).optional(),
   languageCode: z.enum(["en", "hy", "ru", "fr"]),
   vonixCoinsToRedeem: z.number().int().min(0).max(10_000_000).default(0),
   promoCode: z.string().trim().min(2).max(64).optional(),
@@ -105,6 +107,14 @@ const orderIdParams = z.object({ orderId: orderIdSchema }).strict();
 
 const quoteTtlSeconds = 5 * 60;
 const serviceFeeRate = 0.05;
+
+const DELIVERY_VERTICAL_FOR_CATEGORY: Record<CatalogCategory, DeliveryVertical> = {
+  FOOD: DeliveryVertical.RESTAURANT,
+  GROCERY: DeliveryVertical.MARKET,
+  PHARMACY: DeliveryVertical.PHARMACY,
+  SHOP: DeliveryVertical.SHOP,
+  BEAUTY: DeliveryVertical.BEAUTY,
+};
 
 type QuoteInput = z.infer<typeof quoteSchema>;
 type PricedLine = {
@@ -135,6 +145,14 @@ type StoredFoodQuote = {
   deliveryLocation: { lat: number; lng: number };
   deliveryAddress: string;
   deliveryDistanceMeters: number;
+  deliveryDistanceKm: number;
+  deliveryZoneName: string;
+  deliveryEtaMinutes: number;
+  minimumOrderAmd: number;
+  currency: "AMD";
+  deliveryLocationSource: "provided" | "saved_address" | "merchant_fallback";
+  requiresAddressSelection: boolean;
+  resolvedDeliveryAddress: string;
   dispatchCapacity: "moped" | "car" | "cargo";
   capacityMetrics: {
     weightKg: number;
@@ -236,6 +254,9 @@ async function buildQuote(
         isVerified: true,
         acceptsOrders: true,
         storeSettings: true,
+        deliveryFeeOverrideAmd: true,
+        deliveryFreeThresholdAmd: true,
+        deliveryPromoFeeAmd: true,
         branches: {
           where: { isActive: true },
           select: {
@@ -256,6 +277,40 @@ async function buildQuote(
   if (!catalog || !merchant || !merchant.isVerified || !merchant.acceptsOrders) {
     throw new ApiError(409, "STORE_UNAVAILABLE", "This store is not accepting orders.");
   }
+  const savedAddress = input.deliveryLocation
+    ? null
+    : await prisma.savedAddress.findFirst({
+        where: {
+          clientProfile: { userId: customerId },
+          ...(input.deliveryAddress
+            ? {
+                OR: [
+                  { description: { equals: input.deliveryAddress, mode: "insensitive" as const } },
+                  { label: { equals: input.deliveryAddress, mode: "insensitive" as const } },
+                ],
+              }
+            : {}),
+        },
+        orderBy: { updatedAt: "desc" },
+        select: {
+          latitude: true,
+          longitude: true,
+          description: true,
+        },
+      });
+  const deliveryLocationSource = input.deliveryLocation
+    ? "provided"
+    : savedAddress
+      ? "saved_address"
+      : "merchant_fallback";
+  const deliveryLocation =
+    input.deliveryLocation ??
+    (savedAddress
+      ? {
+          lat: Number(savedAddress.latitude),
+          lng: Number(savedAddress.longitude),
+        }
+      : { lat: Number(merchant.latitude), lng: Number(merchant.longitude) });
   // Smart routing: pick the nearest branch that is OPEN right now
   // (branch hours/status aware), falling back to the nearest branch with
   // its next opening time when every branch is closed.
@@ -274,12 +329,16 @@ async function buildQuote(
     ...merchant.branches,
   ];
   const fulfillment = selectFulfillmentBranch(
-    input.deliveryLocation,
+    deliveryLocation,
     fulfillmentBranches,
     merchant,
-    input.preferredBranchId ?? null,
+    null,
   );
   const nearestBranch = fulfillment.branch;
+  const resolvedDeliveryAddress =
+    input.deliveryAddress?.trim() ||
+    savedAddress?.description ||
+    nearestBranch.address;
   const availableItems = new Map(
     catalog.menuSections.flatMap((section) => section.items.map((item) => [item.id, item] as const)),
   );
@@ -365,11 +424,8 @@ async function buildQuote(
     lat: Number(nearestBranch.latitude),
     lng: Number(nearestBranch.longitude),
   };
-  const { distanceMeters: deliveryDistanceMeters } =
-    await getRoadRouteMetrics(
-    pickup,
-    input.deliveryLocation,
-  );
+  const routeMetrics = await getRoadRouteMetrics(pickup, deliveryLocation);
+  const deliveryDistanceMeters = routeMetrics.distanceMeters;
   const dispatchOrder = {
     type:
       merchant.category === "FOOD"
@@ -390,20 +446,25 @@ async function buildQuote(
     throw new Error("Merchant delivery order must have a supported dispatch capacity.");
   }
   const capacityMetrics = orderCapacityMetrics(dispatchOrder);
-  // Concentric-circle delivery pricing: fee is computed strictly from the
-  // selected fulfilling branch's coordinates to the customer address.
-  const ringPricing = merchantDeliveryFeeAmd({
-    branchLat: pickup.lat,
-    branchLng: pickup.lng,
-    customerLat: input.deliveryLocation.lat,
-    customerLng: input.deliveryLocation.lng,
+  const deliveryPricing = await calculateMerchantDeliveryPrice(prisma, {
+    vertical: DELIVERY_VERTICAL_FOR_CATEGORY[merchant.category],
+    store: pickup,
+    customer: deliveryLocation,
+    distanceKm: deliveryDistanceMeters / 1000,
+    etaMinutes: routeMetrics.durationSeconds / 60,
+    subtotalAmd: itemSubtotalAmd,
+    merchant: {
+      deliveryFeeOverrideAmd: merchant.deliveryFeeOverrideAmd,
+      deliveryFreeThresholdAmd: merchant.deliveryFreeThresholdAmd,
+      deliveryPromoFeeAmd: merchant.deliveryPromoFeeAmd,
+    },
   });
-  const baseDeliveryFeeAmd = ringPricing.feeAmd;
+  const baseDeliveryFeeAmd = deliveryPricing.deliveryFeeAmd;
   const surge = await calculateSurgePricing({
     origin: pickup,
     baseFeeAmd: baseDeliveryFeeAmd,
   });
-  const deliveryFeeAmd = ringPricing.feeAmd;
+  const deliveryFeeAmd = deliveryPricing.deliveryFeeAmd;
   const serviceFeeAmd = Math.max(100, Math.round(itemSubtotalAmd * serviceFeeRate));
   const maxCoinRedemptionAmd = await prisma.$transaction((transaction) =>
     availableVonixCoinRedemptionAmd(
@@ -466,9 +527,19 @@ async function buildQuote(
     pickupLabel: nearestBranch.address,
     pickupLatitude: pickup.lat,
     pickupLongitude: pickup.lng,
-    deliveryLocation: input.deliveryLocation,
-    deliveryAddress: input.deliveryAddress,
+    deliveryLocation,
+    deliveryAddress: resolvedDeliveryAddress,
     deliveryDistanceMeters,
+    deliveryDistanceKm: deliveryPricing.distanceKm,
+    deliveryZoneName: deliveryPricing.zoneName,
+    deliveryEtaMinutes: deliveryPricing.etaMinutes,
+    minimumOrderAmd: deliveryPricing.minOrderAmd,
+    currency: deliveryPricing.currency,
+    deliveryLocationSource,
+    requiresAddressSelection:
+      input.fulfillmentMode !== "pickup" &&
+      deliveryLocationSource === "merchant_fallback",
+    resolvedDeliveryAddress,
     dispatchCapacity,
     capacityMetrics,
     inputFingerprint: fingerprint(input),
@@ -552,8 +623,24 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
     return {
       quoteId,
       itemSubtotalAmd: quote.itemSubtotalAmd,
+      subtotalAmd: quote.itemSubtotalAmd,
       deliveryFeeAmd: quote.deliveryFeeAmd,
       deliveryDistanceMeters: quote.deliveryDistanceMeters,
+      deliveryDistanceKm: quote.deliveryDistanceKm,
+      deliveryZoneName: quote.deliveryZoneName,
+      deliveryEtaMinutes: quote.deliveryEtaMinutes,
+      distanceKm: quote.deliveryDistanceKm,
+      zoneName: quote.deliveryZoneName,
+      etaMinutes: quote.deliveryEtaMinutes,
+      minimumOrderAmd: quote.minimumOrderAmd,
+      currency: quote.currency,
+      discountAmd:
+        quote.promoDiscountAmd +
+        quote.coinRedemptionAmd +
+        quote.welcomeDiscountAmd,
+      meetsMinimumOrder: quote.itemSubtotalAmd >= quote.minimumOrderAmd,
+      requiresAddressSelection: quote.requiresAddressSelection,
+      resolvedDeliveryAddress: quote.resolvedDeliveryAddress,
       surge: {
         zone: quote.surgeZone,
         baseFeeAmd: quote.baseDeliveryFeeAmd,
@@ -622,6 +709,20 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
     }
     const installId = getInstallIdFromRequest(request);
     const freshQuote = await buildQuote(quoteInput, request.user.sub, installId);
+    if (freshQuote.requiresAddressSelection) {
+      throw new ApiError(
+        422,
+        "DELIVERY_ADDRESS_REQUIRED",
+        "Choose a delivery address before placing this order.",
+      );
+    }
+    if (freshQuote.itemSubtotalAmd < freshQuote.minimumOrderAmd) {
+      throw new ApiError(
+        409,
+        "MINIMUM_ORDER_NOT_MET",
+        `This delivery requires a minimum order of ${freshQuote.minimumOrderAmd} AMD.`,
+      );
+    }
     if (
       freshQuote.itemSubtotalAmd !== quote.itemSubtotalAmd ||
       freshQuote.deliveryFeeAmd !== quote.deliveryFeeAmd ||

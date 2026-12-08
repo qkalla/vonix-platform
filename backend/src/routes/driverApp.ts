@@ -1289,16 +1289,11 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/me/zone-status", async (request) => {
     const driver = await requireDriver(request.user.sub, request.user.roles);
-    const FALLBACK_ZONES = [
-      { name: "Zvartnots Airport", latitude: 40.1472, longitude: 44.3959, radiusMeters: 4000, baseMultiplier: 1.4 },
-      { name: "Kentron", latitude: 40.1792, longitude: 44.5151, radiusMeters: 3000, baseMultiplier: 1.15 },
-      { name: "Abovyan", latitude: 40.1845, longitude: 44.522, radiusMeters: 1800, baseMultiplier: 1.05 },
-    ] as const;
     const dbZones = await prisma.pricingZone.findMany({
       where: { isActive: true },
       select: { name: true, latitude: true, longitude: true, radiusMeters: true, baseMultiplier: true },
     });
-    const zones = (dbZones.length ? dbZones : FALLBACK_ZONES).map((z) => ({
+    const zones = dbZones.map((z) => ({
       name: z.name,
       latitude: Number(z.latitude),
       longitude: Number(z.longitude),
@@ -1384,7 +1379,7 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
       Math.round(rating * 14 + Math.min(completedToday, 12) * 3 + (driver.isOnline ? 10 : 0)),
     );
     return {
-      zone: zone?.name ?? "Yerevan",
+      zone: zone?.name ?? "Your area",
       zoneId: zone?.name ?? null,
       surgeMultiplier: Math.round(surgeMultiplier * 100) / 100,
       queueDepth,

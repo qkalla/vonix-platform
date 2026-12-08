@@ -4,7 +4,6 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 
-const yerevanCenter = { lat: 40.1792, lng: 44.5151 };
 const intentSchema = z.object({
   text: z.string().trim().min(3).max(1_000),
   languageCode: z.enum(["en", "ru", "hy", "fr"]).default("en"),
@@ -102,12 +101,12 @@ export async function aiConciergeRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(403, "CUSTOMER_ACCESS_REQUIRED", "A customer account is required.");
     }
     const input = intentSchema.parse(request.body);
-    const origin = input.location ?? yerevanCenter;
-    if (distanceMeters(origin, yerevanCenter) > 30_000) {
+    const origin = input.location;
+    if (!origin) {
       throw new ApiError(
         400,
-        "CONCIERGE_LOCATION_OUTSIDE_YEREVAN",
-        "The concierge is currently available within Yerevan.",
+        "CONCIERGE_LOCATION_REQUIRED",
+        "Share your location to find nearby stores.",
       );
     }
     const requestedItems = parseItemPhrases(input.text, input.languageCode);
@@ -197,7 +196,7 @@ export async function aiConciergeRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(
         404,
         "CONCIERGE_ITEMS_UNAVAILABLE",
-        "No nearby Yerevan store has every requested item in stock.",
+        "No nearby store has every requested item in stock.",
       );
     }
     return {

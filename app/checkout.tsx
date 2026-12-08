@@ -68,6 +68,14 @@ const QUOTE_RETRY_CODES = new Set([
   "WELCOME_PROMO_CHANGED",
 ]);
 
+function retryableQuoteFailure(cause: unknown): boolean {
+  return (
+    cause instanceof TypeError ||
+    (cause instanceof ApiError &&
+      (cause.status === 408 || cause.status === 429 || cause.status >= 500))
+  );
+}
+
 export default function CheckoutScreen() {
   const { language, t } = useLanguage();
   const { tt } = useUiText();
@@ -78,7 +86,7 @@ export default function CheckoutScreen() {
     promoCode?: string;
     note?: string;
   }>();
-  const { origin: liveOrigin, label: liveOriginLabel } = useLiveOrigin();
+  const { origin: liveOrigin } = useLiveOrigin();
   const selectedPlace = useSelector(selectDestination) ?? liveOrigin;
 
   const [basket, setBasket] = useState<DraftBasket | null>(null);
@@ -112,9 +120,12 @@ export default function CheckoutScreen() {
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD" | "WALLET">("CASH");
   const [scheduledFor, setScheduledFor] = useState<string | null>(null);
 
-  const deliveryAddress =
-    selectedPlace?.description?.trim() || liveOriginLabel || "Armenia";
-  const deliveryCoords = selectedPlace?.location ?? { lat: 40.157, lng: 44.527 };
+  const deliveryCoords = selectedPlace?.location;
+  const deliveryAddress = selectedPlace?.description?.trim() || "";
+  const deliveryDisplayAddress =
+    deliveryAddress ||
+    quote?.resolvedDeliveryAddress ||
+    t("checkout.chooseAddress");
 
   const reloadBasket = useCallback(async () => {
     const baskets = await loadDraftBaskets();
@@ -159,8 +170,8 @@ export default function CheckoutScreen() {
     if (!basket || basket.items.length === 0) return "";
     return JSON.stringify({
       merchantId: basket.merchantId,
-      lat: deliveryCoords.lat,
-      lng: deliveryCoords.lng,
+      lat: deliveryCoords?.lat ?? null,
+      lng: deliveryCoords?.lng ?? null,
       address: deliveryAddress,
       mode: deliveryMode,
       cutlery: includeCutlery,
@@ -170,8 +181,8 @@ export default function CheckoutScreen() {
     });
   }, [
     basket,
-    deliveryCoords.lat,
-    deliveryCoords.lng,
+    deliveryCoords?.lat,
+    deliveryCoords?.lng,
     deliveryAddress,
     deliveryMode,
     includeCutlery,
@@ -180,26 +191,36 @@ export default function CheckoutScreen() {
     quoteItems,
   ]);
 
-  const deliveryLat = deliveryCoords.lat;
-  const deliveryLng = deliveryCoords.lng;
   const fetchQuote = useCallback(
-    () =>
-      basket && basket.items.length > 0
-        ? getFoodCheckoutQuote({
+    async (signal?: AbortSignal) => {
+      if (!basket || basket.items.length === 0) {
+        throw new Error("Cart is empty.");
+      }
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          return await getFoodCheckoutQuote({
             restaurantId: basket.merchantId,
-            deliveryLocation: { lat: deliveryLat, lng: deliveryLng },
+            ...(deliveryCoords ? { deliveryLocation: deliveryCoords } : {}),
             deliveryAddress,
             items: quoteItems,
             language,
             fulfillmentMode: deliveryMode,
             includeCutlery,
+            signal,
             ...(appliedPromo?.code ? { promoCode: appliedPromo.code } : {}),
-          })
-        : Promise.reject(new Error("Cart is empty.")),
+          });
+        } catch (cause) {
+          if (attempt >= 1 || !retryableQuoteFailure(cause) || signal?.aborted) {
+            throw cause;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
+    },
     [
       basket,
-      deliveryLat,
-      deliveryLng,
+      deliveryCoords?.lat,
+      deliveryCoords?.lng,
       deliveryAddress,
       quoteItems,
       language,
@@ -227,13 +248,14 @@ export default function CheckoutScreen() {
     }
     let alive = true;
     const requestVersion = quoteRetryVersion;
+    const controller = new AbortController();
     // Invalidate immediately: the old quoteId must never be used for the
     // new cart state while the fresh quote is in flight.
     setQuote(null);
     setRequote(true);
     setQuoteError(false);
     const timer = setTimeout(() => {
-      void fetchQuote()
+      void fetchQuote(controller.signal)
         .then((liveQuote) => {
           if (!alive || requestVersion !== quoteRetryVersionRef.current) return;
           setQuote(liveQuote);
@@ -250,6 +272,7 @@ export default function CheckoutScreen() {
     }, 400);
     return () => {
       alive = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [quoteSignature, fetchQuote, quoteRetryVersion]);
@@ -314,11 +337,14 @@ export default function CheckoutScreen() {
 
   const disabledReason = useMemo(() => {
     if (!basket || basket.items.length === 0) return t("cart.emptyCart");
-    if (deliveryMode === "delivery" && !deliveryAddress.trim()) {
+    if (deliveryMode === "delivery" && quote?.requiresAddressSelection) {
       return t("checkout.chooseAddress");
     }
+    if (quote && !quote.meetsMinimumOrder) {
+      return `Minimum order: ${formatAmd(quote.minimumOrderAmd)}`;
+    }
     return null;
-  }, [basket, deliveryMode, deliveryAddress, t]);
+  }, [basket, deliveryMode, quote, t]);
 
   const handlePlaceOrder = useCallback(async () => {
     if (placing || !basket || !quote || disabledReason) return;
@@ -341,7 +367,7 @@ export default function CheckoutScreen() {
 
     const quoteParams = () => ({
       restaurantId: basket.merchantId,
-      deliveryLocation: { lat: deliveryCoords.lat, lng: deliveryCoords.lng },
+      ...(deliveryCoords ? { deliveryLocation: deliveryCoords } : {}),
       deliveryAddress,
       items: basket.items.map((l) => ({
         menuItemId: l.menuItemId,
@@ -515,17 +541,38 @@ export default function CheckoutScreen() {
           <View style={styles.section}>
             {/* 120px MapLibre mini-map thumb (radius 16) */}
             <View style={styles.mapThumb}>
-              <VonixMap
-                darkMode={darkMode}
-                style={StyleSheet.absoluteFill}
-                initialCenter={deliveryCoords}
-              />
+              {deliveryCoords ? (
+                <VonixMap
+                  darkMode={darkMode}
+                  style={StyleSheet.absoluteFill}
+                  initialCenter={deliveryCoords}
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.mapEmpty,
+                    { backgroundColor: tokens.colors.surfaceMuted },
+                  ]}
+                >
+                  <Ionicons
+                    name="location-outline"
+                    size={22}
+                    color={tokens.colors.textMuted}
+                  />
+                  <Text
+                    variant="captionSmall"
+                    style={{ color: tokens.colors.textMuted }}
+                  >
+                    {t("checkout.chooseAddress")}
+                  </Text>
+                </View>
+              )}
             </View>
 
             {/* Address row */}
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel={deliveryAddress}
+              accessibilityLabel={deliveryDisplayAddress}
               onPress={() => {
                 selectionHaptic();
                 router.push("/location-picker");
@@ -549,7 +596,7 @@ export default function CheckoutScreen() {
                   numberOfLines={1}
                   style={{ color: tokens.colors.text }}
                 >
-                  {deliveryAddress}
+                  {deliveryDisplayAddress}
                 </Text>
               </View>
               <Ionicons
@@ -878,6 +925,12 @@ export default function CheckoutScreen() {
                 label={t("checkout.deliveryFee")}
                 amount={quote.deliveryFeeAmd}
               />
+              <Text
+                variant="captionSmall"
+                style={{ color: tokens.colors.textMuted, marginTop: -4 }}
+              >
+                {`${quote.deliveryZoneName} · ${quote.deliveryDistanceKm.toFixed(1)} km · ~${quote.deliveryEtaMinutes} min`}
+              </Text>
               <PriceRow
                 label={t("checkout.serviceFee")}
                 amount={quote.serviceFeeAmd}
@@ -1044,6 +1097,14 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: "hidden",
     marginBottom: 12,
+  },
+  mapEmpty: {
+    width: "100%",
+    height: 120,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
   },
   addressRow: {
     flexDirection: "row",

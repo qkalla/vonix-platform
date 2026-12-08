@@ -17,8 +17,6 @@ import {
   type PartnerRole,
   type VerificationStatus,
 } from "@/services/partnerOnboarding";
-import { loadDriverActiveTripSnapshot } from "@/services/driverActiveTripStorage";
-import { markDestinationReady } from "@/services/startup";
 
 export default function VonixBusinessHome() {
   if (!IS_BUSINESS_APP) return <Redirect href="/(tabs)" />;
@@ -55,26 +53,8 @@ function PartnerEntry() {
         ]);
         if (!active) return;
         if (!token || !applicationId || !role) {
-          markDestinationReady();
           setState("sign-in");
           return;
-        }
-
-        if (
-          role === "ride_driver" ||
-          role === "moped_courier" ||
-          role === "cargo_driver"
-        ) {
-          try {
-            const activeTrip = await loadDriverActiveTripSnapshot();
-            if (activeTrip) {
-              markDestinationReady();
-              router.replace("/driver/active-dispatch");
-              return;
-            }
-          } catch (cause) {
-            console.error("Could not check the saved driver trip.", cause);
-          }
         }
 
         if (
@@ -82,13 +62,11 @@ function PartnerEntry() {
           role === "retail_shop" ||
           role === "grocery_store"
         ) {
-          markDestinationReady();
           router.replace("/restaurant/business-onboarding");
           return;
         }
 
         if (role === "fleet") {
-          markDestinationReady();
           router.replace("/fleet");
           return;
         }
@@ -108,7 +86,6 @@ function PartnerEntry() {
           );
         }
         if (!active) return;
-        markDestinationReady();
         if (status === "approved") {
           router.replace(dashboardPath(role));
         } else {
@@ -125,7 +102,6 @@ function PartnerEntry() {
             ? cause.message
             : "Could not restore your partner session.",
         );
-        markDestinationReady();
         setState("unavailable");
       }
     };

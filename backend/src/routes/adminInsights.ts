@@ -87,35 +87,7 @@ const connectionProbeSchema = z.object({
   secretAccessKey: z.string().max(512).optional(),
 }).strict();
 
-/* Armenian regional tax zones — placeholder statutory estimates; finance
-   must replace with approved regional rates before production use. */
-const GEO_TAX_ZONES = [
-  { zone: "YEREVAN", lat: 40.1792, lng: 44.5151, radiusKm: 18, rate: 0.18 },
-  { zone: "GYUMRI", lat: 40.1872, lng: 43.8478, radiusKm: 15, rate: 0.15 },
-  { zone: "VANADZOR", lat: 40.8106, lng: 44.4917, radiusKm: 15, rate: 0.15 },
-  { zone: "KAPAN", lat: 39.2157, lng: 46.4074, radiusKm: 20, rate: 0.12 },
-] as const;
-const DEFAULT_TAX_RATE = 0.1;
 const PL_DAYS = 14;
-
-function zoneFor(latitude: number | null, longitude: number | null): string {
-  if (latitude == null || longitude == null) return "UNKNOWN";
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  for (const z of GEO_TAX_ZONES) {
-    const dLat = toRad(Number(latitude) - z.lat);
-    const dLng = toRad(Number(longitude) - z.lng);
-    const h =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(z.lat)) * Math.cos(toRad(Number(latitude))) * Math.sin(dLng / 2) ** 2;
-    const km = 2 * 6371 * Math.asin(Math.sqrt(h));
-    if (km <= z.radiusKm) return z.zone;
-  }
-  return "OTHER";
-}
-
-function taxRateFor(zone: string): number {
-  return GEO_TAX_ZONES.find((z) => z.zone === zone)?.rate ?? DEFAULT_TAX_RATE;
-}
 
 export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("preHandler", async (request) => {
@@ -283,7 +255,6 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
     }
     let grossAmd = 0;
     let tipsAmd = 0;
-    const zoneAgg: Record<string, { orders: number; grossAmd: number; estimatedTaxAmd: number }> = {};
     for (const o of orders) {
       const day = (o.completedAt ?? new Date()).toISOString().slice(0, 10);
       const bucket = days[day] ?? (days[day] = { inflowAmd: 0, outflowAmd: 0, orders: 0 });
@@ -293,14 +264,6 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
       bucket.orders += 1;
       grossAmd += fare;
       tipsAmd += tip;
-      const zone = zoneFor(
-        o.pickupLatitude == null ? null : Number(o.pickupLatitude),
-        o.pickupLongitude == null ? null : Number(o.pickupLongitude),
-      );
-      const z = (zoneAgg[zone] ??= { orders: 0, grossAmd: 0, estimatedTaxAmd: 0 });
-      z.orders += 1;
-      z.grossAmd += fare;
-      z.estimatedTaxAmd += Math.round(fare * taxRateFor(zone));
     }
     const partyTotals = ledger.reduce(
       (acc, e) => {
@@ -323,8 +286,6 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
     const refunds = ledger
       .filter((e) => e.entryType === "REFUND")
       .reduce((s, e) => s + (e._sum.payoutAmd ?? 0), 0);
-    const estimatedTaxAmd = Object.values(zoneAgg).reduce((s, z) => s + z.estimatedTaxAmd, 0);
-
     return {
       periodDays: PL_DAYS,
       generatedAt: new Date().toISOString(),
@@ -338,8 +299,8 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
         driverPayoutAmd: driverPayout,
         merchantPayoutAmd: merchantPayout,
         refundsAmd: refunds,
-        estimatedTaxAmd,
-        netAmd: grossAmd + tipsAmd - driverPayout - merchantPayout - refunds - estimatedTaxAmd,
+        estimatedTaxAmd: null,
+        netAmd: null,
       },
       commission: {
         platformCommissionAmd: platformCommission,
@@ -347,10 +308,9 @@ export async function adminInsightsRoutes(app: FastifyInstance): Promise<void> {
         splits: partyTotals,
       },
       geoTax: {
-        disclaimer: "Estimated regional deductions — placeholder rates pending finance-approved statutory table.",
-        zones: Object.entries(zoneAgg).map(([zone, v]) => ({
-          zone, ...v, rate: taxRateFor(zone),
-        })),
+        available: false,
+        disclaimer: "Tax estimates are unavailable until finance-approved rates are configured.",
+        zones: [],
       },
       settlements: {
         drivers: settlementsDriver.map((s) => ({

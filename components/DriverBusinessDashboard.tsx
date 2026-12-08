@@ -3115,7 +3115,6 @@ export function DriverDashboardScreen({
       {!dashboard?.activeJob ? (
         <VonixMap
           darkMode={darkMode}
-          initialCenter={{ lat: 40.1792, lng: 44.5151 }}
           initialZoom={12.5}
           style={StyleSheet.absoluteFill}
         />

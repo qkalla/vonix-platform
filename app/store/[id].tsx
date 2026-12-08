@@ -66,6 +66,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
 import Animated, {
   Extrapolation,
@@ -76,6 +77,9 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSelector } from "react-redux";
+import { selectDestination } from "@/store/vonixSlices";
+import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 
 type SectionGroup = {
   title: string;
@@ -87,6 +91,10 @@ export default function StoreScreen() {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
+  const { width: screenWidth } = useWindowDimensions();
+  const coverHeight = screenWidth * (9 / 16);
+  const { origin: liveOrigin } = useLiveOrigin();
+  const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
   const { id, item: initialItemId, section: initialSection } =
     useLocalSearchParams<{
       id?: string;
@@ -99,7 +107,6 @@ export default function StoreScreen() {
   const [store, setStore] = useState<FoodRestaurant | null>(null);
   const [menu, setMenu] = useState<FoodMenuItem[]>([]);
   const [menuUnavailable, setMenuUnavailable] = useState(false);
-  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [isFavorite, setIsFavorite] = useState(false);
   const [activeSection, setActiveSection] = useState<string>("");
@@ -129,7 +136,11 @@ export default function StoreScreen() {
     try {
       setLoading(true);
       setError(null);
-      const catalog = await getCuratedRestaurants(language);
+      const catalog = await getCuratedRestaurants(
+        language,
+        undefined,
+        deliveryPlace?.location,
+      );
       const found =
         catalog.restaurants.find(
           (restaurant) =>
@@ -141,9 +152,12 @@ export default function StoreScreen() {
         setLoading(false);
         return;
       }
-      const branchId = found.nearestBranch?.id ?? null;
-      setSelectedBranchId(branchId);
-      const menuRes = await getRestaurantMenu(found.id, language, undefined, branchId);
+      const menuRes = await getRestaurantMenu(
+        found.id,
+        language,
+        undefined,
+        found.nearestBranch?.id,
+      );
       const customerMenu = customerFacingMenu(menuRes);
       setMenu(customerMenu.items);
       setMenuUnavailable(customerMenu.unavailable);
@@ -156,31 +170,7 @@ export default function StoreScreen() {
     } finally {
       setLoading(false);
     }
-  }, [id, language, t]);
-
-  // Branch switcher: refetch the branch-filtered catalog when the customer
-  // picks a different fulfilling branch.
-  const switchBranch = useCallback(
-    async (branchId: string | null) => {
-      if (!store || branchId === selectedBranchId) return;
-      selectionHaptic();
-      setSelectedBranchId(branchId);
-      try {
-        const menuRes = await getRestaurantMenu(
-          store.id,
-          language,
-          undefined,
-          branchId,
-        );
-        const customerMenu = customerFacingMenu(menuRes);
-        setMenu(customerMenu.items);
-        setMenuUnavailable(customerMenu.unavailable);
-      } catch {
-        // Keep the previous menu if the branch fetch fails.
-      }
-    },
-    [store, selectedBranchId, language],
-  );
+  }, [deliveryPlace?.location, id, language, t]);
 
   useEffect(() => {
     void Promise.resolve().then(() => loadStore());
@@ -484,7 +474,9 @@ export default function StoreScreen() {
   const hasAvailability = typeof store.isOpen === "boolean";
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMin =
-    Number.isFinite(store.deliveryMinutes) && store.deliveryMinutes > 0
+    typeof store.deliveryMinutes === "number" &&
+    Number.isFinite(store.deliveryMinutes) &&
+    store.deliveryMinutes > 0
       ? Math.round(store.deliveryMinutes)
       : null;
   const isGridRetail =
@@ -534,13 +526,13 @@ export default function StoreScreen() {
       >
         {/* Child 0: Storefront Header */}
         <View>
-          <View style={styles.coverWrap}>
+          <View style={[styles.coverWrap, { height: coverHeight }]}>
             <Animated.View style={coverParallaxStyle}>
               <StoreCover
                 name={store.name}
                 photoUrl={store.coverImageUrl ?? store.photoUrl}
                 photoAsset={store.photoAsset}
-                height={220}
+                height={coverHeight}
                 radius={0}
                 isOpen={isOpen}
                 opensAt={store.opensAt}
@@ -591,7 +583,7 @@ export default function StoreScreen() {
                 name={store.name}
                 photoUrl={store.photoUrl}
                 photoAsset={store.photoAsset}
-                size={64}
+                size={56}
               />
             </View>
           </View>
@@ -653,78 +645,6 @@ export default function StoreScreen() {
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
-
-            {/* Fulfillment branch badge + switcher */}
-            {store.nearestBranch ? (
-              <View style={styles.branchBadgeRow}>
-                <Ionicons
-                  name="storefront-outline"
-                  size={13}
-                  color={tokens.colors.blue}
-                />
-                <Text style={styles.branchBadgeText} numberOfLines={1}>
-                  {store.name}
-                  {store.nearestBranch.name
-                    ? ` · ${store.nearestBranch.name}`
-                    : ""}
-                  {store.nearestBranch.district
-                    ? ` · ${store.nearestBranch.district}`
-                    : ""}
-                  {store.nearestBranch.openNow === false
-                    ? ` · ${t("food.branchClosed")}`
-                    : ""}
-                </Text>
-              </View>
-            ) : null}
-            {(store.fulfillingBranches?.length ?? 0) > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.branchChipsScroll}
-                contentContainerStyle={styles.branchChipsContent}
-              >
-                {store.fulfillingBranches!.map((branch) => {
-                  const active =
-                    branch.id === (selectedBranchId ?? store.nearestBranch?.id);
-                  return (
-                    <TouchableOpacity
-                      key={branch.id}
-                      accessibilityRole="button"
-                      onPress={() => void switchBranch(branch.id)}
-                      style={[
-                        styles.branchChip,
-                        {
-                          backgroundColor: active
-                            ? tokens.colors.blue
-                            : tokens.colors.surfaceMuted,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.branchChipDot,
-                          {
-                            backgroundColor: branch.openNow
-                              ? "#22C55E"
-                              : tokens.colors.textMuted,
-                          },
-                        ]}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.branchChipText,
-                          { color: active ? "#FFFFFF" : tokens.colors.text },
-                        ]}
-                      >
-                        {branch.name}
-                        {branch.district ? ` · ${branch.district}` : ""}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
 
             {/* Store facts stay flat and read as one line. */}
             <View style={styles.infoPillsRow}>
@@ -1375,33 +1295,6 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingTop: 6,
   },
-  branchBadgeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    marginTop: 8,
-  },
-  branchBadgeText: {
-    flex: 1,
-    color: "#64748B",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  branchChipsScroll: { marginTop: 10, marginHorizontal: -16 },
-  branchChipsContent: {
-    paddingHorizontal: 16,
-    gap: 8,
-  },
-  branchChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 9999,
-  },
-  branchChipDot: { width: 7, height: 7, borderRadius: 4 },
-  branchChipText: { fontSize: 12, fontWeight: "700" },
   infoPillsRow: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -26,7 +26,6 @@ import {
 import { useSelector } from "react-redux";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useAppTheme } from "@/services/theme";
-import { markDestinationReady } from "@/services/startup";
 
 export default function MapScreen() {
   const { t } = useLanguage();
@@ -58,14 +57,6 @@ export default function MapScreen() {
   const viewedOrderTerminal =
     booking.terminalRequestId !== null &&
     booking.terminalRequestId === routeOrderId;
-  // Resumed-booking destination: report splash readiness once the map screen
-  // has finished its entrance interactions and initial content is on screen.
-  useEffect(() => {
-    const task = InteractionManager.runAfterInteractions(() => {
-      markDestinationReady();
-    });
-    return () => task.cancel();
-  }, []);
   useEffect(() => {
     if (!routeOrderId || viewedOrderTerminal) return;
     let cancelled = false;

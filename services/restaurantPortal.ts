@@ -52,6 +52,37 @@ export type RestaurantDashboard = {
   orders: RestaurantOrder[];
 };
 
+export type MerchantDeliveryPricingSettings = {
+  deliveryFeeOverrideAmd: number | null;
+  deliveryFreeThresholdAmd: number | null;
+  deliveryPromoFeeAmd: number | null;
+};
+
+export type MerchantDeliveryPricing = {
+  vertical: "RESTAURANT" | "MARKET" | "PHARMACY" | "SHOP" | "BEAUTY";
+  defaultRule: {
+    baseFeeAmd: number;
+    includedKm: number;
+    perKmAmd: number;
+    minOrderAmd: number;
+    freeDeliveryThresholdAmd: number | null;
+    surgeMultiplier: number;
+    maxDeliveryKm: number;
+  };
+  zones: {
+    id: string;
+    name: string;
+    baseFeeAmd: number;
+    includedKm: number;
+    perKmAmd: number;
+    minOrderAmd: number;
+    freeDeliveryThresholdAmd: number | null;
+    surgeMultiplier: number;
+    maxDeliveryKm: number;
+  }[];
+  settings: MerchantDeliveryPricingSettings;
+};
+
 function url(path: string): string {
   return `${getApiBaseUrl("Restaurant portal")}${path}`;
 }
@@ -232,6 +263,98 @@ export async function fetchRestaurantDashboard(): Promise<RestaurantDashboard> {
     ordersToday: data.ordersToday,
     orders: data.orders.map(parseOrder),
   };
+}
+
+export async function fetchMerchantDeliveryPricing(): Promise<MerchantDeliveryPricing> {
+  const data = record(await request("/v1/merchant/delivery-pricing"), "delivery pricing");
+  const rule = record(data.defaultRule, "default delivery rule");
+  const settings = record(data.settings, "merchant delivery settings");
+  const verticals = ["RESTAURANT", "MARKET", "PHARMACY", "SHOP", "BEAUTY"] as const;
+  const validNumber = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0;
+  const validNullableAmount = (value: unknown) =>
+    value === null || (validNumber(value) && Number.isInteger(value));
+  const ruleValid =
+    validNumber(rule.baseFeeAmd) &&
+    validNumber(rule.includedKm) &&
+    validNumber(rule.perKmAmd) &&
+    validNumber(rule.minOrderAmd) &&
+    (rule.freeDeliveryThresholdAmd === null || validNumber(rule.freeDeliveryThresholdAmd)) &&
+    typeof rule.surgeMultiplier === "number" &&
+    Number.isFinite(rule.surgeMultiplier) &&
+    rule.surgeMultiplier >= 1 &&
+    typeof rule.maxDeliveryKm === "number" &&
+    Number.isFinite(rule.maxDeliveryKm) &&
+    rule.maxDeliveryKm > 0;
+  const settingsValid =
+    validNullableAmount(settings.deliveryFeeOverrideAmd) &&
+    validNullableAmount(settings.deliveryFreeThresholdAmd) &&
+    validNullableAmount(settings.deliveryPromoFeeAmd);
+  if (
+    !verticals.includes(data.vertical as (typeof verticals)[number]) ||
+    !ruleValid ||
+    !settingsValid ||
+    !Array.isArray(data.zones)
+  ) {
+    throw new Error("Merchant API returned invalid delivery pricing settings.");
+  }
+  const zones = data.zones.map((item) => {
+    const zone = record(item, "delivery zone");
+    if (
+      typeof zone.id !== "string" ||
+      typeof zone.name !== "string" ||
+      !validNumber(zone.baseFeeAmd) ||
+      !validNumber(zone.includedKm) ||
+      !validNumber(zone.perKmAmd) ||
+      !validNumber(zone.minOrderAmd) ||
+      (zone.freeDeliveryThresholdAmd !== null && !validNumber(zone.freeDeliveryThresholdAmd)) ||
+      typeof zone.surgeMultiplier !== "number" ||
+      !Number.isFinite(zone.surgeMultiplier) ||
+      typeof zone.maxDeliveryKm !== "number" ||
+      !Number.isFinite(zone.maxDeliveryKm)
+    ) {
+      throw new Error("Merchant API returned an invalid delivery zone.");
+    }
+    return {
+      id: zone.id,
+      name: zone.name,
+      baseFeeAmd: zone.baseFeeAmd as number,
+      includedKm: zone.includedKm as number,
+      perKmAmd: zone.perKmAmd as number,
+      minOrderAmd: zone.minOrderAmd as number,
+      freeDeliveryThresholdAmd: zone.freeDeliveryThresholdAmd as number | null,
+      surgeMultiplier: zone.surgeMultiplier,
+      maxDeliveryKm: zone.maxDeliveryKm,
+    };
+  });
+  return {
+    vertical: data.vertical as MerchantDeliveryPricing["vertical"],
+    defaultRule: {
+      baseFeeAmd: rule.baseFeeAmd as number,
+      includedKm: rule.includedKm as number,
+      perKmAmd: rule.perKmAmd as number,
+      minOrderAmd: rule.minOrderAmd as number,
+      freeDeliveryThresholdAmd: rule.freeDeliveryThresholdAmd as number | null,
+      surgeMultiplier: rule.surgeMultiplier as number,
+      maxDeliveryKm: rule.maxDeliveryKm as number,
+    },
+    zones,
+    settings: {
+      deliveryFeeOverrideAmd: settings.deliveryFeeOverrideAmd as number | null,
+      deliveryFreeThresholdAmd: settings.deliveryFreeThresholdAmd as number | null,
+      deliveryPromoFeeAmd: settings.deliveryPromoFeeAmd as number | null,
+    },
+  };
+}
+
+export async function updateMerchantDeliveryPricing(
+  settings: MerchantDeliveryPricingSettings,
+): Promise<MerchantDeliveryPricing> {
+  await request("/v1/merchant/delivery-pricing", {
+    method: "PATCH",
+    body: JSON.stringify(settings),
+  });
+  return fetchMerchantDeliveryPricing();
 }
 
 export async function fetchMerchantEditableItems(): Promise<MerchantEditableItem[]> {

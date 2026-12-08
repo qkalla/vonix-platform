@@ -42,7 +42,6 @@ import {
 } from "@/services/orderProgressState";
 import { bearingAlongRoute } from "@/services/vehicleMotion";
 
-const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.5151 };
 const PREP_ESTIMATE_MINUTES = 15;
 const TRACKING_STAGES = [
   "food.timeline.placed",
@@ -672,7 +671,8 @@ export function OrderTrackingCard({
       });
       return;
     }
-    const points = locations.length ? locations : [YEREVAN];
+    if (!locations.length) return;
+    const points = locations;
     if (points.length === 1) {
       cameraRef.current?.easeTo({
         center: [points[0].lng, points[0].lat],
@@ -706,7 +706,7 @@ export function OrderTrackingCard({
       <VonixMap
         cameraRef={cameraRef}
         darkMode={darkMode}
-        initialCenter={order.courierLocation ?? order.pickupLocation ?? YEREVAN}
+        initialCenter={order.courierLocation ?? order.pickupLocation ?? undefined}
         initialZoom={isCourierEnRoute ? 16 : 14.5}
         initialPitch={isCourierEnRoute ? 52 : 0}
         onRegionIsChanging={(event) => {

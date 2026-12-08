@@ -13,17 +13,16 @@ import "react-native-get-random-values";
 import Layout from "@/components/Layout";
 import { AnimatedSplash } from "@/components/AnimatedSplash";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
-import { useAppTheme } from "@/services/theme";
 import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
 import { VonixErrorBoundary } from "@/components/VonixErrorBoundary";
 import { CompletedRideRatingHost } from "@/components/CompletedRideRatingHost";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
 import { installGlobalErrorHandler } from "@/services/errorHandler";
 import { initializeFirebaseSafely } from "@/services/firebase";
-import { markDestinationLayout, whenAppReady } from "@/services/startup";
+import { whenAppReady } from "@/services/startup";
 import { AuthGateSheet } from "@/components/AuthGateSheet";
 import { AppLifecycleGate } from "@/components/AppLifecycleGate";
 import { SecurityChallengeHost } from "@/components/SecurityChallengeHost";
@@ -46,14 +45,12 @@ import {
 } from "@/services/appLifecycle";
 import { invalidateFoodCache } from "@/services/foodOrders";
 import { useUiText } from "@/components/ui/i18n";
+import { useAppTheme } from "@/services/theme";
 
 /* Install the global JS error handler before anything renders so an uncaught
  * mount-time exception is reported non-fatally instead of being forwarded to
  * RCTExceptionsManager.reportFatal, which aborts the process with SIGABRT. */
 installGlobalErrorHandler();
-
-const BOOT_FAILSAFE_MS = 3_000;
-const SPLASH_FAILSAFE_MS = 14_000;
 
 function hideNativeSplash(): void {
   markSplashHidden();
@@ -80,38 +77,26 @@ export default function RootLayout() {
   );
 }
 
-type StartupPhase = "boot" | "splash" | "done";
-
 function StartupFlow() {
-  const [phase, setPhase] = useState<StartupPhase>("boot");
-  const { appearanceLoaded } = useAppTheme();
-  const [fontsLoaded, fontError] = useFonts({
+  const [startupComplete, setStartupComplete] = useState(false);
+  const [, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
     Inter_700Bold,
   });
   const [readyPromise] = useState(() => whenAppReady());
-  const resourcesReady = appearanceLoaded && (fontsLoaded || Boolean(fontError));
 
   useEffect(() => {
-    void Promise.resolve().then(() => {
-      if (phase !== "boot" || !resourcesReady) return;
-      hideNativeSplash();
-      void registerTripPushToken();
-    // Firebase is configured natively (FirebaseApp.configure in AppDelegate
-    // reads GoogleService-Info.plist). The JS-side init below is defensive:
-    // it never throws, so a missing/delayed native config cannot abort launch.
-      void (async () => {
-        try {
-          await initializeFirebaseSafely();
-        } catch (cause) {
-          console.error("Firebase initialization is unavailable; continuing without it.", cause);
-        }
-      })();
-      setPhase("splash");
-    });
-  }, [phase, resourcesReady]);
+    void registerTripPushToken();
+    void (async () => {
+      try {
+        await initializeFirebaseSafely();
+      } catch (cause) {
+        console.error("Firebase initialization is unavailable; continuing without it.", cause);
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     if (fontError) {
@@ -119,57 +104,15 @@ function StartupFlow() {
     }
   }, [fontError]);
 
-  useEffect(() => {
-    const failsafe = setTimeout(() => {
-      if (phase !== "boot") return;
-      if (!fontsLoaded && !fontError) {
-        console.error("App font loading exceeded three seconds; continuing with the system font.");
-      }
-      if (!appearanceLoaded) {
-        console.warn("Appearance loading exceeded three seconds; continuing with the system theme.");
-      }
-      console.warn("Startup exceeded three seconds; opening Vonix without waiting for optional initialization.");
-      hideNativeSplash();
-      setPhase("splash");
-    }, BOOT_FAILSAFE_MS);
-
-    return () => clearTimeout(failsafe);
-  }, [appearanceLoaded, fontError, fontsLoaded, phase]);
-
-  useEffect(() => {
-    const failsafe = setTimeout(() => {
-      console.warn("App readiness check exceeded the splash window; continuing anyway.");
-      setPhase("done");
-    }, SPLASH_FAILSAFE_MS);
-    return () => clearTimeout(failsafe);
-  }, []);
-
-  if (phase === "done") return <ThemedNavigation />;
-  if (phase === "splash") {
-    // Mount the destination navigation underneath the splash so the home or
-    // auth screen can finish its initial load and report readiness — the
-    // splash only fades once both startup tasks and that screen are ready.
-    return (
-      <View style={styles.splashHost}>
-        <View style={styles.navHost} onLayout={markDestinationLayout}>
-          <ThemedNavigation />
-        </View>
-        <View style={StyleSheet.absoluteFill}>
-          <AnimatedSplash
-            ready={readyPromise}
-            onComplete={() => setPhase("done")}
-          />
-        </View>
-      </View>
-    );
-  }
-  return null;
+  if (startupComplete) return <ThemedNavigation />;
+  return (
+    <AnimatedSplash
+      ready={readyPromise}
+      onFirstFrame={hideNativeSplash}
+      onComplete={() => setStartupComplete(true)}
+    />
+  );
 }
-
-const styles = StyleSheet.create({
-  splashHost: { flex: 1 },
-  navHost: { flex: 1 },
-});
 
 function ThemedNavigation() {
   const router = useRouter();
@@ -386,12 +329,6 @@ function ThemedNavigation() {
             name="+not-found"
             options={{ headerShown: false, title: "VONIX" }}
           />
-          {IS_BUSINESS_APP ? (
-            <Stack.Screen
-              name="driver-dashboard"
-              options={{ headerShown: false, gestureEnabled: false }}
-            />
-          ) : null}
         </Stack>
         </VonixErrorBoundary>
         <CompletedRideRatingHost />

@@ -266,6 +266,14 @@ tr.clickable:hover td { background: rgba(0,102,255,.06); }
 select.drawer-input { appearance: auto; }
 .drawer-check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text); }
 .drawer-check input { width: auto; }
+.delivery-zone-vertex {
+  width: 18px; height: 18px; padding: 0; border: 2px solid #fff; border-radius: 50%;
+  background: #f59e0b; cursor: grab; box-shadow: 0 0 0 2px #0f172a;
+}
+.delivery-quote-marker {
+  display: grid; width: 26px; height: 26px; place-items: center; border: 2px solid #fff;
+  border-radius: 50%; color: #fff; font: 700 12px Inter, sans-serif; box-shadow: 0 1px 5px #0008;
+}
 
 /* Support thread drawer — fixed composer, scrollable thread */
 .drawer.support-drawer { display: flex; flex-direction: column; overflow: hidden; }

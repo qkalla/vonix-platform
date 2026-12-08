@@ -61,7 +61,7 @@ Profile:
 Partner provisioning:
   --kind client|driver|merchant   (default: client)
   --category FOOD|GROCERY|PHARMACY|BEAUTY|SHOP   (merchant, default FOOD)
-  --address "Yerevan, AM" --lat 40.18 --lng 44.51   (merchant geo)
+  --address ADDRESS --lat LATITUDE --lng LONGITUDE   (required for merchants)
   --tin 12345678 --entity LLC|IE|SOLE_PROPRIETOR|OTHER
   --iban AM00... --idram +374XXXXXXXX   (stored on merchant profile fields)
 
@@ -95,6 +95,32 @@ Requires DATABASE_URL. Every mutation writes an AuditLog row.`);
     process.exit(1);
   }
   const status = statusRaw as VerificationStatus;
+  const merchantProvisioning =
+    kind === "merchant" ||
+    roles.some((role) =>
+      ["RESTAURANT_OWNER", "GROCERY_OWNER", "PHARMA_BEAUTY_OWNER"].includes(role),
+    );
+  const merchantLocation = merchantProvisioning
+    ? {
+        address: arg("address")?.trim() ?? "",
+        latitude: Number(arg("lat")),
+        longitude: Number(arg("lng")),
+      }
+    : null;
+  if (
+    merchantLocation &&
+    (!merchantLocation.address ||
+      merchantLocation.address.length > 300 ||
+      !Number.isFinite(merchantLocation.latitude) ||
+      merchantLocation.latitude < -90 ||
+      merchantLocation.latitude > 90 ||
+      !Number.isFinite(merchantLocation.longitude) ||
+      merchantLocation.longitude < -180 ||
+      merchantLocation.longitude > 180)
+  ) {
+    console.error("Provide a valid --address, --lat, and --lng for merchant provisioning.");
+    process.exit(1);
+  }
 
   const where: Prisma.UserWhereInput = phone
     ? { phone }
@@ -147,6 +173,9 @@ Requires DATABASE_URL. Every mutation writes an AuditLog row.`);
     });
   }
   if (kind === "merchant" || roles.some((r) => ["RESTAURANT_OWNER", "GROCERY_OWNER", "PHARMA_BEAUTY_OWNER"].includes(r))) {
+    if (!merchantLocation) {
+      throw new Error("Merchant location was not validated.");
+    }
     const merchantFields: {
       taxRegistrationNumber?: string;
       bankIban?: string;
@@ -175,9 +204,9 @@ Requires DATABASE_URL. Every mutation writes an AuditLog row.`);
         userId: user.id,
         businessName: `${firstName} ${lastName} Co.`,
         category: (arg("category") ?? "FOOD") as "FOOD" | "GROCERY" | "PHARMACY" | "BEAUTY" | "SHOP",
-        address: arg("address") ?? "Yerevan, Armenia",
-        latitude: Number(arg("lat") ?? "40.1792"),
-        longitude: Number(arg("lng") ?? "44.5152"),
+        address: merchantLocation.address,
+        latitude: merchantLocation.latitude,
+        longitude: merchantLocation.longitude,
         verificationStatus: status,
         isVerified: status === VerificationStatus.VERIFIED,
         ...merchantFields,

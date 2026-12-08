@@ -96,7 +96,7 @@ function nominatimSuggestion(
     text(address?.city_district),
     text(address?.city) ?? text(address?.town) ?? text(address?.village),
     text(address?.state),
-    "Armenia",
+    text(address?.country),
   ])
     .filter((part) => part.toLocaleLowerCase() !== label.toLocaleLowerCase())
     .join(", ");
@@ -117,167 +117,6 @@ type PhotonFeature = {
   properties?: Record<string, unknown>;
 };
 
-type YerevanPoi = {
-  names: string[];
-  lat: number;
-  lng: number;
-  subtitle: string;
-};
-
-// Built-in Yerevan landmark/district index. Keeps mall, square, street and
-// district searches instant and reliable even when the geocoding providers
-// are slow or unreachable on cellular data.
-const YEREVAN_POIS: YerevanPoi[] = [
-  { names: ["erebuni mall", "mall erebuni", "erebuni shopping"], lat: 40.1597, lng: 44.4583, subtitle: "Erebuni, Yerevan" },
-  { names: ["dalma garden mall", "dalma garden", "dalma mall"], lat: 40.1897, lng: 44.4867, subtitle: "Arabkir, Yerevan" },
-  { names: ["yerevan mall", "city center yerevan", "yerevan city mall"], lat: 40.1792, lng: 44.5151, subtitle: "Kentron, Yerevan" },
-  { names: ["republic square", "main square yerevan", "central square"], lat: 40.1872, lng: 44.5152, subtitle: "Kentron, Yerevan" },
-  { names: ["opera house", "yerevan opera", "opera square"], lat: 40.1925, lng: 44.5143, subtitle: "Kentron, Yerevan" },
-  { names: ["cascades", "the cascade", "yerevan cascade"], lat: 40.1911, lng: 44.5016, subtitle: "Kentron, Yerevan" },
-  { names: ["northern avenue", "north avenue yerevan"], lat: 40.1867, lng: 44.5083, subtitle: "Kentron, Yerevan" },
-  { names: ["abovyan street", "abovyan st", "abovyan ave"], lat: 40.1875, lng: 44.5100, subtitle: "Kentron, Yerevan" },
-  { names: ["mashtots avenue", "mashtots ave", "mashtots st"], lat: 40.1830, lng: 44.5130, subtitle: "Kentron, Yerevan" },
-  { names: ["komitas avenue", "komitas ave", "komitas st"], lat: 40.1860, lng: 44.5190, subtitle: "Kentron, Yerevan" },
-  { names: ["tigran mets street", "tigran mets", "tigran metz"], lat: 40.1815, lng: 44.5135, subtitle: "Kentron, Yerevan" },
-  { names: ["amiryan street", "amiryan st"], lat: 40.1818, lng: 44.5105, subtitle: "Kentron, Yerevan" },
-  { names: ["saryan street", "saryan st"], lat: 40.1868, lng: 44.5160, subtitle: "Kentron, Yerevan" },
-  { names: ["pushkin street", "pushkin st"], lat: 40.1835, lng: 44.5110, subtitle: "Kentron, Yerevan" },
-  { names: ["tumanyan street", "tumanyan st"], lat: 40.1845, lng: 44.5170, subtitle: "Kentron, Yerevan" },
-  { names: ["baghramyan street", "baghramyan ave", "baghramyan st"], lat: 40.1900, lng: 44.5120, subtitle: "Kentron, Yerevan" },
-  { names: ["isakov avenue", "isakov ave"], lat: 40.1915, lng: 44.5060, subtitle: "Kentron, Yerevan" },
-  { names: ["kievyan street", "kievyan st"], lat: 40.1880, lng: 44.5200, subtitle: "Kentron, Yerevan" },
-  { names: ["nalbandyan street", "nalbandyan st"], lat: 40.1830, lng: 44.5080, subtitle: "Kentron, Yerevan" },
-  { names: ["charents street", "charents ave", "charents st"], lat: 40.1950, lng: 44.5050, subtitle: "Kentron, Yerevan" },
-  { names: ["sayat nova street", "sayat nova", "sayat-nova st"], lat: 40.1850, lng: 44.5060, subtitle: "Kentron, Yerevan" },
-  { names: ["moscow street", "moscow st", "moskovyan st"], lat: 40.1840, lng: 44.5080, subtitle: "Kentron, Yerevan" },
-  { names: ["paronyan street", "paronyan st"], lat: 40.1842, lng: 44.5102, subtitle: "Kentron, Yerevan" },
-  { names: ["teryan street", "teryan st"], lat: 40.1825, lng: 44.5145, subtitle: "Kentron, Yerevan" },
-  { names: ["spandarjan street", "spandarjan st"], lat: 40.1838, lng: 44.5128, subtitle: "Kentron, Yerevan" },
-  { names: ["zeytunyan street", "zeytunyan st"], lat: 40.1820, lng: 44.5118, subtitle: "Kentron, Yerevan" },
-  { names: ["kentron", "kentron district", "centre district"], lat: 40.1850, lng: 44.5150, subtitle: "District, Yerevan" },
-  { names: ["arabkir", "arabkir district"], lat: 40.1900, lng: 44.4850, subtitle: "District, Yerevan" },
-  { names: ["erebuni district", "erebuni", "erebuni area"], lat: 40.1600, lng: 44.4550, subtitle: "District, Yerevan" },
-  { names: ["erebuni street", "erebuni st"], lat: 40.1635, lng: 44.4620, subtitle: "Erebuni, Yerevan" },
-  { names: ["malatia-sebastia", "malatia", "malatia sebastia"], lat: 40.1600, lng: 44.4750, subtitle: "District, Yerevan" },
-  { names: ["nor nork", "nor-nork", "nornork"], lat: 40.1450, lng: 44.4900, subtitle: "District, Yerevan" },
-  { names: ["avan", "avan district"], lat: 40.2050, lng: 44.5250, subtitle: "District, Yerevan" },
-  { names: ["shengavit", "shengavit district"], lat: 40.1550, lng: 44.4800, subtitle: "District, Yerevan" },
-  { names: ["komitas district", "komitas area"], lat: 40.1800, lng: 44.4700, subtitle: "District, Yerevan" },
-  { names: ["zvartnots airport", "zvartnots", "zvartnots intl"], lat: 40.1472, lng: 44.3959, subtitle: "Zvartnots, Yerevan" },
-  { names: ["hrazdan gorge", "hrazdan", "hrazdan river"], lat: 40.1950, lng: 44.4900, subtitle: "Yerevan" },
-  { names: ["lake yerevan", "yerevan lake"], lat: 40.1350, lng: 44.5200, subtitle: "Yerevan" },
-  { names: ["kakavaberd", "kakavaberd hill"], lat: 40.1750, lng: 44.4700, subtitle: "Yerevan" },
-  { names: ["verin nork", "verin-nork"], lat: 40.1400, lng: 44.4800, subtitle: "Yerevan" },
-  { names: ["nork-marash", "nork marash"], lat: 40.1500, lng: 44.4700, subtitle: "Yerevan" },
-  { names: ["surengavan", "surenavan"], lat: 40.1750, lng: 44.4950, subtitle: "Yerevan" },
-  { names: ["silikian", "silikyan street"], lat: 40.2050, lng: 44.4900, subtitle: "Yerevan" },
-  { names: ["kanaker-zeytun", "kanaker zeytun"], lat: 40.2150, lng: 44.5400, subtitle: "Yerevan" },
-  { names: ["nor-kharberd", "nor kharberd"], lat: 40.2300, lng: 44.5500, subtitle: "Yerevan" },
-  { names: ["arevaban", "arevaban district"], lat: 40.2000, lng: 44.5100, subtitle: "Yerevan" },
-  { names: ["dzorogh", "dzorogh district"], lat: 40.2050, lng: 44.5200, subtitle: "Yerevan" },
-  { names: ["vardanants street", "vardanants st"], lat: 40.1950, lng: 44.5050, subtitle: "Yerevan" },
-  { names: ["maysoryan street", "maysoryan st"], lat: 40.1880, lng: 44.5020, subtitle: "Yerevan" },
-  { names: ["alaverdyan street", "alaverdyan st"], lat: 40.1800, lng: 44.5050, subtitle: "Yerevan" },
-  { names: ["pioneer street", "pioneer st", "pioner"], lat: 40.1780, lng: 44.4880, subtitle: "Yerevan" },
-];
-
-// Armenian and Russian queries cannot match the Latin POI index directly.
-// Transliterate both scripts to Latin so "Էրեբունի" / "Эребуни" hit the same
-// entries as "erebuni" without needing duplicate name tables.
-const ARMENIAN_LATIN: Record<string, string> = {
-  "ա": "a", "բ": "b", "գ": "g", "դ": "d", "ե": "e", "զ": "z", "է": "e",
-  "ը": "e", "թ": "t", "ժ": "zh", "ի": "i", "լ": "l", "խ": "kh", "ծ": "c",
-  "կ": "k", "հ": "h", "ձ": "j", "ղ": "gh", "ճ": "ch", "մ": "m", "յ": "y",
-  "ն": "n", "շ": "sh", "ո": "o", "չ": "ch", "պ": "p", "ջ": "j", "ռ": "r",
-  "ս": "s", "վ": "v", "տ": "t", "ր": "r", "ց": "c", "ւ": "w", "փ": "p",
-  "ք": "q", "օ": "o", "ֆ": "f",
-};
-const CYRILLIC_LATIN: Record<string, string> = {
-  "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
-  "ж": "zh", "з": "z", "и": "i", "й": "i", "к": "k", "л": "l", "м": "m",
-  "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
-  "ф": "f", "х": "kh", "ц": "c", "ч": "ch", "ш": "sh", "щ": "sh",
-  "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
-};
-
-function transliterateQuery(value: string): string {
-  // "ու" is a single vowel sound (u), not ւ(w)+ու — collapse it first so
-  // "էրեբունի" transliterates to "erebuni", not "erebwuni".
-  const prepared = value.toLocaleLowerCase().replace(/ու/g, "u");
-  let out = "";
-  for (const char of prepared) {
-    out += ARMENIAN_LATIN[char] ?? CYRILLIC_LATIN[char] ?? char;
-  }
-  return out.replace(/\s+/g, " ").trim();
-}
-
-function normalizePoiText(value: string): string {
-  return value
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function matchYerevanPois(input: string): PlaceSearchSuggestion[] {
-  const rawQuery = normalizePoiText(input);
-  if (rawQuery.length < 3) return [];
-  // Latin form plus transliterated Armenian/Russian forms, deduped.
-  const variants = [...new Set(
-    [rawQuery, transliterateQuery(rawQuery)].filter((v) => v.length >= 3),
-  )];
-  const scored: { poi: YerevanPoi; score: number; name: string }[] = [];
-  for (const poi of YEREVAN_POIS) {
-    for (const rawName of poi.names) {
-      const name = normalizePoiText(rawName);
-      if (!name) continue;
-      let score = 0;
-      for (const variant of variants) {
-        const variantTokens = variant.split(" ");
-        let variantScore = 0;
-        if (name === variant) variantScore = 100;
-        else if (name.startsWith(variant) || variant.startsWith(name)) variantScore = 80;
-        else if (name.includes(variant) || variant.includes(name)) variantScore = 60;
-        else {
-          const nameTokens = name.split(" ");
-          const overlap = variantTokens.filter((token) =>
-            nameTokens.some((part) => part === token || part.startsWith(token)),
-          ).length;
-          if (overlap >= Math.min(2, variantTokens.length) && overlap === variantTokens.length) {
-            variantScore = 40 + overlap * 5;
-          } else if (overlap > 0 && variantTokens.length <= 2) {
-            variantScore = 30 + overlap * 5;
-          }
-        }
-        score = Math.max(score, variantScore);
-      }
-      if (score > 0) {
-        scored.push({ poi, score, name });
-        break;
-      }
-    }
-  }
-  scored.sort((a, b) => b.score - a.score);
-  const seen = new Set<string>();
-  const results: PlaceSearchSuggestion[] = [];
-  for (const { poi, name } of scored) {
-    const key = `${poi.lat},${poi.lng}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    results.push({
-      placeId: `yerevan-poi:${key}`,
-      label: name
-        .split(" ")
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(" "),
-      subtitle: poi.subtitle,
-      location: { lat: poi.lat, lng: poi.lng },
-    });
-    if (results.length >= 4) break;
-  }
-  return results;
-}
-
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
@@ -297,8 +136,7 @@ function formatDescription(address: NominatimAddress | undefined): string | null
   if (!address) return null;
   const road = text(address.road) ?? text(address.pedestrian) ?? text(address.footway);
   const houseNumber = text(address.house_number);
-  // OSM often lacks house numbers in Yerevan: compose "Near <street>" so the
-  // pin still resolves to a real street + district instead of a generic label.
+  // Keep a useful street label when the provider omits a house number.
   const street = houseNumber
     ? [houseNumber, road].filter(Boolean).join(" ")
     : road
@@ -419,20 +257,10 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
     const cachedSuggestions = searchCacheGet(cacheKey);
     if (cachedSuggestions) return { suggestions: cachedSuggestions };
 
-    // Built-in Yerevan index first: landmark/district hits are instant and
-    // keep working even when both providers are unreachable.
-    const poiSuggestions = matchYerevanPois(input);
-
     const url = new URL(env.PHOTON_BASE_URL);
     url.searchParams.set("q", input);
     url.searchParams.set("lang", languageCode);
     url.searchParams.set("limit", "6");
-    // Vonix operates in Armenia: confine Photon results to the country bbox
-    // and bias ranking toward Yerevan so e.g. "Erebuni" cannot surface
-    // same-named places in Latvia or the UK.
-    url.searchParams.set("bbox", "43.3,38.7,46.7,41.4");
-    url.searchParams.set("lat", "40.1872");
-    url.searchParams.set("lon", "44.5152");
 
     let result: unknown;
     try {
@@ -457,27 +285,16 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
         fallbackUrl.searchParams.set("addressdetails", "1");
         fallbackUrl.searchParams.set("countrycodes", "am");
         fallbackUrl.searchParams.set("limit", "6");
-        // Yerevan viewbox bias (left,top,right,bottom): prefer in-city hits
-        // without excluding country-wide matches.
-        fallbackUrl.searchParams.set("viewbox", "44.36,40.28,44.62,40.06");
         fallbackUrl.searchParams.set("accept-language", languageCode);
         const fallbackResult = await fetchGeocoder(fallbackUrl);
         if (Array.isArray(fallbackResult)) {
           const nominatimMatches = (fallbackResult as NominatimSearchResult[])
             .map(nominatimSuggestion)
             .filter((item): item is PlaceSearchSuggestion => item !== null);
-          if (nominatimMatches.length || poiSuggestions.length) {
-            const seen = new Set(poiSuggestions.map((p) => p.placeId.toLowerCase()));
-            const merged = [...poiSuggestions];
-            for (const suggestion of nominatimMatches) {
-              const key = suggestion.placeId.toLowerCase();
-              if (seen.has(key)) continue;
-              seen.add(key);
-              merged.push(suggestion);
-              if (merged.length >= 6) break;
-            }
-            searchCacheSet(cacheKey, merged);
-            return { suggestions: merged };
+          if (nominatimMatches.length) {
+            const suggestions = nominatimMatches.slice(0, 6);
+            searchCacheSet(cacheKey, suggestions);
+            return { suggestions };
           }
         }
       } catch (fallbackCause) {
@@ -488,12 +305,9 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           );
         }
       }
-      // Both providers unreachable: degrade to the built-in Yerevan POI
-      // index (possibly empty) instead of failing the whole search — an
-      // empty result list is a better UX than a hard error on flaky
-      // cellular during registration and booking.
-      searchCacheSet(cacheKey, poiSuggestions);
-      return { suggestions: poiSuggestions };
+      // An empty result list is safer than returning a fabricated location.
+      searchCacheSet(cacheKey, []);
+      return { suggestions: [] };
     }
 
     const features =
@@ -568,14 +382,13 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       }];
     });
 
-    // POI index hits rank first (instant landmark matches), provider results
-    // fill the rest; dedupe by placeId keeps rows unique for client keys.
-    const seenPoiIds = new Set<string>();
+    // Dedupe provider results so client list keys remain unique.
+    const seenPlaceIds = new Set<string>();
     const merged: PlaceSearchSuggestion[] = [];
-    for (const suggestion of [...poiSuggestions, ...suggestions]) {
+    for (const suggestion of suggestions) {
       const key = suggestion.placeId.toLowerCase();
-      if (seenPoiIds.has(key)) continue;
-      seenPoiIds.add(key);
+      if (seenPlaceIds.has(key)) continue;
+      seenPlaceIds.add(key);
       merged.push(suggestion);
       if (merged.length >= 8) break;
     }
@@ -587,7 +400,6 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
         fallbackUrl.searchParams.set("addressdetails", "1");
         fallbackUrl.searchParams.set("countrycodes", "am");
         fallbackUrl.searchParams.set("limit", "6");
-        fallbackUrl.searchParams.set("viewbox", "44.36,40.28,44.62,40.06");
         fallbackUrl.searchParams.set(
           "accept-language",
           languageCode,

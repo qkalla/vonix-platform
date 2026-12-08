@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Linking, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
@@ -598,17 +598,6 @@ export function IdentityVerification() {
     }
   };
 
-  const openOfficeMap = async () => {
-    try {
-      await Linking.openURL(
-        "https://maps.apple.com/?q=Vonix%20Yerevan%20Headquarters"
-      );
-    } catch (cause) {
-      console.error("Could not open the office map.", cause);
-      setError("Maps could not be opened on this device.");
-    }
-  };
-
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
       <ScreenHeader
@@ -771,32 +760,10 @@ export function IdentityVerification() {
                 ))}
               </View>
               <View style={styles.accountCard}>
-                <Text style={styles.sectionTitle}>Vonix Yerevan office</Text>
+                <Text style={styles.sectionTitle}>Office verification</Text>
                 <Text style={styles.noticeText}>
-                  Address: Vonix Yerevan Headquarters. The confirmed street
-                  address and map pin are not available in the app yet; please
-                  confirm them before travelling.
-                </Text>
-                <Text style={styles.noticeText}>
-                  Phone and working hours: Please confirm the current office
-                  contact details before visiting.
-                </Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => void openOfficeMap()}
-                  style={styles.officeButton}
-                >
-                  <Ionicons
-                    name="map-outline"
-                    size={17}
-                    color={tokens.colors.blue}
-                  />
-                  <Text style={styles.secondaryLabel}>
-                    Search for Vonix in Apple Maps
-                  </Text>
-                </TouchableOpacity>
-                <Text style={styles.caption}>
-                  This search is approximate, not a confirmed office pin.
+                  Contact support to confirm the current verification location
+                  and appointment details before travelling.
                 </Text>
               </View>
               <TouchableOpacity

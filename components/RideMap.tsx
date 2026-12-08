@@ -108,7 +108,7 @@ export function RideMap({
     ? {
         type: "A" as const,
         title: origin.description?.split(",")[0] || "Departure point",
-        subtitle: origin.description || "Yerevan, Armenia",
+        subtitle: origin.description || "Your area",
         grade: "4.9",
         entrance: "Main entrance · Gate 1",
         coord: origin.location,

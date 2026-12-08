@@ -999,7 +999,7 @@ async function renderOperations(root) {
     <div class="card"><h3 style="margin-bottom:10px">Online drivers / fleet</h3>
       <table data-table="drivers"><thead><tr><th>Driver</th><th>Vehicle</th><th>Tier</th><th>Verified</th><th>Location</th><th>Last update</th></tr></thead>
       <tbody>${driverRowsHtml(drivers)}</tbody></table></div>
-    <div class="card"><h3 style="margin-bottom:10px">Fleet map — Yerevan · live</h3>
+    <div class="card"><h3 style="margin-bottom:10px">Fleet map · live</h3>
       <div class="fleet-filters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
         ${[["ride","Rides","#0066ff"],["cargo","Cargo","#22d3ee"],["moped","Moped","#4ade80"],["pickup","Pickups","#ffffff"],["dropoff","Dropoffs","#4ade80"],["merchant","Merchants","#fbbf24"],["traffic","Traffic","#f97316"]]
           .map(([cat,label,color]) => `<button class="sector-tab active" data-fleet-cat="${cat}"><span style="color:${color}">●</span> ${label}</button>`).join("")}
@@ -1767,8 +1767,7 @@ async function initFleetMap(data) {
   const map = new maplibregl.Map({
     container: el,
     style: FLEET_MAP_STYLE,
-    center: [44.5151, 40.1792],
-    zoom: 12,
+    zoom: 2,
     attributionControl: { compact: true },
   });
   el._map = map;
@@ -1798,8 +1797,7 @@ async function initFleetSectionMap() {
   const map = new maplibregl.Map({
     container: el,
     style: FLEET_MAP_STYLE,
-    center: [44.5151, 40.1792],
-    zoom: 11,
+    zoom: 2,
     attributionControl: { compact: true },
   });
   el._map = map;
@@ -1811,7 +1809,8 @@ async function initFleetSectionMap() {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === "snapshot") {
-        applyFleetSnapshot(el, { drivers: msg.drivers, orders: [], merchants: [], traffic: msg.traffic });
+        applyFleetSnapshot(el, { drivers: msg.drivers, orders: [], merchants: [], traffic: msg.traffic }, { fit: !store.fitted });
+        store.fitted = true;
       } else if (msg.type === "driver.location" || msg.type === "driver.presence") {
         applyFleetDriverEvent(el, msg);
       } else if (msg.type === "traffic.grid") {
@@ -1919,8 +1918,7 @@ async function initVerticalFleetMap(el, filter, withChips) {
   const map = new maplibregl.Map({
     container: el,
     style: FLEET_MAP_STYLE,
-    center: [44.5151, 40.1792],
-    zoom: 11,
+    zoom: 2,
     attributionControl: { compact: true },
   });
   el._map = map;
@@ -2179,6 +2177,13 @@ async function renderFinance(root) {
   const zoneRows = (pl.geoTax?.zones || []).map((z) => `
     <tr><td>${esc(z.zone)}</td><td>${z.orders}</td><td>${fmtAmd(z.grossAmd)}</td>
     <td>${(z.rate * 100).toFixed(0)}%</td><td>${fmtAmd(z.estimatedTaxAmd)}</td></tr>`).join("");
+  const geoTaxAvailable = pl.geoTax?.available === true;
+  const estimatedTax = geoTaxAvailable && Number.isFinite(pl.outflow?.estimatedTaxAmd)
+    ? fmtAmd(pl.outflow.estimatedTaxAmd)
+    : "Not configured";
+  const netPosition = geoTaxAvailable && Number.isFinite(pl.outflow?.netAmd)
+    ? fmtAmd(pl.outflow.netAmd)
+    : "Unavailable";
   const stRow = (s, name) => `
     <tr><td>${esc(name(s))}</td><td>${esc(s.periodStart?.slice(0, 10))} → ${esc(s.periodEnd?.slice(0, 10))}</td>
     <td><span class="pill ${s.status === "PAID" ? "ok" : ""}">${esc(s.status)}</span></td>
@@ -2189,8 +2194,8 @@ async function renderFinance(root) {
       <div class="metric"><div class="value">${fmtAmd(pl.outflow?.driverPayoutAmd)}</div><div class="label">Driver payouts</div></div>
       <div class="metric"><div class="value">${fmtAmd(pl.outflow?.merchantPayoutAmd)}</div><div class="label">Merchant payouts</div></div>
       <div class="metric"><div class="value">${fmtAmd(pl.commission?.platformCommissionAmd)}</div><div class="label">Platform commission</div></div>
-      <div class="metric"><div class="value">${fmtAmd(pl.outflow?.estimatedTaxAmd)}</div><div class="label">Est. geo-tax</div></div>
-      <div class="metric"><div class="value" style="color:${(pl.outflow?.netAmd ?? 0) >= 0 ? "#22c55e" : "#ef4444"}">${fmtAmd(pl.outflow?.netAmd)}</div><div class="label">Net position</div></div>
+      <div class="metric"><div class="value">${estimatedTax}</div><div class="label">Est. geo-tax</div></div>
+      <div class="metric"><div class="value" style="color:${Number.isFinite(pl.outflow?.netAmd) ? (pl.outflow.netAmd >= 0 ? "#22c55e" : "#ef4444") : "#64748b"}">${netPosition}</div><div class="label">Net position</div></div>
       <div class="metric"><div class="value">${fmtAmd(summary?.escrowBalanceAmd)}</div><div class="label">Escrow balance</div></div>
       <div class="metric"><div class="value">${fmtAmd(summary?.cashDebtOutstandingAmd)}</div><div class="label">Cash debt outstanding</div></div>
     </div>
@@ -2205,7 +2210,7 @@ async function renderFinance(root) {
       <p class="muted" style="margin-top:8px;font-size:12px">Effective platform take: ${((pl.commission?.commissionRate ?? 0) * 100).toFixed(1)}% of gross</p></div>
     <div class="card"><h3 style="margin-bottom:10px">Geo-tax estimates by region</h3>
       <table><thead><tr><th>Zone</th><th>Orders</th><th>Gross</th><th>Rate</th><th>Est. tax</th></tr></thead>
-      <tbody>${zoneRows || `<tr><td colspan="5" class="empty">No completed orders in period</td></tr>`}</tbody></table>
+      <tbody>${zoneRows || `<tr><td colspan="5" class="empty">${geoTaxAvailable ? "No completed orders in period" : "Finance-approved regional rates are required"}</td></tr>`}</tbody></table>
       <p class="muted" style="margin-top:8px;font-size:12px">${esc(pl.geoTax?.disclaimer || "")}</p></div>
     <div class="card"><h3 style="margin-bottom:10px">Payout ledger — drivers &amp; merchants</h3>
       <table><thead><tr><th>Party</th><th>Period</th><th>Status</th><th>Amount</th><th>Paid</th></tr></thead>
@@ -3292,8 +3297,7 @@ async function initPricingMap(el) {
   const map = new maplibregl.Map({
     container: el,
     style: FLEET_MAP_STYLE,
-    center: [44.5151, 40.1792],
-    zoom: 11,
+    zoom: 2,
     attributionControl: { compact: true },
   });
   el._map = map;
@@ -3350,6 +3354,19 @@ async function initPricingMap(el) {
     const srcZ = map.getSource("pricing-zones");
     if (srcD) srcD.setData(densityFC);
     if (srcZ) srcZ.setData(zoneFC);
+    const points = [
+      ...(data.cells || []).map((cell) => [Number(cell.lng), Number(cell.lat)]),
+      ...(data.zones || []).map((zone) => [Number(zone.lng), Number(zone.lat)]),
+    ].filter(([lng, lat]) => Number.isFinite(lng) && Number.isFinite(lat));
+    if (points.length === 1) {
+      map.flyTo({ center: points[0], zoom: 12, duration: 0 });
+    } else if (points.length > 1) {
+      const bounds = points.reduce(
+        (result, point) => result.extend(point),
+        new maplibregl.LngLatBounds(points[0], points[0]),
+      );
+      map.fitBounds(bounds, { padding: 48, maxZoom: 12, duration: 0 });
+    }
   } catch { /* density unavailable — traffic layer still streams */ }
 
   if (token && document.visibilityState !== "hidden" && !opsIdleSleeping) {
@@ -3387,11 +3404,11 @@ async function renderPricing(root) {
       <div id="pricing-live-map" style="height:52vh;min-height:380px;background:#0d0d0f"></div>
       <div class="muted" style="padding:6px 14px;font-size:11px">Blue→red bubbles = order volume per pickup cell · green/orange/red glow = live driver congestion · blue rings = active surge zones</div>
     </div>
-    <div class="card"><h3 style="margin-bottom:10px">Surge zones — Yerevan</h3>
+    <div class="card"><h3 style="margin-bottom:10px">Surge zones</h3>
     <div id="zones-results" class="empty">Loading…</div></div>
     <div class="card"><h3 style="margin-bottom:10px">Add zone</h3>
       <div class="drawer-form">
-        <input id="zone-name" class="drawer-input" placeholder="District name (e.g. Kentron)" />
+        <input id="zone-name" class="drawer-input" placeholder="Zone name" />
         <div style="display:flex;gap:8px">
           <input id="zone-lat" class="drawer-input" placeholder="Latitude" inputmode="decimal" />
           <input id="zone-lng" class="drawer-input" placeholder="Longitude" inputmode="decimal" />
@@ -3408,7 +3425,7 @@ async function renderPricing(root) {
     else void mapPane?.requestFullscreen?.();
   });
   document.addEventListener("fullscreenchange", () => document.getElementById("pricing-live-map")?._map?.resize());
-  void initPricingMap(document.getElementById("pricing-live-map"));
+  await initPricingMap(document.getElementById("pricing-live-map"));
   const results = root.querySelector("#zones-results");
   const load = async () => {
     const [data, liveData] = await Promise.all([
@@ -3502,6 +3519,454 @@ async function renderPricing(root) {
     } catch (err) { alert(err.message); }
   };
   await load();
+  const deliveryPricingRoot = document.createElement("div");
+  root.appendChild(deliveryPricingRoot);
+  void renderDeliveryZonePricing(deliveryPricingRoot).catch((err) => {
+    deliveryPricingRoot.innerHTML = `<div class="card"><div class="error">${esc(err.message || "Could not load delivery zone pricing.")}</div></div>`;
+  });
+}
+
+async function renderDeliveryZonePricing(root) {
+  root.innerHTML = `<div class="card">
+    <h2>Delivery zones &amp; distance pricing</h2>
+    <p class="muted">Draw service polygons on the live map, edit zone rates, and maintain the universal distance fallback.</p>
+    <div id="delivery-zones-map" style="height:48vh;min-height:340px;border-radius:12px;overflow:hidden;background:#0d0d0f"></div>
+    <div id="delivery-zone-map-status" class="muted" role="status">Click the map to add polygon vertices. Select Store or Drop-off to test a quote.</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
+      <button class="btn small primary" type="button" data-map-mode="draw">Draw / reshape zone</button>
+      <button class="btn small ghost" type="button" data-map-mode="store">Set store point</button>
+      <button class="btn small ghost" type="button" data-map-mode="customer">Set drop-off point</button>
+      <button class="btn small ghost" type="button" id="delivery-zone-undo">Undo vertex</button>
+      <button class="btn small ghost" type="button" id="delivery-zone-clear">Clear draft</button>
+    </div>
+    <div id="delivery-zone-list" class="drawer-form"><span class="muted">Loading delivery zones…</span></div>
+  </div>
+  <div class="card">
+    <h3 id="delivery-zone-form-title">Create delivery zone</h3>
+    <div class="drawer-form">
+      <label>Zone name<input id="delivery-zone-name" class="drawer-input" maxlength="120" /></label>
+      <fieldset style="border:1px solid #293142;border-radius:10px;padding:10px">
+        <legend>Applicable services</legend>
+        <div style="display:flex;flex-wrap:wrap;gap:12px">
+          ${[
+            ["RESTAURANT", "Restaurants"],
+            ["MARKET", "Markets"],
+            ["PHARMACY", "Pharmacy"],
+            ["SHOP", "Shops"],
+            ["BEAUTY", "Beauty"],
+          ].map(([value, label]) => `<label><input type="checkbox" data-delivery-vertical="${value}" checked /> ${label}</label>`).join("")}
+        </div>
+      </fieldset>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+        <label>Base fee · AMD<input id="delivery-zone-base" class="drawer-input" type="number" min="0" step="50" value="500" /></label>
+        <label>Included distance · km<input id="delivery-zone-included" class="drawer-input" type="number" min="0" step="0.1" value="2" /></label>
+        <label>Extra rate · AMD/km<input id="delivery-zone-per-km" class="drawer-input" type="number" min="0" step="50" value="150" /></label>
+        <label>Minimum order · AMD<input id="delivery-zone-minimum" class="drawer-input" type="number" min="0" step="100" value="0" /></label>
+        <label>Free delivery above · AMD<input id="delivery-zone-free" class="drawer-input" type="number" min="0" step="100" placeholder="Not set" /></label>
+        <label>Surge multiplier<input id="delivery-zone-surge" class="drawer-input" type="number" min="1" max="5" step="0.05" value="1" /></label>
+        <label>Maximum delivery distance · km<input id="delivery-zone-max" class="drawer-input" type="number" min="0.1" step="0.5" value="25" /></label>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn primary" type="button" id="delivery-zone-save">Create zone from map</button>
+        <button class="btn ghost" type="button" id="delivery-zone-cancel" hidden>Cancel edit</button>
+        <span id="delivery-zone-save-status" class="muted" role="status"></span>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Global default distance rule</h3>
+    <p class="muted">Automatically applies outside matching active polygons.</p>
+    <div class="drawer-form">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+        <label>Base fee · AMD<input id="default-delivery-base" class="drawer-input" type="number" min="0" step="50" /></label>
+        <label>Included distance · km<input id="default-delivery-included" class="drawer-input" type="number" min="0" step="0.1" /></label>
+        <label>Extra rate · AMD/km<input id="default-delivery-per-km" class="drawer-input" type="number" min="0" step="50" /></label>
+        <label>Minimum order · AMD<input id="default-delivery-minimum" class="drawer-input" type="number" min="0" step="100" /></label>
+        <label>Free delivery above · AMD<input id="default-delivery-free" class="drawer-input" type="number" min="0" step="100" placeholder="Not set" /></label>
+        <label>Surge multiplier<input id="default-delivery-surge" class="drawer-input" type="number" min="1" max="5" step="0.05" /></label>
+        <label>Maximum delivery distance · km<input id="default-delivery-max" class="drawer-input" type="number" min="0.1" step="0.5" /></label>
+      </div>
+      <button class="btn primary" type="button" id="default-delivery-save">Save default rule</button>
+      <span id="default-delivery-status" class="muted" role="status"></span>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Live quote preview</h3>
+    <p class="muted">Select Store point and Drop-off point above, then calculate the active route quote.</p>
+    <div id="delivery-quote-points" class="muted">Choose both points on the map.</div>
+    <label>Service vertical<select id="delivery-quote-vertical" class="drawer-input">
+      <option value="RESTAURANT">Restaurants</option>
+      <option value="MARKET">Markets</option>
+      <option value="PHARMACY">Pharmacy</option>
+      <option value="SHOP">Shops</option>
+      <option value="BEAUTY">Beauty</option>
+    </select></label>
+    <label>Cart subtotal · AMD<input id="delivery-quote-subtotal" class="drawer-input" type="number" min="0" step="100" value="0" /></label>
+    <button class="btn primary" type="button" id="delivery-quote-run">Test connection &amp; quote</button>
+    <div id="delivery-quote-result" class="muted" role="status"></div>
+  </div>`;
+
+  const mapElement = root.querySelector("#delivery-zones-map");
+  const sourceMap = document.getElementById("pricing-live-map")?._map;
+  if (!sourceMap || !mapElement || !window.maplibregl) {
+    throw new Error("Live operations map is unavailable.");
+  }
+  const map = new maplibregl.Map({
+    container: mapElement,
+    style: FLEET_MAP_STYLE,
+    center: sourceMap.getCenter().toArray(),
+    zoom: sourceMap.getZoom(),
+    attributionControl: { compact: true },
+  });
+  mapElement._map = map;
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  const status = root.querySelector("#delivery-zone-map-status");
+  const zoneList = root.querySelector("#delivery-zone-list");
+  const saveStatus = root.querySelector("#delivery-zone-save-status");
+  const quotePoints = root.querySelector("#delivery-quote-points");
+  const quoteResult = root.querySelector("#delivery-quote-result");
+  const editor = {
+    mode: "draw",
+    points: [],
+    selectedZone: null,
+    zones: [],
+    store: null,
+    customer: null,
+    pointMarkers: [],
+    vertexMarkers: [],
+  };
+  const numberValue = (selector, nullable = false) => {
+    const raw = root.querySelector(selector).value.trim();
+    if (nullable && raw === "") return null;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) throw new Error("Enter valid numeric pricing values.");
+    return value;
+  };
+  const drawPolygon = () => {
+    if (!map?.getSource("delivery-zone-editor")) return;
+    const points = editor.points;
+    const ring = points.length >= 3
+      ? [...points.map((point) => [point.lng, point.lat]), [points[0].lng, points[0].lat]]
+      : [];
+    map.getSource("delivery-zone-editor").setData({
+      type: "FeatureCollection",
+      features: ring.length ? [{
+        type: "Feature",
+        properties: { id: editor.selectedZone?.id || "draft" },
+        geometry: { type: "Polygon", coordinates: [ring] },
+      }] : [],
+    });
+  };
+  const updateMarkers = () => {
+    editor.vertexMarkers.forEach((marker) => marker.remove());
+    editor.vertexMarkers = [];
+    if (!map || editor.mode !== "draw") return;
+    editor.points.forEach((point, index) => {
+      const element = document.createElement("button");
+      element.type = "button";
+      element.className = "delivery-zone-vertex";
+      element.setAttribute("aria-label", `Move polygon vertex ${index + 1}`);
+      const marker = new maplibregl.Marker({ element, draggable: true })
+        .setLngLat([point.lng, point.lat])
+        .addTo(map);
+      marker.on("dragend", () => {
+        const moved = marker.getLngLat();
+        editor.points[index] = { lat: moved.lat, lng: moved.lng };
+        drawPolygon();
+      });
+      editor.vertexMarkers.push(marker);
+    });
+  };
+  const setPointMarkers = () => {
+    editor.pointMarkers.forEach((marker) => marker.remove());
+    editor.pointMarkers = [];
+    for (const [kind, point, color] of [
+      ["Store", editor.store, "#2563eb"],
+      ["Drop-off", editor.customer, "#16a34a"],
+    ]) {
+      if (!point || !map) continue;
+      const element = document.createElement("div");
+      element.className = "delivery-quote-marker";
+      element.style.backgroundColor = color;
+      element.textContent = kind === "Store" ? "S" : "D";
+      editor.pointMarkers.push(
+        new maplibregl.Marker({ element })
+          .setLngLat([point.lng, point.lat])
+          .setPopup(new maplibregl.Popup({ offset: 18 }).setText(kind))
+          .addTo(map),
+      );
+    }
+    quotePoints.textContent = `Store: ${editor.store ? `${editor.store.lat.toFixed(5)}, ${editor.store.lng.toFixed(5)}` : "not set"} · Drop-off: ${editor.customer ? `${editor.customer.lat.toFixed(5)}, ${editor.customer.lng.toFixed(5)}` : "not set"}`;
+  };
+  const loadZones = async () => {
+    const result = await api("/admin/delivery-zones");
+    editor.zones = Array.isArray(result.zones) ? result.zones : [];
+    zoneList.innerHTML = editor.zones.length
+      ? editor.zones.map((zone) => `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;border-bottom:1px solid #293142">
+          <button type="button" class="btn small ghost" data-zone-select="${esc(zone.id)}">${esc(zone.name)}</button>
+          <span class="muted">${zone.serviceTypes.map((vertical) => esc(vertical)).join(" · ")} · ${Number(zone.baseFeeAmd)} AMD + ${Number(zone.perKmAmd)} AMD/km</span>
+          <span class="pill ${zone.isActive ? "ok" : ""}">${zone.isActive ? "Active" : "Inactive"}</span>
+          <button type="button" class="btn small ghost" data-zone-toggle="${esc(zone.id)}">${zone.isActive ? "Disable" : "Enable"}</button>
+          <button type="button" class="btn small reject" data-zone-delete="${esc(zone.id)}">Delete</button>
+        </div>`).join("")
+      : `<div class="empty">No delivery zones configured. The global default rule remains active.</div>`;
+    zoneList.querySelectorAll("[data-zone-select]").forEach((button) => {
+      button.onclick = () => selectZone(editor.zones.find((zone) => zone.id === button.dataset.zoneSelect));
+    });
+    zoneList.querySelectorAll("[data-zone-toggle]").forEach((button) => {
+      button.onclick = async () => {
+        try {
+          const zone = editor.zones.find((candidate) => candidate.id === button.dataset.zoneToggle);
+          await api(`/admin/delivery-zones/${encodeURIComponent(zone.id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ isActive: !zone.isActive }),
+          });
+          await loadZones();
+        } catch (err) {
+          status.textContent = err.message || "Could not update the zone.";
+        }
+      };
+    });
+    zoneList.querySelectorAll("[data-zone-delete]").forEach((button) => {
+      button.onclick = async () => {
+        if (!confirm("Delete this delivery zone?")) return;
+        try {
+          await api(`/admin/delivery-zones/${encodeURIComponent(button.dataset.zoneDelete)}`, { method: "DELETE" });
+          if (editor.selectedZone?.id === button.dataset.zoneDelete) clearEditor();
+          await loadZones();
+        } catch (err) {
+          status.textContent = err.message || "Could not delete the zone.";
+        }
+      };
+    });
+    updateZoneFeatures();
+  };
+  const updateZoneFeatures = () => {
+    if (!map?.getSource("delivery-zones-active")) return;
+    map.getSource("delivery-zones-active").setData({
+      type: "FeatureCollection",
+      features: editor.zones.flatMap((zone) => {
+        if (!zone.polygon || zone.polygon.type !== "Polygon") return [];
+        return [{
+          type: "Feature",
+          properties: { id: zone.id, name: zone.name, active: zone.isActive },
+          geometry: zone.polygon,
+        }];
+      }),
+    });
+    drawPolygon();
+  };
+  const clearEditor = () => {
+    editor.selectedZone = null;
+    editor.points = [];
+    root.querySelector("#delivery-zone-form-title").textContent = "Create delivery zone";
+    root.querySelector("#delivery-zone-save").textContent = "Create zone from map";
+    root.querySelector("#delivery-zone-cancel").hidden = true;
+    root.querySelector("#delivery-zone-name").value = "";
+    root.querySelectorAll("[data-delivery-vertical]").forEach((input) => { input.checked = true; });
+    for (const [selector, value] of [
+      ["#delivery-zone-base", "500"],
+      ["#delivery-zone-included", "2"],
+      ["#delivery-zone-per-km", "150"],
+      ["#delivery-zone-minimum", "0"],
+      ["#delivery-zone-free", ""],
+      ["#delivery-zone-surge", "1"],
+      ["#delivery-zone-max", "25"],
+    ]) root.querySelector(selector).value = value;
+    editor.vertexMarkers.forEach((marker) => marker.remove());
+    editor.vertexMarkers = [];
+    drawPolygon();
+    saveStatus.textContent = "";
+  };
+  const selectZone = (zone) => {
+    if (!zone?.polygon?.coordinates?.[0]) return;
+    editor.selectedZone = zone;
+    editor.points = zone.polygon.coordinates[0].slice(0, -1).map(([lng, lat]) => ({ lat, lng }));
+    root.querySelector("#delivery-zone-form-title").textContent = `Edit ${zone.name}`;
+    root.querySelector("#delivery-zone-save").textContent = "Save zone changes";
+    root.querySelector("#delivery-zone-cancel").hidden = false;
+    root.querySelector("#delivery-zone-name").value = zone.name;
+    root.querySelectorAll("[data-delivery-vertical]").forEach((input) => {
+      input.checked = zone.serviceTypes.includes(input.dataset.deliveryVertical);
+    });
+    root.querySelector("#delivery-zone-base").value = zone.baseFeeAmd;
+    root.querySelector("#delivery-zone-included").value = zone.includedKm;
+    root.querySelector("#delivery-zone-per-km").value = zone.perKmAmd;
+    root.querySelector("#delivery-zone-minimum").value = zone.minOrderAmd;
+    root.querySelector("#delivery-zone-free").value = zone.freeDeliveryThresholdAmd ?? "";
+    root.querySelector("#delivery-zone-surge").value = zone.surgeMultiplier;
+    root.querySelector("#delivery-zone-max").value = zone.maxDeliveryKm;
+    updateMarkers();
+    drawPolygon();
+    if (editor.points.length && map) {
+      map.fitBounds(editor.points.reduce((bounds, point) => bounds.extend([point.lng, point.lat]), new maplibregl.LngLatBounds()), { padding: 48, maxZoom: 14 });
+    }
+  };
+  const saveZone = async () => {
+    try {
+      if (editor.points.length < 3) throw new Error("Add at least three map vertices to define the zone.");
+      const verticals = Array.from(root.querySelectorAll("[data-delivery-vertical]:checked"))
+        .map((input) => input.dataset.deliveryVertical);
+      if (!verticals.length) throw new Error("Select at least one service vertical.");
+      const ring = editor.points.map((point) => [point.lng, point.lat]);
+      ring.push(ring[0]);
+      if (editor.selectedZone?.polygon?.coordinates?.length > 1) {
+        editor.selectedZone.polygon.coordinates[0] = ring;
+      }
+      const polygon = {
+        type: "Polygon",
+        coordinates: editor.selectedZone?.polygon?.coordinates?.length > 1
+          ? editor.selectedZone.polygon.coordinates
+          : [ring],
+      };
+      const body = {
+        name: root.querySelector("#delivery-zone-name").value.trim(),
+        polygon,
+        serviceTypes: verticals,
+        baseFeeAmd: numberValue("#delivery-zone-base"),
+        includedKm: numberValue("#delivery-zone-included"),
+        perKmAmd: numberValue("#delivery-zone-per-km"),
+        minOrderAmd: numberValue("#delivery-zone-minimum"),
+        freeDeliveryThresholdAmd: numberValue("#delivery-zone-free", true),
+        surgeMultiplier: numberValue("#delivery-zone-surge"),
+        maxDeliveryKm: numberValue("#delivery-zone-max"),
+      };
+      saveStatus.textContent = "Saving…";
+      const editing = editor.selectedZone;
+      await api(
+        editing ? `/admin/delivery-zones/${encodeURIComponent(editing.id)}` : "/admin/delivery-zones",
+        { method: editing ? "PATCH" : "POST", body: JSON.stringify(body) },
+      );
+      saveStatus.textContent = "Zone saved.";
+      clearEditor();
+      await loadZones();
+    } catch (err) {
+      saveStatus.textContent = err.message || "Could not save this zone.";
+    }
+  };
+  const loadDefaultRule = async () => {
+    const { rule } = await api("/admin/delivery-zones/default-rule");
+    root.querySelector("#default-delivery-base").value = rule.baseFeeAmd;
+    root.querySelector("#default-delivery-included").value = rule.includedKm;
+    root.querySelector("#default-delivery-per-km").value = rule.perKmAmd;
+    root.querySelector("#default-delivery-minimum").value = rule.minOrderAmd;
+    root.querySelector("#default-delivery-free").value = rule.freeDeliveryThresholdAmd ?? "";
+    root.querySelector("#default-delivery-surge").value = rule.surgeMultiplier;
+    root.querySelector("#default-delivery-max").value = rule.maxDeliveryKm;
+  };
+  const saveDefaultRule = async () => {
+    const message = root.querySelector("#default-delivery-status");
+    try {
+      const body = {
+        baseFeeAmd: numberValue("#default-delivery-base"),
+        includedKm: numberValue("#default-delivery-included"),
+        perKmAmd: numberValue("#default-delivery-per-km"),
+        minOrderAmd: numberValue("#default-delivery-minimum"),
+        freeDeliveryThresholdAmd: numberValue("#default-delivery-free", true),
+        surgeMultiplier: numberValue("#default-delivery-surge"),
+        maxDeliveryKm: numberValue("#default-delivery-max"),
+      };
+      message.textContent = "Saving…";
+      await api("/admin/delivery-zones/default-rule", { method: "PATCH", body: JSON.stringify(body) });
+      message.textContent = "Default distance rule saved.";
+    } catch (err) {
+      message.textContent = err.message || "Could not save the default rule.";
+    }
+  };
+
+  root.querySelectorAll("[data-map-mode]").forEach((button) => {
+    button.onclick = () => {
+      editor.mode = button.dataset.mapMode;
+      root.querySelectorAll("[data-map-mode]").forEach((item) => item.classList.toggle("primary", item === button));
+      status.textContent = editor.mode === "draw"
+        ? "Click the map to add polygon vertices. Drag a vertex to reshape the selected zone."
+        : `Click the map to set the ${editor.mode === "store" ? "store" : "drop-off"} point for the quote preview.`;
+      updateMarkers();
+    };
+  });
+  root.querySelector("#delivery-zone-undo").onclick = () => {
+    if (!editor.points.length) return;
+    editor.points.pop();
+    updateMarkers();
+    drawPolygon();
+  };
+  root.querySelector("#delivery-zone-clear").onclick = clearEditor;
+  root.querySelector("#delivery-zone-cancel").onclick = clearEditor;
+  root.querySelector("#delivery-zone-save").onclick = saveZone;
+  root.querySelector("#default-delivery-save").onclick = saveDefaultRule;
+  root.querySelector("#delivery-quote-run").onclick = async () => {
+    try {
+      if (!editor.store || !editor.customer) throw new Error("Set both map points first.");
+      quoteResult.textContent = "Calculating route and quote…";
+      const result = await api("/admin/delivery-zones/quote-preview", {
+        method: "POST",
+        body: JSON.stringify({
+          vertical: root.querySelector("#delivery-quote-vertical").value,
+          store: editor.store,
+          customer: editor.customer,
+          subtotalAmd: numberValue("#delivery-quote-subtotal"),
+        }),
+      });
+      quoteResult.textContent = `${result.zoneName} · ${Number(result.distanceKm).toFixed(2)} km · ${result.etaMinutes} min · ${result.deliveryFeeAmd} AMD${result.minOrderAmd > 0 ? ` · min order ${result.minOrderAmd} AMD` : ""}`;
+    } catch (err) {
+      quoteResult.textContent = err.message || "Could not calculate the live quote.";
+    }
+  };
+
+  await Promise.all([loadZones(), loadDefaultRule()]);
+  await new Promise((resolve) => {
+    if (map.loaded()) resolve();
+    else map.once("load", resolve);
+  });
+  if (!map.getSource("delivery-zones-active")) {
+    map.addSource("delivery-zones-active", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+    map.addLayer({
+      id: "delivery-zones-active-fill",
+      type: "fill",
+      source: "delivery-zones-active",
+      paint: { "fill-color": ["case", ["get", "active"], "#2563eb", "#64748b"], "fill-opacity": 0.18 },
+    });
+    map.addLayer({
+      id: "delivery-zones-active-line",
+      type: "line",
+      source: "delivery-zones-active",
+      paint: { "line-color": ["case", ["get", "active"], "#3b82f6", "#94a3b8"], "line-width": 2 },
+    });
+  }
+  if (!map.getSource("delivery-zone-editor")) {
+    map.addSource("delivery-zone-editor", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+    map.addLayer({
+      id: "delivery-zone-editor-fill",
+      type: "fill",
+      source: "delivery-zone-editor",
+      paint: { "fill-color": "#f59e0b", "fill-opacity": 0.24 },
+    });
+    map.addLayer({
+      id: "delivery-zone-editor-line",
+      type: "line",
+      source: "delivery-zone-editor",
+      paint: { "line-color": "#fbbf24", "line-width": 3 },
+    });
+  }
+  updateZoneFeatures();
+  map.on("click", (event) => {
+    if (!root.isConnected) return;
+    const point = { lat: event.lngLat.lat, lng: event.lngLat.lng };
+    if (editor.mode === "store") editor.store = point;
+    else if (editor.mode === "customer") editor.customer = point;
+    else {
+      editor.points.push(point);
+      updateMarkers();
+      drawPolygon();
+    }
+    setPointMarkers();
+  });
 }
 
 /* ---------- Promotions ---------- */
@@ -3585,7 +4050,7 @@ async function renderPromos(root) {
           </div>
         </div>
         <div class="campaign-ai-studio">
-          <label>AI creative brief<input id="campaign-ai-prompt" class="drawer-input ai-creative-input" maxlength="500" placeholder="e.g. Weekend food delivery offer for Yerevan" /></label>
+          <label>AI creative brief<input id="campaign-ai-prompt" class="drawer-input ai-creative-input" maxlength="500" placeholder="e.g. Weekend food delivery offer" /></label>
           <label>Discount hint<input id="campaign-ai-discount" class="drawer-input ai-creative-input" maxlength="120" placeholder="Free delivery, 15% off…" /></label>
           <button type="button" class="btn ghost" id="campaign-ai-generate">Generate campaign copy</button>
           <span id="campaign-ai-status" class="muted" role="status"></span>
@@ -4576,8 +5041,8 @@ async function renderOffices(root) {
       </div>
       ${canWrite ? `<div class="card"><h3 style="margin-bottom:10px">New office</h3>
         <div class="form-grid">
-          <label>Name <input id="off-name" placeholder="Yerevan HQ — Kentron"/></label>
-          <label>City <input id="off-city" placeholder="Yerevan"/></label>
+          <label>Name <input id="off-name" placeholder="Office name"/></label>
+          <label>City <input id="off-city" placeholder="City or region"/></label>
           <label>District <input id="off-district" placeholder="Kentron"/></label>
           <label>Address <input id="off-address"/></label>
           <label>Working hours <input id="off-hours" placeholder="09:00–19:00"/></label>

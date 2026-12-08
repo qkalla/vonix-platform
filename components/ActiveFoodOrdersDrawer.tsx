@@ -651,8 +651,8 @@ export function ActiveFoodOrdersDrawer({
                         onPress={() => {
                           setVisible(false);
                           router.push({
-                            pathname: "/services/food",
-                            params: { merchantId: draft.merchantId },
+                            pathname: "/store/[id]",
+                            params: { id: draft.merchantId },
                           });
                         }}
                       >
@@ -675,7 +675,12 @@ export function ActiveFoodOrdersDrawer({
                             {draft.merchantName}
                           </Text>
                           <Text style={styles.draftMeta}>
-                            {draft.itemCount} · ~{draft.deliveryMinutes} min · {formatAmd(draft.totalAmd)}
+                            {draft.itemCount}
+                            {typeof draft.deliveryMinutes === "number"
+                              ? ` · ~${draft.deliveryMinutes} min`
+                              : ""}
+                            {" · "}
+                            {formatAmd(draft.totalAmd)}
                           </Text>
                         </View>
                         <Ionicons

@@ -1,51 +1,39 @@
-import { api, getApiAccessToken } from "@/services/api";
-import { hydratePersistedState, syncActiveOrderState } from "@/store/store";
-import { initAuthState, isPersistedSignedOut } from "@/services/authState";
-import { ensureRemoteConfig } from "@/services/promotions";
+import { getApiAccessToken } from "@/services/api";
+import { hydratePersistedState, store, syncActiveOrderState } from "@/store/store";
+import {
+  getAuthState,
+  initAuthState,
+  isPersistedSignedOut,
+  markSignedOut,
+  refreshAuthState,
+} from "@/services/authState";
+import {
+  ensureRemoteConfig,
+  syncAppConfigFromBackend,
+  syncPromotionsFromBackend,
+} from "@/services/promotions";
 import {
   FOOD_FLUENT_CATEGORIES,
   MARKET_FLUENT_CATEGORIES,
 } from "@/constants/fluentCategories";
+import { fetchActiveAnnouncements } from "@/services/announcements";
+import { getCuratedRestaurants } from "@/services/foodOrders";
+import { loadCachedOrigin } from "@/components/autoOrigin";
+import * as Location from "expo-location";
+import { reverseGeocode } from "@/services/locationSearch";
+import { setOrigin } from "@/store/vonixSlices";
+import type { VonixPlace } from "@/type";
 import { Asset } from "expo-asset";
+import { IS_BUSINESS_APP } from "@/services/appVariant";
+import {
+  getPartnerAccessToken,
+  getPartnerApplicationId,
+  getPartnerRole,
+} from "@/services/partnerOnboarding";
+import { fetchVerificationStatus } from "@/services/biometrics";
 
-const SESSION_PROBE_TIMEOUT_MS = 3_500;
-const CONFIG_PREFETCH_TIMEOUT_MS = 4_000;
-const ASSET_PRELOAD_TIMEOUT_MS = 5_000;
-
-let resolveDestinationContent: (() => void) | null = null;
-let resolveDestinationLayout: (() => void) | null = null;
-const destinationContentPromise = new Promise<void>((resolve) => {
-  resolveDestinationContent = resolve;
-});
-const destinationLayoutPromise = new Promise<void>((resolve) => {
-  resolveDestinationLayout = resolve;
-});
-
-/**
- * Called by the resolved destination screen (consumer Home, booking map,
- * partner entry, or an auth entry) once its initial content has loaded.
- */
-export function markDestinationReady(): void {
-  resolveDestinationContent?.();
-}
-
-/**
- * Called when the navigation host completes its first layout pass behind
- * the opaque splash overlay.
- */
-export function markDestinationLayout(): void {
-  resolveDestinationLayout?.();
-}
-
-/**
- * Splash completion requires BOTH: the destination screen finished loading
- * its initial content AND the navigation tree completed a layout pass.
- */
-export function whenDestinationReady(): Promise<void> {
-  return Promise.all([destinationContentPromise, destinationLayoutPromise]).then(
-    () => undefined,
-  );
-}
+const STARTUP_HYDRATION_TIMEOUT_MS = 4_500;
+const LOCATION_TIMEOUT_MS = 3_500;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
@@ -61,6 +49,56 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
       },
     );
   });
+}
+
+function validPlace(value: unknown): value is VonixPlace {
+  if (!value || typeof value !== "object") return false;
+  const place = value as Partial<VonixPlace>;
+  return (
+    typeof place.description === "string" &&
+    Boolean(place.description.trim()) &&
+    typeof place.location?.lat === "number" &&
+    Number.isFinite(place.location.lat) &&
+    typeof place.location?.lng === "number" &&
+    Number.isFinite(place.location.lng)
+  );
+}
+
+/**
+ * Hydrates a real device position only when permission is already granted.
+ * The startup screen never triggers an OS permission prompt.
+ */
+async function resolveStartupLocation(): Promise<void> {
+  const currentOrigin = store.getState().vonix.origin;
+  if (validPlace(currentOrigin)) return;
+
+  const cachedOrigin = await loadCachedOrigin();
+  if (cachedOrigin) store.dispatch(setOrigin(cachedOrigin));
+
+  const permission = await Location.getForegroundPermissionsAsync();
+  if (!permission.granted) return;
+
+  const lastKnown = await withTimeout(
+    Location.getLastKnownPositionAsync({ maxAge: 5 * 60 * 1000 }),
+    LOCATION_TIMEOUT_MS,
+  );
+  const current = await withTimeout(
+    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+    LOCATION_TIMEOUT_MS,
+  );
+  const fix = current ?? lastKnown;
+  if (!fix) return;
+
+  const location = { lat: fix.coords.latitude, lng: fix.coords.longitude };
+  const address = await withTimeout(reverseGeocode(location, "en"), LOCATION_TIMEOUT_MS);
+  const place: VonixPlace = {
+    location,
+    description:
+      address && typeof address.description === "string" && address.description.trim()
+        ? address.description.trim()
+        : "Your area",
+  };
+  store.dispatch(setOrigin(place));
 }
 
 /**
@@ -94,51 +132,94 @@ function preloadStartupAssets(): Promise<unknown> {
 }
 
 /**
- * Resolves when the app is genuinely ready to leave the splash: critical
- * images decoded, persisted trip state hydrated, the stored session token
- * readable, and — for signed-in users — the session verified against the
- * backend plus initial config/promo data prefetched. Every step is bounded
- * so a dead network can never trap the user on the splash screen.
+ * Starts independent app hydration tasks while the launch video is visible.
+ * All tasks are bounded by one global deadline so network or GPS failures
+ * cannot hold the startup screen indefinitely.
  */
 export async function whenAppReady(): Promise<void> {
-  const persisted = hydratePersistedState();
-  const signedOut = await isPersistedSignedOut().catch(() => false);
-  const token = signedOut
-    ? null
-    : await withTimeout(
-        getApiAccessToken().catch(() => null),
-        SESSION_PROBE_TIMEOUT_MS,
-      );
-  const probe = token
-    ? withTimeout(
-        api
-          .get<unknown>("/auth/me", {
-            authenticated: true,
-            retryOnUnauthorized: false,
-          })
-          .catch(() => null),
-        SESSION_PROBE_TIMEOUT_MS,
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    deadlineTimer = setTimeout(resolve, STARTUP_HYDRATION_TIMEOUT_MS);
+  });
+
+  const persisted = withTimeout(hydratePersistedState(), STARTUP_HYDRATION_TIMEOUT_MS);
+  const auth = (async () => {
+    const signedOut = await isPersistedSignedOut().catch(() => false);
+    if (signedOut) {
+      await initAuthState();
+      return;
+    }
+
+    const token = await withTimeout(
+      getApiAccessToken(),
+      STARTUP_HYDRATION_TIMEOUT_MS,
+    );
+    await initAuthState();
+    if (token) await refreshAuthState();
+  })();
+  const partnerAuth = IS_BUSINESS_APP
+    ? Promise.all([
+        getPartnerAccessToken(),
+        getPartnerApplicationId(),
+        getPartnerRole(),
+      ]).then(async ([token, applicationId, role]) => {
+        if (token && applicationId && role) {
+          await fetchVerificationStatus();
+        }
+      })
+    : Promise.resolve();
+  const location = withTimeout(resolveStartupLocation(), LOCATION_TIMEOUT_MS);
+  const assets = withTimeout(preloadStartupAssets(), STARTUP_HYDRATION_TIMEOUT_MS);
+  const promotions = withTimeout(
+    Promise.all([
+      ensureRemoteConfig(),
+      syncAppConfigFromBackend(),
+      syncPromotionsFromBackend(),
+      fetchActiveAnnouncements("en"),
+    ]).then(() => undefined),
+    STARTUP_HYDRATION_TIMEOUT_MS,
+  );
+  const catalog = withTimeout(
+    Promise.resolve()
+      .then(() =>
+        getCuratedRestaurants(
+          "en",
+          undefined,
+          store.getState().vonix.origin?.location,
+        ),
       )
-    : Promise.resolve(null);
-  const authInit = withTimeout(initAuthState(), SESSION_PROBE_TIMEOUT_MS * 2);
-  // After persisted state hydrates, reconcile the cached active trip with
-  // the backend and sweep orphaned Live Activities — bounded so a dead
-  // network can never delay the splash.
+      .then(() => undefined),
+    STARTUP_HYDRATION_TIMEOUT_MS,
+  );
   const orderSync = withTimeout(
-    persisted.then(() => syncActiveOrderState()).catch(() => undefined),
-    SESSION_PROBE_TIMEOUT_MS * 2,
+    persisted.then(() => syncActiveOrderState()),
+    STARTUP_HYDRATION_TIMEOUT_MS,
   );
-  const configPrefetch = withTimeout(
-    ensureRemoteConfig().catch(() => undefined),
-    CONFIG_PREFETCH_TIMEOUT_MS,
-  );
-  const assetPreload = withTimeout(preloadStartupAssets(), ASSET_PRELOAD_TIMEOUT_MS);
-  await Promise.allSettled([
-    persisted,
-    probe,
-    authInit,
-    orderSync,
-    configPrefetch,
-    assetPreload,
+
+  await Promise.race([
+    Promise.allSettled([
+      auth,
+      partnerAuth,
+      location,
+      assets,
+      promotions,
+      catalog,
+      orderSync,
+    ]).then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected") {
+          console.warn(
+            "A startup preload could not complete; live loading will continue after launch.",
+            result.reason,
+          );
+        }
+      }
+    }),
+    deadline,
   ]);
+  if (deadlineTimer) clearTimeout(deadlineTimer);
+
+  if (getAuthState().status === "loading") {
+    markSignedOut();
+  }
 }

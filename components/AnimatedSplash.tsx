@@ -1,10 +1,9 @@
 import { AppText as Text } from "@/components/ui";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Easing, StyleSheet, View } from "react-native";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useAppTheme } from "@/services/theme";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
-import { whenDestinationReady } from "@/services/startup";
 
 /* expo-video is an optional native module — dev clients built before it was
  * added must fall back to the static PNG splash instead of crashing. */
@@ -33,7 +32,6 @@ const BUSINESS_LOGO_SOURCE = {
 };
 
 const SPLASH_FADE_MS = 320;
-const SPLASH_MAX_MS = 12_000;
 
 /** Matches the first frame of each app's loading video and the native
  * LaunchScreen background so the handoff is seamless. */
@@ -43,33 +41,9 @@ function splashBackground(darkMode: boolean): string {
 }
 
 /**
- * Tracks whether the resolved destination screen has mounted, finished its
- * initial load, and completed a layout pass. Bounded by the same hard cap
- * as the readiness gate so a screen that never reports can never trap the
- * user on the splash.
- */
-function useDestinationReady(): boolean {
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    void whenDestinationReady().then(() => {
-      if (alive) setReady(true);
-    });
-    const failsafe = setTimeout(() => {
-      if (alive) setReady(true);
-    }, SPLASH_MAX_MS);
-    return () => {
-      alive = false;
-      clearTimeout(failsafe);
-    };
-  }, []);
-  return ready;
-}
-
-/**
  * Resolves true once the startup readiness promise settles. There is no
- * artificial minimum duration — the splash lifts the moment real work is
- * done (or the hard cap failsafe fires).
+ * artificial minimum duration; the video must still render its first frame
+ * and finish playback before the splash can lift.
  */
 function useStartupReady(ready: Promise<void> | undefined): boolean {
   const [done, setDone] = useState(!ready);
@@ -84,10 +58,6 @@ function useStartupReady(ready: Promise<void> | undefined): boolean {
       alive = false;
     };
   }, [ready]);
-  useEffect(() => {
-    const cap = setTimeout(() => setDone(true), SPLASH_MAX_MS);
-    return () => clearTimeout(cap);
-  }, []);
   return done;
 }
 
@@ -115,10 +85,16 @@ function useSplashFade(
 function VideoSplash({
   darkMode,
   canFinish,
+  onFirstFrame,
+  onPlaybackEnd,
+  onError,
   onComplete,
 }: {
   darkMode: boolean;
   canFinish: boolean;
+  onFirstFrame: () => void;
+  onPlaybackEnd: () => void;
+  onError: () => void;
   onComplete: () => void;
 }) {
   const ExpoVideo = expoVideo as NonNullable<typeof expoVideo>;
@@ -126,20 +102,22 @@ function VideoSplash({
     darkMode ? SPLASH_VIDEO_SOURCE.dark : SPLASH_VIDEO_SOURCE.light,
     (instance) => {
       instance.muted = true;
-      instance.loop = true;
+      instance.loop = false;
       instance.play();
     },
   );
-  const [opacityProgress] = useState(() => new Animated.Value(0));
+  const [opacityProgress] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
-    Animated.timing(opacityProgress, {
-      toValue: 1,
-      duration: 320,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [opacityProgress]);
+    const endSubscription = player.addListener("playToEnd", onPlaybackEnd);
+    const statusSubscription = player.addListener("statusChange", (event) => {
+      if (event.status === "error") onError();
+    });
+    return () => {
+      endSubscription.remove();
+      statusSubscription.remove();
+    };
+  }, [onError, onPlaybackEnd, player]);
 
   useSplashFade(canFinish, opacityProgress, onComplete);
 
@@ -180,6 +158,7 @@ function VideoSplash({
         }}
         contentFit="cover"
         nativeControls={false}
+        onFirstFrameRender={onFirstFrame}
       />
     </Animated.View>
   );
@@ -188,32 +167,28 @@ function VideoSplash({
 function CustomerLogoSplash({
   darkMode,
   canFinish,
+  onFirstFrame,
+  onPlaybackEnd,
   onComplete,
   tokens,
 }: {
   darkMode: boolean;
   canFinish: boolean;
+  onFirstFrame: () => void;
+  onPlaybackEnd: () => void;
   onComplete: () => void;
   tokens: DesignTokens;
 }) {
-  const [opacityProgress] = useState(() => new Animated.Value(0));
+  const [opacityProgress] = useState(() => new Animated.Value(1));
   const [scaleProgress] = useState(() => new Animated.Value(0.82));
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(opacityProgress, {
-        toValue: 1,
-        duration: 560,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.spring(scaleProgress, {
+    Animated.spring(scaleProgress, {
         toValue: 1,
         friction: 7,
         tension: 60,
         useNativeDriver: true,
-      }),
-    ]).start();
+      }).start();
   }, [opacityProgress, scaleProgress]);
 
   useSplashFade(canFinish, opacityProgress, onComplete);
@@ -235,6 +210,10 @@ function CustomerLogoSplash({
       <Animated.Image
         source={require("../assets/images/LOGOVONIX.jpeg")}
         resizeMode="contain"
+        onLoad={() => {
+          onFirstFrame();
+          onPlaybackEnd();
+        }}
         style={[
           { width: 240, height: 254, transform: [{ scale: scaleProgress }] },
         ]}
@@ -251,58 +230,30 @@ function CustomerLogoSplash({
 function BusinessSplash({
   darkMode,
   canFinish,
+  onFirstFrame,
+  onPlaybackEnd,
   onComplete,
   tokens,
 }: {
   darkMode: boolean;
   canFinish: boolean;
+  onFirstFrame: () => void;
+  onPlaybackEnd: () => void;
   onComplete: () => void;
   tokens: DesignTokens;
 }) {
-  const [opacityProgress] = useState(() => new Animated.Value(0));
+  const [opacityProgress] = useState(() => new Animated.Value(1));
   const [scaleProgress] = useState(() => new Animated.Value(0.86));
 
   useEffect(() => {
-    const entrance = Animated.parallel([
-      Animated.timing(opacityProgress, {
-        toValue: 1,
-        duration: 480,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.spring(scaleProgress, {
+    const entrance = Animated.spring(scaleProgress, {
         toValue: 1,
         friction: 8,
         tension: 55,
         useNativeDriver: true,
-      }),
-    ]);
-    let breathe: Animated.CompositeAnimation | null = null;
-    entrance.start(({ finished }) => {
-      if (!finished) return;
-      // Gentle breathing loop on the emblem while startup work runs.
-      breathe = Animated.loop(
-        Animated.sequence([
-          Animated.timing(scaleProgress, {
-            toValue: 1.025,
-            duration: 1100,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(scaleProgress, {
-            toValue: 1,
-            duration: 1100,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ]),
-      );
-      breathe.start();
-    });
-    return () => {
-      entrance.stop();
-      breathe?.stop();
-    };
+      });
+    entrance.start();
+    return () => entrance.stop();
   }, [opacityProgress, scaleProgress]);
 
   useSplashFade(canFinish, opacityProgress, onComplete);
@@ -336,6 +287,10 @@ function BusinessSplash({
           resizeMode="contain"
           style={{ width: 220, height: 175 }}
           accessibilityLabel="Vonix Business logo"
+          onLoad={() => {
+            onFirstFrame();
+            onPlaybackEnd();
+          }}
         />
         <ActivityIndicator
           color={tokens.colors.blue}
@@ -360,24 +315,46 @@ function BusinessSplash({
 
 export function AnimatedSplash({
   onComplete,
+  onFirstFrame,
   ready,
 }: {
   onComplete: () => void;
+  onFirstFrame: () => void;
   ready?: Promise<void>;
 }) {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
-  const destinationReady = useDestinationReady();
   const startupDone = useStartupReady(ready);
-  // Pure readiness gate: startup tasks + destination content + first layout.
-  // The only timers are hard failsafes so a dead network can never trap.
-  const canFinish = startupDone && destinationReady;
+  const [firstFrameReady, setFirstFrameReady] = useState(false);
+  const [videoFinished, setVideoFinished] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const firstFrameNotified = useRef(false);
+  const finishFirstFrame = React.useCallback(() => {
+    setFirstFrameReady(true);
+    if (!firstFrameNotified.current) {
+      firstFrameNotified.current = true;
+      onFirstFrame();
+    }
+  }, [onFirstFrame]);
+  const markPlaybackEnd = React.useCallback(() => setVideoFinished(true), []);
+  const handleVideoError = React.useCallback(() => setVideoFailed(true), []);
 
-  if (expoVideo) {
+  useEffect(() => {
+    if (!expoVideo || firstFrameReady || videoFailed) return undefined;
+    const fallbackTimer = setTimeout(() => setVideoFailed(true), 8_000);
+    return () => clearTimeout(fallbackTimer);
+  }, [firstFrameReady, videoFailed]);
+
+  const canFinish = startupDone && firstFrameReady && videoFinished;
+
+  if (expoVideo && !videoFailed) {
     return (
       <VideoSplash
         darkMode={darkMode}
         canFinish={canFinish}
+        onFirstFrame={finishFirstFrame}
+        onPlaybackEnd={markPlaybackEnd}
+        onError={handleVideoError}
         onComplete={onComplete}
       />
     );
@@ -388,6 +365,8 @@ export function AnimatedSplash({
       <CustomerLogoSplash
         darkMode={darkMode}
         canFinish={canFinish}
+        onFirstFrame={finishFirstFrame}
+        onPlaybackEnd={markPlaybackEnd}
         onComplete={onComplete}
         tokens={tokens}
       />
@@ -398,6 +377,8 @@ export function AnimatedSplash({
     <BusinessSplash
       darkMode={darkMode}
       canFinish={canFinish}
+      onFirstFrame={finishFirstFrame}
+      onPlaybackEnd={markPlaybackEnd}
       onComplete={onComplete}
       tokens={tokens}
     />

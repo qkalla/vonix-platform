@@ -10,8 +10,6 @@ import { createVonixMapStyle } from "@/constants/mapStyle";
 import { useLanguage } from "@/services/language";
 import type { Coordinate } from "@/type";
 
-const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.4991 };
-
 /** Minimal fallback style used if the custom Carto style fails to build, so the
  * map still renders instead of aborting launch. */
 const FALLBACK_MAP_STYLE: import("@maplibre/maplibre-react-native").StyleSpecification = {
@@ -34,7 +32,7 @@ export function VonixMap({
   onRegionDidChange,
   onDidFinishRenderingMapFully,
   style,
-  initialCenter = YEREVAN,
+  initialCenter,
   initialZoom = 16.5,
   initialPitch = 0,
   pitchEnabled = false,
@@ -97,12 +95,16 @@ export function VonixMap({
     >
       <Camera
         ref={cameraRef}
-        initialViewState={{
-          center: [initialCenter.lng, initialCenter.lat],
-          zoom: initialZoom,
-          pitch: initialPitch,
-          bearing: 0,
-        }}
+        initialViewState={
+          initialCenter
+            ? {
+                center: [initialCenter.lng, initialCenter.lat],
+                zoom: initialZoom,
+                pitch: initialPitch,
+                bearing: 0,
+              }
+            : undefined
+        }
         minZoom={5}
         maxZoom={20}
       />

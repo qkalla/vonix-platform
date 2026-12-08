@@ -1,9 +1,19 @@
 import { Prisma, Role } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { getRoadRouteMetrics } from "../dispatchService.js";
 import { recordAdminAudit } from "../audit.js";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
+import {
+  DELIVERY_VERTICALS,
+  calculateMerchantDeliveryPrice,
+  deliveryPricingRulePatchSchema,
+  deliveryPricingRuleSchema,
+  deliveryZonePatchSchema,
+  deliveryZoneSchema,
+  getDefaultDeliveryPricingRule,
+} from "../merchantDeliveryPricing.js";
 import { ALL_STAFF_ROLES, assertStaffAccess } from "../staffAccess.js";
 import { generateTotpSecret, totpAuthUri, verifyTotp } from "../totp.js";
 import { adjustVonixCoins } from "../vonixCoins.js";
@@ -23,6 +33,13 @@ import {
 
 const STAFF_ONLY = ALL_STAFF_ROLES;
 const WRITE_ADMIN = [Role.SUPER_ADMIN, Role.ADMIN] as const;
+const DELIVERY_PRICING_WRITE = [
+  Role.SUPER_ADMIN,
+  Role.ADMIN,
+  Role.GROWTH_PRICING,
+  Role.OPERATIONS_MANAGER,
+  Role.LIVE_OPS_LEAD,
+] as const;
 const HR_WRITE = [
   Role.SUPER_ADMIN,
   Role.ADMIN,
@@ -150,6 +167,183 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   app.addHook("preHandler", async (request) => {
     await app.authenticate(request);
     await assertStaffAccess(request);
+  });
+
+  /* ================= Commerce delivery zones & distance pricing ================= */
+
+  app.get("/delivery-zones", async (request) => {
+    requireRoles(request, STAFF_ONLY);
+    const zones = await prisma.deliveryZone.findMany({
+      orderBy: [{ priority: "desc" }, { updatedAt: "desc" }],
+      take: 250,
+    });
+    return {
+      zones: zones.map((zone) => ({
+        ...zone,
+        includedKm: Number(zone.includedKm),
+        surgeMultiplier: Number(zone.surgeMultiplier),
+        maxDeliveryKm: Number(zone.maxDeliveryKm),
+      })),
+    };
+  });
+
+  app.post("/delivery-zones", async (request, reply) => {
+    requireRoles(request, DELIVERY_PRICING_WRITE);
+    const input = deliveryZoneSchema.parse(request.body ?? {});
+    const zone = await prisma.deliveryZone.create({
+      data: {
+        ...input,
+        includedKm: new Prisma.Decimal(input.includedKm),
+        surgeMultiplier: new Prisma.Decimal(input.surgeMultiplier),
+        maxDeliveryKm: new Prisma.Decimal(input.maxDeliveryKm),
+        isActive: input.isActive ?? true,
+        priority: input.priority ?? 0,
+      },
+    });
+    await recordAdminAudit(request, {
+      action: "delivery-zone.create",
+      entityType: "DeliveryZone",
+      entityId: zone.id,
+      metadata: { name: zone.name, serviceTypes: zone.serviceTypes },
+    });
+    return reply.code(201).send({
+      zone: {
+        ...zone,
+        includedKm: Number(zone.includedKm),
+        surgeMultiplier: Number(zone.surgeMultiplier),
+        maxDeliveryKm: Number(zone.maxDeliveryKm),
+      },
+    });
+  });
+
+  app.patch("/delivery-zones/:id", async (request) => {
+    requireRoles(request, DELIVERY_PRICING_WRITE);
+    const { id } = z.object({ id: z.string().trim().min(8).max(64) }).parse(request.params);
+    const patch = deliveryZonePatchSchema.parse(request.body ?? {});
+    const existing = await prisma.deliveryZone.findUnique({ where: { id } });
+    if (!existing) throw new ApiError(404, "DELIVERY_ZONE_NOT_FOUND", "Delivery zone not found.");
+    const zone = await prisma.deliveryZone.update({
+      where: { id },
+      data: {
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+        ...(patch.polygon !== undefined ? { polygon: patch.polygon } : {}),
+        ...(patch.serviceTypes !== undefined ? { serviceTypes: patch.serviceTypes } : {}),
+        ...(patch.baseFeeAmd !== undefined ? { baseFeeAmd: patch.baseFeeAmd } : {}),
+        ...(patch.includedKm !== undefined
+          ? { includedKm: new Prisma.Decimal(patch.includedKm) }
+          : {}),
+        ...(patch.perKmAmd !== undefined ? { perKmAmd: patch.perKmAmd } : {}),
+        ...(patch.minOrderAmd !== undefined ? { minOrderAmd: patch.minOrderAmd } : {}),
+        ...(patch.freeDeliveryThresholdAmd !== undefined
+          ? { freeDeliveryThresholdAmd: patch.freeDeliveryThresholdAmd }
+          : {}),
+        ...(patch.surgeMultiplier !== undefined
+          ? { surgeMultiplier: new Prisma.Decimal(patch.surgeMultiplier) }
+          : {}),
+        ...(patch.maxDeliveryKm !== undefined
+          ? { maxDeliveryKm: new Prisma.Decimal(patch.maxDeliveryKm) }
+          : {}),
+        ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+      },
+    });
+    await recordAdminAudit(request, {
+      action: "delivery-zone.update",
+      entityType: "DeliveryZone",
+      entityId: zone.id,
+      metadata: { changed: Object.keys(patch) },
+    });
+    return {
+      zone: {
+        ...zone,
+        includedKm: Number(zone.includedKm),
+        surgeMultiplier: Number(zone.surgeMultiplier),
+        maxDeliveryKm: Number(zone.maxDeliveryKm),
+      },
+    };
+  });
+
+  app.delete("/delivery-zones/:id", async (request) => {
+    requireRoles(request, DELIVERY_PRICING_WRITE);
+    const { id } = z.object({ id: z.string().trim().min(8).max(64) }).parse(request.params);
+    const existing = await prisma.deliveryZone.findUnique({ where: { id }, select: { id: true } });
+    if (!existing) throw new ApiError(404, "DELIVERY_ZONE_NOT_FOUND", "Delivery zone not found.");
+    await prisma.deliveryZone.delete({ where: { id } });
+    await recordAdminAudit(request, {
+      action: "delivery-zone.delete",
+      entityType: "DeliveryZone",
+      entityId: id,
+    });
+    return { ok: true };
+  });
+
+  app.get("/delivery-zones/default-rule", async (request) => {
+    requireRoles(request, STAFF_ONLY);
+    return { rule: await getDefaultDeliveryPricingRule(prisma) };
+  });
+
+  app.patch("/delivery-zones/default-rule", async (request) => {
+    requireRoles(request, DELIVERY_PRICING_WRITE);
+    const patch = deliveryPricingRulePatchSchema.parse(request.body ?? {});
+    const current = await getDefaultDeliveryPricingRule(prisma);
+    const next = deliveryPricingRuleSchema.parse({ ...current, ...patch });
+    const rule = await prisma.deliveryPricingRule.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        ...next,
+        includedKm: new Prisma.Decimal(next.includedKm),
+        surgeMultiplier: new Prisma.Decimal(next.surgeMultiplier),
+        maxDeliveryKm: new Prisma.Decimal(next.maxDeliveryKm),
+      },
+      update: {
+        ...next,
+        includedKm: new Prisma.Decimal(next.includedKm),
+        surgeMultiplier: new Prisma.Decimal(next.surgeMultiplier),
+        maxDeliveryKm: new Prisma.Decimal(next.maxDeliveryKm),
+      },
+    });
+    await recordAdminAudit(request, {
+      action: "delivery-pricing.default-rule.update",
+      entityType: "DeliveryPricingRule",
+      entityId: "default",
+      metadata: { changed: Object.keys(patch) },
+    });
+    return {
+      rule: {
+        baseFeeAmd: rule.baseFeeAmd,
+        includedKm: Number(rule.includedKm),
+        perKmAmd: rule.perKmAmd,
+        minOrderAmd: rule.minOrderAmd,
+        freeDeliveryThresholdAmd: rule.freeDeliveryThresholdAmd,
+        surgeMultiplier: Number(rule.surgeMultiplier),
+        maxDeliveryKm: Number(rule.maxDeliveryKm),
+      },
+    };
+  });
+
+  app.post("/delivery-zones/quote-preview", async (request) => {
+    requireRoles(request, STAFF_ONLY);
+    const input = z.object({
+      vertical: z.enum(DELIVERY_VERTICALS),
+      store: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).strict(),
+      customer: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).strict(),
+      subtotalAmd: z.number().int().min(0).max(10_000_000),
+    }).strict().parse(request.body ?? {});
+    const route = await getRoadRouteMetrics(input.store, input.customer);
+    const quote = await calculateMerchantDeliveryPrice(prisma, {
+      vertical: input.vertical,
+      store: input.store,
+      customer: input.customer,
+      distanceKm: route.distanceMeters / 1000,
+      subtotalAmd: input.subtotalAmd,
+      merchant: {
+        deliveryFeeOverrideAmd: null,
+        deliveryFreeThresholdAmd: null,
+        deliveryPromoFeeAmd: null,
+      },
+    });
+    return { ...quote, distanceKm: Number(quote.distanceKm.toFixed(2)) };
   });
 
   /* ================= Celebrations & Holiday Engine ================= */

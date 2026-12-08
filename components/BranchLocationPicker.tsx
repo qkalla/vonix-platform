@@ -27,7 +27,6 @@ import {
 import { selectionHaptic } from "@/services/haptics";
 import type { Coordinate } from "@/type";
 
-const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.4991 };
 const SEARCH_DEBOUNCE_MS = 500;
 const DRAG_GEOCODE_MS = 350;
 
@@ -38,7 +37,7 @@ export type PickedBranchLocation = {
 };
 
 /**
- * Interactive map + draggable center pin + Yerevan address autocomplete +
+ * Interactive map + draggable center pin + address autocomplete +
  * "Use my current location" GPS — returns a real geocoded branch address.
  */
 export function BranchLocationPicker({
@@ -126,7 +125,7 @@ export function BranchLocationPicker({
         try {
           address = (await reverseGeocode(coordinate, language)).description;
         } catch {
-          address = `${coordinate.lat.toFixed(5)}, ${coordinate.lng.toFixed(5)}`;
+          address = "Your area";
         }
       }
       if (seq !== geocodeSeq.current) return;
@@ -152,10 +151,7 @@ export function BranchLocationPicker({
           })
           .catch(() => {
             if (seq !== geocodeSeq.current) return;
-            setPin({
-              coordinate,
-              address: `${coordinate.lat.toFixed(5)}, ${coordinate.lng.toFixed(5)}`,
-            });
+            setPin({ coordinate, address: "Your area" });
             setResolving(false);
           });
       }, DRAG_GEOCODE_MS);
@@ -196,13 +192,17 @@ export function BranchLocationPicker({
     setSuggestions([]);
     setQuery("");
     setDragging(true);
-    const point = pin?.coordinate ?? initialCoordinate ?? YEREVAN;
-    cameraRef.current?.easeTo({
-      center: [point.lng, point.lat],
-      zoom: 17,
-      duration: 500,
-      easing: "ease",
-    });
+    const point = pin?.coordinate ?? initialCoordinate;
+    if (point) {
+      cameraRef.current?.easeTo({
+        center: [point.lng, point.lat],
+        zoom: 17,
+        duration: 500,
+        easing: "ease",
+      });
+    } else {
+      void handleUseMyLocation();
+    }
   };
 
   const confirm = () => {
@@ -215,7 +215,7 @@ export function BranchLocationPicker({
     });
   };
 
-  const initial = initialCoordinate ?? pin?.coordinate ?? YEREVAN;
+  const initial = initialCoordinate ?? pin?.coordinate;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onCancel}>
@@ -224,7 +224,7 @@ export function BranchLocationPicker({
           cameraRef={cameraRef}
           darkMode={darkMode}
           initialCenter={initial}
-          initialZoom={16}
+          initialZoom={initial ? 16 : 2}
           initialPitch={0}
           onRegionIsChanging={(event) => {
             if (!event.nativeEvent.userInteraction || !dragging) return;
@@ -250,7 +250,7 @@ export function BranchLocationPicker({
               <TextInput
                 value={query}
                 onChangeText={setQuery}
-                placeholder="Search Yerevan address…"
+                placeholder="Search an address"
                 placeholderTextColor={tokens.colors.muted}
                 style={styles.searchInput}
                 autoCorrect={false}

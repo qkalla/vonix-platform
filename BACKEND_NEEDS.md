@@ -56,6 +56,10 @@ No API keys, secrets, credentials, database URLs, or environment values belong i
 - **Beauty service booking**: Dedicated slot availability `GET /merchants/:id/slots` and booking endpoint if time-slot service appointments (not just product delivery) are offered.
 - **Structured fees & minimum order**: Explicit `serviceFeeAmd`, `smallOrderFeeAmd`, `minimumOrderAmd`, and real `upsellItems[]` per store.
 
+## Partner onboarding
+
+- **Verified office appointment details**: Partner onboarding and verification responses do not currently provide a confirmed office address, map point, phone number, or working hours. The apps omit map links and direct partners to support until the backend returns verified contact/location data.
+
 ## Localization & Protected Services (`services/language.tsx`)
 
 - **Plural rules in `services/language.tsx`**: `services/language.tsx` (protected) currently ships `en | ru | hy | fr` flat key lookup without ICU plural rules. Add pluralized keys (e.g. `1 item` vs `2 items`) in `services/language.tsx`. UI code handles plurals via `formatCountLabel` for the existing supported languages in the meantime.
@@ -66,6 +70,7 @@ No API keys, secrets, credentials, database URLs, or environment values belong i
 - **Tip UI**: Not implemented. Backend has no `tipAmd` field on checkout payload and no `POST /orders/:id/tip` endpoint. Tip rows/chips are omitted from CheckoutScreen.
 - **Self pick-up UI**: Not implemented. Backend has no `supportsPickup` field on store detail and no pickup-mode checkout flow. Only delivery mode is shown; pickup toggle is omitted.
 - **Cursor pagination**: Activity/order history uses client-side slicing (20 items/page) because the API only supports `limit`, not cursor-based pagination. Backend should support `cursor`/`nextCursor` for efficient history scrolling.
+- **Finance-approved tax configuration**: The OPS P&L has no approved jurisdiction/rate source. Geo-tax and net-position estimates are therefore hidden and returned as unavailable; add a finance-owned, audited tax configuration before enabling them.
 
 ## Fleet Owner Portal
 

@@ -433,8 +433,6 @@ async function initPartnerFleetLive(root) {
   const map = new maplibregl.Map({
     container: el,
     style: PARTNER_MAP_STYLE,
-    center: [44.5151, 40.1792],
-    zoom: 11,
     attributionControl: { compact: true },
   });
   el._map = map;
@@ -595,6 +593,12 @@ async function initPartnerFleetLive(root) {
         if (pts.length > 1) {
           const b = pts.reduce((acc, [lat, lng]) => acc.extend([lng, lat]), new maplibregl.LngLatBounds());
           map.fitBounds(b, { padding: 60, maxZoom: 13, duration: 600 });
+        } else if (pts.length === 1) {
+          map.flyTo({
+            center: [pts[0][1], pts[0][0]],
+            zoom: 13,
+            duration: 600,
+          });
         }
       } else if (msg.type === "driver.location") {
         if (msg.latitude == null) return;

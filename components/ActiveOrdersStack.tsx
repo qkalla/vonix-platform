@@ -146,29 +146,26 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
         result.status !== "completed" &&
         result.status !== "failed"
       ) {
+        if (!order.pickupLocation || !order.dropoffLocation) {
+          console.warn(
+            "Active booking cannot be resumed because its route coordinates are unavailable.",
+          );
+          router.push("/(tabs)/activity" as never);
+          return;
+        }
         dispatch(
           restoreActiveTrip({
             requestId: order.id,
             status: result.status,
             service: orderService(order),
-            origin: order.pickupLocation
-              ? {
-                  location: order.pickupLocation,
-                  description: order.pickupLabel,
-                }
-              : {
-                  location: { lat: 40.1872, lng: 44.5152 },
-                  description: order.pickupLabel,
-                },
-            destination: order.dropoffLocation
-              ? {
-                  location: order.dropoffLocation,
-                  description: order.dropoffLabel,
-                }
-              : {
-                  location: { lat: 40.1872, lng: 44.5152 },
-                  description: order.dropoffLabel,
-                },
+            origin: {
+              location: order.pickupLocation,
+              description: order.pickupLabel,
+            },
+            destination: {
+              location: order.dropoffLocation,
+              description: order.dropoffLabel,
+            },
             startedAt: order.createdAt ?? new Date().toISOString(),
             ...(Number.isSafeInteger(order.fareAmd) && order.fareAmd > 0
                 ? { fareAmd: order.fareAmd }

@@ -23,7 +23,7 @@ export type FoodRestaurant = {
   id: string;
   name: string;
   town: string;
-  region: "Yerevan" | "Regional Armenia";
+  region: string;
   category: "restaurant" | "grocery";
   /** Merchant vertical: grocery or any of the 15 shop verticals. */
   retailCategory?: RetailCategoryId;
@@ -44,7 +44,7 @@ export type FoodRestaurant = {
   promoBadge?: string;
   rating: number;
   ratingCount?: number;
-  deliveryMinutes: number;
+  deliveryMinutes?: number;
   minimumOrderAmd: number;
   deliveryFeeAmd?: number;
   freeDeliveryThresholdAmd?: number;
@@ -281,6 +281,14 @@ export type FoodCheckoutQuote = {
   itemSubtotalAmd: number;
   deliveryFeeAmd: number;
   deliveryDistanceMeters: number;
+  deliveryDistanceKm: number;
+  deliveryZoneName: string;
+  deliveryEtaMinutes: number;
+  minimumOrderAmd: number;
+  meetsMinimumOrder: boolean;
+  currency: "AMD";
+  requiresAddressSelection: boolean;
+  resolvedDeliveryAddress: string;
   surge: {
     zone: string;
     baseFeeAmd: number;
@@ -484,7 +492,7 @@ function parseRestaurant(value: unknown): FoodRestaurant {
     !text(item.id) ||
     !text(item.name) ||
     !text(item.town) ||
-    (item.region !== "Yerevan" && item.region !== "Regional Armenia") ||
+    !text(item.region) ||
     !text(item.address) ||
     (item.isSponsored !== undefined &&
       typeof item.isSponsored !== "boolean") ||
@@ -493,9 +501,10 @@ function parseRestaurant(value: unknown): FoodRestaurant {
     !Number.isFinite(item.rating) ||
     item.rating < 0 ||
     item.rating > 5 ||
-    typeof item.deliveryMinutes !== "number" ||
-    !Number.isInteger(item.deliveryMinutes) ||
-    item.deliveryMinutes < 1 ||
+    (item.deliveryMinutes !== undefined &&
+      (typeof item.deliveryMinutes !== "number" ||
+        !Number.isInteger(item.deliveryMinutes) ||
+        item.deliveryMinutes < 1)) ||
     (item.distanceMeters !== undefined &&
       (typeof item.distanceMeters !== "number" ||
         !Number.isFinite(item.distanceMeters) ||
@@ -541,7 +550,9 @@ function parseRestaurant(value: unknown): FoodRestaurant {
       ? { sponsoredRank: item.sponsoredRank }
       : {}),
     rating: item.rating,
-    deliveryMinutes: item.deliveryMinutes,
+    ...(typeof item.deliveryMinutes === "number"
+      ? { deliveryMinutes: item.deliveryMinutes }
+      : {}),
     minimumOrderAmd: item.minimumOrderAmd,
     ...parseStoreAvailability(item.availability),
     ...(typeof item.distanceMeters === "number"
@@ -1100,8 +1111,8 @@ function parseOrderItems(values: unknown[]): FoodOrderItem[] {
 export async function placeFoodOrder(input: {
   restaurantId: string;
   quoteId: string;
-  deliveryLocation: DynamicGeoPoint;
-  deliveryAddress: string;
+  deliveryLocation?: DynamicGeoPoint;
+  deliveryAddress?: string;
   items: FoodOrderLine[];
   language: AppLanguage;
   vonixCoinsToRedeem?: number;
@@ -1116,8 +1127,8 @@ export async function placeFoodOrder(input: {
   /** Commerce vertical for dashboard maintenance gating. */
   commerceService?: "food" | "market" | "shop";
 }): Promise<FoodOrder> {
-  if (!input.items.length || !text(input.deliveryAddress)) {
-    throw new Error("Choose menu items and a delivery address first.");
+  if (!input.items.length) {
+    throw new Error("Choose menu items first.");
   }
   assertServiceAvailable(input.commerceService ?? "food");
   if (
@@ -1133,8 +1144,12 @@ export async function placeFoodOrder(input: {
     await api.post<unknown>("/food/orders", {
       restaurantId: input.restaurantId,
       quoteId: input.quoteId,
-      deliveryLocation: coordinate(input.deliveryLocation),
-      deliveryAddress: input.deliveryAddress.trim().slice(0, 200),
+      ...(input.deliveryLocation
+        ? { deliveryLocation: coordinate(input.deliveryLocation) }
+        : {}),
+      ...(text(input.deliveryAddress)
+        ? { deliveryAddress: input.deliveryAddress.trim().slice(0, 200) }
+        : {}),
       languageCode: input.language,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
       ...(input.promoCode ? { promoCode: input.promoCode } : {}),
@@ -1178,8 +1193,8 @@ function createOrderAttemptId(): string {
 
 export async function getFoodCheckoutQuote(input: {
   restaurantId: string;
-  deliveryLocation: DynamicGeoPoint;
-  deliveryAddress: string;
+  deliveryLocation?: DynamicGeoPoint;
+  deliveryAddress?: string;
   items: FoodOrderLine[];
   language: AppLanguage;
   vonixCoinsToRedeem?: number;
@@ -1189,8 +1204,8 @@ export async function getFoodCheckoutQuote(input: {
   preferredBranchId?: string;
   signal?: AbortSignal;
 }): Promise<FoodCheckoutQuote> {
-  if (!input.items.length || !text(input.deliveryAddress)) {
-    throw new Error("Choose menu items and a delivery address first.");
+  if (!input.items.length) {
+    throw new Error("Choose menu items first.");
   }
   const controller = new AbortController();
   const timer = setTimeout(
@@ -1204,8 +1219,12 @@ export async function getFoodCheckoutQuote(input: {
   try {
     payload = await api.post<unknown>("/food/orders/quote", {
       restaurantId: input.restaurantId,
-      deliveryLocation: coordinate(input.deliveryLocation),
-      deliveryAddress: input.deliveryAddress.trim().slice(0, 200),
+      ...(input.deliveryLocation
+        ? { deliveryLocation: coordinate(input.deliveryLocation) }
+        : {}),
+      ...(text(input.deliveryAddress)
+        ? { deliveryAddress: input.deliveryAddress.trim().slice(0, 200) }
+        : {}),
       languageCode: input.language,
       vonixCoinsToRedeem: input.vonixCoinsToRedeem ?? 0,
       ...(input.promoCode ? { promoCode: input.promoCode } : {}),
@@ -1245,6 +1264,20 @@ export async function getFoodCheckoutQuote(input: {
     !amount(result.itemSubtotalAmd) ||
     !amount(result.deliveryFeeAmd) ||
     !amount(result.deliveryDistanceMeters) ||
+    typeof result.deliveryDistanceKm !== "number" ||
+    !Number.isFinite(result.deliveryDistanceKm) ||
+    result.deliveryDistanceKm < 0 ||
+    !text(result.deliveryZoneName) ||
+    !amount(result.deliveryEtaMinutes) ||
+    !amount(result.minimumOrderAmd) ||
+    result.currency !== "AMD" ||
+    typeof result.meetsMinimumOrder !== "boolean" ||
+    result.meetsMinimumOrder !==
+      (typeof result.itemSubtotalAmd === "number" &&
+        typeof result.minimumOrderAmd === "number" &&
+        result.itemSubtotalAmd >= result.minimumOrderAmd) ||
+    typeof result.requiresAddressSelection !== "boolean" ||
+    !text(result.resolvedDeliveryAddress) ||
     !amount(result.serviceFeeAmd) ||
     !amount(result.totalAmd) ||
     !amount(coinRedemptionAmd) ||
@@ -1286,6 +1319,14 @@ export async function getFoodCheckoutQuote(input: {
     itemSubtotalAmd: result.itemSubtotalAmd,
     deliveryFeeAmd: result.deliveryFeeAmd,
     deliveryDistanceMeters: result.deliveryDistanceMeters,
+    deliveryDistanceKm: result.deliveryDistanceKm,
+    deliveryZoneName: result.deliveryZoneName,
+    deliveryEtaMinutes: result.deliveryEtaMinutes,
+    minimumOrderAmd: result.minimumOrderAmd,
+    meetsMinimumOrder: result.meetsMinimumOrder,
+    currency: result.currency,
+    requiresAddressSelection: result.requiresAddressSelection,
+    resolvedDeliveryAddress: result.resolvedDeliveryAddress,
     surge: {
       zone: surge.zone,
       baseFeeAmd: surge.baseFeeAmd,

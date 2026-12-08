@@ -26,7 +26,7 @@ type YererevanClock = { hour: number; minute: number; weekday: number; isWeekend
 
 function yerevanClock(now: Date): YererevanClock {
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Yerevan",
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
     weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
@@ -124,7 +124,7 @@ function servicePick(
 
 /**
  * Time & behavior-aware predictive picks for the home screen.
- * Uses Yerevan local time (Asia/Yerevan) + the user's own trip/recent history.
+ * Uses the device's local time zone plus the user's own trip/recent history.
  */
 export function buildPredictivePicks(input: {
   now?: Date;

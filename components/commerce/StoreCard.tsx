@@ -48,7 +48,9 @@ export function StoreCard({
       : null;
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMinutes =
-    Number.isFinite(store.deliveryMinutes) && store.deliveryMinutes > 0
+    typeof store.deliveryMinutes === "number" &&
+    Number.isFinite(store.deliveryMinutes) &&
+    store.deliveryMinutes > 0
       ? Math.round(store.deliveryMinutes)
       : null;
   const deliveryFee = store.deliveryFeeAmd;

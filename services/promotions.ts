@@ -387,7 +387,7 @@ function extractList(payload: unknown, key: string): unknown[] {
 
 function applyRemoteConfig(config: RemoteConfig): void {
   remoteConfig = config;
-  if (config.promos && config.promos.length > 0) {
+  if (config.promos !== null) {
     activePromos = config.promos;
   }
   emitAppConfigChange();
@@ -479,17 +479,21 @@ async function fetchJson(path: string): Promise<unknown | null> {
 }
 
 /**
- * Pulls active promo campaigns from the dashboard. Optional endpoint: any
- * failure keeps the current promos (fallback launch offers or last cache).
+ * Pulls active promo campaigns from OPS. Network failures preserve the last
+ * cached response; a successful empty response clears deleted campaigns.
  */
 export async function syncPromotionsFromBackend(): Promise<void> {
   await hydrateRemoteConfig();
   const payload = await fetchJson(PROMOTIONS_ENDPOINT);
   if (payload === null) return;
+  const hasPromoList =
+    Array.isArray(payload) ||
+    (isRecord(payload) &&
+      (Array.isArray(payload.promotions) || Array.isArray(payload.promos)));
+  if (!hasPromoList) return;
   const promos = extractList(payload, "promotions")
     .concat(extractList(payload, "promos"))
     .filter(isPromoCode);
-  if (!promos.length) return;
   remoteConfig = { ...remoteConfig, promos };
   activePromos = promos;
   await persistRemoteConfig();
@@ -516,6 +520,8 @@ export async function syncAppConfigFromBackend(): Promise<void> {
   const promos = extractList(root, "promotions")
     .concat(extractList(root, "promos"))
     .filter(isPromoCode);
+  const hasPromoList =
+    Array.isArray(root.promotions) || Array.isArray(root.promos);
   const merchantOverrides = extractList(root, "merchantOverrides")
     .concat(extractList(root, "sponsoredMerchants"))
     .filter(isMerchantOverride);
@@ -523,14 +529,14 @@ export async function syncAppConfigFromBackend(): Promise<void> {
     .concat(extractList(root, "featuredBanners"))
     .filter(isFeaturedBanner);
   remoteConfig = {
-    promos: promos.length ? promos : remoteConfig.promos,
+    promos: hasPromoList ? promos : remoteConfig.promos,
     merchantOverrides,
     banners,
     appLifecycle: parseAppLifecycle(root),
     celebration: isCelebration(root.celebration) ? root.celebration : null,
     announcements: extractList(root, "announcements").filter(isAnnouncement),
   };
-  if (promos.length) activePromos = promos;
+  if (hasPromoList) activePromos = promos;
   lastAppConfigSyncAt = Date.now();
   await persistRemoteConfig();
   emitAppConfigChange();

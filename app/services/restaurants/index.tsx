@@ -14,7 +14,7 @@ import { CommerceOfflineBanner, StoreListSkeleton } from "@/components/commerce/
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { OrderAgainShelf } from "@/components/OrderAgainShelf";
 import { useTokens } from "@/components/ui/useTokens";
-import { sortStoresByArea } from "@/constants/yerevanCatalog";
+import { sortStoresByDistance } from "@/constants/storeProximity";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
 import {
   getCuratedRestaurants,
@@ -160,11 +160,7 @@ export default function RestaurantsScreen() {
           catalog.restaurants.filter((r) => r.category === "restaurant"),
         );
         setRestaurants(
-          sortStoresByArea(
-            filtered,
-            deliveryPlace?.location,
-            deliveryPlace?.description || liveOriginLabel,
-          ),
+          sortStoresByDistance(filtered, deliveryPlace?.location),
         );
       } catch (cause) {
         setError(
@@ -281,7 +277,11 @@ export default function RestaurantsScreen() {
       list = list.filter((r) => Boolean(r.promoBadge) || r.deliveryFeeAmd === 0);
     }
     if (activeChips.has("fastest")) {
-      list.sort((a, b) => a.deliveryMinutes - b.deliveryMinutes);
+      list.sort(
+        (a, b) =>
+          (a.deliveryMinutes ?? Number.MAX_SAFE_INTEGER) -
+          (b.deliveryMinutes ?? Number.MAX_SAFE_INTEGER),
+      );
     }
     return list;
   }, [restaurants, searchQuery, cuisineFilter, activeChips]);
@@ -299,7 +299,13 @@ export default function RestaurantsScreen() {
   const fastStores = useMemo(
     () =>
       visibleRestaurants
-        .filter((r) => r.isOpen === true && r.deliveryMinutes > 0 && r.deliveryMinutes <= 20)
+        .filter(
+          (r) =>
+            r.isOpen === true &&
+            typeof r.deliveryMinutes === "number" &&
+            r.deliveryMinutes > 0 &&
+            r.deliveryMinutes <= 20,
+        )
         .slice(0, 6),
     [visibleRestaurants],
   );
@@ -313,9 +319,8 @@ export default function RestaurantsScreen() {
 
   const rawAddress =
     deliveryPlace?.description?.trim() ||
-    liveOriginLabel ||
-    "Yerevan";
-  const addressLabel = dedupeAddressLabel(rawAddress) || "Yerevan";
+    (liveOriginResolved ? liveOriginLabel : "Your area");
+  const addressLabel = dedupeAddressLabel(rawAddress) || "Your area";
 
   const showCuratedRails =
     !cuisineFilter &&

@@ -16,7 +16,6 @@ import {
 import { formatCurrencyAMD } from "@/components/ui/format";
 import { AppText } from "@/components/ui/primitives";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
-import type { Coordinate } from "@/type";
 import {
   createFleetVehicle,
   fetchFleetDashboard,
@@ -28,7 +27,6 @@ import {
 } from "@/services/fleetApi";
 import { signOutPartner } from "@/services/partnerOnboarding";
 
-const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.4991 };
 const VEHICLE_TYPES: { value: NewFleetVehicle["serviceType"]; label: string }[] = [
   { value: "CAR", label: "Car" },
   { value: "MOPED", label: "Moped" },
@@ -246,8 +244,8 @@ export function FleetOwnerDashboard() {
                   darkMode={tokens.darkMode}
                   initialCenter={data.mapVehicles[0]
                     ? { lat: data.mapVehicles[0].lat, lng: data.mapVehicles[0].lng }
-                    : YEREVAN}
-                  initialZoom={data.mapVehicles.length ? 12.5 : 11.5}
+                    : undefined}
+                  initialZoom={data.mapVehicles.length ? 12.5 : 2}
                   style={StyleSheet.absoluteFill}
                 >
                   {data.mapVehicles.map((vehicle) => (

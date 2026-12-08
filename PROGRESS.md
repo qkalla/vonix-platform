@@ -216,3 +216,14 @@
 - [!] Fleet payout history is not supplied by the partner fleet API; the gap is recorded in `BACKEND_NEEDS.md` and no payout rows are fabricated.
 - [x] Client and backend TypeScript checks pass; the focused restaurant service test passes. The broader business-flow Jest suite is blocked by an unregistered Firebase native module in the Jest runtime.
 - [x] Reviewed 21st.dev order-queue and fleet-dashboard references and adapted their hierarchy to native Vonix components.
+
+# Startup, commerce routing, and location integrity pass
+
+- [x] Startup navigation remains gated behind the splash video first frame, bounded hydration, and video completion; client entry no longer resumes a stale local ride.
+- [x] Restaurant and Market listings are canonical; legacy Food/Retail paths now redirect to the appropriate canonical verticals, and the duplicate driver dashboard route is removed.
+- [x] Removed fabricated city-center location fallbacks and static landmark lookup; address search now relies on live geocoder results and returns an empty list when providers fail.
+- [x] Store feeds omit distance/ETA/nearest-branch data when the customer location is unknown; saved baskets and UI now tolerate unknown ETA without fabricating a value.
+- [x] Branch dispatch uses the nearest open branch rather than a customer-selected branch; surge zones are sourced only from active OPS configuration.
+- [x] OPS tax and net-position estimates are hidden until finance-approved rates are configured; the missing source is recorded in `BACKEND_NEEDS.md`.
+- [x] Required client/backend TypeScript checks and OPS `admin-web/app.js` syntax check pass. No Jest or test files were run.
+- [!] Native Release builds and installs were not run because `DESIGN_SPEC.md` prohibits builds; native identity/configuration files were left untouched.

@@ -1,5 +1,6 @@
 import { useRouter } from "expo-router";
 import { AppText as Text } from "@/components/ui";
+import { OfflineNotice, ScreenState, Section } from "@/components/ui/kit";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
@@ -27,6 +28,7 @@ import {
   createMerchantPromotion,
   fetchMerchantAnalytics,
   fetchMerchantFinance,
+  fetchMerchantDeliveryPricing,
   fetchMerchantPromotions,
   fetchMerchantReviews,
   fetchMerchantStaff,
@@ -37,6 +39,9 @@ import {
   setMerchantPromotionSponsored,
   fetchPartnerSupportTickets,
   createPartnerSupportTicket,
+  updateMerchantDeliveryPricing,
+  type MerchantDeliveryPricing,
+  type MerchantDeliveryPricingSettings,
   type PartnerSupportTicket,
   type MerchantAnalytics,
   type MerchantFinance,
@@ -95,6 +100,7 @@ const titles: Record<PartnerDashboardView, string> = {
   staff: "Staff management",
   promotions: "Promotions",
   reviews: "Customer reviews",
+  deliveryPricing: "Delivery pricing",
   profile: "Store profile",
   courierDispatch: "Request courier",
 };
@@ -103,8 +109,8 @@ const viewsByRole: Record<WorkspaceRole, readonly PartnerDashboardView[]> = {
   driver: ["earnings", "history", "payouts", "rating", "performance", "documents"],
   cargo: ["earnings", "history", "batches", "equipment"],
   moped: ["earnings", "history", "batches", "equipment"],
-  shop: ["analytics", "catalog", "promotions", "reviews", "payouts", "staff", "profile"],
-  restaurant: ["analytics", "catalog", "promotions", "reviews", "payouts", "staff", "profile"],
+  shop: ["analytics", "catalog", "promotions", "reviews", "deliveryPricing", "payouts", "staff", "profile"],
+  restaurant: ["analytics", "catalog", "promotions", "reviews", "deliveryPricing", "payouts", "staff", "profile"],
 };
 
 const roleForWorkspace: Record<WorkspaceRole, readonly PartnerRole[]> = {
@@ -375,6 +381,9 @@ function WorkspaceContent({
   const router = useRouter();
   if (view === "profile") {
     return <StoreProfileSection />;
+  }
+  if (view === "deliveryPricing") {
+    return <MerchantDeliveryPricingSection />;
   }
   if (!dashboard) return null;
   if (dataKind(role) === "driver" && "driver" in dashboard) {
@@ -713,6 +722,198 @@ function WorkspaceContent({
     return null;
   }
   return null;
+}
+
+function MerchantDeliveryPricingSection() {
+  const { tokens, styles } = usePartnerStyles();
+  const [pricing, setPricing] = useState<MerchantDeliveryPricing | null>(null);
+  const [draft, setDraft] = useState<MerchantDeliveryPricingSettings>({
+    deliveryFeeOverrideAmd: null,
+    deliveryFreeThresholdAmd: null,
+    deliveryPromoFeeAmd: null,
+  });
+  const [fields, setFields] = useState({ fee: "", freeThreshold: "", promoFee: "" });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const current = await fetchMerchantDeliveryPricing();
+      setPricing(current);
+      setDraft(current.settings);
+      setFields({
+        fee: current.settings.deliveryFeeOverrideAmd?.toString() ?? "",
+        freeThreshold: current.settings.deliveryFreeThresholdAmd?.toString() ?? "",
+        promoFee: current.settings.deliveryPromoFeeAmd?.toString() ?? "",
+      });
+    } catch (cause) {
+      console.error("Could not load merchant delivery pricing.", cause);
+      setError(cause instanceof Error ? cause.message : "Could not load delivery pricing.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const save = async () => {
+    const parseOptionalAmount = (value: string, label: string, max: number) => {
+      if (!value.trim()) return null;
+      const amount = Number(value);
+      if (!Number.isSafeInteger(amount) || amount < 0 || amount > max) {
+        throw new Error(`${label} must be a whole AMD amount from 0 to ${max}.`);
+      }
+      return amount;
+    };
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const next = {
+        deliveryFeeOverrideAmd: parseOptionalAmount(fields.fee, "Delivery fee", 100_000),
+        deliveryFreeThresholdAmd: parseOptionalAmount(fields.freeThreshold, "Free-delivery threshold", 10_000_000),
+        deliveryPromoFeeAmd: parseOptionalAmount(fields.promoFee, "Promotional delivery fee", 100_000),
+      };
+      const updated = await updateMerchantDeliveryPricing(next);
+      setPricing(updated);
+      setDraft(updated.settings);
+      setFields({
+        fee: updated.settings.deliveryFeeOverrideAmd?.toString() ?? "",
+        freeThreshold: updated.settings.deliveryFreeThresholdAmd?.toString() ?? "",
+        promoFee: updated.settings.deliveryPromoFeeAmd?.toString() ?? "",
+      });
+      setNotice("Delivery pricing settings saved.");
+    } catch (cause) {
+      console.error("Could not save merchant delivery pricing.", cause);
+      setError(cause instanceof Error ? cause.message : "Could not save delivery pricing.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={{ gap: tokens.spacing.lg }}>
+      <OfflineNotice />
+      <ScreenState
+        loading={loading}
+        loadingRows={3}
+        error={
+          error && !pricing
+            ? {
+                title: "Delivery pricing unavailable",
+                description: error,
+                onRetry: load,
+                retryLabel: "Retry",
+              }
+            : null
+        }
+        empty={
+          !loading && !error && !pricing
+            ? {
+                title: "No pricing data",
+                description: "Delivery pricing is not currently available for this partner account.",
+                icon: "pricetag-outline",
+              }
+            : null
+        }
+      >
+        {pricing ? (
+          <View style={{ gap: tokens.spacing.lg }}>
+            <Section
+              title="Active delivery rates"
+              subtitle="Rates shown here come from your active OPS zones or the global distance rule."
+            >
+              {pricing.zones.length ? (
+                pricing.zones.map((zone) => (
+                  <DataRow
+                    key={zone.id}
+                    title={zone.name}
+                    detail={`${zone.includedKm} km included · ${zone.perKmAmd} AMD/km · up to ${zone.maxDeliveryKm} km`}
+                    value={`${formatAmd(zone.baseFeeAmd)} base`}
+                    icon="map-outline"
+                  />
+                ))
+              ) : (
+                <DataRow
+                  title="Global distance rate"
+                  detail={`${pricing.defaultRule.includedKm} km included · ${pricing.defaultRule.perKmAmd} AMD/km · up to ${pricing.defaultRule.maxDeliveryKm} km`}
+                  value={`${formatAmd(pricing.defaultRule.baseFeeAmd)} base`}
+                  icon="navigate-outline"
+                />
+              )}
+              {draft.deliveryFeeOverrideAmd !== null ? (
+                <DataRow
+                  title="Your flat delivery fee"
+                  detail="This merchant-funded override is applied to eligible orders."
+                  value={formatAmd(draft.deliveryFeeOverrideAmd)}
+                  icon="cash-outline"
+                />
+              ) : null}
+            </Section>
+            <Section
+              title="Merchant-funded offers"
+              subtitle="Leave a field empty to use zone pricing without a merchant-funded offer."
+            >
+              <Text style={styles.muted}>Flat delivery fee override · AMD</Text>
+              <TextInput
+                accessibilityLabel="Flat delivery fee override in AMD"
+                keyboardType="number-pad"
+                maxLength={6}
+                onChangeText={(fee) => setFields((current) => ({ ...current, fee }))}
+                placeholder="Use active zone rate"
+                placeholderTextColor={tokens.colors.muted}
+                style={styles.input}
+                value={fields.fee}
+              />
+              <Text style={styles.muted}>Free delivery above order subtotal · AMD</Text>
+              <TextInput
+                accessibilityLabel="Free delivery threshold in AMD"
+                keyboardType="number-pad"
+                maxLength={8}
+                onChangeText={(freeThreshold) => setFields((current) => ({ ...current, freeThreshold }))}
+                placeholder="No merchant-funded threshold"
+                placeholderTextColor={tokens.colors.muted}
+                style={styles.input}
+                value={fields.freeThreshold}
+              />
+              <Text style={styles.muted}>Promotional flat delivery fee · AMD</Text>
+              <TextInput
+                accessibilityLabel="Promotional flat delivery fee in AMD"
+                keyboardType="number-pad"
+                maxLength={6}
+                onChangeText={(promoFee) => setFields((current) => ({ ...current, promoFee }))}
+                placeholder="No delivery promotion"
+                placeholderTextColor={tokens.colors.muted}
+                style={styles.input}
+                value={fields.promoFee}
+              />
+              {error ? <Text style={styles.formError}>{error}</Text> : null}
+              {notice ? <Text style={styles.muted}>{notice}</Text> : null}
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ disabled: saving }}
+                disabled={saving}
+                onPress={() => void save()}
+                style={[styles.primaryAction, saving && { opacity: 0.6 }]}
+              >
+                {saving ? (
+                  <ActivityIndicator color={tokens.colors.onPrimary} />
+                ) : (
+                  <Text style={styles.primaryActionText}>Save delivery settings</Text>
+                )}
+              </TouchableOpacity>
+            </Section>
+          </View>
+        ) : null}
+      </ScreenState>
+    </View>
+  );
 }
 
 const STORE_DAYS: readonly { key: StoreDayKey; label: string }[] = [
@@ -1452,7 +1653,7 @@ function StoreProfileSection() {
             </View>
           );
         })}
-        {field("New branch name", branchName, setBranchName, { placeholder: "e.g. Yerevan Center" })}
+        {field("New branch name", branchName, setBranchName, { placeholder: "Branch name" })}
         <View style={local.infoRow}>
           <View style={local.infoCopy}>
             <Text style={styles.rowTitle}>{branchPin ? "Location pinned" : "Branch location"}</Text>

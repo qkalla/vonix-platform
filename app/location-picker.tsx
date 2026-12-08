@@ -31,8 +31,6 @@ import {
 } from "@/store/vonixSlices";
 import type { Coordinate, VonixPlace } from "@/type";
 
-const YEREVAN: Coordinate = { lat: 40.1792, lng: 44.4991 };
-
 export default function LocationPickerScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -125,15 +123,27 @@ export default function LocationPickerScreen() {
     setPin(null);
     setResolving(false);
     setDragPin(true);
-    const point =
-      pin?.coordinate ?? selectedPlace?.location ?? origin?.location ?? YEREVAN;
-    cameraRef.current?.easeTo({
-      center: [point.lng, point.lat],
-      zoom: 17,
-      pitch: 0,
-      duration: 600,
-      easing: "ease",
-    });
+    const point = pin?.coordinate ?? selectedPlace?.location ?? origin?.location;
+    if (point) {
+      cameraRef.current?.easeTo({
+        center: [point.lng, point.lat],
+        zoom: 17,
+        pitch: 0,
+        duration: 600,
+        easing: "ease",
+      });
+    } else {
+      void getCurrentLocation().then((coordinate) => {
+        if (!coordinate) return;
+        cameraRef.current?.easeTo({
+          center: [coordinate.lng, coordinate.lat],
+          zoom: 17,
+          pitch: 0,
+          duration: 600,
+          easing: "ease",
+        });
+      });
+    }
   };
 
   React.useEffect(() => {
@@ -200,8 +210,8 @@ export default function LocationPickerScreen() {
       <VonixMap
         cameraRef={cameraRef}
         darkMode={darkMode}
-        initialCenter={selectedPlace?.location ?? origin?.location ?? YEREVAN}
-        initialZoom={16}
+        initialCenter={selectedPlace?.location ?? origin?.location ?? undefined}
+        initialZoom={selectedPlace?.location ?? origin?.location ? 16 : 2}
         initialPitch={0}
         onPress={(coordinate) => {
           if (!dragPin) void handleMapPoint(coordinate);

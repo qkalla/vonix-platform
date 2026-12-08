@@ -46,8 +46,6 @@ function localizedCatalogName(
 }
 
 const merchantParams = z.object({ merchantId: merchantIdSchema }).strict();
-const DEFAULT_DELIVERY_LOCATION = { lat: 40.1792, lng: 44.5151 };
-
 function estimatedDeliveryMinutes(distanceMeters: number): number {
   const ridingMinutes = (distanceMeters / 1000 / 18) * 60;
   return Math.min(75, Math.max(20, Math.ceil(15 + ridingMinutes)));
@@ -168,9 +166,14 @@ const merchantSelect = {
 
 function toRestaurantPayload(
   merchant: MerchantRow,
-  deliveryLocation: { lat: number; lng: number },
+  deliveryLocation: { lat: number; lng: number } | undefined,
   sponsoredCampaignId: string | null,
 ) {
+  const branchSelectionLocation =
+    deliveryLocation ?? {
+      lat: Number(merchant.latitude),
+      lng: Number(merchant.longitude),
+    };
   const candidates = [
     {
       id: null,
@@ -187,16 +190,11 @@ function toRestaurantPayload(
   ];
   const { branch: nearestBranch, distanceKm, openNow: branchOpenNowFlag, opensAt: branchOpensAt, isFallback } =
     selectFulfillmentBranch(
-      deliveryLocation,
+      branchSelectionLocation,
       candidates,
       { acceptsOrders: merchant.acceptsOrders, storeSettings: merchant.storeSettings },
     );
   const distanceMeters = Math.round(distanceKm * 1_000 * 1.25);
-  const isYerevan =
-    Number(nearestBranch.latitude) >= 40.05 &&
-    Number(nearestBranch.latitude) <= 40.30 &&
-    Number(nearestBranch.longitude) >= 44.30 &&
-    Number(nearestBranch.longitude) <= 44.70;
   return {
     id: merchant.id,
     name: merchant.businessName,
@@ -205,9 +203,9 @@ function toRestaurantPayload(
     phone: merchant.user.phone ?? null,
     lat: Number(merchant.latitude),
     lng: Number(merchant.longitude),
-    town: isYerevan ? "Yerevan" : "Armenia",
-    region: isYerevan ? "Yerevan" : "Regional Armenia",
-    address: nearestBranch.address,
+    town: "Armenia",
+    region: "Regional Armenia",
+    address: deliveryLocation ? nearestBranch.address : merchant.address,
     photoUrl: merchant.imageUrl ?? undefined,
     coverImageUrl: (() => {
       const settings =
@@ -230,20 +228,24 @@ function toRestaurantPayload(
     priorityScore: merchant.priorityScore,
     ...(sponsoredCampaignId ? { sponsoredCampaignId } : {}),
     rating: 0,
-    distanceMeters,
-    nearestBranch: {
-      id: nearestBranch.id,
-      name: nearestBranch.name,
-      address: nearestBranch.address,
-      district: nearestBranch.district ?? null,
-      openNow: branchOpenNowFlag,
-      opensAt: branchOpensAt,
-      isFallback: isFallback,
-      location: {
-        lat: Number(nearestBranch.latitude),
-        lng: Number(nearestBranch.longitude),
-      },
-    },
+    ...(deliveryLocation ? { distanceMeters } : {}),
+    ...(deliveryLocation
+      ? {
+          nearestBranch: {
+            id: nearestBranch.id,
+            name: nearestBranch.name,
+            address: nearestBranch.address,
+            district: nearestBranch.district ?? null,
+            openNow: branchOpenNowFlag,
+            opensAt: branchOpensAt,
+            isFallback,
+            location: {
+              lat: Number(nearestBranch.latitude),
+              lng: Number(nearestBranch.longitude),
+            },
+          },
+        }
+      : {}),
     fulfillingBranches: merchant.branches.map((branch) => {
       const open = branchOpenNow(branch, {
         acceptsOrders: merchant.acceptsOrders,
@@ -257,7 +259,9 @@ function toRestaurantPayload(
         opensAt: open.opensAt,
       };
     }),
-    deliveryMinutes: estimatedDeliveryMinutes(distanceMeters),
+    ...(deliveryLocation
+      ? { deliveryMinutes: estimatedDeliveryMinutes(distanceMeters) }
+      : {}),
     minimumOrderAmd: (() => {
       const settings =
         merchant.storeSettings &&
@@ -292,12 +296,16 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
       const deliveryLocation =
         lat !== undefined && lng !== undefined
           ? { lat, lng }
-          : DEFAULT_DELIVERY_LOCATION;
+          : undefined;
       // Read-through cache: the storefront list is the hottest unauthenticated
       // query. Keyed by ~1km delivery grid + a version bumped on every
       // merchant catalog write, so updates invalidate instantly.
       const cacheVersion = (await redis.get(storefrontListVersionKey)) ?? "0";
-      const cacheKey = `storefront:restaurants:v${cacheVersion}:${(lat ?? 40.1792).toFixed(2)}:${(lng ?? 44.4991).toFixed(2)}`;
+      const locationKey =
+        lat !== undefined && lng !== undefined
+          ? `${lat.toFixed(2)}:${lng.toFixed(2)}`
+          : "unlocated";
+      const cacheKey = `storefront:restaurants:v${cacheVersion}:${locationKey}`;
       const cachedList = await redis.get(cacheKey);
       if (cachedList) {
         try {

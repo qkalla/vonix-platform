@@ -1,6 +1,15 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { OrderStatus, OrderType, ServiceTier, StoreOrderStatus, VehicleType, type Role } from "@prisma/client";
+import {
+  CatalogCategory,
+  DeliveryVertical,
+  OrderStatus,
+  OrderType,
+  ServiceTier,
+  StoreOrderStatus,
+  VehicleType,
+  type Role,
+} from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { redis } from "../redis.js";
@@ -10,12 +19,25 @@ import { sendUserPush } from "../push.js";
 import { encryptBytes } from "../fieldCrypto.js";
 import { putKycVaultObject } from "../media/r2.js";
 import { inspectUpload } from "../uploadGuard.js";
+import { getDefaultDeliveryPricingRule } from "../merchantDeliveryPricing.js";
 
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
 /* ------------------------------------------------------------------ */
 
 const DRIVER_ROLE_SET = new Set<string>(DRIVER_ROLES);
+const DELIVERY_VERTICAL_FOR_CATEGORY: Record<CatalogCategory, DeliveryVertical> = {
+  FOOD: DeliveryVertical.RESTAURANT,
+  GROCERY: DeliveryVertical.MARKET,
+  PHARMACY: DeliveryVertical.PHARMACY,
+  SHOP: DeliveryVertical.SHOP,
+  BEAUTY: DeliveryVertical.BEAUTY,
+};
+const merchantDeliveryPricingPatchSchema = z.object({
+  deliveryFeeOverrideAmd: z.number().int().min(0).max(100_000).nullable().optional(),
+  deliveryFreeThresholdAmd: z.number().int().min(0).max(10_000_000).nullable().optional(),
+  deliveryPromoFeeAmd: z.number().int().min(0).max(100_000).nullable().optional(),
+}).strict().refine((patch) => Object.keys(patch).length > 0, "Provide at least one setting.");
 
 function isDriverRole(roles: readonly Role[]): boolean {
   return roles.some((role) => DRIVER_ROLE_SET.has(role));
@@ -832,6 +854,80 @@ export async function dispatchMerchantWebhook(orderId: string): Promise<void> {
 /** Merchant JWT routes: quick dispatch + API key management. */
 export async function merchantDeliveryRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("preHandler", async (request) => app.authenticate(request));
+
+  app.get("/delivery-pricing", async (request) => {
+    requireAnyRole(request.user!.roles, [...MERCHANT_ROLES]);
+    const profile = await prisma.merchantProfile.findUnique({
+      where: { userId: request.user!.sub },
+      select: {
+        id: true,
+        category: true,
+        deliveryFeeOverrideAmd: true,
+        deliveryFreeThresholdAmd: true,
+        deliveryPromoFeeAmd: true,
+      },
+    });
+    if (!profile) throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant profile not found.");
+    const vertical = DELIVERY_VERTICAL_FOR_CATEGORY[profile.category];
+    const [zones, defaultRule] = await Promise.all([
+      prisma.deliveryZone.findMany({
+        where: { isActive: true, serviceTypes: { has: vertical } },
+        orderBy: [{ priority: "desc" }, { updatedAt: "desc" }],
+        take: 100,
+        select: {
+          id: true,
+          name: true,
+          baseFeeAmd: true,
+          includedKm: true,
+          perKmAmd: true,
+          minOrderAmd: true,
+          freeDeliveryThresholdAmd: true,
+          surgeMultiplier: true,
+          maxDeliveryKm: true,
+        },
+      }),
+      getDefaultDeliveryPricingRule(prisma),
+    ]);
+    return {
+      vertical,
+      defaultRule,
+      zones: zones.map((zone) => ({
+        ...zone,
+        includedKm: Number(zone.includedKm),
+        surgeMultiplier: Number(zone.surgeMultiplier),
+        maxDeliveryKm: Number(zone.maxDeliveryKm),
+      })),
+      settings: {
+        deliveryFeeOverrideAmd: profile.deliveryFeeOverrideAmd,
+        deliveryFreeThresholdAmd: profile.deliveryFreeThresholdAmd,
+        deliveryPromoFeeAmd: profile.deliveryPromoFeeAmd,
+      },
+    };
+  });
+
+  app.patch("/delivery-pricing", async (request) => {
+    requireAnyRole(request.user!.roles, [...MERCHANT_ROLES]);
+    const patch = merchantDeliveryPricingPatchSchema.parse(request.body ?? {});
+    const profile = await merchantProfileForUser(request.user!.sub);
+    const result = await prisma.merchantProfile.updateMany({
+      where: { id: profile.id },
+      data: {
+        ...(patch.deliveryFeeOverrideAmd !== undefined
+          ? { deliveryFeeOverrideAmd: patch.deliveryFeeOverrideAmd }
+          : {}),
+        ...(patch.deliveryFreeThresholdAmd !== undefined
+          ? { deliveryFreeThresholdAmd: patch.deliveryFreeThresholdAmd }
+          : {}),
+        ...(patch.deliveryPromoFeeAmd !== undefined
+          ? { deliveryPromoFeeAmd: patch.deliveryPromoFeeAmd }
+          : {}),
+      },
+    });
+    if (result.count !== 1) {
+      throw new ApiError(404, "MERCHANT_NOT_FOUND", "Merchant profile not found.");
+    }
+    return { settings: patch };
+  });
 
   app.post("/quick-dispatch", async (request) => {
     requireAnyRole(request.user!.roles, [...MERCHANT_ROLES]);
