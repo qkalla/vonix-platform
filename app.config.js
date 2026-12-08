@@ -87,6 +87,15 @@ module.exports = {
   scheme: isBusiness ? "vonix-business" : "vonix",
   ios: {
     ...baseConfig.ios,
+    infoPlist: {
+      ...baseConfig.ios?.infoPlist,
+      NSPhotoLibraryUsageDescription: isBusiness
+        ? "Vonix Business accesses your photo library so you can upload business, menu, product, and verification photos."
+        : "Vonix accesses your photo library so you can attach support and verification photos.",
+      NSPhotoLibraryAddUsageDescription: isBusiness
+        ? "Vonix Business can save photos to your photo library when you choose to export them."
+        : "Vonix can save photos to your photo library when you choose to export them.",
+    },
     ...(isBusiness
       ? {
           googleServicesFile: "./firebase/GoogleService-Info.plist",

@@ -4,12 +4,17 @@ import { useTokens } from "@/components/ui/useTokens";
 import { setClaimedPromo } from "@/services/claimedPromo";
 import { selectionHaptic } from "@/services/haptics";
 import {
+  getAnnouncementRoute,
+  isAnnouncementDismissed,
+  resolveAnnouncementImageUrl,
+  subscribeAnnouncementDismissals,
   trackAnnouncementClick,
   type LiveAnnouncement,
 } from "@/services/announcements";
 import type { PromoCode } from "@/services/promotions";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
@@ -43,7 +48,7 @@ type HeroSlide = {
     | { kind: "route"; route: string };
 };
 
-const AUTO_ROTATE_MS = 5000;
+const AUTO_ROTATE_MS = 4000;
 
 export function PromoCarousel({
   promos,
@@ -52,60 +57,69 @@ export function PromoCarousel({
   onNavigate,
 }: Props) {
   const tokens = useTokens();
+  const router = useRouter();
   const scrollRef = useRef<ScrollView>(null);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isUserInteracting, setIsUserInteracting] = useState(false);
+  const [dismissalVersion, setDismissalVersion] = useState(0);
 
   const { width: screenWidth } = useWindowDimensions();
   const CARD_WIDTH = Math.max(280, screenWidth - 32);
   const CARD_GAP = 12;
 
+  useEffect(
+    () => subscribeAnnouncementDismissals(() => setDismissalVersion((v) => v + 1)),
+    [],
+  );
+
   const slides = useMemo<HeroSlide[]>(() => {
-    const announcementsWithPhotos = announcements.filter(
-      (announcement): announcement is LiveAnnouncement & { imageUrl: string } =>
-        announcement.type === "BANNER" &&
-        typeof announcement.imageUrl === "string" &&
-        announcement.imageUrl.trim().length > 0,
-    );
-    const promosWithPhotos = promos.filter(
-      (promo): promo is PromoCode & { imageUrl: string } =>
-        typeof promo.imageUrl === "string" && promo.imageUrl.trim().length > 0,
-    );
-    const announcementSlides: HeroSlide[] = announcementsWithPhotos.map(
-      (a, idx) => ({
+    const announcementSlides: HeroSlide[] = announcements.flatMap((a, idx) => {
+      const imageUrl = resolveAnnouncementImageUrl(a.imageUrl);
+      if (
+        a.type !== "BANNER" ||
+        !imageUrl ||
+        isAnnouncementDismissed(a.id, a.placement, a.service)
+      ) {
+        return [];
+      }
+      return [{
         id: `ann-${a.id}`,
         eyebrow: "FEATURED",
         title: a.title,
         subtitle: a.body,
         ctaLabel: a.ctaLabel ?? "Explore",
-        image: { uri: a.imageUrl },
+        image: { uri: imageUrl },
         gradient:
           idx % 2 === 0
             ? ["#0047CC", "#0066FF"]
             : ["#1E1B4B", "#4F46E5"],
         badgeIcon: "megaphone-outline",
         action: { kind: "announcement", announcement: a },
-      }),
-    );
+      }];
+    });
 
-    const promoSlides: HeroSlide[] = promosWithPhotos.map((promo, idx) => ({
-      id: `promo-${promo.code}`,
-      eyebrow: promo.code,
-      title: promo.title,
-      subtitle: promo.subtitle,
-      ctaLabel: "Apply",
-      image: { uri: promo.imageUrl },
-      gradient:
-        idx % 2 === 0
-          ? ["#0047CC", "#0066FF"]
-          : ["#0F172A", "#1E293B"],
-      badgeIcon: "pricetag",
-      action: { kind: "promo", code: promo.code, vertical: promo.appliesTo },
-    }));
+    const promoSlides: HeroSlide[] = promos.flatMap((promo, idx) => {
+      const imageUrl = resolveAnnouncementImageUrl(promo.imageUrl);
+      if (!imageUrl) return [];
+      return [{
+        id: `promo-${promo.code}`,
+        eyebrow: promo.code,
+        title: promo.title,
+        subtitle: promo.subtitle,
+        ctaLabel: "Apply",
+        image: { uri: imageUrl },
+        gradient:
+          idx % 2 === 0
+            ? ["#0047CC", "#0066FF"]
+            : ["#0F172A", "#1E293B"],
+        badgeIcon: "pricetag",
+        action: { kind: "promo", code: promo.code, vertical: promo.appliesTo },
+      }];
+    });
 
     return [...announcementSlides, ...promoSlides];
-  }, [announcements, promos]);
+  }, [announcements, dismissalVersion, promos]);
 
   const scrollToIndex = useCallback(
     (index: number) => {
@@ -143,14 +157,15 @@ export function PromoCarousel({
   useEffect(() => {
     if (slides.length <= 1 || isUserInteracting) return;
     const timer = setInterval(() => {
-      setCurrentIndex((prev) => {
-        const next = (prev + 1) % slides.length;
-        scrollToIndex(next);
-        return next;
-      });
+      scrollToIndex((currentIndex + 1) % slides.length);
     }, AUTO_ROTATE_MS);
     return () => clearInterval(timer);
-  }, [slides.length, isUserInteracting, scrollToIndex]);
+  }, [currentIndex, slides.length, isUserInteracting, scrollToIndex]);
+
+  useEffect(() => {
+    if (currentIndex < slides.length) return;
+    scrollToIndex(0);
+  }, [currentIndex, scrollToIndex, slides.length]);
 
   const handleSlidePress = useCallback(
     (slide: HeroSlide) => {
@@ -158,18 +173,34 @@ export function PromoCarousel({
       if (slide.action.kind === "announcement") {
         const { announcement } = slide.action;
         trackAnnouncementClick(announcement.id);
-        if (announcement.ctaRoute) {
-          onNavigate?.(announcement.ctaRoute);
-        }
+        onNavigate?.(getAnnouncementRoute(announcement));
       } else if (slide.action.kind === "route") {
         onNavigate?.(slide.action.route);
       } else {
         const { code, vertical } = slide.action;
         void setClaimedPromo(code, vertical);
-        onPromoPress?.(code, vertical);
+        if (onPromoPress) {
+          onPromoPress(code, vertical);
+        } else {
+          const route =
+            vertical === "ride"
+              ? "/ride-selection"
+              : vertical === "cargo"
+                ? "/cargo"
+                : vertical === "delivery"
+                  ? "/delivery"
+                  : vertical === "restaurants"
+                    ? "/services/restaurants"
+                    : vertical === "magasins"
+                      ? "/services/markets"
+                      : `/checkout?promoCode=${encodeURIComponent(code)}`;
+          if (onNavigate) onNavigate(route);
+          else router.push(route as never);
+        }
       }
+      scheduleResumeAutoRotate();
     },
-    [onNavigate, onPromoPress],
+    [onNavigate, onPromoPress, router, scheduleResumeAutoRotate],
   );
 
   if (slides.length === 0) return null;
@@ -182,6 +213,7 @@ export function PromoCarousel({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         onTouchStart={pauseAutoRotate}
+        onTouchEnd={scheduleResumeAutoRotate}
         onScrollBeginDrag={pauseAutoRotate}
         onScrollEndDrag={scheduleResumeAutoRotate}
         onMomentumScrollEnd={scheduleResumeAutoRotate}
@@ -254,7 +286,7 @@ export function PromoCarousel({
             <View style={styles.artWrap}>
               <Image
                 source={slide.image}
-                resizeMode="contain"
+                resizeMode="cover"
                 style={styles.artwork}
               />
             </View>

@@ -64,6 +64,10 @@
 	<string>Vonix uses your location to set pickup points and coordinate active trips.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Allow $(PRODUCT_NAME) to detect your current motion activity</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Vonix Business can save photos to your photo library when you choose to export them.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Vonix Business accesses your photo library so you can upload business, menu, product, and verification photos.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSUserActivityTypes</key>

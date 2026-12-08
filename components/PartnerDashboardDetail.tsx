@@ -3,7 +3,7 @@ import { AppText as Text } from "@/components/ui";
 import { OfflineNotice, ScreenState, Section } from "@/components/ui/kit";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Linking, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BusinessDemoBanner } from "@/components/BusinessDemoBanner";
 import { CampaignBanner } from "@/components/CampaignBanner";
@@ -61,6 +61,7 @@ import {
   type StoreProfilePatch,
 } from "@/services/storeProfile";
 import { uploadMerchantImage } from "@/services/media";
+import { loadImagePicker } from "@/services/optionalImagePicker";
 import { BranchLocationPicker, type PickedBranchLocation } from "@/components/BranchLocationPicker";
 import {
   createMerchantBranch,
@@ -946,6 +947,8 @@ function StoreProfileSection() {
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<"logo" | "banner" | null>(null);
+  const [uploadStatus, setUploadStatus] = useState("");
+  const [mediaError, setMediaError] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -1062,7 +1065,10 @@ function StoreProfileSection() {
     });
   };
 
-  const save = async (patch: StoreProfilePatch, successText: string) => {
+  const save = async (
+    patch: StoreProfilePatch,
+    successText: string,
+  ): Promise<boolean> => {
     setSaving(true);
     setError("");
     setNotice("");
@@ -1070,8 +1076,10 @@ function StoreProfileSection() {
       await updateStoreProfile(patch);
       await reload();
       setNotice(successText);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the store profile.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1142,31 +1150,71 @@ function StoreProfileSection() {
   };
 
   const pickMedia = async (kind: "logo" | "banner") => {
+    if (uploading !== null || saving) return;
     setUploading(kind);
     setError("");
+    setMediaError("");
     setNotice("");
+    setUploadStatus("Requesting photo library access…");
     try {
-      const ImagePicker = await import("expo-image-picker");
+      const ImagePicker = await loadImagePicker();
+      if (!ImagePicker) {
+        throw new Error("Photo uploads are unavailable in this app build.");
+      }
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) throw new Error("Photo library access is needed to update store media.");
+      if (!perm.granted) {
+        const message = perm.canAskAgain
+          ? "Photo library access is needed to update store media."
+          : "Photo library access is disabled. Enable it in Settings to upload store media.";
+        setError(message);
+        setMediaError(message);
+        setUploadStatus("");
+        if (!perm.canAskAgain) {
+          Alert.alert("Photo access is off", message, [
+            { text: "Not now", style: "cancel" },
+            {
+              text: "Open Settings",
+              onPress: () => {
+                void Linking.openSettings().catch((cause: unknown) => {
+                  console.warn("Could not open photo permissions in Settings.", cause);
+                });
+              },
+            },
+          ]);
+        }
+        return;
+      }
+      setUploadStatus("Choose a photo to upload.");
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
-        quality: 0.9,
+        quality: 0.75,
+        exif: false,
         allowsEditing: kind === "logo",
         aspect: kind === "logo" ? [1, 1] : [16, 9],
       });
       const asset = result.canceled ? null : result.assets?.[0];
-      if (!asset?.uri) return;
+      if (!asset?.uri) {
+        setUploadStatus("");
+        return;
+      }
+      setUploadStatus("Uploading image to secure storage…");
       const url = await uploadMerchantImage({ kind, fileUri: asset.uri });
+      setUploadStatus("Saving image to your business profile…");
+      let saved: boolean;
       if (kind === "logo") {
         setLogoUrl(url);
-        await save({ logoUrl: url }, "Store logo updated.");
+        saved = await save({ logoUrl: url }, "Store logo updated.");
       } else {
         setCoverUrl(url);
-        await save({ coverImageUrl: url }, "Cover banner updated.");
+        saved = await save({ coverImageUrl: url }, "Cover banner updated.");
       }
+      setUploadStatus(saved ? "Upload complete." : "Image uploaded, but profile saving failed.");
+      if (!saved) setMediaError("The image uploaded, but your business profile was not updated.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not upload store media.");
+      const message = cause instanceof Error ? cause.message : "Could not upload store media.";
+      setError(message);
+      setMediaError(message);
+      setUploadStatus("");
     } finally {
       setUploading(null);
     }
@@ -1294,7 +1342,11 @@ function StoreProfileSection() {
           <View style={local.mediaCopy}>
             <Text style={styles.rowTitle}>Store logo</Text>
             <Text style={styles.muted}>Square image, shown in the Vonix consumer app.</Text>
-            <PrimaryAction label={logoUrl ? "Replace logo" : "Upload logo"} onPress={() => void pickMedia("logo")} />
+            <PrimaryAction
+              label={uploading === "logo" ? "Uploading logo…" : logoUrl ? "Replace logo" : "Upload logo"}
+              disabled={uploading !== null || saving}
+              onPress={() => void pickMedia("logo")}
+            />
           </View>
         </View>
         <View style={local.bannerBox}>
@@ -1307,7 +1359,21 @@ function StoreProfileSection() {
           )}
           {uploading === "banner" ? <ActivityIndicator color={tokens.colors.blue} style={local.mediaSpinner} /> : null}
         </View>
-        <PrimaryAction label={coverUrl ? "Replace cover banner" : "Upload cover banner"} onPress={() => void pickMedia("banner")} />
+        <PrimaryAction
+          label={uploading === "banner" ? "Uploading cover…" : coverUrl ? "Replace cover banner" : "Upload cover banner"}
+          disabled={uploading !== null || saving}
+          onPress={() => void pickMedia("banner")}
+        />
+        {uploadStatus ? (
+          <Text accessibilityLiveRegion="polite" style={styles.muted}>
+            {uploadStatus}
+          </Text>
+        ) : null}
+        {mediaError ? (
+          <Text accessibilityRole="alert" style={styles.formError}>
+            {mediaError}
+          </Text>
+        ) : null}
       </View>
 
       <View style={local.card}>
@@ -2928,16 +2994,20 @@ function InfoCard({
 function PrimaryAction({
   label,
   onPress,
+  disabled = false,
 }: {
   label: string;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   const { tokens, styles } = usePartnerStyles();
   return (
     <TouchableOpacity
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={styles.primaryAction}
+      style={[styles.primaryAction, disabled && { opacity: 0.6 }]}
     >
       <Text style={styles.primaryActionText}>{label}</Text>
       <Ionicons name="arrow-forward" size={17} color={tokens.colors.onPrimary} />

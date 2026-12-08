@@ -10,6 +10,7 @@ import {
   type AppAnnouncement,
 } from "@/services/promotions";
 import { useAppTheme } from "@/services/theme";
+import { IS_BUSINESS_APP } from "@/services/appVariant";
 
 const IMPRESSION_KEY = "vonix.announcements.impressions.v1";
 const MAX_SHOWN = 3;
@@ -48,6 +49,7 @@ export function AnnouncementPopup() {
   const [shownIds, setShownIds] = useState<Set<string>>(new Set());
 
   const pickNext = useCallback(async () => {
+    if (IS_BUSINESS_APP) return;
     const popups = getAnnouncements("POPUP");
     for (const popup of popups) {
       if (shownIds.has(popup.id)) continue;
@@ -62,6 +64,7 @@ export function AnnouncementPopup() {
   }, [shownIds]);
 
   useEffect(() => {
+    if (IS_BUSINESS_APP) return;
     const timer = setTimeout(() => void pickNext(), 0);
     const unsubscribe = onAppConfigChange(() => {
       setCurrent(null);
@@ -73,7 +76,7 @@ export function AnnouncementPopup() {
     };
   }, [pickNext]);
 
-  if (!current) return null;
+  if (IS_BUSINESS_APP || !current) return null;
 
   const accent = darkMode ? "#3b82f6" : "#2563eb";
   return (

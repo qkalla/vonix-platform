@@ -10,9 +10,8 @@ import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { ActivityIndicator, Modal, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, RefreshControl, Share, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, Modal, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, RefreshControl, Share, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useRouter } from "expo-router";
 import Animated, {
   Easing,
@@ -76,6 +75,7 @@ import {
   driverLocationErrorMessage,
   getDriverPosition,
 } from "@/services/driverLocation";
+import { loadImagePicker } from "@/services/optionalImagePicker";
 import type { Coordinate, RideOptions } from "@/type";
 import {
   useTokens,
@@ -2427,9 +2427,30 @@ export function DriverDashboardScreen({
     orderId: string,
     phase: "pickup" | "dropoff",
   ): Promise<boolean> => {
+    const ImagePicker = await loadImagePicker();
+    if (!ImagePicker) {
+      setError("Camera capture is unavailable in this app build.");
+      return false;
+    }
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
-      setError("Camera permission is required to capture proof of delivery.");
+      const message = permission.canAskAgain
+        ? "Camera permission is required to capture proof of delivery."
+        : "Camera access is disabled. Enable it in Settings to capture proof of delivery.";
+      setError(message);
+      if (!permission.canAskAgain) {
+        Alert.alert("Camera access is off", message, [
+          { text: "Not now", style: "cancel" },
+          {
+            text: "Open Settings",
+            onPress: () => {
+              void Linking.openSettings().catch((cause: unknown) => {
+                console.warn("Could not open camera permissions in Settings.", cause);
+              });
+            },
+          },
+        ]);
+      }
       return false;
     }
     const shot = await ImagePicker.launchCameraAsync({

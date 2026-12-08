@@ -4171,7 +4171,7 @@ async function renderPromos(root) {
           <label>Promo code<input id="campaign-code" maxlength="40" class="drawer-input" placeholder="WELCOME" /></label>
           <label>Accent color<input id="campaign-accent" type="color" value="#2563EB" class="drawer-input" /></label>
           <label>Banner image URL<input id="campaign-image" class="drawer-input" placeholder="https://…" /></label>
-          <label>Upload campaign image<input id="campaign-upload" type="file" accept="image/jpeg,image/png,image/webp" class="drawer-input" /><span id="campaign-upload-status" class="muted" role="status">JPEG, PNG or WebP · up to 5 MB</span></label>
+          <label>Upload campaign image<input id="campaign-upload" type="file" accept="image/*" class="drawer-input" /><span id="campaign-upload-status" class="muted" role="status">Choose an image from this computer · up to 5 MB</span></label>
           <label>Starts<input id="campaign-start" type="datetime-local" class="drawer-input" /><span class="campaign-field-error" data-campaign-error="campaign-start" role="alert"></span></label>
           <label>Ends (optional)<input id="campaign-end" type="datetime-local" class="drawer-input" /><span class="campaign-field-error" data-campaign-error="campaign-end" role="alert"></span></label>
           <label>Frequency cap / 24h<input id="campaign-cap" type="number" min="1" max="100" value="3" class="drawer-input" /></label>
@@ -4428,16 +4428,24 @@ async function renderPromos(root) {
         const ctr = Number(c.impressions) > 0 ? `${((Number(c.clicks || 0) / Number(c.impressions)) * 100).toFixed(1)}%` : "—";
         const owner = c.createdBy?.email || [c.createdBy?.firstName, c.createdBy?.lastName].filter(Boolean).join(" ") || "—";
         const updater = c.updatedBy?.email || [c.updatedBy?.firstName, c.updatedBy?.lastName].filter(Boolean).join(" ") || "—";
+        const campaignImage = [c.bannerImageUrl, c.imageUrl].find(
+          (url) => typeof url === "string" && /^https:\/\//i.test(url),
+        );
+        const featured = Number(c.priority) >= 90;
         return `<tr>
-          <td><strong>${esc(c.titleEn)}</strong><br/><span class="muted">${esc(c.badgeText || c.promoCode || "")}</span></td>
+            <td><div style="display:flex;align-items:center;gap:10px">
+              ${campaignImage ? `<img src="${esc(campaignImage)}" alt="" loading="lazy" style="width:68px;height:46px;object-fit:cover;border-radius:8px;flex:none" />` : ""}
+              <div><strong>${esc(c.titleEn)}</strong><br/><span class="muted">${esc(c.badgeText || c.promoCode || "")}</span></div>
+            </div></td>
           <td>${esc(ANN_PLACEMENT_LABELS[c.placement] || c.placement || "—")}<br/><span class="muted">${esc(c.service || "ALL")}${c.merchantId ? ` · store ${esc(c.merchantId)}` : ""}</span></td>
           <td>${fmtDate(c.startsAt)}<br/>${c.endsAt ? `→ ${fmtDate(c.endsAt)}` : "No end date"}</td>
           <td>${Number(c.impressions || 0).toLocaleString()} views · ${Number(c.clicks || 0).toLocaleString()} clicks (${ctr})<br/><span class="muted">${Number(c.attributedOrdersCount || 0).toLocaleString()} orders</span></td>
           <td>${esc(owner)}<br/><span class="muted">Updated: ${esc(updater)}</span></td>
-          <td><span class="pill ${c.state === "LIVE" ? "ok" : c.state === "PAUSED" ? "bad" : "warn"}">${esc(c.state || "—")}</span></td>
+            <td><span class="pill ${c.state === "LIVE" ? "ok" : c.state === "PAUSED" ? "bad" : "warn"}">${esc(c.state || "—")}</span><br/><span class="pill ${featured ? "ok" : ""}">${featured ? "Featured" : "Standard"}</span></td>
           <td style="white-space:nowrap">
             <button class="btn small ghost" data-campaign-edit="${esc(c.id)}">Edit</button>
             <button class="btn small ghost" data-campaign-toggle="${esc(c.id)}|${c.isActive ? 0 : 1}">${c.isActive ? "Pause" : "Publish"}</button>
+              <button class="btn small ghost" data-campaign-feature="${esc(c.id)}|${featured ? 0 : 1}" aria-pressed="${featured}">${featured ? "Unfeature" : "Feature"}</button>
             <button class="btn small reject" data-campaign-delete="${esc(c.id)}">Delete</button>
           </td></tr>`;
       }).join("")}</tbody></table>` : `<div class="empty">No campaigns are configured.</div>`;
@@ -4474,8 +4482,26 @@ async function renderPromos(root) {
     campaignResults.querySelectorAll("[data-campaign-toggle]").forEach((button) => {
       button.onclick = async () => {
         const [id, active] = button.dataset.campaignToggle.split("|");
-        await api(`/admin/promotions/${id}`, { method: "PATCH", body: JSON.stringify({ isActive: active === "1" }) });
-        await loadCampaigns();
+        try {
+          await api(`/admin/promotions/${id}`, { method: "PATCH", body: JSON.stringify({ isActive: active === "1" }) });
+          await loadCampaigns();
+        } catch (error) {
+          alert(error.message || "Campaign status could not be updated.");
+        }
+      };
+    });
+    campaignResults.querySelectorAll("[data-campaign-feature]").forEach((button) => {
+      button.onclick = async () => {
+        const [id, featured] = button.dataset.campaignFeature.split("|");
+        try {
+          await api(`/admin/promotions/${id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ priority: featured === "1" ? 100 : 10 }),
+          });
+          await loadCampaigns();
+        } catch (error) {
+          alert(error.message || "Campaign featured status could not be updated.");
+        }
       };
     });
     campaignResults.querySelectorAll("[data-campaign-delete]").forEach((button) => {

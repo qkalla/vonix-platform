@@ -1,6 +1,7 @@
 import { api } from "@/services/api";
 import type { AppLanguage } from "@/services/language";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { API_BASE_URL } from "@/config";
 
 const VIEWS_KEY = "vonix.announcementViews.v1";
 const ANNOUNCEMENT_CACHE_KEY = "vonix.announcementCache.v1";
@@ -68,6 +69,97 @@ export type LiveAnnouncement = {
   startsAt?: string;
   endsAt?: string | null;
 };
+
+const dismissedAnnouncementKeys = new Set<string>();
+const dismissalListeners = new Set<() => void>();
+
+function announcementDismissalKey(
+  id: string,
+  placement: string | null,
+  service: AnnouncementService | null,
+): string {
+  return `${placement ?? "MAIN_HOME_BANNER"}:${service ?? "ALL"}:${id}`;
+}
+
+export function isAnnouncementDismissed(
+  id: string,
+  placement: string | null,
+  service: AnnouncementService | null = null,
+): boolean {
+  return dismissedAnnouncementKeys.has(
+    announcementDismissalKey(id, placement, service),
+  );
+}
+
+export function dismissAnnouncement(
+  id: string,
+  placement: string | null,
+  service: AnnouncementService | null = null,
+): void {
+  dismissedAnnouncementKeys.add(
+    announcementDismissalKey(id, placement, service),
+  );
+  dismissalListeners.forEach((listener) => listener());
+}
+
+export function subscribeAnnouncementDismissals(
+  listener: () => void,
+): () => void {
+  dismissalListeners.add(listener);
+  return () => dismissalListeners.delete(listener);
+}
+
+export function resolveAnnouncementImageUrl(
+  imageUrl: string | null | undefined,
+): string | null {
+  const value = imageUrl?.trim();
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (value.startsWith("//")) return `https:${value}`;
+  if (/^data:image\//i.test(value)) return value;
+  if (!API_BASE_URL) return null;
+  return `${API_BASE_URL.replace(/\/+$/, "")}/${value.replace(/^\/+/, "")}`;
+}
+
+export function getAnnouncementRoute(
+  announcement: Pick<
+    LiveAnnouncement,
+    "ctaRoute" | "merchant" | "merchantId" | "promoCode" | "service"
+  >,
+): string {
+  const ctaRoute = announcement.ctaRoute?.trim();
+  if (ctaRoute?.startsWith("/") && !ctaRoute.startsWith("//")) {
+    return ctaRoute;
+  }
+  const merchantId = announcement.merchant?.id ?? announcement.merchantId;
+  if (merchantId) {
+    return `/store/${encodeURIComponent(merchantId)}`;
+  }
+  switch (announcement.service) {
+    case "RIDE":
+      return "/ride-selection";
+    case "MOPED":
+      return "/moped";
+    case "CARGO":
+      return "/cargo";
+    case "DELIVERY":
+      return "/delivery";
+    case "RESTAURANT":
+      return "/services/restaurants";
+    case "GROCERY":
+      return "/services/markets";
+    case "PHARMACY":
+      return "/services/pharmacy";
+    case "SHOP":
+      return "/services/shops";
+    case "BEAUTY":
+      return "/services/shops/beauty";
+    default:
+      return announcement.promoCode
+        ? `/checkout?promoCode=${encodeURIComponent(announcement.promoCode)}`
+        : "/(tabs)/services";
+  }
+}
 
 /** Last-clicked campaign id — echoed on order placement for attribution. */
 const LAST_CAMPAIGN_KEY = "vonix.lastCampaignClick.v1";

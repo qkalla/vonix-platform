@@ -3,9 +3,11 @@ import { useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -29,6 +31,7 @@ import type { DesignTokens } from "@/constants/tokens";
 import { api, ApiError, getApiAccessToken } from "@/services/api";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
+import { loadImagePicker } from "@/services/optionalImagePicker";
 
 type Attachment = {
   fileId: string;
@@ -286,17 +289,40 @@ export default function SupportScreen() {
 
   const pickFromLibrary = async () => {
     try {
-      const ImagePicker = await import("expo-image-picker");
+      const ImagePicker = await loadImagePicker();
+      if (!ImagePicker) {
+        setMessages((m) => [
+          ...m,
+          { id: `e-${Date.now()}`, author: "bot", body: "Photo uploads are unavailable in this app build." },
+        ]);
+        return;
+      }
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
+        const body = perm.canAskAgain
+          ? "Photo library access is needed to attach images."
+          : "Photo library access is disabled. Enable it in Settings to attach images.";
         setMessages((m) => [
           ...m,
           {
             id: `e-${Date.now()}`,
             author: "bot",
-            body: "Photo library access is needed to attach images.",
+            body,
           },
         ]);
+        if (!perm.canAskAgain) {
+          Alert.alert("Photo access is off", body, [
+            { text: "Not now", style: "cancel" },
+            {
+              text: "Open Settings",
+              onPress: () => {
+                void Linking.openSettings().catch((cause: unknown) => {
+                  console.warn("Could not open photo permissions in Settings.", cause);
+                });
+              },
+            },
+          ]);
+        }
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -321,13 +347,36 @@ export default function SupportScreen() {
 
   const takePhoto = async () => {
     try {
-      const ImagePicker = await import("expo-image-picker");
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
+      const ImagePicker = await loadImagePicker();
+      if (!ImagePicker) {
         setMessages((m) => [
           ...m,
-          { id: `e-${Date.now()}`, author: "bot", body: "Camera access is needed to take a photo." },
+          { id: `e-${Date.now()}`, author: "bot", body: "Camera capture is unavailable in this app build." },
         ]);
+        return;
+      }
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        const body = perm.canAskAgain
+          ? "Camera access is needed to take a photo."
+          : "Camera access is disabled. Enable it in Settings to take a photo.";
+        setMessages((m) => [
+          ...m,
+          { id: `e-${Date.now()}`, author: "bot", body },
+        ]);
+        if (!perm.canAskAgain) {
+          Alert.alert("Camera access is off", body, [
+            { text: "Not now", style: "cancel" },
+            {
+              text: "Open Settings",
+              onPress: () => {
+                void Linking.openSettings().catch((cause: unknown) => {
+                  console.warn("Could not open camera permissions in Settings.", cause);
+                });
+              },
+            },
+          ]);
+        }
         return;
       }
       const result = await ImagePicker.launchCameraAsync({

@@ -14,12 +14,12 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import { HeaderLogo } from "@/components/HeaderLogo";
 import { FloatingLiveOrderBar } from "@/components/FloatingLiveOrderBar";
-import { FloatingSponsorPill } from "@/components/FloatingSponsorPill";
 import { AnnouncementPopupModal } from "@/components/AnnouncementPopupModal";
 import { CampaignBanner } from "@/components/CampaignBanner";
 import {
   fetchActiveAnnouncements,
   getAnnouncementViewCounts,
+  isAnnouncementDismissed,
   recordLocalAnnouncementView,
   trackAnnouncementImpression,
   type LiveAnnouncement,
@@ -91,12 +91,17 @@ const HomeScreen = () => {
     ];
     setBannerAnnouncements(top);
     setBottomAnnouncements(bottomBanners);
+    if (IS_BUSINESS_APP) {
+      setActivePopup(null);
+      return;
+    }
     const popups = list.filter(
       (a) =>
         (a.placement === "POPUP" ||
           a.placement === "POPUP_MODAL" ||
           (a.placement == null && a.type === "POPUP")) &&
-        Boolean(a.imageUrl?.trim()),
+        Boolean(a.imageUrl?.trim()) &&
+        !isAnnouncementDismissed(a.id, a.placement ?? "POPUP", a.service),
     );
     if (popups.length > 0) {
       const counts = await getAnnouncementViewCounts();
@@ -332,7 +337,7 @@ const HomeScreen = () => {
           </View>
         </Animated.View>
 
-        {/* Launch Promo & Rewards Hero Carousel (5s auto-rotate) */}
+        {/* Promo and rewards cards rotate every four seconds. */}
         <Animated.View style={entrance.section(4)}>
           <PromoCarousel
             promos={promos}
@@ -393,10 +398,6 @@ const HomeScreen = () => {
 
       {/* Floating live order tracking pill — 100% DB-backed */}
       {isSignedIn ? <FloatingLiveOrderBar order={activeOrder} /> : null}
-      <FloatingSponsorPill
-        banner={bannerAnnouncements[0] ?? null}
-        hidden={Boolean(isSignedIn && activeOrder)}
-      />
       <AnnouncementPopupModal
         announcement={activePopup}
         onDismiss={() => setActivePopup(null)}

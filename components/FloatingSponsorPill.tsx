@@ -2,8 +2,12 @@ import { AppText as Text } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { useTokens } from "@/components/ui/useTokens";
 import {
+  dismissAnnouncement,
+  getAnnouncementRoute,
+  isAnnouncementDismissed,
   dismissSponsorBanner,
   isSponsorBannerDismissed,
+  subscribeAnnouncementDismissals,
   trackAnnouncementClick,
   trackAnnouncementImpression,
   type LiveAnnouncement,
@@ -26,13 +30,24 @@ export function FloatingSponsorPill({
   const tokens = useTokens();
   const router = useRouter();
   const [dismissedId, setDismissedId] = useState<string | null>(null);
+  const [dismissalVersion, setDismissalVersion] = useState(0);
+
+  useEffect(
+    () => subscribeAnnouncementDismissals(() => setDismissalVersion((v) => v + 1)),
+    [],
+  );
 
   useEffect(() => {
     if (!banner?.id) return;
     let active = true;
-    void isSponsorBannerDismissed(banner.id).then((dismissed) => {
+    void Promise.all([
+      isSponsorBannerDismissed(banner.id),
+      Promise.resolve(
+        isAnnouncementDismissed(banner.id, banner.placement, banner.service),
+      ),
+    ]).then(([persistedDismissal, sessionDismissal]) => {
       if (!active) return;
-      if (dismissed) {
+      if (persistedDismissal || sessionDismissal) {
         setDismissedId(banner.id);
       } else {
         trackAnnouncementImpression(banner.id);
@@ -41,7 +56,7 @@ export function FloatingSponsorPill({
     return () => {
       active = false;
     };
-  }, [banner?.id]);
+  }, [banner?.id, banner?.placement, banner?.service, dismissalVersion]);
 
   if (hidden || !banner || dismissedId === banner.id) {
     return null;
@@ -58,9 +73,7 @@ export function FloatingSponsorPill({
         onPress={() => {
           selectionHaptic();
           trackAnnouncementClick(banner.id);
-          if (banner.ctaRoute) {
-            router.push(banner.ctaRoute as never);
-          }
+          router.push(getAnnouncementRoute(banner) as never);
         }}
         contentStyle={[
           styles.pill,
@@ -102,6 +115,7 @@ export function FloatingSponsorPill({
           onPress={() => {
             selectionHaptic();
             setDismissedId(banner.id);
+            dismissAnnouncement(banner.id, banner.placement, banner.service);
             void dismissSponsorBanner(banner.id);
           }}
           style={styles.closeBtn}

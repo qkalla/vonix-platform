@@ -1,10 +1,14 @@
 import { AppText as Text, PrimaryButton } from "@/components/ui";
 import { useTokens } from "@/components/ui/useTokens";
 import {
+  dismissAnnouncement,
+  getAnnouncementRoute,
+  resolveAnnouncementImageUrl,
   trackAnnouncementClick,
   type LiveAnnouncement,
 } from "@/services/announcements";
 import { selectionHaptic } from "@/services/haptics";
+import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -29,16 +33,24 @@ export function AnnouncementPopupModal({
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const imageUrl = announcement?.imageUrl?.trim();
-  if (!announcement || !imageUrl) return null;
+  const imageUrl = resolveAnnouncementImageUrl(announcement?.imageUrl);
+  if (IS_BUSINESS_APP || !announcement || !imageUrl) return null;
+
+  const dismiss = () => {
+    dismissAnnouncement(
+      announcement.id,
+      announcement.placement ?? "POPUP",
+      announcement.service,
+    );
+    onDismiss();
+  };
 
   const handleCta = () => {
     selectionHaptic();
     trackAnnouncementClick(announcement.id);
-    onDismiss();
-    if (announcement.ctaRoute) {
-      router.push(announcement.ctaRoute as never);
-    }
+    const route = getAnnouncementRoute(announcement);
+    dismiss();
+    router.push(route as never);
   };
 
   return (
@@ -46,7 +58,7 @@ export function AnnouncementPopupModal({
       visible={Boolean(announcement)}
       transparent
       animationType="fade"
-      onRequestClose={onDismiss}
+      onRequestClose={dismiss}
     >
       <View style={styles.backdrop}>
         <View
@@ -110,7 +122,7 @@ export function AnnouncementPopupModal({
             hitSlop={10}
             onPress={() => {
               selectionHaptic();
-              onDismiss();
+              dismiss();
             }}
             style={styles.closeCircle}
           >
