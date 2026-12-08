@@ -160,6 +160,30 @@ export type RestaurantBusinessVerification = {
   accountId: string;
   status: RestaurantBusinessStatus;
   reason?: string;
+  organization?: MerchantOrganization | null;
+};
+export type MerchantOrganizationCategory =
+  | "FOOD"
+  | "GROCERY"
+  | "PHARMACY"
+  | "SHOP"
+  | "BEAUTY";
+export type MerchantOrganization = {
+  id: string;
+  businessName: string;
+  category: MerchantOrganizationCategory;
+  address: string;
+  latitude: number;
+  longitude: number;
+  shopActivity: string | null;
+};
+export type MerchantOrganizationInput = {
+  businessName: string;
+  category: MerchantOrganizationCategory;
+  address: string;
+  latitude: number;
+  longitude: number;
+  shopActivity?: string;
 };
 
 export type MenuItemInput = {
@@ -670,10 +694,84 @@ export async function getRestaurantBusinessStatus(): Promise<RestaurantBusinessV
   return {
     accountId: merchant.accountId,
     status,
+    organization: parseMerchantOrganization(merchant.organization),
     ...(typeof merchant.verificationReason === "string"
       ? { reason: merchant.verificationReason }
       : {}),
   };
+}
+
+function parseMerchantOrganization(value: unknown): MerchantOrganization | null {
+  if (value === null || value === undefined) return null;
+  const data = record(value, "merchant organization");
+  if (
+    !validString(data.id) ||
+    !validString(data.businessName) ||
+    !validString(data.address) ||
+    typeof data.latitude !== "number" ||
+    !Number.isFinite(data.latitude) ||
+    typeof data.longitude !== "number" ||
+    !Number.isFinite(data.longitude) ||
+    !["FOOD", "GROCERY", "PHARMACY", "SHOP", "BEAUTY"].includes(
+      String(data.category),
+    )
+  ) {
+    throw new Error("Merchant service returned an invalid organization profile.");
+  }
+  const settings = record(data.storeSettings ?? {}, "merchant organization settings");
+  return {
+    id: data.id,
+    businessName: data.businessName,
+    category: data.category as MerchantOrganizationCategory,
+    address: data.address,
+    latitude: data.latitude,
+    longitude: data.longitude,
+    shopActivity: validString(settings.shopActivity) ? settings.shopActivity : null,
+  };
+}
+
+export async function saveMerchantOrganization(
+  input: MerchantOrganizationInput,
+  existingProfile = false,
+): Promise<MerchantOrganization> {
+  if (
+    input.businessName.trim().length < 2 ||
+    input.address.trim().length < 2 ||
+    !Number.isFinite(input.latitude) ||
+    !Number.isFinite(input.longitude) ||
+    Math.abs(input.latitude) > 90 ||
+    Math.abs(input.longitude) > 180 ||
+    (input.category === "SHOP" && !input.shopActivity?.trim())
+  ) {
+    throw new Error("Enter an organization name, category, geocoded address, and shop activity when required.");
+  }
+  const data = record(
+    await authenticatedRequest(
+      existingProfile ? "/v1/merchants/me/organization" : "/v1/merchants/profile",
+      {
+        ...json({
+          businessName: input.businessName.trim(),
+          category: input.category,
+          address: input.address.trim(),
+          latitude: input.latitude,
+          longitude: input.longitude,
+          ...(existingProfile
+            ? {
+                shopActivity:
+                  input.category === "SHOP" ? input.shopActivity?.trim() ?? null : null,
+              }
+            : input.category === "SHOP"
+              ? { shopActivity: input.shopActivity?.trim() }
+              : {}),
+        }),
+        method: existingProfile ? "PATCH" : "POST",
+      },
+    ),
+    "merchant organization save",
+  );
+  const saved = parseMerchantOrganization(data.merchant);
+  if (!saved) throw new Error("Merchant service did not return the saved organization.");
+  return saved;
 }
 
 export type CatalogTemplateSection = {
@@ -751,6 +849,33 @@ export async function createMenuSection(
     }),
   );
   return parseSection(data);
+}
+
+export async function updateMenuSection(
+  sectionId: string,
+  patch: { name?: string; sortOrder?: number },
+): Promise<MenuSection> {
+  if (
+    (patch.name !== undefined &&
+      (patch.name.trim().length < 2 || patch.name.trim().length > 48)) ||
+    (patch.sortOrder !== undefined &&
+      (!Number.isInteger(patch.sortOrder) || patch.sortOrder < 0))
+  ) {
+    throw new Error("Enter a valid category name and order.");
+  }
+  return parseSection(
+    await authenticatedRequest(
+      `/v1/merchants/me/categories/${encodeURIComponent(sectionId)}`,
+      { ...json(patch), method: "PATCH" },
+    ),
+  );
+}
+
+export async function deleteMenuSection(sectionId: string): Promise<void> {
+  await authenticatedRequest(
+    `/v1/merchants/me/categories/${encodeURIComponent(sectionId)}`,
+    { method: "DELETE" },
+  );
 }
 
 function parseMerchantBranch(value: unknown): MerchantBranch {
@@ -834,6 +959,8 @@ export async function updateMerchantBranch(
   patch: {
     name?: string;
     address?: string;
+    latitude?: number;
+    longitude?: number;
     isActive?: boolean;
     openStatus?: "open" | "busy" | "paused" | "closed";
     operatingHours?: Record<string, { open: string; close: string }> | null;
@@ -848,6 +975,13 @@ export async function updateMerchantBranch(
       `/v1/merchants/me/branches/${encodeURIComponent(branchId)}`,
       { ...json(patch), method: "PATCH" },
     ),
+  );
+}
+
+export async function deleteMerchantBranch(branchId: string): Promise<void> {
+  await authenticatedRequest(
+    `/v1/merchants/me/branches/${encodeURIComponent(branchId)}`,
+    { method: "DELETE" },
   );
 }
 
@@ -909,6 +1043,13 @@ export async function saveMenuItem(
         method: itemId ? "PATCH" : "POST",
       },
     ),
+  );
+}
+
+export async function deleteMenuItem(itemId: string): Promise<void> {
+  await authenticatedRequest(
+    `/v1/merchants/me/products/${encodeURIComponent(itemId)}`,
+    { method: "DELETE" },
   );
 }
 

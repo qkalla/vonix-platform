@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PartnerAccessGate } from "@/components/PartnerAccessGate";
 import { ScreenHeader } from "@/components/ScreenHeader";
@@ -11,7 +11,9 @@ import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 import {
   getRestaurantBusinessStatus,
+  saveMerchantOrganization,
   submitRestaurantRegistration,
+  type MerchantOrganizationCategory,
 } from "@/services/restaurant";
 import {
   searchPlaces,
@@ -57,6 +59,31 @@ type DocumentKind =
   | "taxRegistration"
   | "ownerId";
 
+const ORGANIZATION_CATEGORIES: {
+  value: MerchantOrganizationCategory;
+  label: string;
+}[] = [
+  { value: "FOOD", label: "Restaurant" },
+  { value: "GROCERY", label: "Grocery / Market" },
+  { value: "PHARMACY", label: "Pharmacy" },
+  { value: "SHOP", label: "Shop" },
+  { value: "BEAUTY", label: "Beauty" },
+];
+const SHOP_ACTIVITIES = [
+  "Clothing & Shoes",
+  "Electronics & Smartphones",
+  "Flowers & Bouquets",
+  "Gifts, Souvenirs & Party",
+  "Home Decor & Kitchenware",
+  "Kids, Toys & Baby Gear",
+  "Books, Stationery & Office",
+  "Sports & Fitness",
+  "Auto Parts & Accessories",
+  "Jewelry, Watches & Optics",
+  "Pet Shop",
+  "Other / Else",
+];
+
 export function RestaurantBusinessOnboarding() {
   const { tokens, styles } = useMerchantOnboardingTheme();
   const router = useRouter();
@@ -64,6 +91,11 @@ export function RestaurantBusinessOnboarding() {
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [legalName, setLegalName] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
+  const [organizationCategory, setOrganizationCategory] =
+    useState<MerchantOrganizationCategory>("FOOD");
+  const [shopActivity, setShopActivity] = useState("");
+  const [merchantProfileExists, setMerchantProfileExists] = useState(false);
   const [taxId, setTaxId] = useState("");
   const [bankIban, setBankIban] = useState("");
   const [businessAddress, setBusinessAddress] = useState("");
@@ -89,10 +121,11 @@ export function RestaurantBusinessOnboarding() {
     null
   );
   const [saving, setSaving] = useState(false);
+  const [verificationPath, setVerificationPath] = useState<"office" | "online">("online");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [pathway, setPathway] = useState<
-    "loading" | "choice" | "office" | "online" | "review"
+    "loading" | "choice" | "organization" | "office" | "online" | "review"
   >("loading");
 
   React.useEffect(() => {
@@ -136,16 +169,48 @@ export function RestaurantBusinessOnboarding() {
     Promise.all([getRestaurantBusinessStatus(), getPartnerRole()])
       .then(([status, role]) => {
         if (!active) return;
-        if (role) setPartnerRole(role);
+        if (role) {
+          setPartnerRole(role);
+          if (!status.organization) {
+            setOrganizationCategory(
+              role === "grocery_store"
+                ? "GROCERY"
+                : role === "retail_shop"
+                  ? "SHOP"
+                  : "FOOD",
+            );
+          }
+        }
         setAccountId(status.accountId);
         setVerificationReason(status.reason ?? "");
         setVerificationStatus(status.status);
         setPending(status.status === "pending");
+        if (status.organization) {
+          setMerchantProfileExists(true);
+          setOrganizationName(status.organization.businessName);
+          setLegalName(status.organization.businessName);
+          setOrganizationCategory(status.organization.category);
+          setShopActivity(status.organization.shopActivity ?? "");
+          setBusinessAddress(status.organization.address);
+          setSelectedBusinessLocation({
+            id: status.organization.id,
+            label: status.organization.address,
+            subtitle: "",
+            placeId: status.organization.id,
+            location: {
+              lat: status.organization.latitude,
+              lng: status.organization.longitude,
+            },
+          });
+        }
+        if (params.pathway === "office" || params.pathway === "online") {
+          setVerificationPath(params.pathway);
+        }
         setPathway(
-          params.pathway === "office" || params.pathway === "online"
-            ? params.pathway
-            : status.status === "pending"
-              ? "review"
+          status.status === "pending"
+            ? "review"
+            : params.pathway === "office" || params.pathway === "online"
+              ? "organization"
               : "choice"
         );
         if (status.status === "approved") {
@@ -281,6 +346,60 @@ export function RestaurantBusinessOnboarding() {
     }
   };
 
+  const startVerification = (method: "office" | "online") => {
+    setVerificationPath(method);
+    setPathway("organization");
+    setError("");
+  };
+
+  const saveOrganization = async () => {
+    if (!selectedBusinessLocation) {
+      setError("Choose a geocoded main address before saving the organization.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const saved = await saveMerchantOrganization(
+        {
+          businessName: organizationName.trim(),
+          category: organizationCategory,
+          address: selectedBusinessLocation.label,
+          latitude: selectedBusinessLocation.location.lat,
+          longitude: selectedBusinessLocation.location.lng,
+          ...(organizationCategory === "SHOP"
+            ? { shopActivity: shopActivity.trim() }
+            : {}),
+        },
+        merchantProfileExists,
+      );
+      setMerchantProfileExists(true);
+      setOrganizationName(saved.businessName);
+      setLegalName(saved.businessName);
+      setOrganizationCategory(saved.category);
+      setShopActivity(saved.shopActivity ?? "");
+      setBusinessAddress(saved.address);
+      setSelectedBusinessLocation({
+        id: saved.id,
+        label: saved.address,
+        subtitle: "",
+        placeId: saved.id,
+        location: { lat: saved.latitude, lng: saved.longitude },
+      });
+      Alert.alert("Saved", "Your organization profile is saved.", [
+        { text: "Done", onPress: () => setPathway(verificationPath) },
+      ]);
+    } catch (cause) {
+      console.error("Could not save merchant organization profile.", cause);
+      const message =
+        cause instanceof Error ? cause.message : "Could not save organization details.";
+      setError(message);
+      Alert.alert("Could not save", message, [{ text: "Done" }]);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const copyAccountId = async () => {
     if (!accountId) {
       setError("Your Vonix Account ID is not available yet.");
@@ -362,7 +481,7 @@ export function RestaurantBusinessOnboarding() {
               />
               <TouchableOpacity
                 accessibilityRole="button"
-                onPress={() => setPathway("online")}
+                onPress={() => startVerification("online")}
                 style={styles.pathwayCard}
               >
                 <View style={styles.pathwayIcon}>
@@ -389,7 +508,7 @@ export function RestaurantBusinessOnboarding() {
               </TouchableOpacity>
               <TouchableOpacity
                 accessibilityRole="button"
-                onPress={() => setPathway("office")}
+                onPress={() => startVerification("office")}
                 style={styles.pathwayCard}
               >
                 <View style={styles.pathwayIcon}>
@@ -418,6 +537,131 @@ export function RestaurantBusinessOnboarding() {
                   {error}
                 </Text>
               ) : null}
+            </>
+          ) : pathway === "organization" ? (
+            <>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setPathway("choice")}
+                style={styles.secondaryButton}
+              >
+                <Text style={styles.secondaryLabel}>Back to verification choices</Text>
+              </TouchableOpacity>
+              <Text style={styles.title}>Set up your organization</Text>
+              <Text style={styles.intro}>
+                Save your organization profile before submitting verification documents.
+              </Text>
+              <Text style={styles.fieldLabel}>ORGANIZATION / STORE NAME</Text>
+              <TextInput
+                autoCapitalize="words"
+                onChangeText={setOrganizationName}
+                placeholder="Organization name"
+                placeholderTextColor={tokens.colors.muted}
+                style={styles.input}
+                value={organizationName}
+              />
+              <Text style={styles.fieldLabel}>CATEGORY / VERTICAL</Text>
+              <View style={styles.categoryRow}>
+                {ORGANIZATION_CATEGORIES.map((category) => (
+                  <TouchableOpacity
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: organizationCategory === category.value }}
+                    key={category.value}
+                    onPress={() => setOrganizationCategory(category.value)}
+                    style={[
+                      styles.categoryChip,
+                      organizationCategory === category.value && styles.categoryChipSelected,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.categoryChipText,
+                        organizationCategory === category.value && styles.categoryChipTextSelected,
+                      ]}
+                    >
+                      {category.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {organizationCategory === "SHOP" ? (
+                <>
+                  <Text style={styles.fieldLabel}>SHOP ACTIVITY</Text>
+                  <View style={styles.suggestions}>
+                    {SHOP_ACTIVITIES.map((activity) => (
+                      <TouchableOpacity
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: shopActivity === activity }}
+                        key={activity}
+                        onPress={() => setShopActivity(activity)}
+                        style={styles.suggestion}
+                      >
+                        <Text style={styles.suggestionTitle}>{activity}</Text>
+                        {shopActivity === activity ? (
+                          <Ionicons name="checkmark-circle" size={18} color={tokens.colors.blue} />
+                        ) : null}
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+              <Text style={styles.fieldLabel}>MAIN ADDRESS</Text>
+              <TextInput
+                autoCapitalize="words"
+                onChangeText={(value) => {
+                  setBusinessAddress(value);
+                  setSelectedBusinessLocation(null);
+                  setAddressSuggestions([]);
+                  setSearchingAddress(false);
+                  setError("");
+                }}
+                placeholder="Search the main address"
+                placeholderTextColor={tokens.colors.muted}
+                style={styles.input}
+                value={businessAddress}
+              />
+              {searchingAddress ? (
+                <ActivityIndicator color={tokens.colors.blue} />
+              ) : null}
+              {addressSuggestions.length > 0 ? (
+                <View style={styles.suggestions}>
+                  {addressSuggestions.slice(0, 5).map((suggestion) => (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      key={suggestion.id}
+                      onPress={() => {
+                        setBusinessAddress(suggestion.label);
+                        setSelectedBusinessLocation(suggestion);
+                        setAddressSuggestions([]);
+                        setSearchingAddress(false);
+                        setError("");
+                      }}
+                      style={styles.suggestion}
+                    >
+                      <Ionicons name="location-outline" size={17} color={tokens.colors.blue} />
+                      <View style={styles.suggestionCopy}>
+                        <Text style={styles.suggestionTitle}>{suggestion.label}</Text>
+                        {suggestion.subtitle ? (
+                          <Text style={styles.suggestionSubtitle}>{suggestion.subtitle}</Text>
+                        ) : null}
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : null}
+              {selectedBusinessLocation ? (
+                <Text style={styles.locationConfirmed}>
+                  Geocoded address · {selectedBusinessLocation.label}
+                </Text>
+              ) : null}
+              {error ? (
+                <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+              ) : null}
+              <ActionButton
+                label="Save organization and continue"
+                busy={saving}
+                onPress={() => void saveOrganization()}
+              />
             </>
           ) : pathway === "office" ? (
             <>
@@ -465,7 +709,7 @@ export function RestaurantBusinessOnboarding() {
               <ActionButton
                 label="Changed your mind? Switch to Instant In-App Verification"
                 busy={false}
-                onPress={() => setPathway("online")}
+                onPress={() => startVerification("online")}
               />
             </>
           ) : pathway === "review" ? (
@@ -488,7 +732,7 @@ export function RestaurantBusinessOnboarding() {
               />
               <TouchableOpacity
                 accessibilityRole="button"
-                onPress={() => setPathway("online")}
+                onPress={() => startVerification("online")}
                 style={styles.pathwayCard}
               >
                 <Ionicons name="scan-outline" size={21} color={tokens.colors.blue} />
@@ -503,7 +747,7 @@ export function RestaurantBusinessOnboarding() {
               </TouchableOpacity>
               <TouchableOpacity
                 accessibilityRole="button"
-                onPress={() => setPathway("office")}
+                onPress={() => startVerification("office")}
                 style={styles.pathwayCard}
               >
                 <Ionicons name="business-outline" size={21} color={tokens.colors.blue} />
@@ -538,72 +782,13 @@ export function RestaurantBusinessOnboarding() {
                 registration, tax registration, health permit, and owner ID.
                 Bank details are encrypted before persistence.
               </Text>
-              <Text style={styles.fieldLabel}>BUSINESS LOCATION</Text>
-              <TextInput
-                autoCapitalize="words"
-                onChangeText={(value) => {
-                  setBusinessAddress(value);
-                  setSelectedBusinessLocation(null);
-                  setAddressSuggestions([]);
-                  setSearchingAddress(false);
-                  setError("");
-                }}
-                placeholder="Search the business address"
-                placeholderTextColor={tokens.colors.muted}
-                style={styles.input}
-                value={businessAddress}
-              />
-              {searchingAddress ? (
-                <ActivityIndicator color={tokens.colors.blue} />
-              ) : null}
-              {addressSuggestions.length > 0 ? (
-                <View style={styles.suggestions}>
-                  {addressSuggestions.slice(0, 5).map((suggestion) => (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      key={suggestion.id}
-                      onPress={() => {
-                        setBusinessAddress(suggestion.label);
-                        setSelectedBusinessLocation(suggestion);
-                        setAddressSuggestions([]);
-                        setSearchingAddress(false);
-                        setError("");
-                      }}
-                      style={styles.suggestion}
-                    >
-                      <Ionicons
-                        name="location-outline"
-                        size={17}
-                        color={tokens.colors.blue}
-                      />
-                      <View style={styles.suggestionCopy}>
-                        <Text style={styles.suggestionTitle}>
-                          {suggestion.label}
-                        </Text>
-                        {suggestion.subtitle ? (
-                          <Text style={styles.suggestionSubtitle}>
-                            {suggestion.subtitle}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              ) : null}
-              {selectedBusinessLocation ? (
-                <Text style={styles.locationConfirmed}>
-                  Location selected · {selectedBusinessLocation.label}
+              <View style={styles.officeCard}>
+                <Text style={styles.fieldLabel}>SAVED ORGANIZATION</Text>
+                <Text style={styles.sectionTitle}>{organizationName || legalName}</Text>
+                <Text style={styles.body}>
+                  {selectedBusinessLocation?.label ?? "Organization address is not available."}
                 </Text>
-              ) : null}
-              <Text style={styles.fieldLabel}>LEGAL BUSINESS NAME</Text>
-              <TextInput
-                autoCapitalize="words"
-                onChangeText={setLegalName}
-                placeholder="Restaurant legal name"
-                placeholderTextColor={tokens.colors.muted}
-                style={styles.input}
-                value={legalName}
-              />
+              </View>
               <Text style={styles.fieldLabel}>TAX IDENTIFICATION</Text>
               <TextInput
                 keyboardType="number-pad"
@@ -845,6 +1030,30 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   suggestionSubtitle: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
   locationConfirmed: { color: tokens.colors.success, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  categoryRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: tokens.spacing.xs,
+  },
+  categoryChip: {
+    minHeight: 40,
+    justifyContent: "center",
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.pill,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.white,
+  },
+  categoryChipSelected: {
+    borderColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.primarySoft,
+  },
+  categoryChipText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  categoryChipTextSelected: { color: tokens.colors.blue },
   documentButton: {
     minHeight: 60,
     flexDirection: "row",

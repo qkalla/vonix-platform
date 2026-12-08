@@ -65,10 +65,13 @@ import { loadImagePicker } from "@/services/optionalImagePicker";
 import { BranchLocationPicker, type PickedBranchLocation } from "@/components/BranchLocationPicker";
 import {
   createMerchantBranch,
+  deleteMerchantBranch,
   fetchMerchantBranches,
   fetchRestaurantMenu,
+  saveMerchantOrganization,
   updateMerchantBranch,
   type MerchantBranch,
+  type MerchantOrganizationCategory,
 } from "@/services/restaurant";
 import {
   getPartnerRole,
@@ -958,6 +961,12 @@ function StoreProfileSection() {
   const [storePhone, setStorePhone] = useState("");
   const [managerPhone, setManagerPhone] = useState("");
   const [businessEmail, setBusinessEmail] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
+  const [organizationCategory, setOrganizationCategory] =
+    useState<MerchantOrganizationCategory>("FOOD");
+  const [shopActivity, setShopActivity] = useState("");
+  const [mainAddressPin, setMainAddressPin] = useState<PickedBranchLocation | null>(null);
+  const [mainAddressPickerOpen, setMainAddressPickerOpen] = useState(false);
   const [status, setStatus] = useState<(typeof STORE_STATUSES)[number]>("open");
   const [prepMinutes, setPrepMinutes] = useState("");
   const [minOrderAmd, setMinOrderAmd] = useState("");
@@ -974,12 +983,14 @@ function StoreProfileSection() {
     sun: { open: "09:00", close: "23:00" },
   });
   const [branchName, setBranchName] = useState("");
+  const [editingBranchId, setEditingBranchId] = useState<string | null>(null);
   const [branchPickerOpen, setBranchPickerOpen] = useState(false);
   const [branchPin, setBranchPin] = useState<PickedBranchLocation | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [opsBranches, setOpsBranches] = useState<MerchantBranch[]>([]);
+  const [opsBranchesLoaded, setOpsBranchesLoaded] = useState(false);
   const [expandedBranchId, setExpandedBranchId] = useState<string | null>(null);
   const [branchHoursDraft, setBranchHoursDraft] = useState<
     Record<string, Record<StoreDayKey, StoreHoursWindow>>
@@ -992,6 +1003,13 @@ function StoreProfileSection() {
   const reload = useCallback(async () => {
     const next = await fetchStoreProfile();
     setProfile(next);
+    setOrganizationName(next.businessName);
+    setOrganizationCategory(
+      ["FOOD", "GROCERY", "PHARMACY", "SHOP", "BEAUTY"].includes(next.category)
+        ? (next.category as MerchantOrganizationCategory)
+        : "FOOD",
+    );
+    setShopActivity(storeField(next, "shopActivity"));
     setOwnerFullName(storeField(next, "ownerFullName"));
     setOwnerIdNumber(storeField(next, "ownerIdNumber"));
     setLegalName(storeField(next, "legalName"));
@@ -1026,6 +1044,7 @@ function StoreProfileSection() {
         fetchRestaurantMenu(),
       ]);
       setOpsBranches(branches);
+      setOpsBranchesLoaded(true);
       setCatalogItems(
         sections.flatMap((section) =>
           section.items.map((item) => ({ id: item.id, name: item.name })),
@@ -1076,10 +1095,67 @@ function StoreProfileSection() {
       await updateStoreProfile(patch);
       await reload();
       setNotice(successText);
+      Alert.alert("Saved", successText, [{ text: "Done" }]);
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save the store profile.");
+      const message =
+        cause instanceof Error ? cause.message : "Could not save the store profile.";
+      setError(message);
+      Alert.alert("Could not save", message, [{ text: "Done" }]);
       return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveOrganization = async () => {
+    if (!profile) return;
+    const address = mainAddressPin?.address ?? profile.address;
+    const latitude = mainAddressPin?.latitude ?? profile.latitude;
+    const longitude = mainAddressPin?.longitude ?? profile.longitude;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await saveMerchantOrganization(
+        {
+          businessName: organizationName.trim(),
+          category: organizationCategory,
+          address,
+          latitude,
+          longitude,
+          ...(organizationCategory === "SHOP" ? { shopActivity: shopActivity.trim() } : {}),
+        },
+        true,
+      );
+      setProfile((current) =>
+        current
+          ? {
+              ...current,
+              businessName: saved.businessName,
+              category: saved.category,
+              address: saved.address,
+              latitude: saved.latitude,
+              longitude: saved.longitude,
+              storeSettings: {
+                ...current.storeSettings,
+                shopActivity: saved.shopActivity,
+              },
+            }
+          : current,
+      );
+      setOrganizationName(saved.businessName);
+      setOrganizationCategory(saved.category);
+      setShopActivity(saved.shopActivity ?? "");
+      setMainAddressPin(null);
+      await reload();
+      setNotice("Organization profile saved.");
+      Alert.alert("Saved", "Organization profile saved.", [{ text: "Done" }]);
+    } catch (cause) {
+      const message =
+        cause instanceof Error ? cause.message : "Could not save organization details.";
+      setError(message);
+      Alert.alert("Could not save", message, [{ text: "Done" }]);
     } finally {
       setSaving(false);
     }
@@ -1099,10 +1175,12 @@ function StoreProfileSection() {
         current.map((branch) => (branch.id === branchId ? updated : branch)),
       );
       setNotice(successText);
+      Alert.alert("Saved", successText, [{ text: "Done" }]);
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not update the branch.",
-      );
+      const message =
+        cause instanceof Error ? cause.message : "Could not update the branch.";
+      setError(message);
+      Alert.alert("Could not save", message, [{ text: "Done" }]);
     } finally {
       setBranchBusyId(null);
     }
@@ -1262,21 +1340,81 @@ function StoreProfileSection() {
     setSaving(true);
     setError("");
     try {
-      await createMerchantBranch({
-        name: branchName.trim(),
-        address: branchPin.address,
-        latitude: branchPin.latitude,
-        longitude: branchPin.longitude,
-      });
+      if (editingBranchId) {
+        const updated = await updateMerchantBranch(editingBranchId, {
+          name: branchName.trim(),
+          address: branchPin.address,
+          latitude: branchPin.latitude,
+          longitude: branchPin.longitude,
+        });
+        setOpsBranches((current) =>
+          current.map((branch) => branch.id === updated.id ? updated : branch),
+        );
+        setOpsBranchesLoaded(true);
+      } else {
+        const created = await createMerchantBranch({
+          name: branchName.trim(),
+          address: branchPin.address,
+          latitude: branchPin.latitude,
+          longitude: branchPin.longitude,
+        });
+        setOpsBranches((current) => [...current, created]);
+        setOpsBranchesLoaded(true);
+      }
       setBranchName("");
       setBranchPin(null);
-      await reload();
-      setNotice("Branch added.");
+      setEditingBranchId(null);
+      const message = editingBranchId ? "Branch updated." : "Branch added.";
+      setNotice(message);
+      Alert.alert("Saved", message, [{ text: "Done" }]);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not add the branch.");
+      const message = cause instanceof Error ? cause.message : "Could not save the branch.";
+      setError(message);
+      Alert.alert("Could not save", message, [{ text: "Done" }]);
     } finally {
       setSaving(false);
     }
+  };
+
+  const editBranch = (branch: MerchantBranch) => {
+    setEditingBranchId(branch.id);
+    setBranchName(branch.name);
+    setBranchPin({
+      address: branch.address,
+      latitude: branch.latitude,
+      longitude: branch.longitude,
+    });
+  };
+
+  const confirmDeleteBranch = (branch: MerchantBranch) => {
+    Alert.alert(
+      "Delete branch?",
+      "Branches with active orders cannot be deleted.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            setBranchBusyId(branch.id);
+            void deleteMerchantBranch(branch.id)
+              .then(() => {
+                setOpsBranches((current) => current.filter((entry) => entry.id !== branch.id));
+                setOpsBranchesLoaded(true);
+                setNotice("Branch deleted.");
+                Alert.alert("Deleted", "Branch deleted.", [{ text: "Done" }]);
+              })
+              .catch((cause: unknown) => {
+                const message =
+                  cause instanceof Error ? cause.message : "Could not delete the branch.";
+                setError(message);
+                Alert.alert("Could not delete", message, [{ text: "Done" }]);
+              })
+              .finally(() => setBranchBusyId(null));
+          },
+        },
+      ],
+    );
   };
 
   if (failed) {
@@ -1314,6 +1452,7 @@ function StoreProfileSection() {
       />
     </View>
   );
+  const editedBranch = opsBranches.find((branch) => branch.id === editingBranchId);
 
   return (
     <>
@@ -1322,6 +1461,53 @@ function StoreProfileSection() {
         detail={`${profile.category} · ${profile.address || "Location pending"}`}
         icon="storefront-outline"
       />
+
+      <View style={local.card}>
+        <Text style={styles.sectionTitle}>Organization profile</Text>
+        {field("Organization / store name", organizationName, setOrganizationName)}
+        <Text style={local.fieldLabel}>CATEGORY / VERTICAL</Text>
+        <View style={local.chipRow}>
+          {([
+            ["FOOD", "Restaurant"],
+            ["GROCERY", "Grocery / Market"],
+            ["PHARMACY", "Pharmacy"],
+            ["SHOP", "Shop"],
+            ["BEAUTY", "Beauty"],
+          ] as const).map(([category, label]) => (
+            <TouchableOpacity
+              key={category}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: organizationCategory === category }}
+              onPress={() => setOrganizationCategory(category)}
+              style={[local.chip, organizationCategory === category && local.chipActive]}
+            >
+              <Text style={[local.chipText, organizationCategory === category && local.chipTextActive]}>
+                {label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {organizationCategory === "SHOP"
+          ? field("Shop activity", shopActivity, setShopActivity, { placeholder: "Select or enter shop activity" })
+          : null}
+        <View style={local.infoRow}>
+          <View style={local.infoCopy}>
+            <Text style={styles.rowTitle}>Main address</Text>
+            <Text numberOfLines={2} style={styles.muted}>
+              {mainAddressPin?.address ?? profile.address}
+            </Text>
+          </View>
+          <PrimaryAction
+            label={mainAddressPin ? "Repin address" : "Choose address"}
+            onPress={() => setMainAddressPickerOpen(true)}
+          />
+        </View>
+        <PrimaryAction
+          label="Save organization profile"
+          disabled={saving}
+          onPress={() => void saveOrganization()}
+        />
+      </View>
 
       <View style={local.card}>
         <Text style={styles.sectionTitle}>Branding</Text>
@@ -1517,7 +1703,7 @@ function StoreProfileSection() {
 
       <View style={local.card}>
         <Text style={styles.sectionTitle}>Branches</Text>
-        {(opsBranches.length > 0 ? opsBranches : profile.branches).map((branch) => {
+        {(opsBranchesLoaded ? opsBranches : profile.branches).map((branch) => {
           const ops = "openStatus" in branch ? (branch as MerchantBranch) : null;
           const expanded = expandedBranchId === branch.id;
           const busy = branchBusyId === branch.id;
@@ -1562,6 +1748,22 @@ function StoreProfileSection() {
 
               {expanded && ops ? (
                 <View style={local.branchBody}>
+                  <View style={local.chipRow}>
+                    <PrimaryAction
+                      label="Edit branch"
+                      onPress={() => editBranch(ops)}
+                    />
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() => confirmDeleteBranch(ops)}
+                      style={local.chip}
+                    >
+                      <Text style={[local.chipText, { color: tokens.colors.danger }]}>
+                        Delete branch
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                   <View style={local.chipRow}>
                     {(["open", "busy", "paused", "closed"] as const).map(
                       (entry) => (
@@ -1719,7 +1921,7 @@ function StoreProfileSection() {
             </View>
           );
         })}
-        {field("New branch name", branchName, setBranchName, { placeholder: "Branch name" })}
+        {field(editingBranchId ? "Branch name" : "New branch name", branchName, setBranchName, { placeholder: "Branch name" })}
         <View style={local.infoRow}>
           <View style={local.infoCopy}>
             <Text style={styles.rowTitle}>{branchPin ? "Location pinned" : "Branch location"}</Text>
@@ -1727,9 +1929,26 @@ function StoreProfileSection() {
               {branchPin?.address ?? "Pick the exact spot on the map."}
             </Text>
           </View>
-          <PrimaryAction label={branchPin ? "Repin" : "Pick on map"} onPress={() => setBranchPickerOpen(true)} />
+          <PrimaryAction
+            label={branchPin ? "Repin" : "Pick on map"}
+            onPress={() => setBranchPickerOpen(true)}
+          />
         </View>
-        <PrimaryAction label="Add branch" onPress={() => void addBranch()} />
+          <PrimaryAction
+            label={editingBranchId ? "Save branch changes" : "Add branch"}
+            disabled={saving}
+            onPress={() => void addBranch()}
+          />
+          {editingBranchId ? (
+            <PrimaryAction
+              label="Cancel branch edit"
+              onPress={() => {
+                setEditingBranchId(null);
+                setBranchName("");
+                setBranchPin(null);
+              }}
+            />
+          ) : null}
       </View>
 
       <View style={local.card}>
@@ -1834,11 +2053,33 @@ function StoreProfileSection() {
       {error ? <InfoCard title="Could not save" detail={error} icon="alert-circle-outline" danger /> : null}
 
       <BranchLocationPicker
+        initialCoordinate={
+          editedBranch
+            ? { lat: editedBranch.latitude, lng: editedBranch.longitude }
+            : profile
+              ? { lat: profile.latitude, lng: profile.longitude }
+              : null
+        }
         visible={branchPickerOpen}
         onCancel={() => setBranchPickerOpen(false)}
         onConfirm={(location) => {
           setBranchPin(location);
           setBranchPickerOpen(false);
+        }}
+      />
+      <BranchLocationPicker
+        initialCoordinate={
+          mainAddressPin && profile
+            ? { lat: mainAddressPin.latitude, lng: mainAddressPin.longitude }
+            : profile
+              ? { lat: profile.latitude, lng: profile.longitude }
+              : null
+        }
+        visible={mainAddressPickerOpen}
+        onCancel={() => setMainAddressPickerOpen(false)}
+        onConfirm={(location) => {
+          setMainAddressPin(location);
+          setMainAddressPickerOpen(false);
         }}
       />
     </>
