@@ -73,6 +73,19 @@ export type FoodRestaurant = {
   }[];
 };
 
+export type FoodOrganizationInfo = {
+  id: string;
+  name: string;
+  category: "FOOD" | "GROCERY" | "PHARMACY" | "SHOP" | "BEAUTY";
+  ownerName: string | null;
+  taxId: string | null;
+  address: string;
+  branches: { id: string; name: string; address: string }[];
+  phone: string | null;
+  email: string | null;
+  shopActivity: string | null;
+};
+
 export type FoodAddon = {
   id: string;
   label: string;
@@ -752,6 +765,56 @@ function parseMenuItem(value: unknown): FoodMenuItem {
     priceAmd: item.priceAmd,
     requiresPrescription: item.requiresPrescription === true,
     optionGroups,
+  };
+}
+
+export async function getStoreOrganizationInfo(
+  merchantId: string,
+): Promise<FoodOrganizationInfo> {
+  if (!text(merchantId)) {
+    throw new Error("Store information requires a valid merchant.");
+  }
+  const response = record(
+    await request(
+      `/v1/food/restaurants/${encodeURIComponent(merchantId)}/info`,
+      { cache: "no-store" },
+    ),
+    "store organization information",
+  );
+  const organization = record(response.organization, "store organization");
+  const categories = ["FOOD", "GROCERY", "PHARMACY", "SHOP", "BEAUTY"];
+  const optionalText = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
+  if (
+    !text(organization.id) ||
+    !text(organization.name) ||
+    !text(organization.address) ||
+    !categories.includes(String(organization.category)) ||
+    !Array.isArray(organization.branches)
+  ) {
+    throw new Error("Store organization returned an invalid record.");
+  }
+  return {
+    id: organization.id,
+    name: organization.name,
+    category: organization.category as FoodOrganizationInfo["category"],
+    ownerName: optionalText(organization.ownerName),
+    taxId: optionalText(organization.taxId),
+    address: organization.address,
+    branches: organization.branches.map((value) => {
+      const branch = record(value, "store branch");
+      if (!text(branch.id) || !text(branch.name) || !text(branch.address)) {
+        throw new Error("Store organization returned an invalid branch.");
+      }
+      return {
+        id: branch.id,
+        name: branch.name,
+        address: branch.address,
+      };
+    }),
+    phone: optionalText(organization.phone),
+    email: optionalText(organization.email),
+    shopActivity: optionalText(organization.shopActivity),
   };
 }
 

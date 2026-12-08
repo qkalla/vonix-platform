@@ -15,6 +15,7 @@ import {
   branchOpenNow,
   selectFulfillmentBranch,
 } from "../branchOperations.js";
+import { decryptPII } from "../fieldCrypto.js";
 
 const languageQuery = z.object({
   languageCode: z.enum(["en", "hy", "ru", "fr"]).default("en"),
@@ -195,16 +196,28 @@ function toRestaurantPayload(
       { acceptsOrders: merchant.acceptsOrders, storeSettings: merchant.storeSettings },
     );
   const distanceMeters = Math.round(distanceKm * 1_000 * 1.25);
+  const storefrontSettings =
+    merchant.storeSettings &&
+    typeof merchant.storeSettings === "object" &&
+    !Array.isArray(merchant.storeSettings)
+      ? (merchant.storeSettings as Record<string, unknown>)
+      : {};
+  const publicOwnerName =
+    storefrontSettings.publicLegalInfo === true
+      ? (typeof storefrontSettings.ownerFullName === "string"
+          ? storefrontSettings.ownerFullName.trim()
+          : `${merchant.user.firstName} ${merchant.user.lastName}`.trim())
+      : null;
   return {
     id: merchant.id,
     name: merchant.businessName,
     businessName: merchant.businessName,
-    ownerName: `${merchant.user.firstName} ${merchant.user.lastName}`.trim(),
+    ownerName: publicOwnerName || null,
     phone: merchant.user.phone ?? null,
     lat: Number(merchant.latitude),
     lng: Number(merchant.longitude),
-    town: "Armenia",
-    region: "Regional Armenia",
+    town: nearestBranch.district?.trim() || "Your area",
+    region: nearestBranch.district?.trim() || "Your area",
     address: deliveryLocation ? nearestBranch.address : merchant.address,
     photoUrl: merchant.imageUrl ?? undefined,
     coverImageUrl: (() => {
@@ -291,6 +304,59 @@ function toRestaurantPayload(
 
 export function createStorefrontRoutes(): FastifyPluginAsync {
   return async (app) => {
+    app.get("/restaurants/:merchantId/info", async (request) => {
+      const { merchantId } = merchantParams.parse(request.params);
+      const merchant = await prisma.merchantProfile.findFirst({
+        where: { id: merchantId, isVerified: true, acceptsOrders: true },
+        select: {
+          id: true,
+          businessName: true,
+          category: true,
+          address: true,
+          taxRegistrationNumber: true,
+          storeSettings: true,
+          user: {
+            select: { firstName: true, lastName: true, phone: true, email: true },
+          },
+          branches: {
+            where: { isActive: true },
+            orderBy: [{ name: "asc" }, { id: "asc" }],
+            select: { id: true, name: true, address: true },
+          },
+        },
+      });
+      if (!merchant) {
+        throw new ApiError(404, "MERCHANT_NOT_FOUND", "Store information is unavailable.");
+      }
+      const settings =
+        merchant.storeSettings &&
+        typeof merchant.storeSettings === "object" &&
+        !Array.isArray(merchant.storeSettings)
+          ? (merchant.storeSettings as Record<string, unknown>)
+          : {};
+      const text = (value: unknown) =>
+        typeof value === "string" && value.trim() ? value.trim() : null;
+      const ownerName =
+        settings.publicLegalInfo === true
+          ? (text(settings.ownerFullName) ??
+            `${merchant.user.firstName} ${merchant.user.lastName}`.trim())
+          : null;
+      return {
+        organization: {
+          id: merchant.id,
+          name: merchant.businessName,
+          category: merchant.category,
+          ownerName: ownerName || null,
+          taxId: decryptPII(merchant.taxRegistrationNumber),
+          address: merchant.address,
+          branches: merchant.branches,
+          phone: text(settings.storePhone) ?? merchant.user.phone,
+          email: text(settings.businessEmail) ?? merchant.user.email,
+          shopActivity: text(settings.shopActivity),
+        },
+      };
+    });
+
     app.get("/restaurants", async (request) => {
       const { lat, lng } = languageQuery.parse(request.query);
       const deliveryLocation =

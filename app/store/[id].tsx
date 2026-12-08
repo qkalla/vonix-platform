@@ -7,6 +7,8 @@ import {
   SecondaryButton,
   StickyCartBar,
 } from "@/components/ui";
+import { InfoRow, Section } from "@/components/ui/kit";
+import { BottomSheet } from "@/components/ui/overlays";
 import { TapScale } from "@/components/ui/VonixMotion";
 import {
   ItemBottomSheet,
@@ -47,7 +49,9 @@ import {
 import {
   getCuratedRestaurants,
   getRestaurantMenu,
+  getStoreOrganizationInfo,
   type FoodMenuItem,
+  type FoodOrganizationInfo,
   type FoodRestaurant,
 } from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
@@ -59,7 +63,10 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Image,
+  Linking,
   Platform,
   ScrollView,
   Share,
@@ -110,6 +117,11 @@ export default function StoreScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isFavorite, setIsFavorite] = useState(false);
   const [activeSection, setActiveSection] = useState<string>("");
+  const [organizationInfoVisible, setOrganizationInfoVisible] = useState(false);
+  const [organizationInfoLoading, setOrganizationInfoLoading] = useState(false);
+  const [organizationInfoError, setOrganizationInfoError] = useState<string | null>(null);
+  const [organizationInfo, setOrganizationInfo] =
+    useState<FoodOrganizationInfo | null>(null);
 
   const [basket, setBasket] = useState<DraftBasket | null>(null);
   const [sheetItem, setSheetItem] = useState<FoodMenuItem | null>(null);
@@ -171,6 +183,41 @@ export default function StoreScreen() {
       setLoading(false);
     }
   }, [deliveryPlace?.location, id, language, t]);
+
+  const loadOrganizationInfo = useCallback(async () => {
+    if (!id) {
+      setOrganizationInfoError(t("food.storeNotFound"));
+      return;
+    }
+    setOrganizationInfoLoading(true);
+    setOrganizationInfoError(null);
+    setOrganizationInfo(null);
+    try {
+      setOrganizationInfo(await getStoreOrganizationInfo(id));
+    } catch (loadError) {
+      setOrganizationInfoError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Store information could not be loaded.",
+      );
+    } finally {
+      setOrganizationInfoLoading(false);
+    }
+  }, [id, t]);
+
+  const openOrganizationContact = useCallback(
+    async (url: string) => {
+      try {
+        await Linking.openURL(url);
+      } catch {
+        Alert.alert(
+          "Unable to open contact",
+          "This contact action is not available on this device.",
+        );
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     void Promise.resolve().then(() => loadStore());
@@ -633,6 +680,28 @@ export default function StoreScreen() {
                 </View>
               ) : null}
             </View>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                setOrganizationInfoVisible(true);
+                void loadOrganizationInfo();
+              }}
+              style={styles.aboutButton}
+            >
+              <Ionicons
+                name="information-circle-outline"
+                size={18}
+                color={tokens.colors.primary}
+              />
+              <Text
+                variant="label"
+                weight="semibold"
+                style={{ color: tokens.colors.primary }}
+              >
+                Organization & legal info
+              </Text>
+            </TouchableOpacity>
 
             <Text
               variant="caption"
@@ -1206,6 +1275,120 @@ export default function StoreScreen() {
           },
         }}
       />
+
+      <BottomSheet
+        visible={organizationInfoVisible}
+        title="Organization & legal info"
+        onClose={() => setOrganizationInfoVisible(false)}
+        scrollable
+      >
+        {organizationInfoLoading ? (
+          <View style={styles.organizationInfoStatus}>
+            <ActivityIndicator color={tokens.colors.primary} />
+            <Text variant="bodyCompact" style={{ color: tokens.colors.textMuted }}>
+              Loading organization information…
+            </Text>
+          </View>
+        ) : organizationInfoError ? (
+          <View style={styles.organizationInfoStatus}>
+            <Text variant="bodyCompact" style={{ color: tokens.colors.danger }}>
+              {organizationInfoError}
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => void loadOrganizationInfo()}
+              style={styles.organizationRetry}
+            >
+              <Text variant="label" weight="semibold" style={{ color: tokens.colors.primary }}>
+                Retry
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : organizationInfo ? (
+          <>
+            <Section title="Organization">
+              <InfoRow label="Name" value={organizationInfo.name} showDivider />
+              <InfoRow
+                label="Category"
+                value={[
+                  {
+                    FOOD: "Restaurant",
+                    GROCERY: "Grocery / Market",
+                    PHARMACY: "Pharmacy",
+                    SHOP: "Shop",
+                    BEAUTY: "Beauty",
+                  }[organizationInfo.category],
+                  organizationInfo.shopActivity,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                showDivider
+              />
+              <InfoRow
+                label="Owner / operator"
+                value={organizationInfo.ownerName ?? "Not provided"}
+                showDivider
+              />
+              <InfoRow
+                label="Tax ID / TIN"
+                value={organizationInfo.taxId ?? "Not provided"}
+              />
+            </Section>
+            <Section title="Addresses">
+              <InfoRow label="Main address" value={organizationInfo.address} />
+              {organizationInfo.branches.map((branch) => (
+                <InfoRow
+                  key={branch.id}
+                  label={branch.name}
+                  value={branch.address}
+                  showDivider
+                />
+              ))}
+            </Section>
+            <Section title="Contact">
+              {organizationInfo.phone ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Call ${organizationInfo.phone}`}
+                  onPress={() =>
+                    void openOrganizationContact(
+                      `tel:${organizationInfo.phone}`,
+                    )
+                  }
+                >
+                  <InfoRow
+                    label="Phone"
+                    value={organizationInfo.phone}
+                    icon="call-outline"
+                    showDivider
+                  />
+                </TouchableOpacity>
+              ) : (
+                <InfoRow label="Phone" value="Not provided" showDivider />
+              )}
+              {organizationInfo.email ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Email ${organizationInfo.email}`}
+                  onPress={() =>
+                    void openOrganizationContact(
+                      `mailto:${organizationInfo.email}`,
+                    )
+                  }
+                >
+                  <InfoRow
+                    label="Email"
+                    value={organizationInfo.email}
+                    icon="mail-outline"
+                  />
+                </TouchableOpacity>
+              ) : (
+                <InfoRow label="Email" value="Not provided" />
+              )}
+            </Section>
+          </>
+        ) : null}
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -1288,6 +1471,24 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     justifyContent: "space-between",
     gap: 10,
+  },
+  aboutButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    marginTop: 8,
+  },
+  organizationInfoStatus: {
+    minHeight: 120,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    paddingHorizontal: 20,
+  },
+  organizationRetry: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
   ratingBadge: {
     flexDirection: "row",

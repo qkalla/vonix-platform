@@ -178,6 +178,7 @@ const createAccountSchema = z
       merchantCommissionPercent: z.number().min(0).max(100).optional(),
       bankIban: z.string().trim().min(15).max(34).optional(),
       bankName: z.string().trim().min(2).max(120).optional(),
+      ownerIdNumber: z.string().trim().min(3).max(40).optional(),
       subCategory: z.string().trim().min(2).max(80).optional(),
       defaultPrepMinutes: z.number().int().min(1).max(240).optional(),
       shopActivity: z.enum([
@@ -274,6 +275,12 @@ const patchSchema = z
     vehicleColor: z.string().trim().min(1).max(40).nullable().optional(),
     vehicleRegistration: z.string().trim().min(2).max(32).optional(),
     category: z.enum(CatalogCategory).optional(),
+    ownerName: z.string().trim().min(2).max(120).nullable().optional(),
+    ownerId: z.string().trim().min(3).max(40).nullable().optional(),
+    taxId: z.string().trim().min(3).max(32).nullable().optional(),
+    publicLegalInfo: z.boolean().optional(),
+    phone: z.string().trim().regex(/^\+[1-9]\d{7,14}$/).nullable().optional(),
+    email: z.string().trim().email().max(160).nullable().optional(),
     isSponsored: z.boolean().optional(),
     featuredRank: z.number().int().min(0).max(999).nullable().optional(),
     isPinned: z.boolean().optional(),
@@ -580,6 +587,8 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           address: true,
           latitude: true,
           longitude: true,
+          taxRegistrationNumber: true,
+          storeSettings: true,
           isVerified: true,
           verificationStatus: true,
           verificationReason: true,
@@ -603,6 +612,20 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         },
       });
       if (!merchant) throw new ApiError(404, "NOT_FOUND", "Merchant not found.");
+      const settings =
+        merchant.storeSettings &&
+        typeof merchant.storeSettings === "object" &&
+        !Array.isArray(merchant.storeSettings)
+          ? (merchant.storeSettings as Record<string, unknown>)
+          : {};
+      const ownerId =
+        typeof settings.ownerIdNumber === "string"
+          ? decryptPII(settings.ownerIdNumber)
+          : null;
+      const ownerName =
+        typeof settings.ownerFullName === "string" && settings.ownerFullName.trim()
+          ? settings.ownerFullName
+          : `${merchant.user.firstName} ${merchant.user.lastName}`.trim();
       const partnerDocuments = await prisma.partnerDocument.findMany({
         where: { userId: merchant.user.id },
         select: {
@@ -620,6 +643,12 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         kind: "merchant",
         partner: {
           ...merchant,
+          ownerName,
+          ownerId,
+          taxId: decryptPII(merchant.taxRegistrationNumber),
+          phone: merchant.user.phone,
+          email: merchant.user.email,
+          storeSettings: undefined,
           partnerDocuments,
           sector: MERCHANT_SECTOR[merchant.category] ?? merchant.category,
           suspended: merchant.user.suspendedAt !== null,
@@ -693,11 +722,17 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
     if (kind === "merchant") {
       const merchant = await prisma.merchantProfile.findUnique({
         where: { id },
-        select: { id: true },
+        select: { id: true, userId: true, storeSettings: true },
       });
       if (!merchant) throw new ApiError(404, "NOT_FOUND", "Merchant not found.");
       const {
         category,
+        ownerName,
+        ownerId,
+        taxId,
+        phone,
+        email,
+        publicLegalInfo,
         isSponsored,
         featuredRank,
         isPinned,
@@ -708,6 +743,31 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       } = input;
       const data: Prisma.MerchantProfileUpdateInput = {};
       if (category !== undefined) data.category = category;
+      const settings =
+        merchant.storeSettings &&
+        typeof merchant.storeSettings === "object" &&
+        !Array.isArray(merchant.storeSettings)
+          ? { ...(merchant.storeSettings as Record<string, unknown>) }
+          : {};
+      let settingsChanged = false;
+      if (ownerName !== undefined) {
+        settings.ownerFullName = ownerName;
+        settingsChanged = true;
+      }
+      if (publicLegalInfo !== undefined) {
+        settings.publicLegalInfo = publicLegalInfo;
+        settingsChanged = true;
+      }
+      if (ownerId !== undefined) {
+        settings.ownerIdNumber = ownerId ? encryptPII(ownerId) : null;
+        settingsChanged = true;
+      }
+      if (settingsChanged) {
+        data.storeSettings = settings as Prisma.InputJsonValue;
+      }
+      if (taxId !== undefined) {
+        data.taxRegistrationNumber = taxId ? encryptPII(taxId) : null;
+      }
       if (isSponsored !== undefined) data.isSponsored = isSponsored;
       if (featuredRank !== undefined) data.featuredRank = featuredRank;
       if (isPinned !== undefined) {
@@ -731,6 +791,34 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       if (acceptsOrders !== undefined) data.acceptsOrders = acceptsOrders;
       if (Object.keys(data).length) {
         await prisma.merchantProfile.update({ where: { id: merchant.id }, data });
+      }
+      if (phone !== undefined || email !== undefined) {
+        await prisma.user.update({
+          where: { id: merchant.userId },
+          data: {
+            ...(phone !== undefined ? { phone } : {}),
+            ...(email !== undefined ? { email } : {}),
+          },
+        });
+      }
+      if (ownerName !== undefined || ownerId !== undefined || taxId !== undefined || phone !== undefined || email !== undefined) {
+        await recordAdminAudit(request, {
+          action: "merchant.legal_profile.update",
+          entityType: "MerchantProfile",
+          entityId: merchant.id,
+          metadata: {
+            changed: [
+              ...(ownerName !== undefined ? ["ownerName"] : []),
+              ...(ownerId !== undefined ? ["ownerId"] : []),
+              ...(taxId !== undefined ? ["taxId"] : []),
+              ...(phone !== undefined ? ["phone"] : []),
+              ...(email !== undefined ? ["email"] : []),
+              ...(publicLegalInfo !== undefined ? ["publicLegalInfo"] : []),
+            ],
+          },
+        });
+      }
+      if (Object.keys(data).length) {
         if (
           isPinned !== undefined ||
           pinRank !== undefined ||
@@ -1109,13 +1197,20 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
               ? { taxRegistrationNumber: encryptPII(input.taxId) }
               : {}),
             ...(encryptedBankIban ? { bankIban: encryptedBankIban } : {}),
-            ...(input.registrationDetails?.openingHours
-              ? {
-                  storeSettings: {
-                    openingHours: input.registrationDetails.openingHours,
-                  } as Prisma.InputJsonValue,
-                }
-              : {}),
+            storeSettings: {
+              ownerFullName: `${input.firstName} ${input.lastName}`.trim(),
+              ...(input.registrationDetails?.ownerIdNumber
+                ? { ownerIdNumber: encryptPII(input.registrationDetails.ownerIdNumber) }
+                : {}),
+              ...(input.registrationDetails?.openingHours
+                ? { openingHours: input.registrationDetails.openingHours }
+                : {}),
+              ...(input.registrationDetails?.shopActivity
+                ? { shopActivity: input.registrationDetails.shopActivity }
+                : {}),
+              ...(input.phone ? { storePhone: input.phone } : {}),
+              businessEmail: email,
+            } satisfies Prisma.InputJsonValue,
             isVerified: false,
             verificationStatus: "UNVERIFIED",
             acceptsOrders: false,
