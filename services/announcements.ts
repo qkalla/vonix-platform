@@ -3,6 +3,7 @@ import type { AppLanguage } from "@/services/language";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const VIEWS_KEY = "vonix.announcementViews.v1";
+const ANNOUNCEMENT_CACHE_KEY = "vonix.announcementCache.v1";
 const DISMISSED_SPONSOR_KEY = "vonix.dismissedSponsorBanner.v1";
 const ANNOUNCEMENT_CACHE_MS = 30_000;
 const announcementCache = new Map<
@@ -17,8 +18,16 @@ export type AnnouncementPlacement =
   | "SERVICE_OPENING_HEADER"
   | "VERTICAL_PROMO_STRIP"
   | "HOME_HEADER"
+  | "HOME_BOTTOM"
   | "FOOD_HEADER"
   | "MARKET_HEADER"
+  | "SHOPS_HEADER"
+  | "PHARMACY_HEADER"
+  | "BEAUTY_HEADER"
+  | "RIDE_HEADER"
+  | "MOPED_HEADER"
+  | "CARGO_HEADER"
+  | "DELIVERY_HEADER"
   | "SPONSORED_TOP_RESULT";
 
 export type AnnouncementService =
@@ -26,6 +35,7 @@ export type AnnouncementService =
   | "RIDE"
   | "MOPED"
   | "CARGO"
+  | "DELIVERY"
   | "RESTAURANT"
   | "GROCERY"
   | "PHARMACY"
@@ -103,8 +113,16 @@ function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
     raw.placement === "SERVICE_OPENING_HEADER" ||
     raw.placement === "VERTICAL_PROMO_STRIP" ||
     raw.placement === "HOME_HEADER" ||
+    raw.placement === "HOME_BOTTOM" ||
     raw.placement === "FOOD_HEADER" ||
     raw.placement === "MARKET_HEADER" ||
+    raw.placement === "SHOPS_HEADER" ||
+    raw.placement === "PHARMACY_HEADER" ||
+    raw.placement === "BEAUTY_HEADER" ||
+    raw.placement === "RIDE_HEADER" ||
+    raw.placement === "MOPED_HEADER" ||
+    raw.placement === "CARGO_HEADER" ||
+    raw.placement === "DELIVERY_HEADER" ||
     raw.placement === "SPONSORED_TOP_RESULT"
       ? raw.placement
       : null;
@@ -113,6 +131,7 @@ function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
     raw.service === "RIDE" ||
     raw.service === "MOPED" ||
     raw.service === "CARGO" ||
+    raw.service === "DELIVERY" ||
     raw.service === "RESTAURANT" ||
     raw.service === "GROCERY" ||
     raw.service === "PHARMACY" ||
@@ -160,6 +179,39 @@ function parseAnnouncement(raw: unknown): LiveAnnouncement | null {
   };
 }
 
+async function loadPersistedAnnouncements(
+  cacheKey: string,
+): Promise<LiveAnnouncement[] | null> {
+  try {
+    const raw = await AsyncStorage.getItem(ANNOUNCEMENT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || !Array.isArray(parsed[cacheKey])) return null;
+    return parsed[cacheKey]
+      .map(parseAnnouncement)
+      .filter((item): item is LiveAnnouncement => item !== null);
+  } catch {
+    return null;
+  }
+}
+
+async function persistAnnouncements(
+  cacheKey: string,
+  announcements: LiveAnnouncement[],
+): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(ANNOUNCEMENT_CACHE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    const current = isRecord(parsed) ? parsed : {};
+    await AsyncStorage.setItem(
+      ANNOUNCEMENT_CACHE_KEY,
+      JSON.stringify({ ...current, [cacheKey]: announcements }),
+    );
+  } catch {
+    // A failed disk cache write must not interrupt live campaign delivery.
+  }
+}
+
 export async function fetchActiveAnnouncements(
   locale: AppLanguage,
   placement?: AnnouncementPlacement,
@@ -197,9 +249,19 @@ export async function fetchActiveAnnouncements(
       .map(parseAnnouncement)
       .filter((item): item is LiveAnnouncement => item !== null);
     announcementCache.set(cacheKey, { updatedAt: Date.now(), items });
+    await persistAnnouncements(cacheKey, items);
     return items;
   } catch {
-    return cached?.items ?? [];
+    if (cached) return cached.items;
+    const persisted = await loadPersistedAnnouncements(cacheKey);
+    if (persisted) {
+      announcementCache.set(cacheKey, {
+        updatedAt: Date.now(),
+        items: persisted,
+      });
+      return persisted;
+    }
+    return [];
   }
 }
 

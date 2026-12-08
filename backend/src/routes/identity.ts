@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
+import { submitKycReviewCase } from "../kycReview.js";
 import {
   createBallerineDocumentUrl,
   isBallerineConfigured,
@@ -95,7 +96,12 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
     const { applicationId } = applicationParams.parse(request.params);
     const driver = await prisma.driverProfile.findUnique({
       where: { id: applicationId },
-      select: { id: true, userId: true },
+      select: {
+        id: true,
+        userId: true,
+        serviceTier: true,
+        user: { select: { roles: true } },
+      },
     });
     if (!driver || driver.userId !== request.user.sub) {
       throw new ApiError(
@@ -334,8 +340,14 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
       if (
         requiredTypes.every((requiredType) => submittedTypes.has(requiredType))
       ) {
-        await prisma.$transaction([
-          prisma.driverProfile.update({
+        const applicantRole = driver.user.roles.includes(Role.MOPED_COURIER)
+          ? "moped_courier"
+          : driver.user.roles.includes(Role.CARGO_DRIVER) ||
+              driver.serviceTier === "CARGO"
+            ? "cargo_driver"
+            : "ride_driver";
+        await prisma.$transaction(async (tx) => {
+          await tx.driverProfile.update({
             where: { id: driver.id },
             data: {
               isVerified: false,
@@ -343,12 +355,17 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
               verificationStatus: VerificationStatus.PENDING_REVIEW,
               livenessStatus: LivenessStatus.PENDING,
             },
-          }),
-          prisma.user.update({
+          });
+          await tx.user.update({
             where: { id: driver.userId },
             data: { verificationStatus: VerificationStatus.PENDING_REVIEW },
-          }),
-        ]);
+          });
+          await submitKycReviewCase(tx, {
+            userId: driver.userId,
+            source: "BUSINESS_APP",
+            applicantRole,
+          });
+        });
       }
       return reply.code(workflowRuntimeId ? 202 : 201).send({
         document: stored,
@@ -369,6 +386,7 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
           id: true,
           userId: true,
           businessName: true,
+          category: true,
           ballerineWorkflowRuntimeId: true,
           user: {
             select: {
@@ -553,21 +571,30 @@ export async function identityRoutes(app: FastifyInstance): Promise<void> {
             });
           }
         }
-        if (submissionComplete && workflowRuntimeId) {
-          await prisma.$transaction([
-            prisma.merchantProfile.update({
+        if (submissionComplete) {
+          await prisma.$transaction(async (tx) => {
+            await tx.merchantProfile.update({
               where: { id: merchant.id },
               data: {
                 isVerified: false,
                 acceptsOrders: false,
                 verificationStatus: VerificationStatus.PENDING_REVIEW,
               },
-            }),
-            prisma.user.update({
+            });
+            await tx.user.update({
               where: { id: merchant.userId },
               data: { verificationStatus: VerificationStatus.PENDING_REVIEW },
-            }),
-          ]);
+            });
+            const applicantRole =
+              merchant.category === "FOOD"
+                ? "restaurant"
+                : merchant.category.toLowerCase();
+            await submitKycReviewCase(tx, {
+              userId: merchant.userId,
+              source: "BUSINESS_APP",
+              applicantRole,
+            });
+          });
         }
         return reply.code(workflowRuntimeId ? 202 : 201).send({
           document: stored,

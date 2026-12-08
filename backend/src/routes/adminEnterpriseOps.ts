@@ -123,7 +123,7 @@ const workerUpdateSchema = z.object({
 const announcementSchema = z.object({
   type: z.enum(["POPUP", "BANNER", "PUSH"]),
   placement: z.enum(CAMPAIGN_PLACEMENTS).nullable().optional(),
-  service: z.enum(["ALL", "RIDE", "MOPED", "CARGO", "RESTAURANT", "GROCERY", "PHARMACY", "SHOP", "BEAUTY"]).nullable().optional(),
+  service: z.enum(["ALL", "RIDE", "MOPED", "CARGO", "DELIVERY", "RESTAURANT", "GROCERY", "PHARMACY", "SHOP", "BEAUTY"]).nullable().optional(),
   merchantId: z.string().trim().min(4).max(64).nullable().optional(),
   bannerImageUrl: z.string().trim().min(8).max(400_000).nullable().optional(),
   themeStyle: z.record(z.string(), z.unknown()).nullable().optional(),

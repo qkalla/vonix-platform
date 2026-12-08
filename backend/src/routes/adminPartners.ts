@@ -15,6 +15,7 @@ import { ApiError } from "../errors.js";
 import { ALL_STAFF_ROLES, assertStaffAccess, isStaffRole } from "../staffAccess.js";
 import { redis } from "../redis.js";
 import { encryptBankIban, normalizeAndValidateIban } from "../merchantBanking.js";
+import { geocodeAddress } from "./places.js";
 
 const READ_ROLES = [
   Role.ADMIN,
@@ -179,6 +180,20 @@ const createAccountSchema = z
       bankName: z.string().trim().min(2).max(120).optional(),
       subCategory: z.string().trim().min(2).max(80).optional(),
       defaultPrepMinutes: z.number().int().min(1).max(240).optional(),
+      shopActivity: z.enum([
+        "Clothing & Shoes",
+        "Electronics & Smartphones",
+        "Flowers & Bouquets",
+        "Gifts, Souvenirs & Party",
+        "Home Decor & Kitchenware",
+        "Kids, Toys & Baby Gear",
+        "Books, Stationery & Office",
+        "Sports & Fitness",
+        "Auto Parts & Accessories",
+        "Jewelry, Watches & Optics",
+        "Pet Shop",
+        "Other / Else",
+      ]).optional(),
     }).strict().optional(),
     reason: z.string().trim().min(5).max(500),
   })
@@ -205,62 +220,30 @@ const createAccountSchema = z
     const details = input.registrationDetails;
     if (DRIVER_PARTNER_ROLES.has(input.partnerRole)) {
       if (!input.vehicleType || !input.vehicleMake || !input.vehicleModel ||
-          !input.vehicleYear || !input.vehicleRegistration || !input.vehicleColor ||
-          !details?.licenseNumber || !details.licenseExpiresAt) {
+          !input.vehicleRegistration || !input.vehicleColor) {
         ctx.addIssue({
           code: "custom",
-          message: "Driver accounts require license, expiry, vehicle type, make, model, year, color and plate details.",
-          path: ["registrationDetails"],
-        });
-      }
-      if (input.partnerRole === "cargo_driver" &&
-          (!details?.cargoCapacityKg || !details.cargoCapacityM3)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Cargo operators require both kg and m³ capacity.",
-          path: ["registrationDetails"],
-        });
-      }
-      if (input.partnerRole === "moped_courier" && details?.payoutPercent === undefined) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Moped couriers require a payout percentage.",
-          path: ["registrationDetails", "payoutPercent"],
-        });
-      } else if (
-        input.partnerRole !== "moped_courier" &&
-        details?.commissionPercent === undefined
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Drivers require a commission percentage.",
-          path: ["registrationDetails", "commissionPercent"],
+          message: "Driver accounts require vehicle type, make, model, color and plate details.",
+          path: ["vehicleType"],
         });
       }
     } else if (input.partnerRole === "fleet_partner") {
-      if (!input.businessName || !input.taxId || !input.fleetCapacity ||
-          details?.revenueSplitPercent === undefined) {
+      if (!input.businessName || !input.taxId || !input.fleetCapacity) {
         ctx.addIssue({
           code: "custom",
-          message: "Fleet accounts require company name, tax ID, capacity and revenue split.",
+          message: "Fleet accounts require company name, tax ID and vehicle capacity.",
           path: ["fleetCapacity"],
         });
       }
     } else if (
       !input.businessName ||
       !input.taxId ||
-      !details?.businessLicenseNumber ||
-      !details.openingHours ||
-      !details.bankIban ||
-      !details.bankName ||
-      !details.subCategory ||
-      details.merchantCommissionPercent === undefined ||
-      (input.partnerRole === "restaurant" && details.defaultPrepMinutes === undefined) ||
-      (input.partnerRole === "pharmacy" && !details.pharmacyLicenseNumber)
+      !input.address ||
+      (input.partnerRole === "shop" && !details?.shopActivity)
     ) {
       ctx.addIssue({
         code: "custom",
-        message: "Merchant accounts require business, tax, settlement, category and commission details.",
+        message: "Merchant accounts require a business name, geocoded address and tax ID; shops also require an activity.",
         path: ["registrationDetails"],
       });
     }
@@ -1061,32 +1044,37 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       !input.businessName ||
       !input.category ||
       !input.address ||
-      input.latitude === undefined ||
-      input.longitude === undefined
+      (input.latitude === undefined) !== (input.longitude === undefined)
     ) {
       throw new ApiError(
         422,
         "MERCHANT_DETAILS_REQUIRED",
-        "Business name, category, address and coordinates are required for merchant accounts.",
+        "Business name, category and address are required; provide both coordinates or neither.",
       );
     }
+    const coordinates =
+      input.latitude !== undefined && input.longitude !== undefined
+        ? { lat: input.latitude, lng: input.longitude }
+        : await geocodeAddress(input.address);
     const category = MERCHANT_ROLE_CATEGORY[
       partnerRole as keyof typeof MERCHANT_ROLE_CATEGORY
     ];
     if (!category) {
       throw new ApiError(400, "INVALID_PARTNER_ROLE", "Unsupported merchant role.");
     }
-    let encryptedBankIban: string;
-    try {
-      encryptedBankIban = encryptBankIban(
-        normalizeAndValidateIban(input.registrationDetails?.bankIban ?? ""),
-      );
-    } catch (error) {
-      throw new ApiError(
-        422,
-        "INVALID_MERCHANT_IBAN",
-        error instanceof Error ? error.message : "Enter a valid IBAN.",
-      );
+    let encryptedBankIban: string | undefined;
+    if (input.registrationDetails?.bankIban) {
+      try {
+        encryptedBankIban = encryptBankIban(
+          normalizeAndValidateIban(input.registrationDetails.bankIban),
+        );
+      } catch (error) {
+        throw new ApiError(
+          422,
+          "INVALID_MERCHANT_IBAN",
+          error instanceof Error ? error.message : "Enter a valid IBAN.",
+        );
+      }
     }
     const user = await prisma.user.create({
       data: {
@@ -1106,12 +1094,21 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
             businessName: input.businessName,
             category,
             address: input.address,
-            latitude: input.latitude,
-            longitude: input.longitude,
+            latitude: coordinates.lat,
+            longitude: coordinates.lng,
+            branches: {
+              create: {
+                name: input.businessName,
+                address: input.address,
+                latitude: coordinates.lat,
+                longitude: coordinates.lng,
+                resolvedAddress: input.address,
+              },
+            },
             ...(input.taxId
               ? { taxRegistrationNumber: encryptPII(input.taxId) }
               : {}),
-            bankIban: encryptedBankIban,
+            ...(encryptedBankIban ? { bankIban: encryptedBankIban } : {}),
             ...(input.registrationDetails?.openingHours
               ? {
                   storeSettings: {
@@ -1130,6 +1127,22 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       },
       select: { id: true, accountId: true, email: true, roles: true },
     });
+    const createdMerchant = await prisma.merchantProfile.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    if (!createdMerchant) {
+      throw new ApiError(
+        500,
+        "MERCHANT_PROFILE_CREATION_FAILED",
+        "The merchant profile was not created.",
+      );
+    }
+    await prisma.$executeRaw`
+      UPDATE "MerchantProfile"
+      SET "location" = ST_SetSRID(ST_MakePoint(${coordinates.lng}, ${coordinates.lat}), 4326)
+      WHERE "id" = ${createdMerchant.id}
+    `;
     await recordAdminAudit(request, {
       action: "account.create_staff",
       entityType: "merchant",

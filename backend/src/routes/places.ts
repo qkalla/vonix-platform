@@ -250,6 +250,85 @@ function cacheSet(key: string, description: string): void {
   }
 }
 
+export async function geocodeAddress(
+  input: string,
+): Promise<{ lat: number; lng: number }> {
+  const query = input.trim();
+  if (query.length < 5 || query.length > 300) {
+    throw new ApiError(422, "ADDRESS_NOT_GEOCODABLE", "Provide a complete street address.");
+  }
+  const cacheKey = `en:${query.toLocaleLowerCase()}`;
+  const cached = searchCacheGet(cacheKey)?.[0]?.location;
+  if (cached) return cached;
+
+  const photonUrl = new URL(env.PHOTON_BASE_URL);
+  photonUrl.searchParams.set("q", query);
+  photonUrl.searchParams.set("lang", "en");
+  photonUrl.searchParams.set("limit", "1");
+  try {
+    const result = await fetchGeocoder(photonUrl);
+    const features =
+      typeof result === "object" && result !== null && "features" in result
+        ? (result as { features?: unknown }).features
+        : undefined;
+    if (Array.isArray(features)) {
+      for (const feature of features as PhotonFeature[]) {
+        const coordinates = feature.geometry?.coordinates;
+        if (
+          Array.isArray(coordinates) &&
+          typeof coordinates[0] === "number" &&
+          Number.isFinite(coordinates[0]) &&
+          coordinates[0] >= -180 &&
+          coordinates[0] <= 180 &&
+          typeof coordinates[1] === "number" &&
+          Number.isFinite(coordinates[1]) &&
+          coordinates[1] >= -90 &&
+          coordinates[1] <= 90
+        ) {
+          const location = { lat: coordinates[1], lng: coordinates[0] };
+          searchCacheSet(cacheKey, [{
+            placeId: `${coordinates[0]},${coordinates[1]}`,
+            label: query,
+            subtitle: "",
+            location,
+          }]);
+          return location;
+        }
+      }
+    }
+  } catch {
+    // The fallback provider below remains available if Photon is unavailable.
+  }
+
+  const fallbackUrl = new URL(env.NOMINATIM_SEARCH_URL);
+  fallbackUrl.searchParams.set("q", query);
+  fallbackUrl.searchParams.set("format", "jsonv2");
+  fallbackUrl.searchParams.set("addressdetails", "1");
+  fallbackUrl.searchParams.set("limit", "1");
+  fallbackUrl.searchParams.set("accept-language", "en");
+  try {
+    const result = await fetchGeocoder(fallbackUrl);
+    const suggestion = Array.isArray(result)
+      ? nominatimSuggestion((result as NominatimSearchResult[])[0] ?? {})
+      : null;
+    if (suggestion) {
+      searchCacheSet(cacheKey, [suggestion]);
+      return suggestion.location;
+    }
+  } catch {
+    throw new ApiError(
+      503,
+      "GEOCODING_UNAVAILABLE",
+      "Address coordinates could not be resolved right now.",
+    );
+  }
+  throw new ApiError(
+    422,
+    "ADDRESS_NOT_GEOCODABLE",
+    "No coordinates could be resolved for this address.",
+  );
+}
+
 export async function placesRoutes(app: FastifyInstance): Promise<void> {
   app.post("/autocomplete", async (request) => {
     const { input, languageCode } = autocompleteBodySchema.parse(request.body);

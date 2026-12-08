@@ -69,6 +69,7 @@ import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
 import { ServiceLoadingState } from "@/components/ServiceLoadingState";
+import { LiveAnnouncementPlacement } from "@/components/commerce/LiveAnnouncementPlacement";
 import { reverseGeocode } from "@/services/locationSearch";
 import { useCurrentLocation } from "@/hooks/useCurrentLocation";
 import { TapScale } from "@/components/ui/VonixMotion";
@@ -1149,6 +1150,32 @@ export function ServiceBookingScreen({
                 <View style={[styles.sheetGrabber, uiDark && styles.sheetGrabberDark]} />
               </TouchableOpacity>
             </View>
+          ) : null}
+          {!searchFocused && !pinpoint.active ? (
+            <LiveAnnouncementPlacement
+              placement={
+                requestedService === "taxi"
+                  ? "RIDE_HEADER"
+                  : requestedService === "cargo"
+                    ? "CARGO_HEADER"
+                    : "MOPED_HEADER"
+              }
+              service={
+                requestedService === "taxi"
+                  ? "RIDE"
+                  : requestedService === "cargo"
+                    ? "CARGO"
+                    : "MOPED"
+              }
+            />
+          ) : null}
+          {!searchFocused &&
+          !pinpoint.active &&
+          requestedService === "moped" ? (
+            <LiveAnnouncementPlacement
+              placement="DELIVERY_HEADER"
+              service="DELIVERY"
+            />
           ) : null}
           {!searchFocused && isRidePeek && !pinpoint.active ? (
             <View

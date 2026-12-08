@@ -31,6 +31,8 @@ export type VerificationResult = {
   declineReason?: string | null;
   declinedAt?: string | null;
   activationInProcess?: boolean;
+  holdChecklist?: string[];
+  holdMessage?: string | null;
 };
 
 export type IdentityDocument = {
@@ -304,6 +306,7 @@ export async function fetchVerificationStatus(): Promise<VerificationResult> {
     (data.status !== "not_started" &&
       data.status !== "pending" &&
       data.status !== "activation_in_process" &&
+      data.status !== "on_hold" &&
       data.status !== "approved" &&
       data.status !== "rejected")
   ) {
@@ -332,5 +335,12 @@ export async function fetchVerificationStatus(): Promise<VerificationResult> {
       : {}),
     ...(typeof data.declinedAt === "string" ? { declinedAt: data.declinedAt } : {}),
     ...(data.activationInProcess === true ? { activationInProcess: true } : {}),
+    ...(Array.isArray(data.holdChecklist) &&
+    data.holdChecklist.every((item) => typeof item === "string")
+      ? { holdChecklist: data.holdChecklist }
+      : {}),
+    ...(typeof data.holdMessage === "string"
+      ? { holdMessage: data.holdMessage }
+      : {}),
   };
 }

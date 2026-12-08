@@ -56,6 +56,7 @@ import { encryptPII } from "../fieldCrypto.js";
 import { branchOpenNow } from "../branchOperations.js";
 import { dispatchCapacityForOrder } from "../dispatchService.js";
 import { PARTNER_AGREEMENT_VERSION } from "../partnerAgreements.js";
+import { geocodeAddress } from "./places.js";
 import {
   calculatePricingReceipt,
   DEFAULT_PLATFORM_COMMISSION_RATE,
@@ -95,11 +96,20 @@ const merchantSchema = z
     businessName: z.string().trim().min(2).max(160),
     category: z.enum(CatalogCategory),
     address: z.string().trim().min(2).max(300),
-    latitude: z.number().min(-90).max(90),
-    longitude: z.number().min(-180).max(180),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
     imageUrl: secureImageUrl.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if ((value.latitude === undefined) !== (value.longitude === undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: "Provide both coordinates or neither.",
+        path: ["latitude"],
+      });
+    }
+  });
 
 const merchantIdParams = z.object({ merchantId: merchantIdSchema }).strict();
 const sectionParams = merchantIdParams
@@ -762,6 +772,8 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         textFields[part.fieldname] = part.value.trim();
       }
     }
+    const hasLatitude = textFields.latitude !== undefined && textFields.latitude !== "";
+    const hasLongitude = textFields.longitude !== undefined && textFields.longitude !== "";
     if (
       uploads.size !== 4 ||
       !textFields.legalName ||
@@ -771,12 +783,12 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       !textFields.address ||
       textFields.address.length < 2 ||
       textFields.address.length > 300 ||
-      !textFields.latitude ||
-      !textFields.longitude ||
-      !Number.isFinite(Number(textFields.latitude)) ||
-      !Number.isFinite(Number(textFields.longitude)) ||
-      Math.abs(Number(textFields.latitude)) > 90 ||
-      Math.abs(Number(textFields.longitude)) > 180
+      hasLatitude !== hasLongitude ||
+      (hasLatitude &&
+        (!Number.isFinite(Number(textFields.latitude)) ||
+          !Number.isFinite(Number(textFields.longitude)) ||
+          Math.abs(Number(textFields.latitude)) > 90 ||
+          Math.abs(Number(textFields.longitude)) > 180))
     ) {
       throw new ApiError(
         400,
@@ -799,6 +811,9 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         "Business name and tax ID are required."
       );
     }
+    const coordinates = hasLatitude && hasLongitude
+      ? { lat: Number(textFields.latitude), lng: Number(textFields.longitude) }
+      : await geocodeAddress(textFields.address!);
 
     let merchantProfileId = account.merchantProfile?.id;
     if (!merchantProfileId) {
@@ -815,8 +830,17 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
             businessName: legalName,
             category,
             address: textFields.address!,
-            latitude: Number(textFields.latitude),
-            longitude: Number(textFields.longitude),
+            latitude: coordinates.lat,
+            longitude: coordinates.lng,
+            branches: {
+              create: {
+                name: legalName,
+                address: textFields.address!,
+                latitude: coordinates.lat,
+                longitude: coordinates.lng,
+                resolvedAddress: textFields.address!,
+              },
+            },
             serviceAgreementAcceptedAt: agreement.acceptedAt,
             serviceAgreementVersion: agreement.version,
           },
@@ -825,9 +849,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         await tx.$executeRaw`
           UPDATE "MerchantProfile"
           SET "location" = ST_SetSRID(
-            ST_MakePoint(${Number(textFields.longitude)}, ${Number(
-          textFields.latitude
-        )}),
+            ST_MakePoint(${coordinates.lng}, ${coordinates.lat}),
             4326
           )
           WHERE "id" = ${created.id}
@@ -1093,6 +1115,10 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(403, "FORBIDDEN", "Merchant access is required.");
     }
     const input = merchantSchema.parse(request.body);
+    const coordinates =
+      input.latitude !== undefined && input.longitude !== undefined
+        ? { lat: input.latitude, lng: input.longitude }
+        : await geocodeAddress(input.address);
     const profile = await prisma.$transaction(async (tx) => {
       const agreement = await requireCurrentMerchantAgreement(tx, request.user.sub);
       const created = await tx.merchantProfile.create({
@@ -1101,8 +1127,17 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
           businessName: input.businessName,
           category: input.category,
           address: input.address,
-          latitude: input.latitude,
-          longitude: input.longitude,
+          latitude: coordinates.lat,
+          longitude: coordinates.lng,
+          branches: {
+            create: {
+              name: input.businessName,
+              address: input.address,
+              latitude: coordinates.lat,
+              longitude: coordinates.lng,
+              resolvedAddress: input.address,
+            },
+          },
           serviceAgreementAcceptedAt: agreement.acceptedAt,
           serviceAgreementVersion: agreement.version,
           ...(input.imageUrl ? { imageUrl: input.imageUrl } : {}),
@@ -1118,7 +1153,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       });
       await tx.$executeRaw`
         UPDATE "MerchantProfile"
-        SET "location" = ST_SetSRID(ST_MakePoint(${input.longitude}, ${input.latitude}), 4326)
+        SET "location" = ST_SetSRID(ST_MakePoint(${coordinates.lng}, ${coordinates.lat}), 4326)
         WHERE "id" = ${created.id}
       `;
       return created;
@@ -2251,14 +2286,22 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
     const input = z.object({
       name: z.string().trim().min(1).max(120),
       address: z.string().trim().min(1).max(300),
-      latitude: z.number().finite().min(-90).max(90),
-      longitude: z.number().finite().min(-180).max(180),
+      latitude: z.number().finite().min(-90).max(90).optional(),
+      longitude: z.number().finite().min(-180).max(180).optional(),
       operatingHours: z.record(z.string(), z.object({
         open: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
         close: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
       })).optional(),
       openStatus: z.enum(["open", "busy", "paused", "closed"]).optional(),
-    }).strict().parse(request.body);
+    }).strict().superRefine((value, context) => {
+      if ((value.latitude === undefined) !== (value.longitude === undefined)) {
+        context.addIssue({
+          code: "custom",
+          message: "Provide both coordinates or neither.",
+          path: ["latitude"],
+        });
+      }
+    }).parse(request.body);
     const merchant = await prisma.merchantProfile.findUnique({
       where: { userId: request.user.sub },
       select: { id: true, isVerified: true, acceptsOrders: true },
@@ -2266,27 +2309,47 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
     if (!merchant) {
       throw new ApiError(404, "MERCHANT_PROFILE_NOT_FOUND", "Merchant profile not found.");
     }
-    const branch = await prisma.merchantBranch.create({
-      data: {
-        merchantId: merchant.id,
-        name: input.name,
-        address: input.address,
-        latitude: input.latitude,
-        longitude: input.longitude,
-        district: null,
-        resolvedAddress: input.address,
-        ...(input.operatingHours ? { operatingHours: input.operatingHours } : {}),
-        ...(input.openStatus ? { openStatus: input.openStatus } : {}),
-      },
-      select: {
-        id: true,
-        name: true,
-        address: true,
-        latitude: true,
-        longitude: true,
-        isActive: true,
-        district: true,
-      },
+    const coordinates =
+      input.latitude !== undefined && input.longitude !== undefined
+        ? { lat: input.latitude, lng: input.longitude }
+        : await geocodeAddress(input.address);
+    const branch = await prisma.$transaction(async (tx) => {
+      const created = await tx.merchantBranch.create({
+        data: {
+          merchantId: merchant.id,
+          name: input.name,
+          address: input.address,
+          latitude: coordinates.lat,
+          longitude: coordinates.lng,
+          district: null,
+          resolvedAddress: input.address,
+          ...(input.operatingHours ? { operatingHours: input.operatingHours } : {}),
+          ...(input.openStatus ? { openStatus: input.openStatus } : {}),
+        },
+        select: {
+          id: true,
+          name: true,
+          address: true,
+          latitude: true,
+          longitude: true,
+          isActive: true,
+          district: true,
+        },
+      });
+      await tx.merchantProfile.update({
+        where: { id: merchant.id },
+        data: {
+          address: input.address,
+          latitude: coordinates.lat,
+          longitude: coordinates.lng,
+        },
+      });
+      await tx.$executeRaw`
+        UPDATE "MerchantProfile"
+        SET "location" = ST_SetSRID(ST_MakePoint(${coordinates.lng}, ${coordinates.lat}), 4326)
+        WHERE "id" = ${merchant.id}
+      `;
+      return created;
     });
     await invalidateMerchantCatalog(merchant.id);
     return reply.code(201).send({
@@ -2315,7 +2378,18 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         available: z.boolean().optional(),
         stock: z.number().int().min(0).max(100000).nullable().optional(),
       })).nullable().optional(),
-    }).strict().refine((value) => Object.keys(value).length > 0).parse(request.body);
+    }).strict().superRefine((value, context) => {
+      if ((value.latitude === undefined) !== (value.longitude === undefined)) {
+        context.addIssue({
+          code: "custom",
+          message: "Provide both coordinates or neither.",
+          path: ["latitude"],
+        });
+      }
+      if (Object.keys(value).length === 0) {
+        context.addIssue({ code: "custom", message: "Provide at least one field." });
+      }
+    }).parse(request.body);
     const merchant = await prisma.merchantProfile.findUnique({
       where: { userId: request.user.sub },
       select: { id: true },
@@ -2330,13 +2404,19 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
     if (!existing) {
       throw new ApiError(404, "BRANCH_NOT_FOUND", "Merchant branch not found.");
     }
-    const updated = await prisma.merchantBranch.updateMany({
-      where: { id: branchId, merchantId: merchant.id },
-      data: {
+    const coordinates =
+      input.latitude !== undefined && input.longitude !== undefined
+        ? { lat: input.latitude, lng: input.longitude }
+        : input.address !== undefined
+          ? await geocodeAddress(input.address)
+          : null;
+    const updated = await prisma.$transaction(async (tx) => {
+      const changed = await tx.merchantBranch.updateMany({
+        where: { id: branchId, merchantId: merchant.id },
+        data: {
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(input.address === undefined ? {} : { address: input.address }),
-        ...(input.latitude === undefined ? {} : { latitude: input.latitude }),
-        ...(input.longitude === undefined ? {} : { longitude: input.longitude }),
+        ...(coordinates ? { latitude: coordinates.lat, longitude: coordinates.lng } : {}),
         ...(input.isActive === undefined ? {} : { isActive: input.isActive }),
         ...(input.district === undefined ? {} : { district: input.district }),
         ...(input.resolvedAddress === undefined
@@ -2349,7 +2429,24 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
         ...(input.itemAvailability === undefined
           ? {}
           : { itemAvailability: input.itemAvailability ?? Prisma.DbNull }),
-      },
+        },
+      });
+      if (coordinates) {
+        await tx.merchantProfile.update({
+          where: { id: merchant.id },
+          data: {
+            ...(input.address === undefined ? {} : { address: input.address }),
+            latitude: coordinates.lat,
+            longitude: coordinates.lng,
+          },
+        });
+        await tx.$executeRaw`
+          UPDATE "MerchantProfile"
+          SET "location" = ST_SetSRID(ST_MakePoint(${coordinates.lng}, ${coordinates.lat}), 4326)
+          WHERE "id" = ${merchant.id}
+        `;
+      }
+      return changed;
     });
     if (updated.count !== 1) {
       throw new ApiError(404, "BRANCH_NOT_FOUND", "Merchant branch not found.");

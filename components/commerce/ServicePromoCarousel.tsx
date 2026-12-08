@@ -17,29 +17,40 @@ export function ServicePromoCarousel({
 }) {
   const { language } = useLanguage();
   const [announcements, setAnnouncements] = useState<LiveAnnouncement[]>([]);
+  const placement =
+    service === "SHOP"
+      ? "SHOPS_HEADER"
+      : service === "PHARMACY"
+        ? "PHARMACY_HEADER"
+        : "BEAUTY_HEADER";
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void fetchActiveAnnouncements(language, "VERTICAL_PROMO_STRIP").then(
-        (items) => {
+      void Promise.all([
+        fetchActiveAnnouncements(language, "VERTICAL_PROMO_STRIP"),
+        fetchActiveAnnouncements(language, placement, service),
+      ]).then(([verticalItems, headerItems]) => {
           if (!active) return;
+          const items = [...headerItems, ...verticalItems];
           setAnnouncements(
-            items.filter(
-              (item) =>
-                item.placement === "VERTICAL_PROMO_STRIP" &&
-                Boolean(item.imageUrl) &&
-                (item.service === null ||
-                  item.service === "ALL" ||
-                  item.service === service),
+            items.filter((item, index, list) =>
+              list.findIndex((candidate) => candidate.id === item.id) === index &&
+              (
+                item.placement === placement ||
+                item.placement === "VERTICAL_PROMO_STRIP"
+              ) &&
+              Boolean(item.imageUrl) &&
+              (item.service === null ||
+                item.service === "ALL" ||
+                item.service === service),
             ),
           );
-        },
-      );
+        });
       return () => {
         active = false;
       };
-    }, [language, service]),
+    }, [language, placement, service]),
   );
 
   return <AnnouncementBannerStrip announcements={announcements} />;

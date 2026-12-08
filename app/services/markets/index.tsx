@@ -43,6 +43,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AppState,
   Image,
+  Modal,
   Platform,
   RefreshControl,
   ScrollView,
@@ -57,27 +58,54 @@ import {
   type FluentCategory,
 } from "@/constants/fluentCategories";
 import { useSelector } from "react-redux";
-import {
-  isGroceryMarketCategory,
-  isGroceryMarketStore,
-} from "@/services/marketVerticals";
+import { isGroceryMarketStore } from "@/services/marketVerticals";
 
 type MarketCategory = {
   id: string;
   labelKey: string;
+  label: string;
   keywords: string[];
   icon: FluentCategory["icon"];
 };
 
-const MARKET_CATEGORIES: readonly MarketCategory[] =
-  MARKET_FLUENT_CATEGORIES.filter((category) =>
-    isGroceryMarketCategory(category.id),
-  ).map((cat) => ({
-    id: cat.id,
-    labelKey: fluentLabelKey("market", cat.id),
-    keywords: cat.keywords,
-    icon: cat.icon,
+const MARKET_CATEGORIES: readonly MarketCategory[] = [
+  { id: "fruits_veg", label: "Fruits & Vegetables", labelKey: fluentLabelKey("market", "fruits_veg"), keywords: ["fruit", "vegetable", "produce", "greens"], icon: require("@/assets/3d/categories/fruits_veg.png") },
+  { id: "bakery", label: "Bakery & Lavash", labelKey: fluentLabelKey("market", "bakery"), keywords: ["bakery", "bread", "lavash", "pastry"], icon: require("@/assets/3d/categories/khachapuri.png") },
+  { id: "dairy_eggs", label: "Dairy, Eggs & Cheese", labelKey: fluentLabelKey("market", "dairy_eggs"), keywords: ["dairy", "milk", "cheese", "yogurt", "egg"], icon: require("@/assets/3d/categories/dairy_eggs.png") },
+  { id: "butchery", label: "Fresh Meat & Poultry", labelKey: fluentLabelKey("market", "butchery"), keywords: ["meat", "poultry", "butcher"], icon: require("@/assets/3d/categories/steaks.png") },
+  { id: "seafood", label: "Fish & Seafood", labelKey: fluentLabelKey("market", "seafood"), keywords: ["fish", "seafood", "shrimp", "salmon"], icon: require("@/assets/3d/categories/seafood.png") },
+  { id: "deli_sausages", label: "Deli & Sausages", labelKey: fluentLabelKey("market", "deli_sausages"), keywords: ["deli", "sausage", "charcuterie"], icon: require("@/assets/3d/categories/grocery.png") },
+  { id: "ready_meals", label: "Ready Meals & Hot Kitchen", labelKey: fluentLabelKey("market", "ready_meals"), keywords: ["ready meal", "hot kitchen", "prepared food"], icon: require("@/assets/3d/categories/chicken.png") },
+  { id: "grains_pasta", label: "Grains, Pasta & Groceries", labelKey: fluentLabelKey("market", "grains_pasta"), keywords: ["grain", "pasta", "grocery", "rice", "cereal"], icon: require("@/assets/3d/categories/pasta.png") },
+  { id: "oils_sauces", label: "Oils, Sauces & Spices", labelKey: fluentLabelKey("market", "oils_sauces"), keywords: ["oil", "sauce", "spice", "seasoning"], icon: require("@/assets/3d/categories/household.png") },
+  { id: "sweets_chocolate", label: "Sweets & Chocolate", labelKey: fluentLabelKey("market", "sweets_chocolate"), keywords: ["sweet", "chocolate", "candy", "dessert"], icon: require("@/assets/3d/categories/gifts.png") },
+  { id: "snacks_nuts", label: "Snacks, Nuts & Chips", labelKey: fluentLabelKey("market", "snacks_nuts"), keywords: ["snack", "nut", "chip", "crisps"], icon: require("@/assets/3d/categories/snacks.png") },
+  { id: "water_sodas", label: "Water (Still & Gas) & Sodas", labelKey: fluentLabelKey("market", "water_sodas"), keywords: ["water", "soda", "soft drink", "beverage"], icon: require("@/assets/3d/categories/bars.png") },
+  { id: "juices_tea", label: "Juices & Iced Tea", labelKey: fluentLabelKey("market", "juices_tea"), keywords: ["juice", "iced tea", "lemonade"], icon: require("@/assets/3d/categories/coffee_tea.png") },
+  { id: "tea_coffee", label: "Tea, Coffee & Cocoa", labelKey: fluentLabelKey("market", "tea_coffee"), keywords: ["tea", "coffee", "cocoa"], icon: require("@/assets/3d/categories/pain.png") },
+  { id: "alcohol_wine", label: "Alcohol, Wine & Brandy", labelKey: fluentLabelKey("market", "alcohol_wine"), keywords: ["alcohol", "wine", "brandy", "beer"], icon: require("@/assets/3d/categories/occasions.png") },
+  { id: "frozen_foods", label: "Frozen Foods & Ice Cream", labelKey: fluentLabelKey("market", "frozen_foods"), keywords: ["frozen", "ice cream"], icon: require("@/assets/3d/categories/pizza.png") },
+  { id: "kids_baby", label: "Baby & Kids Care", labelKey: fluentLabelKey("market", "kids_baby"), keywords: ["baby", "kids", "children", "infant"], icon: require("@/assets/3d/categories/baby_kids.png") },
+  { id: "household_cleaning", label: "Household, Cleaning & Pet Supplies", labelKey: fluentLabelKey("market", "household_cleaning"), keywords: ["household", "cleaning", "pet", "supplies"], icon: require("@/assets/3d/categories/hub_groceries.png") },
+];
+
+const FEATURED_MARKET_CATEGORY_IDS = new Set(
+  MARKET_CATEGORIES.map((category) => category.id),
+);
+const ADDITIONAL_MARKET_CATEGORIES: readonly MarketCategory[] =
+  MARKET_FLUENT_CATEGORIES.filter(
+    (category) => !FEATURED_MARKET_CATEGORY_IDS.has(category.id),
+  ).map((category) => ({
+    id: category.id,
+    label: category.label,
+    labelKey: fluentLabelKey("market", category.id),
+    keywords: category.keywords,
+    icon: category.icon,
   }));
+const ALL_MARKET_CATEGORIES = [
+  ...MARKET_CATEGORIES,
+  ...ADDITIONAL_MARKET_CATEGORIES,
+];
 
 type MarketFilterChip = "open" | "fastest" | "free_delivery" | "offers";
 
@@ -131,6 +159,7 @@ export default function MarketsScreen() {
   const auth = useAuthState();
   const [pointsSummary, setPointsSummary] = useState<VonixPointsSummary | null>(null);
   const [headerBanners, setHeaderBanners] = useState<LiveAnnouncement[]>([]);
+  const [moreCategoriesVisible, setMoreCategoriesVisible] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -243,7 +272,7 @@ export default function MarketsScreen() {
     let list = [...markets];
 
     if (selectedCategory) {
-      const cat = MARKET_CATEGORIES.find((c) => c.id === selectedCategory);
+      const cat = ALL_MARKET_CATEGORIES.find((c) => c.id === selectedCategory);
       if (cat) {
         list = list.filter((m) => marketMatchesCategory(m, cat));
       }
@@ -279,9 +308,10 @@ export default function MarketsScreen() {
     return list;
   }, [markets, selectedCategory, activeChips, searchQuery]);
 
-  const availableMarketCategories = useMemo(
+  const availableMarketCategories = MARKET_CATEGORIES;
+  const availableMoreCategories = useMemo(
     () =>
-      MARKET_CATEGORIES.filter((category) =>
+      ADDITIONAL_MARKET_CATEGORIES.filter((category) =>
         markets.some((market) => marketMatchesCategory(market, category)),
       ),
     [markets],
@@ -453,7 +483,6 @@ export default function MarketsScreen() {
         <AnnouncementBannerStrip announcements={promoBanners} />
         <MarketplacePromos vertical="magasins" />
 
-        {/* Categories are limited to verticals represented by the live catalog. */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -480,7 +509,7 @@ export default function MarketsScreen() {
               style={styles.categoryImage}
             />
             <Text
-              numberOfLines={2}
+              numberOfLines={3}
               style={[
                 styles.categoryLabel,
                 { color: tokens.colors.textMuted },
@@ -492,7 +521,9 @@ export default function MarketsScreen() {
           </TouchableOpacity>
           {availableMarketCategories.map((cat) => {
             const selected = selectedCategory === cat.id;
-            const label = t(cat.labelKey);
+            const translatedLabel = t(cat.labelKey);
+            const label =
+              translatedLabel === cat.labelKey ? cat.label : translatedLabel;
             return (
               <TouchableOpacity
                 key={cat.id}
@@ -516,7 +547,7 @@ export default function MarketsScreen() {
                   style={styles.categoryImage}
                 />
                 <Text
-                  numberOfLines={2}
+                  numberOfLines={3}
                   style={[
                     styles.categoryLabel,
                     { color: tokens.colors.textMuted },
@@ -528,6 +559,30 @@ export default function MarketsScreen() {
               </TouchableOpacity>
             );
           })}
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t("common.more")}
+            onPress={() => setMoreCategoriesVisible(true)}
+            style={[
+              styles.categoryTile,
+              darkMode && styles.categoryTileDark,
+            ]}
+          >
+            <Ionicons
+              name="add"
+              size={28}
+              color={tokens.colors.primary}
+            />
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.categoryLabel,
+                { color: tokens.colors.text, minHeight: 14 },
+              ]}
+            >
+              {t("common.more")}
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
 
         {/* Clean filter chips */}
@@ -778,6 +833,81 @@ export default function MarketsScreen() {
           )}
         </View>
       </ScrollView>
+      <Modal
+        visible={moreCategoriesVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setMoreCategoriesVisible(false)}
+      >
+        <View style={styles.moreModalBackdrop}>
+          <View
+            style={[
+              styles.moreModal,
+              { backgroundColor: tokens.colors.surface },
+            ]}
+          >
+            <View style={styles.moreModalHeader}>
+              <Text variant="sectionTitle" weight="bold">
+                {t("market.moreCategories")}
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t("common.close")}
+                onPress={() => setMoreCategoriesVisible(false)}
+                style={styles.moreModalClose}
+              >
+                <Ionicons name="close" size={22} color={tokens.colors.text} />
+              </TouchableOpacity>
+            </View>
+            {availableMoreCategories.length === 0 ? (
+              <EmptyState
+                icon="storefront-outline"
+                title={t("market.noAdditionalCategories")}
+                description={t("market.additionalCategoriesHint")}
+              />
+            ) : (
+              <View style={styles.moreCategoryGrid}>
+                {availableMoreCategories.map((category) => {
+                  const translatedLabel = t(category.labelKey);
+                  const label =
+                    translatedLabel === category.labelKey
+                      ? category.label
+                      : translatedLabel;
+                  return (
+                    <TouchableOpacity
+                      key={category.id}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setSelectedCategory(category.id);
+                        setMoreCategoriesVisible(false);
+                      }}
+                      style={[
+                        styles.moreCategoryItem,
+                        { backgroundColor: tokens.colors.surfaceMuted },
+                      ]}
+                    >
+                      <Image
+                        source={category.icon}
+                        resizeMode="contain"
+                        style={styles.moreCategoryArtwork}
+                      />
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          styles.categoryLabel,
+                          { color: tokens.colors.text },
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -875,8 +1005,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   categoryTile: {
-    width: 86,
-    height: 96,
+    width: 128,
+    height: 124,
     borderRadius: 16,
     backgroundColor: "#F5F6F8",
     alignItems: "center",
@@ -892,11 +1022,57 @@ const styles = StyleSheet.create({
   },
   categoryImage: { width: 54, height: 54 },
   categoryLabel: {
-    maxWidth: 78,
+    maxWidth: 120,
     fontSize: 12,
     fontWeight: "600",
     textAlign: "center",
     lineHeight: 14,
+    minHeight: 42,
+  },
+  moreModalBackdrop: {
+    flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(15, 23, 42, 0.48)",
+  },
+  moreModal: {
+    maxHeight: "78%",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 28,
+  },
+  moreModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 16,
+  },
+  moreModalClose: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 20,
+  },
+  moreCategoryGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  moreCategoryItem: {
+    width: "48%",
+    minHeight: 114,
+    padding: 10,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  moreCategoryArtwork: {
+    width: 58,
+    height: 58,
   },
   categoryLabelSelected: {
     color: "#16A34A",

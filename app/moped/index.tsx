@@ -112,6 +112,7 @@ function statusLabel(status: CourierReviewStatus): string {
     not_started: "Not started",
     pending: "Under review",
     activation_in_process: "Activation in process (24–36h)",
+    on_hold: "Action required",
     approved: "Approved",
     rejected: "Needs attention",
   }[status];

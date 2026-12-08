@@ -38,6 +38,7 @@ export type VerificationStatus =
   | "not_started"
   | "pending"
   | "activation_in_process"
+  | "on_hold"
   | "approved"
   | "rejected";
 
@@ -154,6 +155,8 @@ export function parsePartnerSession(
         !/^VNX-(?:BIZ-)?[A-Z0-9]{5}$/.test(data.accountId))) ||
     (data.verificationStatus !== "not_started" &&
       data.verificationStatus !== "pending" &&
+    data.verificationStatus !== "activation_in_process" &&
+    data.verificationStatus !== "on_hold" &&
       data.verificationStatus !== "approved" &&
       data.verificationStatus !== "rejected")
   ) {

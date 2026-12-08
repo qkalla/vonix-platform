@@ -21,8 +21,9 @@ import {
   putKycVaultObject,
 } from "../media/r2.js";
 import { redis } from "../redis.js";
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import QRCode from "qrcode";
+import { submitKycReviewCase } from "../kycReview.js";
 
 const SCAN_TTL_MS = 10 * 60 * 1000;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -53,9 +54,87 @@ function requireKycStaff(request: FastifyRequest): void {
 const createSessionSchema = z
   .object({
     targetUserId: z.string().trim().min(1).max(128).optional(),
+    applicantRole: z.enum([
+      "consumer",
+      "ride_driver",
+      "cargo_driver",
+      "moped_courier",
+      "fleet_partner",
+      "restaurant",
+      "grocery_store",
+      "pharmacy",
+      "shop",
+      "beauty",
+    ]).optional(),
     note: z.string().trim().max(300).optional(),
   })
   .strict();
+
+const SCAN_CHECKLISTS = {
+  consumer: [
+    { code: "GOVERNMENT_ID_FRONT", label: "ID front" },
+    { code: "GOVERNMENT_ID_BACK", label: "ID back" },
+    { code: "SELFIE", label: "Live selfie" },
+  ],
+  ride_driver: [
+    { code: "GOVERNMENT_ID_FRONT", label: "ID front" },
+    { code: "GOVERNMENT_ID_BACK", label: "ID back" },
+    { code: "DRIVER_LICENSE", label: "Driver's license" },
+    { code: "VEHICLE_REGISTRATION", label: "Vehicle registration" },
+    { code: "SELFIE", label: "Live selfie" },
+  ],
+  cargo_driver: [
+    { code: "GOVERNMENT_ID_FRONT", label: "ID front" },
+    { code: "GOVERNMENT_ID_BACK", label: "ID back" },
+    { code: "DRIVER_LICENSE", label: "Driver's license" },
+    { code: "VEHICLE_REGISTRATION", label: "Vehicle registration" },
+    { code: "SELFIE", label: "Live selfie" },
+  ],
+  moped_courier: [
+    { code: "GOVERNMENT_ID_FRONT", label: "ID front" },
+    { code: "GOVERNMENT_ID_BACK", label: "ID back" },
+    { code: "DRIVER_LICENSE", label: "Courier license" },
+    { code: "VEHICLE_REGISTRATION", label: "Moped registration" },
+    { code: "SELFIE", label: "Live selfie" },
+  ],
+  fleet_partner: [
+    { code: "OWNER_ID", label: "Owner ID" },
+    { code: "BUSINESS_LICENSE", label: "Business registration" },
+    { code: "TAX_REGISTRATION", label: "Tax registration" },
+    { code: "FLEET_VEHICLES", label: "Fleet vehicle records" },
+    { code: "SELFIE", label: "Live selfie" },
+  ],
+  restaurant: [
+    { code: "OWNER_ID", label: "Owner ID" },
+    { code: "BUSINESS_LICENSE", label: "Business registration" },
+    { code: "TAX_REGISTRATION", label: "Tax registration" },
+    { code: "STOREFRONT_PHOTO", label: "Storefront photo" },
+  ],
+  grocery_store: [
+    { code: "OWNER_ID", label: "Owner ID" },
+    { code: "BUSINESS_LICENSE", label: "Business registration" },
+    { code: "TAX_REGISTRATION", label: "Tax registration" },
+    { code: "STOREFRONT_PHOTO", label: "Storefront photo" },
+  ],
+  pharmacy: [
+    { code: "OWNER_ID", label: "Owner ID" },
+    { code: "BUSINESS_LICENSE", label: "Business registration" },
+    { code: "TAX_REGISTRATION", label: "Tax registration" },
+    { code: "STOREFRONT_PHOTO", label: "Storefront photo" },
+  ],
+  shop: [
+    { code: "OWNER_ID", label: "Owner ID" },
+    { code: "BUSINESS_LICENSE", label: "Business registration" },
+    { code: "TAX_REGISTRATION", label: "Tax registration" },
+    { code: "STOREFRONT_PHOTO", label: "Storefront photo" },
+  ],
+  beauty: [
+    { code: "OWNER_ID", label: "Owner ID" },
+    { code: "BUSINESS_LICENSE", label: "Business registration" },
+    { code: "TAX_REGISTRATION", label: "Tax registration" },
+    { code: "STOREFRONT_PHOTO", label: "Storefront photo" },
+  ],
+} as const;
 
 const ocrFieldsSchema = z.object({
   firstName: z.string().max(100).nullable().optional(),
@@ -171,8 +250,9 @@ img{max-width:100%;border-radius:8px;margin:8px 0}
 <div id="capture" class="hidden">
   <h2>Vonix KYC document capture</h2>
   <p id="status2">Photograph each document, then tap Finish.</p>
-  <input id="cam" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple hidden />
-  <button id="pick">Add photos</button>
+  <div id="checklist"></div>
+  <input id="cam" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
+  <button id="pick">Capture next document</button>
   <div id="preview"></div>
   <button id="finish">Finish</button>
 </div>
@@ -180,6 +260,7 @@ img{max-width:100%;border-radius:8px;margin:8px 0}
 <script>
 const token=${JSON.stringify(token)};
 const files=[];
+let requiredDocuments=[];
 let uploadKey=null;
 const pending=document.getElementById('pending');
 const capture=document.getElementById('capture');
@@ -188,16 +269,40 @@ const status=document.getElementById('status');
 const status2=document.getElementById('status2');
 const status3=document.getElementById('status3');
 const codeEl=document.getElementById('code');
+const checklistEl=document.getElementById('checklist');
 
 function show(el){pending.classList.add('hidden');capture.classList.add('hidden');done.classList.add('hidden');el.classList.remove('hidden');}
 function terminal(msg){show(done);status3.textContent=msg;}
 
 document.getElementById('pick').onclick=()=>document.getElementById('cam').click();
 document.getElementById('cam').onchange=e=>{
-  for(const f of e.target.files){files.push(f);
-    const img=document.createElement('img');img.src=URL.createObjectURL(f);
-    document.getElementById('preview').appendChild(img);}
-  e.target.value='';status2.textContent=files.length+' file(s) ready';};
+  const f=e.target.files[0];
+  if(f){
+    const requirement=requiredDocuments[files.length];
+    if(!requirement){status2.textContent='All required documents have been captured.';e.target.value='';return;}
+    files.push({file:f,kind:requirement.code,label:requirement.label});
+    const row=document.createElement('div');row.className='card';
+    const title=document.createElement('strong');title.textContent=requirement.label;
+    const img=document.createElement('img');img.src=URL.createObjectURL(f);img.alt=requirement.label;
+    row.append(title,img);document.getElementById('preview').appendChild(row);
+    renderChecklist();
+  }
+  e.target.value='';
+};
+
+function renderChecklist(){
+  checklistEl.replaceChildren();
+  requiredDocuments.forEach((item,index)=>{
+    const row=document.createElement('p');
+    row.textContent=(index<files.length?'✓ ':'○ ')+item.label;
+    checklistEl.appendChild(row);
+  });
+  const next=requiredDocuments[files.length];
+  document.getElementById('pick').disabled=!next;
+  document.getElementById('pick').textContent=next?'Capture '+next.label:'All documents captured';
+  document.getElementById('finish').disabled=files.length<requiredDocuments.length;
+  status2.textContent=next?'Next: '+next.label:'All required documents are ready to upload.';
+}
 
 async function poll(){
   try{
@@ -212,6 +317,8 @@ async function poll(){
     }
     if(s.status==='APPROVED'){
       uploadKey=s.uploadKey;
+      requiredDocuments=Array.isArray(s.requiredDocuments)?s.requiredDocuments:[];
+      renderChecklist();
       show(capture);
       return;
     }
@@ -223,10 +330,10 @@ async function poll(){
 poll();setInterval(poll,2500);
 
 document.getElementById('finish').onclick=async()=>{
-  if(!files.length){status2.textContent='Add at least one photo first.';return;}
+  if(!files.length||files.length<requiredDocuments.length){status2.textContent='Capture every required document before finishing.';return;}
   status2.textContent='Uploading…';
   for(let i=0;i<files.length;i++){
-    const fd=new FormData();fd.append('file',files[i],files[i].name||('doc'+i+'.jpg'));
+    const fd=new FormData();fd.append(files[i].kind,files[i].file,files[i].file.name||('doc'+i+'.jpg'));
     const up=await fetch('/kyc-scan/'+token+'/files',{method:'POST',headers:{'x-scan-key':uploadKey||''},body:fd});
     if(!up.ok){status2.textContent='Upload failed ('+up.status+'). The session may have expired — ask for a new QR code.';return;}
   }
@@ -243,6 +350,7 @@ type ScanSession = NonNullable<
 
 type ScanFileMetadata = {
   objectKey: string;
+  kind?: string;
   name?: string;
   mime?: string;
   size?: number;
@@ -255,6 +363,7 @@ function isScanFileMetadata(value: unknown): value is ScanFileMetadata {
   const file = value as Record<string, unknown>;
   return (
     typeof file.objectKey === "string" &&
+    (file.kind === undefined || typeof file.kind === "string") &&
     (file.name === undefined || typeof file.name === "string") &&
     (file.mime === undefined || typeof file.mime === "string") &&
     (file.size === undefined ||
@@ -328,12 +437,27 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
   app.post("/kyc/scan-sessions", async (request) => {
     requireKycStaff(request);
     const input = createSessionSchema.parse(request.body ?? {});
+    const requiredDocuments = input.applicantRole
+      ? SCAN_CHECKLISTS[input.applicantRole]
+      : [];
+    if (input.targetUserId) {
+      const target = await prisma.user.findUnique({
+        where: { id: input.targetUserId },
+        select: { id: true },
+      });
+      if (!target) {
+        throw new ApiError(404, "KYC_TARGET_NOT_FOUND", "The onboarding account was not found.");
+      }
+    }
     const session = await prisma.kycScanSession.create({
       data: {
         // 256-bit non-guessable token — never a sequential/internal ID.
         token: randomBytes(32).toString("base64url"),
         staffUserId: request.user.sub,
         targetUserId: input.targetUserId ?? null,
+        applicantRole: input.applicantRole ?? null,
+        source: "OFFICE_WALK_IN",
+        requiredDocuments: requiredDocuments as Prisma.InputJsonValue,
         note: input.note ?? null,
         status: "PENDING_APPROVAL",
         pairingCode: generatePairingCode(),
@@ -396,6 +520,9 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
       pairingCode: session.pairingCode,
       expiresAt: session.expiresAt,
       files: session.files ?? [],
+      applicantRole: session.applicantRole,
+      source: session.source,
+      requiredDocuments: session.requiredDocuments ?? [],
       deviceInfo: session.deviceInfo ?? null,
       phoneOpenedAt: session.phoneOpenedAt,
       approvedAt: session.approvedAt,
@@ -668,13 +795,17 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
         roles: true,
         opsRegistrationDetailsEncrypted: true,
         driverProfile: { select: { id: true } },
-        merchantProfile: { select: { id: true } },
+        merchantProfile: { select: { id: true, category: true } },
         fleetPartnerId: true,
       },
     });
+    const isConsumer = target?.roles.includes(Role.CLIENT) ?? false;
     if (
       !target ||
-      (!target.driverProfile && !target.merchantProfile && !target.fleetPartnerId)
+      (!target.driverProfile &&
+        !target.merchantProfile &&
+        !target.fleetPartnerId &&
+        !isConsumer)
     ) {
       throw new ApiError(
         404,
@@ -759,8 +890,8 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
         }
         return {
           userId: target.id,
-          kind: "OPS_ONBOARDING_SCAN",
           r2Key: objectKey,
+          kind: file.kind ?? "OPS_ONBOARDING_SCAN",
           originalName: file.name ?? null,
           contentType: file.mime ?? null,
           sizeBytes: file.size ?? null,
@@ -834,6 +965,25 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
           },
         });
       }
+      const applicantRole =
+        session.applicantRole ??
+        (target.driverProfile
+          ? target.roles.includes(Role.MOPED_COURIER)
+            ? "moped_courier"
+            : target.roles.includes(Role.CARGO_DRIVER)
+              ? "cargo_driver"
+              : "ride_driver"
+          : target.merchantProfile
+            ? target.merchantProfile.category.toLowerCase()
+            : target.fleetPartnerId
+              ? "fleet_partner"
+              : "consumer");
+      await submitKycReviewCase(tx, {
+        userId: target.id,
+        source: session.source,
+        applicantRole,
+        scanSessionId: session.id,
+      });
     });
     await recordAdminAudit(request, {
       action: "partner_kyc.submit",
@@ -966,6 +1116,8 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
 
     const base = {
       status: session.status,
+      requiredDocuments: session.requiredDocuments ?? [],
+      applicantRole: session.applicantRole,
       pairingCode: session.pairingCode,
       expiresAt: session.expiresAt,
       secondsLeft,
@@ -990,6 +1142,14 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
     const parts = request.files();
     const existing = Array.isArray(session.files) ? (session.files as unknown[]) : [];
     const added: Record<string, unknown>[] = [];
+    const requiredDocuments = Array.isArray(session.requiredDocuments)
+      ? session.requiredDocuments as { code?: unknown }[]
+      : [];
+    const existingKinds = new Set(
+      existing.flatMap((file) =>
+        isScanFileMetadata(file) && file.kind ? [file.kind] : [],
+      ),
+    );
 
     for await (const part of parts) {
       const raw = await part.toBuffer();
@@ -1010,6 +1170,33 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
         throw new ApiError(415, "UNSUPPORTED_FILE", "Only JPG, PNG and WebP images are accepted.");
       }
       const ext = clean.mime === "image/png" ? "png" : clean.mime === "image/webp" ? "webp" : "jpg";
+      const requestedKind =
+        typeof part.fieldname === "string" &&
+        requiredDocuments.some((document) => document.code === part.fieldname)
+          ? part.fieldname
+          : requiredDocuments.find(
+              (document) =>
+                typeof document.code === "string" &&
+                !existingKinds.has(document.code) &&
+                !added.some((file) => file.kind === document.code),
+            )?.code;
+      if (requiredDocuments.length && typeof requestedKind !== "string") {
+        throw new ApiError(
+          422,
+          "UNEXPECTED_KYC_DOCUMENT",
+          "The uploaded document does not match the required checklist.",
+        );
+      }
+      if (
+        typeof requestedKind === "string" &&
+        existingKinds.has(requestedKind)
+      ) {
+        throw new ApiError(
+          409,
+          "DUPLICATE_KYC_DOCUMENT",
+          "That checklist item already has an uploaded document.",
+        );
+      }
       const vaultKey = `${"kyc-vault"}/scan/${session.id}/${randomUUID()}.${ext}.enc`;
       const encrypted = encryptBytes(clean.buffer);
       const objectKey = await putKycVaultObject({
@@ -1025,6 +1212,10 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
         );
       }
       added.push({
+        kind:
+          typeof requestedKind === "string"
+            ? requestedKind
+            : "OPS_ONBOARDING_SCAN",
         name: part.filename || `document-${added.length + 1}.${ext}`,
         mime: clean.mime,
         size: clean.size,
@@ -1050,6 +1241,25 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
     const files = Array.isArray(session.files) ? session.files : [];
     if (files.length === 0) {
       throw new ApiError(400, "NO_FILES", "Upload at least one document before finishing.");
+    }
+    const requiredDocuments = Array.isArray(session.requiredDocuments)
+      ? session.requiredDocuments as { code?: unknown }[]
+      : [];
+    if (
+      requiredDocuments.some(
+        (required) =>
+          typeof required.code !== "string" ||
+          !files.some(
+            (file) =>
+              isScanFileMetadata(file) && file.kind === required.code,
+          ),
+      )
+    ) {
+      throw new ApiError(
+        422,
+        "KYC_CHECKLIST_INCOMPLETE",
+        "Capture every required document before submitting this application.",
+      );
     }
     await prisma.kycScanSession.update({
       where: { id: session.id },

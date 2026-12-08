@@ -37,6 +37,7 @@ export type CourierReviewStatus =
   | "not_started"
   | "pending"
   | "activation_in_process"
+  | "on_hold"
   | "approved"
   | "rejected";
 
@@ -139,6 +140,7 @@ function parseStatus(
     value !== "not_started" &&
     value !== "pending" &&
     value !== "activation_in_process" &&
+    value !== "on_hold" &&
     value !== "approved" &&
     value !== "rejected"
   ) {

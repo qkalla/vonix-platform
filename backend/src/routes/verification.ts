@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import {
   DriverDocumentStatus,
   MerchantDocumentStatus,
+  Prisma,
   Role,
   ServiceTier,
   VehicleType,
@@ -70,6 +71,8 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
         verificationStatus: true,
         kycDeclineReason: true,
         kycDeclinedAt: true,
+        kycHoldChecklist: true,
+        kycHoldMessage: true,
         driverProfile: {
           select: {
             id: true,
@@ -145,6 +148,7 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
     const rejected =
       verificationStatus === VerificationStatus.REJECTED ||
       documents.some((document) => document.status === "REJECTED");
+    const onHold = verificationStatus === VerificationStatus.ON_HOLD;
     // All required documents submitted → 24–36h activation lifecycle.
     let activationInProcess = false;
     if (
@@ -152,6 +156,7 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
       !fleet &&
       !isVerified &&
       !rejected &&
+      !onHold &&
       verificationStatus !== VerificationStatus.ACTIVATION_IN_PROCESS &&
       verificationStatus !== VerificationStatus.VERIFIED
     ) {
@@ -183,6 +188,8 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
       ? "approved"
       : rejected
         ? "rejected"
+        : onHold
+          ? "on_hold"
         : activationInProcess
           ? "activation_in_process"
           : verificationStatus === VerificationStatus.PENDING_REVIEW &&
@@ -201,6 +208,8 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
       activationInProcess,
       declineReason: user.kycDeclineReason,
       declinedAt: user.kycDeclinedAt?.toISOString() ?? null,
+      holdChecklist: user.kycHoldChecklist,
+      holdMessage: user.kycHoldMessage,
       livenessStatus: driver?.livenessStatus ?? "NOT_STARTED",
       checks: {
         livenessPassed: driver?.livenessStatus === "PASSED",
@@ -483,6 +492,29 @@ const queueQuerySchema = z
   })
   .strict();
 
+const reviewCaseQuerySchema = z
+  .object({
+    q: z.string().trim().min(1).max(100).optional(),
+    status: z.enum([
+      "PENDING_REVIEW",
+      "ON_HOLD",
+      "APPROVED",
+      "DECLINED",
+      "ALL",
+    ]).optional(),
+    sector: z.string().trim().min(1).max(60).optional(),
+  })
+  .strict();
+
+const holdReviewSchema = z
+  .object({
+    accountId: z.string().trim().min(1).max(64),
+    checklist: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
+    message: z.string().trim().min(3).max(1000),
+    reviewerNote: z.string().trim().min(3).max(1000),
+  })
+  .strict();
+
 const VERIFICATION_STAFF_ROLES = [
   Role.ADMIN,
   Role.SUPER_ADMIN,
@@ -594,6 +626,7 @@ async function findPartnerTarget(accountId: string) {
       fleetPartnerId: true,
       driverProfile: { select: { id: true } },
       merchantProfile: { select: { id: true } },
+      clientProfile: { select: { id: true } },
     },
   });
 }
@@ -619,6 +652,7 @@ export async function adminVerificationRoutes(
         fleetPartnerId: true,
         driverProfile: { select: { id: true } },
         merchantProfile: { select: { id: true } },
+        clientProfile: { select: { id: true } },
       },
     });
     if (
@@ -633,7 +667,7 @@ export async function adminVerificationRoutes(
     }
     if (
       !target ||
-      (!target.driverProfile && !target.merchantProfile && !target.fleetPartnerId)
+      (!target.driverProfile && !target.merchantProfile && !target.fleetPartnerId && !target.clientProfile)
     ) {
       throw new ApiError(
         404,
@@ -651,21 +685,30 @@ export async function adminVerificationRoutes(
         "You created this account and cannot approve its verification. Another KYC officer must review it."
       );
     }
-    if (target.registeredSource === "OPS_STAFF") {
-      const submittedDocumentCount = await prisma.partnerDocument.count({
-        where: {
-          userId: target.id,
-          kind: "OPS_ONBOARDING_SCAN",
-          status: "PENDING_REVIEW",
-        },
-      });
-      if (submittedDocumentCount === 0) {
-        throw new ApiError(
-          409,
-          "KYC_DOCUMENTS_REQUIRED",
-          "At least one phone-scanned KYC document must be submitted before approval.",
-        );
-      }
+    const [partnerDocumentCount, driverDocumentCount, merchantDocumentCount] =
+      await Promise.all([
+        prisma.partnerDocument.count({
+          where: { userId: target.id, status: "PENDING_REVIEW" },
+        }),
+        target.driverProfile
+          ? prisma.driverDocument.count({
+              where: { driverProfileId: target.driverProfile.id },
+            })
+          : Promise.resolve(0),
+        target.merchantProfile
+          ? prisma.merchantDocument.count({
+              where: { merchantProfileId: target.merchantProfile.id },
+            })
+          : Promise.resolve(0),
+      ]);
+    if (
+      partnerDocumentCount + driverDocumentCount + merchantDocumentCount === 0
+    ) {
+      throw new ApiError(
+        409,
+        "KYC_DOCUMENTS_REQUIRED",
+        "KYC documents must be submitted before approval.",
+      );
     }
 
     // Per-officer daily approval cap (configurable on StaffProfile).
@@ -704,6 +747,8 @@ export async function adminVerificationRoutes(
           kycDeclineReason: null,
           kycDeclinedByStaffId: null,
           kycDeclinedAt: null,
+          kycHoldChecklist: Prisma.DbNull,
+          kycHoldMessage: null,
         },
       });
       if (target.driverProfile) {
@@ -766,6 +811,20 @@ export async function adminVerificationRoutes(
           method: "IN_OFFICE_MANUAL",
         },
       });
+      await tx.kycReviewCase.updateMany({
+        where: {
+          userId: target.id,
+          status: { in: ["PENDING_REVIEW", "ON_HOLD"] },
+        },
+        data: {
+          status: "APPROVED",
+          reviewerUserId: reviewer.id,
+          reviewerNote: null,
+          holdChecklist: Prisma.DbNull,
+          applicantMessage: null,
+          reviewedAt: new Date(),
+        },
+      });
       if (reviewerStaff) {
         await tx.staffProfile.update({
           where: { id: reviewerStaff.id },
@@ -788,6 +847,348 @@ export async function adminVerificationRoutes(
       verificationStatus: VerificationStatus.VERIFIED,
       isVerified: true,
       verifiedByWorkerId: reviewer.accountId,
+    };
+  });
+
+  app.get("/verification/review-cases", async (request) => {
+    await requireAdmin(request);
+    const query = reviewCaseQuerySchema.parse(request.query ?? {});
+    const userSearch = query.q
+      ? {
+          OR: [
+            { firstName: { contains: query.q, mode: "insensitive" as const } },
+            { lastName: { contains: query.q, mode: "insensitive" as const } },
+            { email: { contains: query.q, mode: "insensitive" as const } },
+            { phone: { contains: query.q, mode: "insensitive" as const } },
+            { accountId: { contains: query.q, mode: "insensitive" as const } },
+          ],
+        }
+      : {};
+    const statusFilter =
+      query.status && query.status !== "ALL"
+        ? { status: query.status }
+        : {};
+    const cases = await prisma.kycReviewCase.findMany({
+      where: {
+        ...statusFilter,
+        ...(query.sector ? { applicantRole: query.sector } : {}),
+        user: userSearch,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            accountId: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+            roles: true,
+            verificationStatus: true,
+            driverProfile: {
+              select: {
+                id: true,
+                vehicleType: true,
+                vehicleMake: true,
+                vehicleModel: true,
+                vehicleColor: true,
+                vehicleRegistration: true,
+                documents: {
+                  select: { id: true, type: true, status: true, submittedAt: true },
+                },
+              },
+            },
+            merchantProfile: {
+              select: {
+                id: true,
+                businessName: true,
+                category: true,
+                address: true,
+                documents: {
+                  select: { id: true, type: true, status: true, submittedAt: true },
+                },
+              },
+            },
+            fleetPartner: {
+              select: { id: true, name: true, fleetCapacity: true },
+            },
+          },
+        },
+      },
+      orderBy: { submittedAt: "desc" },
+      take: 300,
+    });
+    const userIds = cases.map((item) => item.userId);
+    const scanDocuments = userIds.length
+      ? await prisma.partnerDocument.findMany({
+          where: {
+            userId: { in: userIds },
+            kind: { not: "OPS_ONBOARDING_SCAN" },
+          },
+          select: {
+            id: true,
+            userId: true,
+            kind: true,
+            status: true,
+            createdAt: true,
+            originalName: true,
+            contentType: true,
+          },
+          orderBy: { createdAt: "asc" },
+        })
+      : [];
+    const scansByUser = new Map<string, typeof scanDocuments>();
+    for (const document of scanDocuments) {
+      const current = scansByUser.get(document.userId) ?? [];
+      current.push(document);
+      scansByUser.set(document.userId, current);
+    }
+    const counts = await prisma.kycReviewCase.groupBy({
+      by: ["status"],
+      _count: { _all: true },
+    });
+    return {
+      counts: Object.fromEntries(
+        counts.map((item) => [item.status, item._count._all]),
+      ),
+      queue: cases.map((item) => {
+        const user = item.user;
+        const profileDocuments = [
+          ...(user.driverProfile?.documents ?? []),
+          ...(user.merchantProfile?.documents ?? []),
+        ].map((document) => ({
+          id: document.id,
+          kind: document.type,
+          status: document.status,
+          submittedAt: document.submittedAt.toISOString(),
+          openable: false,
+        }));
+        const opsDocuments = (scansByUser.get(user.id) ?? []).map((document) => ({
+          id: document.id,
+          kind: document.kind,
+          status: document.status,
+          submittedAt: document.createdAt.toISOString(),
+          originalName: document.originalName,
+          contentType: document.contentType,
+          openable: true,
+        }));
+        const merchant = user.merchantProfile;
+        const businessName = merchant?.businessName ?? user.fleetPartner?.name ?? null;
+        const sector =
+          item.applicantRole === "consumer"
+            ? "Consumer KYC"
+            : item.applicantRole.includes("cargo") ||
+                item.applicantRole.includes("moped")
+              ? "Cargo & Moped"
+              : item.applicantRole === "ride_driver"
+                ? "Rides"
+                : item.applicantRole === "grocery_store"
+                  ? "Grocery"
+                  : item.applicantRole === "restaurant"
+                    ? "Restaurant"
+                    : item.applicantRole[0]?.toUpperCase() +
+                      item.applicantRole.slice(1);
+        return {
+          caseId: item.id,
+          accountId: user.accountId,
+          applicant: `${user.firstName} ${user.lastName}`.trim(),
+          businessName,
+          contact: user.email ?? user.phone,
+          roles: user.roles,
+          applicantRole: item.applicantRole,
+          sector,
+          source: item.source,
+          status: item.status,
+          verificationStatus: user.verificationStatus,
+          submittedAt: item.submittedAt.toISOString(),
+          reviewerNote: item.reviewerNote,
+          holdChecklist: item.holdChecklist,
+          applicantMessage: item.applicantMessage,
+          rejectionReason: item.rejectionReason,
+          aiAdvisory: item.aiAdvisory,
+          profile: {
+            driver: user.driverProfile,
+            merchant: merchant
+              ? {
+                  businessName: merchant.businessName,
+                  category: merchant.category,
+                  address: merchant.address,
+                }
+              : null,
+            fleet: user.fleetPartner,
+          },
+          documents: [...profileDocuments, ...opsDocuments],
+        };
+      }),
+    };
+  });
+
+  app.get(
+    "/verification/review-cases/:caseId/documents/:documentId/url",
+    async (request) => {
+      await requireAdmin(request);
+      const { caseId, documentId } = request.params as {
+        caseId: string;
+        documentId: string;
+      };
+      const reviewCase = await prisma.kycReviewCase.findUnique({
+        where: { id: caseId },
+        select: {
+          userId: true,
+          user: {
+            select: {
+              driverProfile: { select: { id: true } },
+              merchantProfile: { select: { id: true } },
+            },
+          },
+        },
+      });
+      if (!reviewCase) {
+        throw new ApiError(404, "KYC_CASE_NOT_FOUND", "Review case was not found.");
+      }
+
+      const partnerDocument = await prisma.partnerDocument.findFirst({
+        where: { id: documentId, userId: reviewCase.userId },
+        select: { r2Key: true, contentType: true },
+      });
+      const driverDocument =
+        !partnerDocument && reviewCase.user.driverProfile
+          ? await prisma.driverDocument.findFirst({
+              where: {
+                id: documentId,
+                driverProfileId: reviewCase.user.driverProfile.id,
+              },
+              select: { objectKey: true },
+            })
+          : null;
+      const merchantDocument =
+        !partnerDocument &&
+        !driverDocument &&
+        reviewCase.user.merchantProfile
+          ? await prisma.merchantDocument.findFirst({
+              where: {
+                id: documentId,
+                merchantProfileId: reviewCase.user.merchantProfile.id,
+              },
+              select: { objectKey: true },
+            })
+          : null;
+      const objectKey =
+        partnerDocument?.r2Key ??
+        driverDocument?.objectKey ??
+        merchantDocument?.objectKey;
+      if (!objectKey) {
+        throw new ApiError(
+          404,
+          "DOCUMENT_NOT_FOUND",
+          "Document was not found for this review case.",
+        );
+      }
+      const signed = await createKycSignedDownload(objectKey);
+      const url = signed ?? mediaPublicUrl(objectKey);
+      if (!url) {
+        throw new ApiError(
+          503,
+          "DOCUMENT_STORAGE_UNAVAILABLE",
+          "Document storage is not configured.",
+        );
+      }
+      const contentType =
+        partnerDocument?.contentType ??
+        (objectKey.toLowerCase().endsWith(".pdf")
+          ? "application/pdf"
+          : objectKey.toLowerCase().endsWith(".png")
+            ? "image/png"
+            : "image/jpeg");
+      return { url, contentType };
+    },
+  );
+
+  app.post("/verification/hold", async (request) => {
+    const reviewer = await requireAdmin(request);
+    const input = holdReviewSchema.parse(request.body);
+    const target = await prisma.user.findUnique({
+      where: { accountId: input.accountId },
+      select: {
+        id: true,
+        accountId: true,
+        driverProfile: { select: { id: true } },
+        merchantProfile: { select: { id: true } },
+        fleetPartnerId: true,
+      },
+    });
+    if (!target) {
+      throw new ApiError(404, "ACCOUNT_NOT_FOUND", "Applicant account was not found.");
+    }
+    const activeCase = await prisma.kycReviewCase.findFirst({
+      where: {
+        userId: target.id,
+        status: { in: ["PENDING_REVIEW", "ON_HOLD"] },
+      },
+      orderBy: { submittedAt: "desc" },
+      select: { id: true },
+    });
+    if (!activeCase) {
+      throw new ApiError(409, "REVIEW_CASE_NOT_PENDING", "No pending review case was found.");
+    }
+    const reviewedAt = new Date();
+    await prisma.$transaction(async (tx) => {
+      await tx.kycReviewCase.update({
+        where: { id: activeCase.id },
+        data: {
+          status: "ON_HOLD",
+          holdChecklist: input.checklist,
+          applicantMessage: input.message,
+          reviewerNote: input.reviewerNote,
+          reviewerUserId: reviewer.id,
+          reviewedAt,
+        },
+      });
+      await tx.user.update({
+        where: { id: target.id },
+        data: {
+          verificationStatus: VerificationStatus.ON_HOLD,
+          kycHoldChecklist: input.checklist,
+          kycHoldMessage: input.message,
+        },
+      });
+      if (target.driverProfile) {
+        await tx.driverProfile.update({
+          where: { id: target.driverProfile.id },
+          data: { isVerified: false, isOnline: false, verificationStatus: VerificationStatus.ON_HOLD },
+        });
+      }
+      if (target.merchantProfile) {
+        await tx.merchantProfile.update({
+          where: { id: target.merchantProfile.id },
+          data: { isVerified: false, acceptsOrders: false, verificationStatus: VerificationStatus.ON_HOLD },
+        });
+      }
+      if (target.fleetPartnerId) {
+        await tx.fleetPartner.update({
+          where: { id: target.fleetPartnerId },
+          data: { isVerified: false, isActive: false, verificationStatus: VerificationStatus.ON_HOLD },
+        });
+      }
+      await tx.verificationAudit.create({
+        data: {
+          subjectUserId: target.id,
+          reviewerUserId: reviewer.id,
+          method: "KYC_ON_HOLD",
+        },
+      });
+    });
+    void sendUserPush(
+      target.id,
+      "Action required for verification",
+      input.message,
+      { kind: "kyc_status", status: "ON_HOLD" },
+    );
+    return {
+      accountId: target.accountId,
+      verificationStatus: VerificationStatus.ON_HOLD,
+      holdChecklist: input.checklist,
+      holdMessage: input.message,
     };
   });
 
@@ -1166,7 +1567,7 @@ export async function adminVerificationRoutes(
     const target = await findPartnerTarget(input.accountId);
     if (
       !target ||
-      (!target.driverProfile && !target.merchantProfile && !target.fleetPartnerId)
+      (!target.driverProfile && !target.merchantProfile && !target.fleetPartnerId && !target.clientProfile)
     ) {
       throw new ApiError(
         404,
@@ -1183,6 +1584,8 @@ export async function adminVerificationRoutes(
           kycDeclineReason: input.reason,
           kycDeclinedByStaffId: reviewer.id,
           kycDeclinedAt: new Date(),
+          kycHoldChecklist: Prisma.DbNull,
+          kycHoldMessage: null,
         },
       });
       if (target.driverProfile) {
@@ -1229,6 +1632,21 @@ export async function adminVerificationRoutes(
           subjectUserId: target.id,
           reviewerUserId: reviewer.id,
           method: "IN_OFFICE_REJECTED",
+        },
+      });
+      await tx.kycReviewCase.updateMany({
+        where: {
+          userId: target.id,
+          status: { in: ["PENDING_REVIEW", "ON_HOLD"] },
+        },
+        data: {
+          status: "DECLINED",
+          rejectionReason: input.reason,
+          reviewerUserId: reviewer.id,
+          reviewerNote: input.reason,
+          holdChecklist: Prisma.DbNull,
+          applicantMessage: null,
+          reviewedAt: new Date(),
         },
       });
     });

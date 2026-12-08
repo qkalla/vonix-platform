@@ -35,6 +35,7 @@ import { dismissCompletedRideRating, selectBooking, selectDestination, selectTri
 import { PostRideSupportCard } from "@/components/PostRideSupportCard";
 import { ServicesGrid } from "@/components/home/ServicesGrid";
 import { PromoCarousel } from "@/components/home/PromoCarousel";
+import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
 import {
   ensureRemoteConfig,
   getActivePromos,
@@ -71,18 +72,25 @@ const HomeScreen = () => {
   const [activeOrders, setActiveOrders] = useState<CustomerOrderSummary[]>([]);
   const [promos, setPromos] = useState<PromoCode[]>(() => getActivePromos());
   const [bannerAnnouncements, setBannerAnnouncements] = useState<LiveAnnouncement[]>([]);
+  const [bottomAnnouncements, setBottomAnnouncements] = useState<LiveAnnouncement[]>([]);
   const [activePopup, setActivePopup] = useState<LiveAnnouncement | null>(null);
 
   const loadAnnouncements = useCallback(async () => {
-    const list = await fetchActiveAnnouncements(language);
-    setBannerAnnouncements(
-      list.filter(
+    const [list, topBanners, bottomBanners] = await Promise.all([
+      fetchActiveAnnouncements(language),
+      fetchActiveAnnouncements(language, "HOME_HEADER"),
+      fetchActiveAnnouncements(language, "HOME_BOTTOM"),
+    ]);
+    const top = [
+      ...topBanners,
+      ...list.filter(
         (a) =>
-          a.placement === "HOME_HEADER" ||
           a.placement === "MAIN_HOME_BANNER" ||
           (a.placement == null && a.type === "BANNER"),
       ),
-    );
+    ];
+    setBannerAnnouncements(top);
+    setBottomAnnouncements(bottomBanners);
     const popups = list.filter(
       (a) =>
         (a.placement === "POPUP" ||
@@ -283,6 +291,7 @@ const HomeScreen = () => {
             <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
           </TapScale>
         </Animated.View>
+        <AnnouncementBannerStrip announcements={bannerAnnouncements} />
         {bookingState.completedRequestId ? (
           <View style={styles.ratingBanner}>
             <Ionicons name="star" size={16} color={tokens.colors.textMuted} />
@@ -327,7 +336,7 @@ const HomeScreen = () => {
         <Animated.View style={entrance.section(4)}>
           <PromoCarousel
             promos={promos}
-            announcements={bannerAnnouncements}
+            announcements={[]}
             onPointsPress={() => router.push("/account/points" as never)}
             onNavigate={(route) => router.push(route as never)}
             onPromoPress={(code, vertical) => {
@@ -343,6 +352,7 @@ const HomeScreen = () => {
             }}
           />
         </Animated.View>
+        <AnnouncementBannerStrip announcements={bottomAnnouncements} />
 
         <Animated.View style={entrance.section(8)}>
           <CampaignBanner audience="CLIENT" />

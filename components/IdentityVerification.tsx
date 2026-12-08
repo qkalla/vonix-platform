@@ -196,8 +196,19 @@ export function IdentityVerification() {
   const [challengeExpired, setChallengeExpired] = useState(false);
   const [error, setError] = useState("");
   const documentList = useMemo(
-    () => (role ? documentsByRole[role] : []),
-    [role]
+    () => {
+      if (!role) return [];
+      const allDocuments = documentsByRole[role];
+      if (result?.status !== "on_hold" || !result.holdChecklist?.length) {
+        return allDocuments;
+      }
+      const requested = new Set(result.holdChecklist);
+      const targeted = allDocuments.filter((document) =>
+        requested.has(document.kind),
+      );
+      return targeted.length ? targeted : allDocuments;
+    },
+    [role, result]
   );
   const isMerchantRole =
     role !== null &&
@@ -255,7 +266,9 @@ export function IdentityVerification() {
           setStage("intro");
         } else {
           setStage(
-            status.status === "not_started" || status.status === "rejected"
+            status.status === "not_started" ||
+            status.status === "rejected" ||
+            status.status === "on_hold"
               ? "intro"
               : "review"
           );
@@ -1009,13 +1022,13 @@ export function IdentityVerification() {
           <View style={styles.heroIcon}>
             <Ionicons
               name={
-                result?.status === "rejected"
+                result?.status === "rejected" || result?.status === "on_hold"
                   ? "alert-circle-outline"
                   : "time-outline"
               }
               size={30}
               color={
-                result?.status === "rejected"
+                result?.status === "rejected" || result?.status === "on_hold"
                   ? tokens.colors.danger
                   : tokens.colors.blue
               }
@@ -1024,6 +1037,8 @@ export function IdentityVerification() {
           <Text style={styles.title}>
             {result?.status === "approved"
               ? "Identity verified"
+              : result?.status === "on_hold"
+              ? "Action required"
               : result?.status === "rejected"
               ? "More information is needed"
               : result?.status === "activation_in_process"
@@ -1036,10 +1051,29 @@ export function IdentityVerification() {
               ? "Your identity verification is approved. Store registration, catalog, and order operations must be enabled by Vonix Retail before you can manage a shop here."
               : result?.status === "rejected"
               ? "The verification service could not approve this submission. Start a new review with clear, unaltered documents."
+              : result?.status === "on_hold"
+              ? "Your application is on hold. Re-upload only the requested items below."
               : result?.status === "activation_in_process"
               ? "All required documents were submitted successfully. The KYC Department is reviewing your account — estimated verification time: 24 to 36 hours. Online dispatch stays locked until approval."
               : "Your evidence was submitted to Vonix for review. Dispatch remains locked until the verification service confirms approval."}
           </Text>
+          {result?.status === "on_hold" ? (
+            <View style={[styles.notice, { borderColor: tokens.colors.blue }]}>
+              <Ionicons
+                name="information-circle-outline"
+                size={18}
+                color={tokens.colors.blue}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.noticeText}>
+                  {result.holdMessage || "Please update the requested verification documents."}
+                </Text>
+                {result.holdChecklist?.map((item) => (
+                  <Text key={item} style={styles.noticeText}>- {item}</Text>
+                ))}
+              </View>
+            </View>
+          ) : null}
           {result?.status === "rejected" && result.declineReason ? (
             <View style={[styles.notice, { borderColor: tokens.colors.danger }]}>
               <Ionicons
@@ -1052,7 +1086,7 @@ export function IdentityVerification() {
               </Text>
             </View>
           ) : null}
-          {result?.status === "pending" ? (
+          {result?.status === "pending" || result?.status === "on_hold" ? (
             <>
               <View style={[styles.notice, styles.restrictionNotice]}>
                 <Ionicons
@@ -1068,7 +1102,7 @@ export function IdentityVerification() {
               </View>
               <Button
                 busy={busy}
-                label="Start Instant In-App Verification"
+                label={result?.status === "on_hold" ? "Re-upload requested items" : "Start Instant In-App Verification"}
                 onPress={() => {
                   setOfficeMode(false);
                   void begin();

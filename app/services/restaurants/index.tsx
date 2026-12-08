@@ -140,21 +140,26 @@ export default function RestaurantsScreen() {
         setError(null);
         await ensureRemoteConfig();
         void syncAppConfigFromBackend();
-        const [catalog, announcements] = await Promise.all([
+        const [catalog, announcements, foodHeader] = await Promise.all([
           getCuratedRestaurants(language, undefined, deliveryPlace?.location, {
             fresh: isRefresh,
           }),
           fetchActiveAnnouncements(language),
+          fetchActiveAnnouncements(language, "FOOD_HEADER", "RESTAURANT"),
         ]);
         setPromoBanners(
-          announcements.filter(
-            (announcement) =>
-              announcement.placement === "VERTICAL_PROMO_STRIP" &&
-              Boolean(announcement.imageUrl?.trim()) &&
-              (announcement.service === null ||
-                announcement.service === "ALL" ||
-                announcement.service === "RESTAURANT"),
-          ),
+          [...foodHeader, ...announcements]
+            .filter(
+              (announcement, index, list) =>
+                list.findIndex((candidate) => candidate.id === announcement.id) ===
+                  index &&
+                (announcement.placement === "FOOD_HEADER" ||
+                  announcement.placement === "VERTICAL_PROMO_STRIP") &&
+                Boolean(announcement.imageUrl?.trim()) &&
+                (announcement.service === null ||
+                  announcement.service === "ALL" ||
+                  announcement.service === "RESTAURANT"),
+            ),
         );
         const filtered = applySponsoredConfig(
           catalog.restaurants.filter((r) => r.category === "restaurant"),

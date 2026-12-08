@@ -44,11 +44,19 @@ const ANNOUNCEMENT_PLACEMENTS = [
   "POPUP",
   "POPUP_MODAL",
   "HOME_HEADER",
+  "HOME_BOTTOM",
   "MAIN_HOME_BANNER",
   "SERVICE_OPENING_HEADER",
   "VERTICAL_PROMO_STRIP",
   "FOOD_HEADER",
   "MARKET_HEADER",
+  "SHOPS_HEADER",
+  "PHARMACY_HEADER",
+  "BEAUTY_HEADER",
+  "RIDE_HEADER",
+  "MOPED_HEADER",
+  "CARGO_HEADER",
+  "DELIVERY_HEADER",
   "SPONSORED_TOP_RESULT",
 ] as const;
 const PROMOTION_SERVICES = [
@@ -56,6 +64,7 @@ const PROMOTION_SERVICES = [
   "RIDE",
   "MOPED",
   "CARGO",
+  "DELIVERY",
   "RESTAURANT",
   "GROCERY",
   "PHARMACY",
@@ -131,15 +140,21 @@ export async function listLocalizedActiveAnnouncements(
       },
     },
   });
+  const popupRows = rows.filter(
+    (row) =>
+      row.placement === "POPUP" ||
+      row.placement === "POPUP_MODAL" ||
+      (row.placement === null && row.type === "POPUP"),
+  );
   // Server-side frequency cap: at most `frequencyCap` impressions per
-  // user/device inside a rolling 24h window.
+  // user/device inside a rolling 24h window for modal popups only.
   const windowStart = new Date(now.getTime() - FREQUENCY_WINDOW_MS);
   const hasIdentity = Boolean(options?.userId || options?.deviceId);
-  const frequencyHits = hasIdentity && rows.length
+  const frequencyHits = hasIdentity && popupRows.length
     ? await prisma.announcementFrequencyHit.groupBy({
         by: ["announcementId"],
         where: {
-          announcementId: { in: rows.map((row) => row.id) },
+          announcementId: { in: popupRows.map((row) => row.id) },
           shownAt: { gte: windowStart },
           OR: [
             ...(options?.userId ? [{ userId: options.userId }] : []),
@@ -153,8 +168,18 @@ export async function listLocalizedActiveAnnouncements(
     frequencyHits.map((hit) => [hit.announcementId, hit._count._all]),
   );
   return rows
-    .filter((row) => !hasIdentity || row.frequencyCap <= 0 ||
-      (hitsByAnnouncement.get(row.id) ?? 0) < row.frequencyCap)
+    .filter((row) => {
+      const isPopup =
+        row.placement === "POPUP" ||
+        row.placement === "POPUP_MODAL" ||
+        (row.placement === null && row.type === "POPUP");
+      return (
+        !isPopup ||
+        !hasIdentity ||
+        row.frequencyCap <= 0 ||
+        (hitsByAnnouncement.get(row.id) ?? 0) < row.frequencyCap
+      );
+    })
     .map((row) => {
       const pick = (
         en: string,

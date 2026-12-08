@@ -224,7 +224,21 @@ enum VerificationStatus {
   PENDING_OFFICE_VISIT
   ACTIVATION_IN_PROCESS
   VERIFIED
+  ON_HOLD
   REJECTED
+}
+
+enum KycReviewSource {
+  BUSINESS_APP
+  VONIX_APP
+  OFFICE_WALK_IN
+}
+
+enum KycReviewStatus {
+  PENDING_REVIEW
+  ON_HOLD
+  APPROVED
+  DECLINED
 }
 
 enum LivenessStatus {
@@ -332,6 +346,8 @@ model User {
   createdByStaffDepartment String?
   verificationStatus       VerificationStatus        @default(UNVERIFIED)
   verificationReason       String?
+  kycHoldChecklist         Json?
+  kycHoldMessage           String?
   opsRegistrationDetailsEncrypted String?
   isGuest                  Boolean                   @default(false)
   failedLoginCount         Int                       @default(0)
@@ -377,6 +393,8 @@ model User {
   refreshSessions          RefreshSession[]
   verificationReviews      VerificationAudit[]       @relation("VerificationSubject")
   verificationActions      VerificationAudit[]       @relation("VerificationReviewer")
+  kycReviewCases            KycReviewCase[]            @relation("KycCaseSubject")
+  kycReviewedCases          KycReviewCase[]            @relation("KycCaseReviewer")
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
 
@@ -1571,6 +1589,9 @@ model KycScanSession {
   staffUserId        String
   targetUserId       String?
   targetUser         User?     @relation(fields: [targetUserId], references: [id], onDelete: SetNull)
+  applicantRole      String?
+  source             KycReviewSource @default(OFFICE_WALK_IN)
+  requiredDocuments  Json?
   status             String    @default("PENDING_APPROVAL") // PENDING_APPROVAL | APPROVED | COMPLETED | REJECTED | EXPIRED
   pairingCode        String?
   uploadKey          String?
@@ -1586,6 +1607,29 @@ model KycScanSession {
   completedAt        DateTime?
 
   @@index([staffUserId, createdAt])
+}
+
+model KycReviewCase {
+  id                 String          @id @default(cuid())
+  userId             String
+  user               User            @relation("KycCaseSubject", fields: [userId], references: [id], onDelete: Cascade)
+  reviewerUserId     String?
+  reviewer           User?           @relation("KycCaseReviewer", fields: [reviewerUserId], references: [id], onDelete: SetNull)
+  source             KycReviewSource
+  status             KycReviewStatus @default(PENDING_REVIEW)
+  applicantRole      String
+  scanSessionId      String?
+  aiAdvisory         Json?
+  holdChecklist      Json?
+  applicantMessage   String?
+  rejectionReason    String?
+  reviewerNote       String?
+  submittedAt        DateTime        @default(now())
+  reviewedAt         DateTime?
+
+  @@index([status, submittedAt])
+  @@index([userId, submittedAt])
+  @@index([source, submittedAt])
 }
 
 model StaffProfile {
