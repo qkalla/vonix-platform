@@ -7,5 +7,6 @@
     },
     "CodeGPT.apiKey": "CodeGPT Plus Beta",
     "nxConsole.nxWorkspacePath": "",
-    "python.terminal.useEnvFile": true
+    "python.terminal.useEnvFile": true,
+    "git.ignoreLimitWarning": true
 }
