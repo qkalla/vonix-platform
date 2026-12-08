@@ -88,7 +88,7 @@ export type DeliveryPrice = {
   pricingSource: "zone" | "default";
 };
 
-type DeliveryPoint = { lat: number; lng: number };
+export type DeliveryPoint = { lat: number; lng: number };
 type Polygon = z.infer<typeof deliveryPolygonSchema>;
 type PricingRule = z.infer<typeof deliveryPricingRuleSchema>;
 
@@ -108,6 +108,14 @@ function containsPoint(polygon: Polygon, point: DeliveryPoint): boolean {
 
   if (!insideRing(polygon.coordinates[0]!)) return false;
   return !polygon.coordinates.slice(1).some(insideRing);
+}
+
+export function deliveryZoneContainsPoint(
+  polygon: unknown,
+  point: DeliveryPoint,
+): boolean {
+  const parsed = deliveryPolygonSchema.safeParse(polygon);
+  return parsed.success && containsPoint(parsed.data, point);
 }
 
 function distanceFee(rule: PricingRule, distanceKm: number): number {
