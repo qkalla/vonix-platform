@@ -1,10 +1,10 @@
 import { useRouter } from "expo-router";
-import { AppText as Text } from "@/components/ui";
+import { AppText as Text, Dialog } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { FoodCategoryArtwork } from "@/components/FoodCategoryArtwork";
 import { FOOD_FLUENT_CATEGORIES, MARKET_FLUENT_CATEGORIES, type FluentCategory } from "@/constants/fluentCategories";
@@ -16,6 +16,8 @@ import { enhanceMenuPhoto } from "@/services/photoEnhancer";
 import { BranchLocationPicker, type PickedBranchLocation } from "@/components/BranchLocationPicker";
 import {
   createMenuSection,
+  deleteMenuItem,
+  deleteMenuSection,
   fetchCatalogTemplates,
   createMerchantBranch,
   fetchMerchantBranches,
@@ -25,6 +27,7 @@ import {
   setMerchantBranchActive,
   setMenuItemAvailability,
   setMenuItemPrescriptionRequirement,
+  updateMenuSection,
   type MerchantBranch,
   type CatalogTemplateSection,
   type MenuItem,
@@ -32,6 +35,7 @@ import {
 } from "@/services/restaurant";
 import { API_BASE_URL } from "@/config";
 import { getPartnerRole, type PartnerRole } from "@/services/partnerOnboarding";
+import { useSaveAction } from "@/hooks/useSaveAction";
 
 const CATALOG_ROLES: readonly PartnerRole[] = [
   "restaurant",
@@ -69,6 +73,11 @@ export function RestaurantMenuManager() {
   const [photoPreviewUri, setPhotoPreviewUri] = useState("");
   const [enhancedPreviewUrl, setEnhancedPreviewUrl] = useState("");
   const [error, setError] = useState("");
+  const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const saveAction = useSaveAction<MenuItem>();
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [renamingSectionId, setRenamingSectionId] = useState<string | null>(null);
+  const [renamingSectionName, setRenamingSectionName] = useState("");
   const [partnerRole, setPartnerRole] = useState<PartnerRole | null>(null);
   const [catalogCategory, setCatalogCategory] = useState<
     "FOOD" | "GROCERY" | "SHOP" | "PHARMACY" | "BEAUTY"
@@ -202,6 +211,7 @@ export function RestaurantMenuManager() {
           [...current, section].sort((a, b) => a.sortOrder - b.sortOrder),
         );
         setSelectedSection(section.id);
+        setSavedMessage("Category created.");
       })
       .catch((cause: unknown) => {
         console.error("Could not create catalog category.", cause);
@@ -218,9 +228,118 @@ export function RestaurantMenuManager() {
       setSections((current) => [...current, section].sort((a, b) => a.sortOrder - b.sortOrder));
       setSelectedSection(section.id);
       setSectionName("");
+      setSavedMessage("Category created.");
     } catch (cause) {
       console.error("Could not add restaurant menu section.", cause);
       setError(cause instanceof Error ? cause.message : "Could not add menu section.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const renameSection = async (section: MenuSection) => {
+    const name = renamingSectionName.trim();
+    if (name.length < 2 || name.length > 48) {
+      setError("Category names must contain between 2 and 48 characters.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await updateMenuSection(section.id, { name });
+      setSections((current) =>
+        current
+          .map((entry) =>
+            entry.id === updated.id
+              ? { ...entry, name: updated.name, sortOrder: updated.sortOrder }
+              : entry,
+          )
+          .sort((a, b) => a.sortOrder - b.sortOrder),
+      );
+      setRenamingSectionId(null);
+      setRenamingSectionName("");
+      setSavedMessage("Category updated.");
+    } catch (cause) {
+      console.error("Could not rename catalog category.", cause);
+      setError(cause instanceof Error ? cause.message : "Could not update category.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const moveSection = async (sectionId: string, direction: -1 | 1) => {
+    const index = sections.findIndex((section) => section.id === sectionId);
+    const target = sections[index + direction];
+    const selected = sections[index];
+    if (!selected || !target) return;
+    setSaving(true);
+    setError("");
+    try {
+      const [updatedSelected, updatedTarget] = await Promise.all([
+        updateMenuSection(selected.id, { sortOrder: target.sortOrder }),
+        updateMenuSection(target.id, { sortOrder: selected.sortOrder }),
+      ]);
+      setSections((current) =>
+        current
+          .map((section) => {
+            const updated =
+              section.id === updatedSelected.id
+                ? updatedSelected
+                : section.id === updatedTarget.id
+                  ? updatedTarget
+                  : null;
+            return updated
+              ? {
+                  ...section,
+                  name: updated.name,
+                  sortOrder: updated.sortOrder,
+                }
+              : section;
+          })
+          .sort((a, b) => a.sortOrder - b.sortOrder),
+      );
+      setSavedMessage("Category order saved.");
+    } catch (cause) {
+      console.error("Could not reorder catalog categories.", cause);
+      setError(cause instanceof Error ? cause.message : "Could not reorder categories.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDeleteSection = (section: MenuSection) => {
+    Alert.alert(
+      "Delete category?",
+      section.items.length
+        ? "Move or delete its products before deleting this category."
+        : `Delete “${section.name}”?`,
+      section.items.length
+        ? [{ text: "Done" }]
+        : [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Delete",
+              style: "destructive",
+              onPress: () => void deleteSection(section),
+            },
+          ],
+    );
+  };
+
+  const deleteSection = async (section: MenuSection) => {
+    setSaving(true);
+    setError("");
+    try {
+      await deleteMenuSection(section.id);
+      const remaining = sections.filter((entry) => entry.id !== section.id);
+      setSections(remaining);
+      if (selectedSection === section.id) {
+        setSelectedSection(remaining[0]?.id ?? "");
+      }
+      setSavedMessage("Category deleted.");
+    } catch (cause) {
+      console.error("Could not delete catalog category.", cause);
+      setError(cause instanceof Error ? cause.message : "Could not delete category.");
     } finally {
       setSaving(false);
     }
@@ -247,6 +366,7 @@ export function RestaurantMenuManager() {
       setBranches((current) => [...current, branch]);
       setBranchName("");
       setPickedLocation(null);
+      setSavedMessage("Branch location saved.");
     } catch (cause) {
       console.error("Could not add merchant branch.", cause);
       setError(cause instanceof Error ? cause.message : "Could not add store branch.");
@@ -266,6 +386,7 @@ export function RestaurantMenuManager() {
       setBranches((current) =>
         current.map((entry) => (entry.id === updated.id ? updated : entry)),
       );
+      setSavedMessage("Branch availability saved.");
     } catch (cause) {
       console.error("Could not update merchant branch availability.", cause);
       setBranches((current) =>
@@ -318,6 +439,96 @@ export function RestaurantMenuManager() {
     }
   };
 
+  const beginEditItem = (item: MenuItem) => {
+    const formatOptions = (groups: MenuItem["optionGroups"]) =>
+      groups
+        .flatMap((group) =>
+          group.options.map((option) =>
+            option.priceAmd > 0
+              ? `${option.label}:${option.priceAmd}`
+              : option.label,
+          ),
+        )
+        .join(", ");
+    const sizeGroup = item.optionGroups.filter((group) =>
+      group.label.toLocaleLowerCase().includes("size"),
+    );
+    const otherGroups = item.optionGroups.filter(
+      (group) => !group.label.toLocaleLowerCase().includes("size"),
+    );
+    setEditingItemId(item.id);
+    setSelectedSection(item.sectionId);
+    setDishName(item.name);
+    setDescription(item.description);
+    setPrice(String(item.priceAmd));
+    setSizeLabels(formatOptions(sizeGroup));
+    setOptionLabels(formatOptions(otherGroups));
+    setSpiceLevel(item.spiceLevel);
+    setRequiresPrescription(item.requiresPrescription);
+    setSku(item.sku ?? "");
+    setBarcode(item.barcode ?? "");
+    setWeightGrams(item.weightGrams ? String(item.weightGrams) : "");
+    setInStock(item.available);
+    setPhotoUrl(item.photoUrl ?? "");
+    setPhotoPreviewUri("");
+    setEnhancedPreviewUrl(item.photoUrl ?? "");
+    setError("");
+  };
+
+  const deleteItem = async (item: MenuItem) => {
+    setSaving(true);
+    setError("");
+    try {
+      await deleteMenuItem(item.id);
+      setSections((current) =>
+        current.map((section) => ({
+          ...section,
+          items: section.items.filter((entry) => entry.id !== item.id),
+        })),
+      );
+      if (editingItemId === item.id) setEditingItemId(null);
+      setSavedMessage("Product deleted.");
+    } catch (cause) {
+      console.error("Could not delete catalog item.", cause);
+      setError(cause instanceof Error ? cause.message : "Could not delete product.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDeleteItem = (item: MenuItem) => {
+    Alert.alert(
+      "Delete product?",
+      `Delete “${item.name}” from the catalog?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => void deleteItem(item),
+        },
+      ],
+    );
+  };
+
+  const cancelEditItem = () => {
+    setEditingItemId(null);
+    setDishName("");
+    setDescription("");
+    setPrice("");
+    setSizeLabels("");
+    setOptionLabels("");
+    setSpiceLevel(0);
+    setRequiresPrescription(false);
+    setSku("");
+    setBarcode("");
+    setWeightGrams("");
+    setInStock(true);
+    setPhotoUrl("");
+    setPhotoPreviewUri("");
+    setEnhancedPreviewUrl("");
+  };
+
   const addDish = async () => {
     const numericPrice = Number(price);
     if (
@@ -365,7 +576,7 @@ export function RestaurantMenuManager() {
     setSaving(true);
     setError("");
     try {
-      const item = await saveMenuItem({
+      const item = await saveAction.run(() => saveMenuItem({
         sectionId: selectedSection,
         catalogCategory,
         name: dishName.trim(),
@@ -405,12 +616,23 @@ export function RestaurantMenuManager() {
             }]
             : []),
         ],
-      });
-      setSections((current) => current.map((section) =>
-        section.id === item.sectionId
-          ? { ...section, items: [...section.items, item] }
-          : section,
-      ));
+      }, editingItemId ?? undefined));
+      if (!item) {
+        setError(saveAction.error ?? "Could not save this product.");
+        return;
+      }
+      setSections((current) => current.map((section) => {
+        if (section.id !== item.sectionId) return section;
+        const alreadyExists = section.items.some((entry) => entry.id === item.id);
+        return {
+          ...section,
+          items: alreadyExists
+            ? section.items.map((entry) => (entry.id === item.id ? item : entry))
+            : [...section.items, item],
+        };
+      }));
+      setSavedMessage(editingItemId ? "Product updated." : "Product created.");
+      setEditingItemId(null);
       setDishName("");
       setDescription("");
       setPrice("");
@@ -441,12 +663,14 @@ export function RestaurantMenuManager() {
         entry.id === item.id ? { ...entry, available } : entry,
       ),
     })));
+    setSavedMessage("Availability saved.");
     try {
       const updated = await setMenuItemAvailability(item.id, available);
       setSections((current) => current.map((section) => ({
         ...section,
         items: section.items.map((entry) => entry.id === updated.id ? updated : entry),
       })));
+      setSavedMessage("Prescription requirement saved.");
     } catch (cause) {
       console.error("Could not sync menu item stock status.", cause);
       setSections((current) => current.map((section) => ({
@@ -885,6 +1109,16 @@ export function RestaurantMenuManager() {
           </View>
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         </ScrollView>
+        <Dialog
+          visible={saveAction.saved}
+          title="Saved"
+          description={editingItemId ? "The catalog changes are saved." : "The catalog item is saved."}
+          onClose={saveAction.clearSaved}
+          primaryAction={{
+            label: "Done",
+            onPress: saveAction.clearSaved,
+          }}
+        />
         {cameraOpen ? (
           <View style={styles.cameraOverlay}>
             <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" mode="picture" />
