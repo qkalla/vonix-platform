@@ -1,6 +1,6 @@
 # Vonix Master Task State
 
-NEXT: T4
+NEXT: T5
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
@@ -10,8 +10,8 @@ NEXT: T4
   commit: aa9177a8
 - [x] T3 Category tiles: shared CategoryRail and proper hub layout
   commit: f268bf21
-- [ ] T4 Promo/ad/sponsored backend engine
-  commit:
+- [x] T4 Promo/ad/sponsored backend engine
+  commit: 31a5680c
 - [ ] T5 Consumer promos and working discount checkout flow
   commit:
 - [ ] T6 OPS Announcements upgrade
