@@ -1,6 +1,6 @@
 # Vonix Master Task State
 
-NEXT: T7
+NEXT: T8
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
@@ -16,8 +16,8 @@ NEXT: T7
   commit: 2615fbba
 - [x] T6 OPS Announcements upgrade
   commit: aafd1e72
-- [ ] T7 Merchant onboarding order and server enforcement
-  commit:
+- [x] T7 Merchant onboarding order and server enforcement
+  commit: 3a123185
 - [ ] T8 Saved / Done hook across Vonix Business
   commit:
 - [ ] T9 Legal info and private fields
