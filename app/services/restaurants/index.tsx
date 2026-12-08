@@ -9,6 +9,7 @@ import {
 } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
+import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
 import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
 import { CommerceOfflineBanner, StoreListSkeleton } from "@/components/commerce/Skeletons";
 import { StoreCard } from "@/components/commerce/StoreCard";
@@ -144,8 +145,16 @@ export default function RestaurantsScreen() {
           getCuratedRestaurants(language, undefined, deliveryPlace?.location, {
             fresh: isRefresh,
           }),
-          fetchActiveAnnouncements(language),
-          fetchActiveAnnouncements(language, "FOOD_HEADER", "RESTAURANT"),
+          fetchActiveAnnouncements(language, undefined, undefined, {
+            fresh: isRefresh,
+            location: deliveryPlace?.location,
+          }),
+          fetchActiveAnnouncements(
+            language,
+            "FOOD_HEADER",
+            "RESTAURANT",
+            { fresh: isRefresh, location: deliveryPlace?.location },
+          ),
         ]);
         setPromoBanners(
           [...foodHeader, ...announcements]
@@ -451,127 +460,25 @@ export default function RestaurantsScreen() {
         <AnnouncementBannerStrip announcements={promoBanners} />
         <MarketplacePromos vertical="restaurants" />
 
-        {/* Full horizontal 3D category rail with single-line labels */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryRail}
-        >
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityState={{ selected: !cuisineFilter }}
-            onPress={() => {
-              selectionHaptic();
-              setCuisineFilter(null);
-            }}
-            style={[
-              styles.categoryTile,
-              darkMode && styles.categoryTileDark,
-              !cuisineFilter && styles.categoryTileSelected,
-              darkMode && !cuisineFilter && styles.categoryTileSelectedDark,
-              {
-                backgroundColor: !cuisineFilter
-                  ? tokens.colors.primarySoft
-                  : tokens.colors.surfaceMuted,
-                borderColor: !cuisineFilter
-                  ? tokens.colors.blue
-                  : tokens.colors.border,
-                borderWidth: 1,
-              },
-            ]}
-          >
-            <Image
-              accessible={false}
-              source={require("@/assets/3d/categories/hub_restaurants.png")}
-              resizeMode="contain"
-              style={styles.categoryImage}
-            />
-            <Text
-              numberOfLines={2}
-              style={[
-                styles.categoryLabel,
-                { color: tokens.colors.textMuted },
-                !cuisineFilter && styles.categoryLabelSelected,
-                !cuisineFilter && { color: tokens.colors.blue },
-              ]}
-            >
-              {t("food.cat.all")}
-            </Text>
-          </TouchableOpacity>
-          {availableCuisineCategories.map((cat) => {
-            const selected = cuisineFilter === cat.id;
-            const label = t(cat.labelKey);
-            return (
-              <TouchableOpacity
-                key={cat.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => {
-                  selectionHaptic();
-                  setCuisineFilter(selected ? null : cat.id);
-                }}
-                style={[
-                  styles.categoryTile,
-                  darkMode && styles.categoryTileDark,
-                  selected && styles.categoryTileSelected,
-                  darkMode && selected && styles.categoryTileSelectedDark,
-                  {
-                    backgroundColor: selected
-                      ? tokens.colors.primarySoft
-                      : tokens.colors.surfaceMuted,
-                    borderColor: selected
-                      ? tokens.colors.blue
-                      : tokens.colors.border,
-                    borderWidth: 1,
-                  },
-                ]}
-              >
-                <Image
-                  accessible={false}
-                  source={cat.icon}
-                  resizeMode="contain"
-                  style={styles.categoryImage}
-                />
-                <Text
-                  numberOfLines={2}
-                  style={[
-                    styles.categoryLabel,
-                    { color: tokens.colors.textMuted },
-                    selected && styles.categoryLabelSelected,
-                    selected && { color: tokens.colors.blue },
-                  ]}
-                >
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="More cuisines and dishes"
-            onPress={() => {
-              selectionHaptic();
-              setDraftCuisineFilter(cuisineFilter);
-              setCuisineSheetVisible(true);
-            }}
-            style={[
-              styles.categoryTile,
-              styles.moreCategoryTile,
-              {
-                backgroundColor: tokens.colors.surfaceMuted,
-                borderColor: tokens.colors.border,
-              },
-            ]}
-          >
-            <Ionicons name="add" size={28} color={tokens.colors.blue} />
-            <Text
-              numberOfLines={1}
-              style={[styles.categoryLabel, { color: tokens.colors.text }]}
-            >
-              More
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
+        <MarketplaceCategoryStrip
+          selectedId={cuisineFilter ?? ""}
+          onSelect={(id) => {
+            selectionHaptic();
+            setCuisineFilter(id || null);
+          }}
+          items={[
+            {
+              id: "",
+              label: t("food.cat.all"),
+              artwork: require("@/assets/3d/categories/hub_restaurants.png"),
+            },
+            ...availableCuisineCategories.map((cat) => ({
+              id: cat.id,
+              label: t(cat.labelKey),
+              artwork: cat.icon,
+            })),
+          ]}
+        />
 
         <Modal
           animationType="slide"

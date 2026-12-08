@@ -2,12 +2,12 @@ import { AppText as Text } from "@/components/ui";
 import { useTokens } from "@/components/ui/useTokens";
 import React from "react";
 import {
+  FlatList,
   Image,
-  ScrollView,
   StyleSheet,
   TouchableOpacity,
-  View,
   type ImageSourcePropType,
+  View,
 } from "react-native";
 
 export type MarketplaceCategoryItem = {
@@ -28,12 +28,15 @@ export function MarketplaceCategoryStrip({
   const tokens = useTokens();
 
   return (
-    <ScrollView
+    <FlatList
       horizontal
+      data={items}
+      keyExtractor={(item) => item.id}
       showsHorizontalScrollIndicator={false}
+      snapToInterval={84}
+      decelerationRate="fast"
       contentContainerStyle={styles.rail}
-    >
-      {items.map((item) => {
+      renderItem={({ item }) => {
         const selected = selectedId === item.id;
         return (
           <TouchableOpacity
@@ -46,10 +49,7 @@ export function MarketplaceCategoryStrip({
             style={[
               styles.item,
               {
-                backgroundColor: selected
-                  ? tokens.colors.primarySoft
-                  : tokens.colors.surfaceMuted,
-                borderColor: selected ? tokens.colors.primary : "transparent",
+                borderColor: "transparent",
               },
             ]}
           >
@@ -70,41 +70,44 @@ export function MarketplaceCategoryStrip({
             >
               {item.label}
             </Text>
+            {selected ? (
+              <View style={[styles.selectedUnderline, { backgroundColor: tokens.colors.primary }]} />
+            ) : null}
           </TouchableOpacity>
         );
-      })}
-    </ScrollView>
+      }}
+    />
   );
 }
 
 const styles = StyleSheet.create({
   rail: {
-    gap: 8,
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 8,
+    paddingVertical: 8,
   },
   item: {
-    width: 86,
-    height: 96,
-    borderRadius: 16,
-    borderWidth: 2,
+    width: 76,
+    height: 88,
     alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 4,
+    justifyContent: "flex-start",
+    gap: 4,
+    marginRight: 8,
   },
   artwork: {
-    width: 54,
-    height: 54,
+    width: 44,
+    height: 52,
   },
   label: {
     width: "100%",
-    minHeight: 28,
+    height: 32,
     fontSize: 12,
-    lineHeight: 14,
+    lineHeight: 16,
     fontWeight: "600",
     textAlign: "center",
+  },
+  selectedUnderline: {
+    width: 32,
+    height: 2,
+    borderRadius: 1,
   },
 });

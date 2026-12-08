@@ -8,6 +8,7 @@ import {
   SectionHeader,
 } from "@/components/ui";
 import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
+import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
 import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
 import {
   fetchActiveAnnouncements,
@@ -163,7 +164,9 @@ export default function MarketsScreen() {
 
   useEffect(() => {
     let active = true;
-    void fetchActiveAnnouncements(language, "MARKET_HEADER")
+    void fetchActiveAnnouncements(language, "MARKET_HEADER", undefined, {
+      location: deliveryPlace?.location,
+    })
       .then((list) => {
         if (active) {
           setHeaderBanners(
@@ -182,7 +185,7 @@ export default function MarketsScreen() {
     return () => {
       active = false;
     };
-  }, [language]);
+  }, [deliveryPlace?.location, language]);
 
   useEffect(() => {
     if (
@@ -215,7 +218,10 @@ export default function MarketsScreen() {
           getCuratedRestaurants(language, undefined, deliveryPlace?.location, {
             fresh: isRefresh,
           }),
-          fetchActiveAnnouncements(language),
+          fetchActiveAnnouncements(language, undefined, undefined, {
+            fresh: isRefresh,
+            location: deliveryPlace?.location,
+          }),
         ]);
         setPromoBanners(
           announcements.filter(
@@ -483,107 +489,31 @@ export default function MarketsScreen() {
         <AnnouncementBannerStrip announcements={promoBanners} />
         <MarketplacePromos vertical="magasins" />
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryRail}
-        >
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityState={{ selected: !selectedCategory }}
-            onPress={() => {
-              selectionHaptic();
-              setSelectedCategory(null);
-            }}
-            style={[
-              styles.categoryTile,
-              darkMode && styles.categoryTileDark,
-              !selectedCategory && styles.categoryTileSelected,
-              darkMode && !selectedCategory && styles.categoryTileSelectedDark,
-            ]}
-          >
-            <Image
-              accessible={false}
-              source={require("@/assets/3d/categories/hub_groceries.png")}
-              resizeMode="contain"
-              style={styles.categoryImage}
-            />
-            <Text
-              numberOfLines={3}
-              style={[
-                styles.categoryLabel,
-                { color: tokens.colors.textMuted },
-                !selectedCategory && styles.categoryLabelSelected,
-              ]}
-            >
-              {t("food.cat.all")}
-            </Text>
-          </TouchableOpacity>
-          {availableMarketCategories.map((cat) => {
-            const selected = selectedCategory === cat.id;
-            const translatedLabel = t(cat.labelKey);
-            const label =
-              translatedLabel === cat.labelKey ? cat.label : translatedLabel;
-            return (
-              <TouchableOpacity
-                key={cat.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => {
-                  selectionHaptic();
-                  setSelectedCategory(selected ? null : cat.id);
-                }}
-                style={[
-                  styles.categoryTile,
-                  darkMode && styles.categoryTileDark,
-                  selected && styles.categoryTileSelected,
-                  darkMode && selected && styles.categoryTileSelectedDark,
-                ]}
-              >
-                <Image
-                  accessible={false}
-                  source={cat.icon}
-                  resizeMode="contain"
-                  style={styles.categoryImage}
-                />
-                <Text
-                  numberOfLines={3}
-                  style={[
-                    styles.categoryLabel,
-                    { color: tokens.colors.textMuted },
-                    selected && styles.categoryLabelSelected,
-                  ]}
-                >
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={t("common.more")}
-            onPress={() => setMoreCategoriesVisible(true)}
-            style={[
-              styles.categoryTile,
-              darkMode && styles.categoryTileDark,
-            ]}
-          >
-            <Ionicons
-              name="add"
-              size={28}
-              color={tokens.colors.primary}
-            />
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.categoryLabel,
-                { color: tokens.colors.text, minHeight: 14 },
-              ]}
-            >
-              {t("common.more")}
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
+        <MarketplaceCategoryStrip
+          selectedId={selectedCategory ?? ""}
+          onSelect={(id) => {
+            selectionHaptic();
+            setSelectedCategory(id || null);
+          }}
+          items={[
+            {
+              id: "",
+              label: t("food.cat.all"),
+              artwork: require("@/assets/3d/categories/hub_groceries.png"),
+            },
+            ...availableMarketCategories.map((cat) => {
+              const translatedLabel = t(cat.labelKey);
+              return {
+                id: cat.id,
+                label:
+                  translatedLabel === cat.labelKey
+                    ? cat.label
+                    : translatedLabel,
+                artwork: cat.icon,
+              };
+            }),
+          ]}
+        />
 
         {/* Clean filter chips */}
         <ScrollView
