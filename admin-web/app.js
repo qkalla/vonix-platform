@@ -2695,6 +2695,8 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
         <div id="ca-address-suggestions" class="hidden" style="margin-top:4px"></div></label>
       <label class="muted" style="font-size:12px;display:none" id="ca-tax-wrap">Tax ID (TIN)
         <input id="ca-tax" class="drawer-input" style="margin-top:4px" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-owner-id-wrap">Owner ID / legal reference
+        <input id="ca-owner-id" class="drawer-input" style="margin-top:4px" autocomplete="off" /></label>
       <label class="muted" style="font-size:12px;display:none" id="ca-shop-activity-wrap">Shop Activity
         <select id="ca-shop-activity" class="drawer-input" style="margin-top:4px"><option value="" selected disabled>Select shop activity</option>${SHOP_ACTIVITIES.map((activity) => `<option value="${esc(activity)}">${esc(activity)}</option>`).join("")}</select></label>
     </div>
@@ -2738,6 +2740,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
     show("ca-fleetcap-wrap", isFleet);
     show("ca-biz-wrap", isMerchant || isFleet);
     show("ca-tax-wrap", isMerchant || isFleet);
+    show("ca-owner-id-wrap", isMerchant);
     show("ca-addr-wrap", isMerchant);
     show("ca-shop-activity-wrap", role === "shop");
     $("#ca-biz-label").textContent = isFleet ? "Company / Fleet name" : "Business name";
@@ -2833,6 +2836,9 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
           }
           if (body.partnerRole === "shop") {
             registrationDetails.shopActivity = $("#ca-shop-activity").value;
+          }
+          if ($("#ca-owner-id").value.trim()) {
+            registrationDetails.ownerIdNumber = $("#ca-owner-id").value.trim();
           }
         }
       }
@@ -2967,6 +2973,11 @@ function renderDrawer(overlay, kind, id, p, root) {
   } else if (kind === "merchant") {
     editFields = `
       ${fieldRow("Category", selectControl("category", MERCHANT_CATEGORIES, p.category))}
+      ${fieldRow("Owner / operator name", textControl("ownerName", p.ownerName || "", "Full legal owner name"))}
+      ${fieldRow("Owner ID / legal reference", textControl("ownerId", p.ownerId || "", "Private OPS-only reference"))}
+      ${fieldRow("Tax ID / TIN", textControl("taxId", p.taxId || "", "Tax registration number"))}
+      ${fieldRow("Phone", textControl("phone", p.phone || "", "+374…"))}
+      ${fieldRow("Email", textControl("email", p.email || "", "business@example.com"))}
       ${fieldRow("Sponsored", `<label class="drawer-check"><input type="checkbox" name="isSponsored" ${p.isSponsored ? "checked" : ""} /> Sponsored placement</label>`)}
       ${fieldRow("Featured rank", textControl("featuredRank", p.featuredRank ?? "", "lower = higher (blank = unranked)"))}
       ${fieldRow("Store pin", `<label class="drawer-check"><input type="checkbox" name="isPinned" ${p.isPinned ? "checked" : ""} /> Pin ahead of organic results</label>`)}
@@ -3065,7 +3076,10 @@ function renderDrawer(overlay, kind, id, p, root) {
         const body = {};
         const NULLABLE_NUM = new Set(["vehicleYear", "featuredRank", "pinRank", "priorityScore"]);
         const NULLABLE_DATE = new Set(["pinnedUntil"]);
-        const NULLABLE_TXT = new Set(["vehicleMake", "vehicleModel", "vehicleColor"]);
+        const NULLABLE_TXT = new Set([
+          "vehicleMake", "vehicleModel", "vehicleColor",
+          "ownerName", "ownerId", "taxId", "phone", "email",
+        ]);
         form.querySelectorAll("input[name], select[name]").forEach((el) => {
           if (el.type === "checkbox") {
             body[el.name] = el.checked;
@@ -3078,6 +3092,7 @@ function renderDrawer(overlay, kind, id, p, root) {
           }
         });
         await api(`/admin/partners/${kind}/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+        alert("Partner details saved.");
         overlay.classList.add("hidden");
         showView(currentView);
       } catch (err) {
@@ -4166,6 +4181,9 @@ async function renderPromos(root) {
             <option value="">All stores</option>
             ${merchantOptions.map((m) => `<option value="${esc(m.id)}">${esc(m.businessName || m.name || m.id)}</option>`).join("")}
           </select></label>
+          <label>Target delivery zone<select id="campaign-zone" class="drawer-input">
+            <option value="">All areas</option>
+          </select><span id="campaign-zone-status" class="muted" role="status"></span></label>
           <label>Priority<input id="campaign-priority" type="number" min="0" max="100" value="10" class="drawer-input" /></label>
           <label>Promo badge<input id="campaign-badge" maxlength="50" class="drawer-input" placeholder="Free delivery" /></label>
           <label>Promo code<input id="campaign-code" maxlength="40" class="drawer-input" placeholder="WELCOME" /></label>
@@ -4250,6 +4268,7 @@ async function renderPromos(root) {
   const campaignResults = root.querySelector("#campaigns-results");
   const results = root.querySelector("#promos-results");
   let campaigns = [];
+  let campaignZones = [];
   let editingCampaignId = null;
   const clearCampaignErrors = () => {
     root.querySelectorAll("[data-campaign-error]").forEach((element) => {
@@ -4287,6 +4306,8 @@ async function renderPromos(root) {
     root.querySelector("#campaign-placement").value = "MAIN_HOME_BANNER";
     root.querySelector("#campaign-service").value = "ALL";
     root.querySelector("#campaign-merchant").value = "";
+    root.querySelector("#campaign-zone").value = "";
+    root.querySelector("#campaign-zone-status").textContent = "";
     root.querySelector("#campaign-badge").value = "";
     root.querySelector("#campaign-code").value = "";
     root.querySelector("#campaign-image").value = "";
@@ -4418,7 +4439,25 @@ async function renderPromos(root) {
     }
   });
   updateCampaignPreview();
+  const loadCampaignZones = async () => {
+    const zoneSelect = root.querySelector("#campaign-zone");
+    const zoneStatus = root.querySelector("#campaign-zone-status");
+    try {
+      const zoneData = await api("/admin/delivery-zones");
+      campaignZones = Array.isArray(zoneData.zones) ? zoneData.zones : [];
+      zoneSelect.disabled = false;
+      zoneSelect.innerHTML = `<option value="">All areas</option>${campaignZones.map((zone) =>
+        `<option value="${esc(zone.id)}" ${zone.isActive ? "" : "disabled"}>${esc(zone.name)}${zone.isActive ? "" : " · inactive"}</option>`
+      ).join("")}`;
+      zoneStatus.textContent = "";
+    } catch (error) {
+      zoneSelect.disabled = true;
+      zoneStatus.textContent =
+        `Delivery zones unavailable: ${error.message || "try again before targeting a zone."}`;
+    }
+  };
   const loadCampaigns = async () => {
+    await loadCampaignZones();
     const data = await api("/admin/promotions");
     campaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
     campaignResults.className = "";
@@ -4460,6 +4499,15 @@ async function renderPromos(root) {
         root.querySelector("#campaign-placement").value = campaign.placement || "MAIN_HOME_BANNER";
         root.querySelector("#campaign-service").value = campaign.service || "ALL";
         root.querySelector("#campaign-merchant").value = campaign.merchantId || "";
+        root.querySelector("#campaign-zone").value =
+          campaign.targetZoneId &&
+          campaignZones.some((zone) => zone.id === campaign.targetZoneId && zone.isActive)
+            ? campaign.targetZoneId
+            : "";
+        if (campaign.targetZoneId && !root.querySelector("#campaign-zone").value) {
+          root.querySelector("#campaign-zone-status").textContent =
+            "The saved target zone is no longer active; choose another zone or All areas.";
+        }
         root.querySelector("#campaign-priority").value = String(campaign.priority ?? 10);
         root.querySelector("#campaign-cap").value = String(campaign.frequencyCap ?? 3);
         root.querySelector("#campaign-badge").value = campaign.badgeText || "";
@@ -4567,6 +4615,7 @@ async function renderPromos(root) {
         placement,
         service: value("#campaign-service"),
         merchantId: value("#campaign-merchant") || null,
+        targetZoneId: value("#campaign-zone") || null,
         priority: Number(value("#campaign-priority")),
         frequencyCap: Number(value("#campaign-cap")),
         badgeText: value("#campaign-badge") || null,
