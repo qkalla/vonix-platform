@@ -308,9 +308,24 @@ export async function fetchActiveAnnouncements(
   locale: AppLanguage,
   placement?: AnnouncementPlacement,
   service?: AnnouncementService,
-  options?: { fresh?: boolean },
+  options?: {
+    fresh?: boolean;
+    location?: { lat: number; lng: number };
+  },
 ): Promise<LiveAnnouncement[]> {
-  const cacheKey = `${locale}:${placement ?? "all"}:${service ?? "all"}`;
+  const location = options?.location;
+  const hasValidLocation =
+    location &&
+    Number.isFinite(location.lat) &&
+    location.lat >= -90 &&
+    location.lat <= 90 &&
+    Number.isFinite(location.lng) &&
+    location.lng >= -180 &&
+    location.lng <= 180;
+  const locationKey = hasValidLocation
+    ? `${location.lat.toFixed(3)},${location.lng.toFixed(3)}`
+    : "global";
+  const cacheKey = `${locale}:${placement ?? "all"}:${service ?? "all"}:${locationKey}`;
   const cached = announcementCache.get(cacheKey);
   if (
     !options?.fresh &&
@@ -322,6 +337,10 @@ export async function fetchActiveAnnouncements(
 
   try {
     const params = new URLSearchParams({ locale });
+    if (hasValidLocation) {
+      params.set("lat", String(location.lat));
+      params.set("lng", String(location.lng));
+    }
     if (placement) params.set("placement", placement);
     if (service) {
       params.set("service", service);
