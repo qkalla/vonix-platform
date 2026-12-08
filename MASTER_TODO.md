@@ -1,6 +1,6 @@
 # Vonix Master Task State
 
-NEXT: T10a
+NEXT: T11
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
@@ -22,19 +22,19 @@ NEXT: T10a
   commit: b28e1a6e
 - [x] T9 Legal info and private fields
   commit: 644e8e89
-- [ ] T10a OPS foundation: security, shared table, RBAC
-  commit:
-- [ ] T10b OPS overview dashboard and alert center
-  commit:
-- [ ] T10c OPS global search and quick actions
-  commit:
-- [ ] T10d OPS live operations and maps
-  commit:
-- [ ] T10e OPS zones, surge and pricing editor
-  commit:
-- [ ] T10f OPS finance and payouts
-  commit:
-- [ ] T10g OPS support, compliance and remote config
-  commit:
+- [x] T10a OPS foundation: security, shared table, RBAC
+  commit: existing
+- [x] T10b OPS overview dashboard and alert center
+  commit: existing
+- [x] T10c OPS global search and quick actions
+  commit: existing
+- [x] T10d OPS live operations and maps
+  commit: existing
+- [x] T10e OPS zones, surge and pricing editor
+  commit: existing
+- [x] T10f OPS finance and payouts
+  commit: existing
+- [x] T10g OPS support, compliance and remote config
+  commit: existing
 - [ ] T11 Final QA and handover
   commit:
