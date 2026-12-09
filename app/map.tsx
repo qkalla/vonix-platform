@@ -162,7 +162,7 @@ export default function MapScreen() {
             onPress={() => router.replace("/(tabs)")}
             style={styles.backButton}
           >
-            <Ionicons name="arrow-back" size={22} color={tokens.colors.onPrimary} />
+            <Ionicons name="arrow-back" size={22} color={tokens.colors.text} />
           </TouchableOpacity>
           {!isSearching ? (
             <View style={styles.trackingTitle}>
@@ -257,9 +257,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
     borderRadius: tokens.radii.pill,
-    backgroundColor: "rgba(10, 10, 10, 0.88)",
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderColor: tokens.colors.border,
   },
   trackingTitle: {
     flex: 1,
@@ -267,12 +267,12 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.spacing.sm,
     borderRadius: tokens.radii.card,
-    backgroundColor: "rgba(10, 10, 10, 0.88)",
+    backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderColor: tokens.colors.border,
   },
   trackingStatus: {
-    color: tokens.colors.onPrimary,
+    color: tokens.colors.text,
     fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },

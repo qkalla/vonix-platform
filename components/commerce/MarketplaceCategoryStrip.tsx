@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
   },
   item: {
     width: 76,
-    height: 88,
+    height: 80,
     alignItems: "center",
     justifyContent: "flex-start",
     gap: 4,

@@ -277,9 +277,9 @@ export function ServicePicker({
 
   return (
     <ScrollView
-      horizontal
       contentContainerStyle={styles.row}
-      showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
+      nestedScrollEnabled
     >
       {availableServices.map((service) => {
         const active = service.id === selected;
@@ -476,11 +476,11 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffCard: {
     position: "relative",
     overflow: "visible",
-    width: 112,
-    minHeight: 142,
-    paddingHorizontal: 8,
-    paddingTop: 8,
-    paddingBottom: 14,
+    width: "100%",
+    minHeight: 88,
+    paddingLeft: 112,
+    paddingRight: 12,
+    paddingVertical: 10,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: tokens.colors.border,
@@ -511,7 +511,11 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: 16,
   },
   tariffArtwork: {
-    height: 62,
+    position: "absolute",
+    left: 8,
+    top: 10,
+    width: 96,
+    height: 68,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 4,
@@ -519,8 +523,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffImage: {
     position: "relative",
     overflow: "visible",
-    width: 86,
-    height: 54,
+    width: 96,
+    height: 68,
   },
   tariffEtaInline: {
     color: tokens.colors.textMuted,
@@ -587,6 +591,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontWeight: "500",
   },
   row: {
+    flexDirection: "column",
     gap: tokens.spacing.xs,
     paddingHorizontal: 1,
     paddingVertical: 4,

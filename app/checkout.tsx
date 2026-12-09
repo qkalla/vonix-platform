@@ -1102,7 +1102,9 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   section: {
-    paddingVertical: 4,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 16,
   },
   mapThumb: {
     width: "100%",
