@@ -1,16 +1,16 @@
 import { Platform, type TextStyle, type ViewStyle } from "react-native";
 
-const BRAND_BLUE = "#0066FF";
-const BRAND_BLUE_LIGHT = "#3385FF";
-const BRAND_BLUE_PRESSED = "#0052CC";
+const BRAND_BLUE = "#0057FF";
+const BRAND_BLUE_LIGHT = "#4C91FF";
+const BRAND_BLUE_PRESSED = "#0043C6";
 const PURE_WHITE = "#FFFFFF";
-const DARK_CANVAS = "#0F1012";
+const DARK_CANVAS = "#0A0D12";
 const LIGHT_INK = "#0F172A";
 
 export const LightPalette = {
-  background: PURE_WHITE,
+  background: "#F6F7F9",
   surface: PURE_WHITE,
-  surfaceMuted: "#F3F6FA",
+  surfaceMuted: "#F6F7F9",
   white: PURE_WHITE,
   soft: "#F3F6FA",
   text: LIGHT_INK,
@@ -18,19 +18,19 @@ export const LightPalette = {
   textSubtle: "#59687D",
   muted: "#4E5D73",
   subtle: "#59687D",
-  border: "#E3E7EF",
-  divider: "#E8ECF2",
+  border: "#E5E9F0",
+  divider: "#E5E9F0",
   primary: BRAND_BLUE,
   primaryLight: BRAND_BLUE_LIGHT,
   primaryPressed: BRAND_BLUE_PRESSED,
-  primarySoft: "#EBF3FF",
+  primarySoft: "#EEF4FF",
   onPrimary: PURE_WHITE,
   onPrimaryMuted: "rgba(255,255,255,0.86)",
   blue: BRAND_BLUE,
   blueLight: BRAND_BLUE_LIGHT,
   bluePressed: BRAND_BLUE_PRESSED,
-  blueSoft: "#EBF3FF",
-  blueTint: "#EBF3FF",
+  blueSoft: "#EEF4FF",
+  blueTint: "#EEF4FF",
   royal: "#2563EB",
   burgundy: "#8E2638",
   mapPickup: BRAND_BLUE,
@@ -54,29 +54,29 @@ export const LightPalette = {
 
 export const DarkPalette = {
   background: DARK_CANVAS,
-  surface: "#1A1C20",
-  surfaceMuted: "#24272F",
-  white: "#151821",
-  soft: "#1E222E",
+  surface: "#121722",
+  surfaceMuted: "#171C27",
+  white: "#121722",
+  soft: "#171C27",
   text: "#F5F7FA",
   textMuted: "#A5B0C0",
   textSubtle: "#8E99AA",
   muted: "#A5B0C0",
   subtle: "#8E99AA",
-  border: "#2B3140",
-  divider: "#242936",
+  border: "#1F2633",
+  divider: "#1F2633",
   primary: BRAND_BLUE,
   primaryLight: "#4C91FF",
   primaryPressed: BRAND_BLUE_PRESSED,
-  primarySoft: "#152544",
+  primarySoft: "rgba(0,87,255,0.16)",
   onPrimary: PURE_WHITE,
   onPrimaryMuted: "rgba(255,255,255,0.86)",
   blue: BRAND_BLUE,
   royal: "#2563EB",
   blueLight: "#4C91FF",
   bluePressed: BRAND_BLUE_PRESSED,
-  blueSoft: "#152544",
-  blueTint: "#152544",
+  blueSoft: "rgba(0,87,255,0.16)",
+  blueTint: "rgba(0,87,255,0.16)",
   burgundy: "#C35B6C",
   mapPickup: BRAND_BLUE,
   mapDestination: "#D34252",
@@ -234,22 +234,22 @@ export const SpacingTokens = {
 
 export const RadiiTokens = {
   small: 8,
-  button: 9999,
-  search: 12,
+  button: 14,
+  search: 14,
   input: 14,
-  photo: 14,
+  photo: 12,
   inner: 14,
-  card: 20,
+  card: 16,
   dialog: 20,
-  sheet: 24,
+  sheet: 20,
   pill: 9999,
 } as const;
 
 export const SizeTokens = {
   touchTarget: 44,
   smallButtonHeight: 44,
-  buttonHeight: 52,
-  inputHeight: 48,
+  buttonHeight: 54,
+  inputHeight: 50,
   searchHeight: 52,
   listRowHeight: 56,
   bottomNavHeight: 64,

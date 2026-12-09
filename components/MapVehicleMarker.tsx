@@ -1,15 +1,9 @@
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import React from "react";
-import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, View } from "react-native";
+import { Image } from "react-native";
 import type { ServiceType } from "@/type";
 import { useAppTheme } from "@/services/theme";
-
-const vehicleIcons: Record<ServiceType, React.ComponentProps<typeof Ionicons>["name"]> = {
-  taxi: "car-sport",
-  moped: "bicycle",
-  cargo: "cube",
-};
 
 export function MapVehicleMarker({ service }: { service: ServiceType }) {
   const { darkMode } = useAppTheme();
@@ -21,7 +15,18 @@ export function MapVehicleMarker({ service }: { service: ServiceType }) {
       accessibilityLabel={`${service} vehicle`}
       style={[styles.marker, darkMode && styles.darkMarker]}
     >
-      <Ionicons name={vehicleIcons[service]} size={29} color={tokens.colors.onPrimary} />
+      <Image
+        accessible={false}
+        resizeMode="contain"
+        source={
+          service === "moped"
+            ? require("@/assets/3d/delivery_moped.png")
+            : service === "cargo"
+              ? require("@/assets/3d/cargo_transit.png")
+              : require("@/assets/3d/ride_start.png")
+        }
+        style={styles.vehicleImage}
+      />
     </View>
   );
 }
@@ -43,4 +48,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     elevation: 5,
   },
   darkMarker: { borderColor: "#FFFFFF" },
+  vehicleImage: {
+    width: 44,
+    height: 38,
+  },
 });

@@ -508,46 +508,12 @@ export function RideVehicleArtwork({
   photorealistic?: boolean;
   imageScale?: number;
 }) {
-  const model = models[type];
-  const { darkMode } = useAppTheme();
-  const { useFallback, markReady, markFailed } =
-    useWebGLFallback("Ride vehicle artwork");
-  const onContextCreate = useCallback(
-    (gl: ExpoWebGLRenderingContext) => {
-      try {
-        renderVehicle(gl, model, darkMode, transparent);
-        markReady();
-      } catch (cause) {
-        markFailed(cause);
-      }
-    },
-    [darkMode, markFailed, markReady, model, transparent],
-  );
-
-  if (photorealistic) {
-    return <ModelPreviewArtwork model={type} style={style} imageScale={imageScale} />;
-  }
-
   return (
-    <View
-      accessible
-      accessibilityLabel={`3D model: ${model.label}`}
-      style={[
-        styles.viewport,
-        { backgroundColor: transparent ? "transparent" : darkMode ? "#1B2430" : "#F1F5F9" },
-        style,
-      ]}
-    >
-      {useFallback ? (
-        <ModelPreviewArtwork model={type} style={StyleSheet.absoluteFill} />
-      ) : (
-        <GLView
-          msaaSamples={4}
-          onContextCreate={onContextCreate}
-          style={[StyleSheet.absoluteFill, styles.canvasSize]}
-        />
-      )}
-    </View>
+    <ModelPreviewArtwork
+      model={type}
+      style={style}
+      imageScale={imageScale}
+    />
   );
 }
 
