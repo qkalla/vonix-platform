@@ -13,6 +13,7 @@ import {
   type ItemSheetSelection,
 } from "@/components/commerce/ItemBottomSheet";
 import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
+import { CommerceServiceSwitcher } from "@/components/commerce/CommerceServiceSwitcher";
 import { ProductGridCard } from "@/components/commerce/ProductCards";
 import {
   CommerceOfflineBanner,
@@ -333,6 +334,9 @@ export default function PharmacyScreen() {
           placeholder={t("food.searchPharmacy")}
           onClear={() => setSearchQuery("")}
         />
+        {/* Uber Eats-style service switcher — Restaurants / Markets / Pharmacy / Shops */}
+        <CommerceServiceSwitcher active="pharmacy" />
+
         <ServicePromoCarousel service="PHARMACY" />
 
         {/* Trust row */}

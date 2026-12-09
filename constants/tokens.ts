@@ -1,8 +1,8 @@
 import { Platform, type TextStyle, type ViewStyle } from "react-native";
 
-const BRAND_BLUE = "#0057FF";
+const BRAND_BLUE = "#0066FF";
 const BRAND_BLUE_LIGHT = "#4C91FF";
-const BRAND_BLUE_PRESSED = "#0043C6";
+const BRAND_BLUE_PRESSED = "#0052CC";
 const PURE_WHITE = "#FFFFFF";
 const DARK_CANVAS = "#0A0D12";
 const LIGHT_INK = "#0F172A";
@@ -23,14 +23,14 @@ export const LightPalette = {
   primary: BRAND_BLUE,
   primaryLight: BRAND_BLUE_LIGHT,
   primaryPressed: BRAND_BLUE_PRESSED,
-  primarySoft: "#EEF4FF",
+  primarySoft: "#EEF3FF",
   onPrimary: PURE_WHITE,
   onPrimaryMuted: "rgba(255,255,255,0.86)",
   blue: BRAND_BLUE,
   blueLight: BRAND_BLUE_LIGHT,
   bluePressed: BRAND_BLUE_PRESSED,
-  blueSoft: "#EEF4FF",
-  blueTint: "#EEF4FF",
+  blueSoft: "#EEF3FF",
+  blueTint: "#EEF3FF",
   royal: "#2563EB",
   burgundy: "#8E2638",
   mapPickup: BRAND_BLUE,
@@ -68,15 +68,15 @@ export const DarkPalette = {
   primary: BRAND_BLUE,
   primaryLight: "#4C91FF",
   primaryPressed: BRAND_BLUE_PRESSED,
-  primarySoft: "rgba(0,87,255,0.16)",
+  primarySoft: "rgba(0,102,255,0.16)",
   onPrimary: PURE_WHITE,
   onPrimaryMuted: "rgba(255,255,255,0.86)",
   blue: BRAND_BLUE,
   royal: "#2563EB",
   blueLight: "#4C91FF",
   bluePressed: BRAND_BLUE_PRESSED,
-  blueSoft: "rgba(0,87,255,0.16)",
-  blueTint: "rgba(0,87,255,0.16)",
+  blueSoft: "rgba(0,102,255,0.16)",
+  blueTint: "rgba(0,102,255,0.16)",
   burgundy: "#C35B6C",
   mapPickup: BRAND_BLUE,
   mapDestination: "#D34252",

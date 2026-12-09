@@ -46,6 +46,14 @@ import { useUiText } from "@/components/ui/i18n";
 import { useConnectivity } from "@/services/connectivity";
 import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
+import { Skeleton } from "@/components/ui";
+
+/** Time-of-day greeting key, mirroring the shared i18n strings. */
+function greetingKeyForHour(hour: number): string {
+  if (hour < 12) return "home.goodMorning";
+  if (hour < 18) return "home.goodAfternoon";
+  return "home.goodEvening";
+}
 
 const HomeScreen = () => {
   const { language, t } = useLanguage();
@@ -73,6 +81,9 @@ const HomeScreen = () => {
   const [promos, setPromos] = useState<PromoCode[]>(() => getActivePromos());
   const [bannerAnnouncements, setBannerAnnouncements] = useState<LiveAnnouncement[]>([]);
   const [bottomAnnouncements, setBottomAnnouncements] = useState<LiveAnnouncement[]>([]);
+  /** Flips true once the first remote promo/announcement pass settles, so the
+   * home rails never flash empty content on cold start. */
+  const [bootstrapSettled, setBootstrapSettled] = useState(false);
   const [activePopup, setActivePopup] = useState<LiveAnnouncement | null>(null);
 
   const loadAnnouncements = useCallback(async () => {
@@ -133,10 +144,16 @@ const HomeScreen = () => {
     useCallback(() => {
       let active = true;
       void (async () => {
-        await ensureRemoteConfig();
-        if (active) setPromos(getActivePromos());
-        await refreshDashboardConfig();
-        if (active) setPromos(getActivePromos());
+        try {
+          await ensureRemoteConfig();
+          if (active) setPromos(getActivePromos());
+          await refreshDashboardConfig();
+          if (active) setPromos(getActivePromos());
+        } finally {
+          // Even on a failed fetch we release the skeleton so the static
+          // service grid is never blocked by a network call.
+          if (active) setBootstrapSettled(true);
+        }
       })();
       return () => {
         active = false;
@@ -272,6 +289,18 @@ const HomeScreen = () => {
             />
           </View>
         </Animated.View>
+        <Animated.View style={entrance.section(0)}>
+          <View style={styles.greetingBlock}>
+            <Text style={styles.greetingEyebrow}>
+              {auth.status === "signedIn" && !auth.isGuest
+                ? t("home.welcomeBack")
+                : t(greetingKeyForHour(new Date().getHours()))}
+            </Text>
+            <Text numberOfLines={1} style={styles.greetingTitle}>
+              {tt("home.whereTo", "Where to?")}
+            </Text>
+          </View>
+        </Animated.View>
         <Animated.View style={entrance.section(1)}>
           <TapScale
             accessibilityLabel={originLabel}
@@ -336,6 +365,16 @@ const HomeScreen = () => {
           ))}
         </ScrollView>
         <AnnouncementBannerStrip announcements={bannerAnnouncements} />
+        {!bootstrapSettled ? (
+          <View style={styles.bootstrapSkeleton} accessibilityLabel="Loading">
+            <Skeleton height={148} radius={16} />
+            <View style={styles.bootstrapSkeletonRow}>
+              <Skeleton width="31%" height={56} radius={12} />
+              <Skeleton width="31%" height={56} radius={12} />
+              <Skeleton width="31%" height={56} radius={12} />
+            </View>
+          </View>
+        ) : null}
         {bookingState.completedRequestId ? (
           <View style={styles.ratingBanner}>
             <Ionicons name="star" size={16} color={tokens.colors.textMuted} />
@@ -450,6 +489,31 @@ const HomeScreen = () => {
 const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.colors.background },
   bannerWrap: { paddingHorizontal: tokens.spacing.md },
+  // Uber-style header: quiet uppercase eyebrow + bold "Where to?" statement.
+  greetingBlock: {
+    gap: 2,
+    marginTop: tokens.spacing.sm,
+    marginBottom: -tokens.spacing.xs,
+  },
+  greetingEyebrow: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  greetingTitle: {
+    color: tokens.colors.text,
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: "700",
+    letterSpacing: -0.6,
+  },
+  bootstrapSkeleton: {
+    gap: tokens.spacing.sm,
+  },
+  bootstrapSkeletonRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
   homeContent: {
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.xs,
