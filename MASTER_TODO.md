@@ -1,6 +1,6 @@
 # Vonix Master Task State
 
-NEXT: OWNER DECISION — brand blue (#0066FF vs #0057FF). See MANUAL_STEPS.md §1.
+NEXT: DONE — owner reverted all UI/theme changes (7b6409d0 + docs) via safe git revert. App restored byte-identical to pre-change state. Do not redo theme work unless the owner explicitly asks.
 
 ## Uber UI transplant — verification (commit 88c5f6f / bb78f00 / 6629b70f)
 - [x] UI commits stay inside app/ components/ constants/ (no forbidden dirs, no duplicate files)
