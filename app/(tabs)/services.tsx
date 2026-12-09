@@ -4,8 +4,6 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { useRouter } from "expo-router";
-import { Pressable, ScrollView } from "react-native";
 import MapContent from "@/components/MapContent";
 import NavigateCard from "@/components/NavigateCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
@@ -16,13 +14,6 @@ export default function Services() {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
-  const router = useRouter();
-  const shortcuts = [
-    { label: "Vonix Go", icon: "car-sport-outline" as const, route: "/ride-selection" },
-    { label: "Moped", icon: "bicycle-outline" as const, route: "/moped" },
-    { label: "Cargo", icon: "cube-outline" as const, route: "/cargo" },
-    { label: "Food", icon: "restaurant-outline" as const, route: "/services/restaurants" },
-  ];
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
       <StatusBar style={darkMode ? "light" : "dark"} />
@@ -38,20 +29,6 @@ export default function Services() {
         <View style={styles.heading}>
           <Text style={styles.title}>Choose your service</Text>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shortcuts}>
-          {shortcuts.map((item) => (
-            <Pressable
-              key={item.label}
-              accessibilityRole="button"
-              accessibilityLabel={item.label}
-              onPress={() => router.push(item.route as never)}
-              style={({ pressed }) => [styles.shortcut, pressed && styles.shortcutPressed]}
-            >
-              <Ionicons name={item.icon} size={20} color={tokens.colors.primary} />
-              <Text style={styles.shortcutLabel}>{item.label}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
         <NavigateCard />
       </View>
     </SafeAreaView>
@@ -91,31 +68,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderTopRightRadius: tokens.radii.sheet,
     overflow: "hidden",
     backgroundColor: tokens.colors.background,
-  },
-  shortcuts: {
-    flexDirection: "row",
-    gap: 8,
-    paddingHorizontal: tokens.spacing.lg,
-    paddingBottom: tokens.spacing.sm,
-  },
-  shortcut: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 14,
-    borderRadius: tokens.radii.pill,
-    borderWidth: 1,
-    borderColor: tokens.colors.primary,
-    backgroundColor: tokens.colors.primarySoft,
-  },
-  shortcutPressed: {
-    opacity: 0.75,
-  },
-  shortcutLabel: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.label.fontSize,
-    fontWeight: "600",
   },
   heading: { paddingHorizontal: tokens.spacing.lg, paddingTop: tokens.spacing.lg, paddingBottom: tokens.spacing.xs },
   eyebrow: {

@@ -547,8 +547,6 @@ const createNavStyles = (tokens: DesignTokens) =>
       justifyContent: "space-between",
       paddingHorizontal: tokens.spacing.md,
       backgroundColor: tokens.colors.background,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: tokens.colors.transparent,
     },
     topBarBordered: {
       borderBottomWidth: StyleSheet.hairlineWidth,
@@ -584,7 +582,6 @@ const createNavStyles = (tokens: DesignTokens) =>
       alignItems: "center",
       gap: tokens.spacing.md,
       paddingVertical: tokens.spacing.sm,
-      paddingHorizontal: tokens.spacing.xs,
     },
     rowCopy: {
       flex: 1,

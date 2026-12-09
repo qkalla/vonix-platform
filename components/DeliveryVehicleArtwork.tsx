@@ -232,15 +232,76 @@ export function DeliveryVehicleArtwork({
   transparent?: boolean;
   photorealistic?: boolean;
 }) {
-  const model =
-    type === "moped"
-      ? "moped"
-      : type === "xl_sprinter" || type === "heavy_mover"
-        ? "cargo_xl"
-        : type === "medium_truck"
-          ? "cargo_medium"
-          : "cargo";
-  return <ModelPreviewArtwork model={model} style={style} />;
+  const { darkMode } = useAppTheme();
+  const tokens = useTokens();
+  const { useFallback, markReady, markFailed } =
+    useWebGLFallback("Delivery vehicle artwork");
+  const render = useCallback(
+    (gl: ExpoWebGLRenderingContext) => {
+      try {
+        renderDeliveryVehicle(gl, type, darkMode, transparent);
+        markReady();
+      } catch (cause) {
+        markFailed(cause);
+      }
+    },
+    [darkMode, markFailed, markReady, type, transparent],
+  );
+
+  if (photorealistic && type === "moped") {
+    return <ModelPreviewArtwork model="moped" style={style} />;
+  }
+  if (photorealistic && type === "xl_sprinter") {
+    return <ModelPreviewArtwork model="cargo_xl" style={style} />;
+  }
+  if (photorealistic && type === "medium_truck") {
+    return <ModelPreviewArtwork model="cargo_medium" style={style} />;
+  }
+  if (photorealistic && (type === "cargo" || type === "small_van")) {
+    return <ModelPreviewArtwork model="cargo" style={style} />;
+  }
+
+  return (
+    <View
+      accessible
+      accessibilityLabel={
+        type === "moped"
+          ? "3D express courier scooter"
+          : type === "small_van"
+            ? "3D small cargo van"
+            : type === "heavy_mover" || type === "xl_sprinter"
+              ? "3D XL commercial cargo van"
+              : "3D medium cargo truck"
+      }
+      style={[
+        styles.viewport,
+        { backgroundColor: transparent ? "transparent" : darkMode ? "#1B2430" : "#F1F5F9" },
+        style,
+      ]}
+    >
+      {useFallback ? (
+        type === "moped" ? (
+          <ModelPreviewArtwork model="moped" style={StyleSheet.absoluteFill} />
+        ) : type === "medium_truck" ? (
+          <ModelPreviewArtwork model="cargo_medium" style={StyleSheet.absoluteFill} />
+        ) : type === "cargo" || type === "small_van" ? (
+          <ModelPreviewArtwork model="cargo" style={StyleSheet.absoluteFill} />
+        ) : (
+          <Ionicons
+            name="cube-outline"
+            size={42}
+            color={tokens.colors.blue}
+          />
+        )
+      ) : (
+        <GLView
+          msaaSamples={4}
+          onContextCreate={render}
+          style={[StyleSheet.absoluteFill, styles.canvasSize]}
+        />
+      )}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

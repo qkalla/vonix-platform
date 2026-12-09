@@ -1,7 +1,17 @@
 import React from "react";
-import { Image, StyleSheet, View, type ViewStyle } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { StyleSheet, View, type ViewStyle } from "react-native";
+import { useTokens } from "@/components/ui/useTokens";
 
-export type MobilityArtworkType = "taxi" | "moped" | "cargo" | "food" | "airport";
+const artwork = {
+  taxi: "car-sport-outline",
+  moped: "bicycle-outline",
+  cargo: "cube-outline",
+  food: "restaurant-outline",
+  airport: "airplane-outline",
+} as const satisfies Record<string, React.ComponentProps<typeof Ionicons>["name"]>;
+
+export type MobilityArtworkType = keyof typeof artwork;
 
 export function MobilityArtwork({
   type,
@@ -12,26 +22,17 @@ export function MobilityArtwork({
   size: number;
   style?: ViewStyle;
 }) {
+  const tokens = useTokens();
+
   return (
     <View
       accessible={false}
       style={[{ width: size, height: size }, styles.image, style]}
     >
-      <Image
-        accessible={false}
-        resizeMode="contain"
-        source={
-          type === "taxi"
-            ? require("@/assets/3d/ride_start.png")
-            : type === "moped"
-              ? require("@/assets/3d/delivery_moped.png")
-              : type === "cargo"
-                ? require("@/assets/3d/cargo_transit.png")
-                : type === "airport"
-                  ? require("@/assets/3d/ride_electric.png")
-                  : require("@/assets/3d/food_ramen.png")
-        }
-        style={{ width: size, height: size }}
+      <Ionicons
+        name={artwork[type]}
+        size={Math.round(size * 0.78)}
+        color={type === "food" ? "#B42336" : tokens.colors.blue}
       />
     </View>
   );

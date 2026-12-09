@@ -848,14 +848,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   tabBar: {
     flexDirection: "row",
-    alignItems: "center",
-    marginHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.spacing.screen,
     marginTop: tokens.spacing.sm,
-    padding: 4,
-    borderRadius: tokens.radii.pill,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surfaceMuted,
+    gap: 1,
   },
   tabButton: {
     flex: 1,
@@ -863,13 +858,16 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: tokens.spacing.xs,
-    borderRadius: tokens.radii.pill,
-  },
-  tabButtonActive: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: tokens.colors.divider,
     backgroundColor: tokens.colors.surface,
   },
+  tabButtonActive: {
+    borderBottomColor: tokens.colors.blue,
+    borderBottomWidth: 2,
+  },
   tabLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  tabLabelActive: { color: tokens.colors.primary },
+  tabLabelActive: { color: tokens.colors.blue },
   activeCard: {
     padding: tokens.spacing.md,
     borderRadius: tokens.radii.card,

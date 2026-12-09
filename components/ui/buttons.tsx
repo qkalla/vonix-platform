@@ -243,7 +243,7 @@ const createButtonStyles = (tokens: DesignTokens) =>
     button: {
       minWidth: tokens.sizes.touchTarget,
       borderWidth: 1,
-      borderRadius: 14,
+      borderRadius: tokens.radii.button,
       alignItems: "center",
       justifyContent: "center",
     },

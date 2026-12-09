@@ -309,32 +309,6 @@ const HomeScreen = () => {
             <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
           </TapScale>
         </Animated.View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickShortcuts}>
-          {[
-            { label: "Home", icon: "home-outline" as const, route: "/location-picker" },
-            { label: "Work", icon: "business-outline" as const, route: "/location-picker" },
-            { label: "EVN", icon: "airplane-outline" as const, route: "/ride-selection" },
-            { label: "Food", icon: "restaurant-outline" as const, route: "/services/restaurants" },
-            { label: "Market", icon: "basket-outline" as const, route: "/services/markets" },
-            { label: "Cargo", icon: "cube-outline" as const, route: "/cargo" },
-          ].map((item) => (
-            <TapScale
-              key={item.label}
-              accessibilityLabel={item.label}
-              onPress={() =>
-                router.push(
-                  item.route === "/location-picker"
-                    ? ({ pathname: item.route, params: { target: "destination" } } as never)
-                    : (item.route as never),
-                )
-              }
-              style={styles.quickShortcut}
-            >
-              <Ionicons name={item.icon} size={18} color={tokens.colors.primary} />
-              <Text style={styles.quickShortcutText}>{item.label}</Text>
-            </TapScale>
-          ))}
-        </ScrollView>
         <AnnouncementBannerStrip announcements={bannerAnnouncements} />
         {bookingState.completedRequestId ? (
           <View style={styles.ratingBanner}>
@@ -496,26 +470,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.text,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
-  },
-  quickShortcuts: {
-    flexDirection: "row",
-    gap: tokens.spacing.xs,
-  },
-  quickShortcut: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    paddingHorizontal: tokens.spacing.sm,
-    borderRadius: tokens.radii.pill,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
-  },
-  quickShortcutText: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "600",
   },
   ratingBanner: {
     minHeight: 44,
