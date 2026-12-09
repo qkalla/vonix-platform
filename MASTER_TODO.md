@@ -1,15 +1,16 @@
 # Vonix Master Task State
 
-NEXT: DONE — brand blue ratified as #0066FF; Uber canvas kept (#F6F7F9 / #0A0D12).
+NEXT: OWNER DECISION — brand blue (#0066FF vs #0057FF). See MANUAL_STEPS.md §1.
 
 ## Uber UI transplant — verification (commit 88c5f6f / bb78f00 / 6629b70f)
 - [x] UI commits stay inside app/ components/ constants/ (no forbidden dirs, no duplicate files)
 - [x] App tsc 0 errors, backend tsc 0 errors, admin-web node --check pass
 - [x] Uber layout primitives verified present (map sheet + floating buttons, compact
       VehicleOptionCard art/details/AMD, ServicesGrid 3D art, PromoCarousel, grouped checkout)
-  commit: 7b6409d0 — [x] RESOLVED: brand blue restored to #0066FF; canvases kept #F6F7F9/#0A0D12; token test aligned
+- [ ] BLOCKED: tokens.ts brand blue changed to #0057FF, conflicts with PROJECT_RULES.md
+      and tokensAndUi.test.ts (#0066FF) — awaiting owner decision
 - [ ] 8 foodOrders tests assert removed bundled fallback / old quote shape (test maintenance)
-  commit: 7b6409d0 — [x] Home greeting + bootstrap skeleton; storefront sticky tabs + legal sheet verified; Activity segmented tabs upgraded; commerce service switcher added; ETA-updating badge (i18n x4)
+- [ ] Optional: Home skeleton + greeting, storefront tabs/legal sheet, Activity segments
 
 - [x] T0 Map, duplicate scan, baseline (read-only)
   commit: 9a9fb5e4
