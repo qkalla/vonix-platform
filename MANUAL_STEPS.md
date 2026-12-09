@@ -47,3 +47,46 @@ Apple revoke call (logged, never blocks deactivation).
    refresh may complete asynchronously.
 6. During an active ride or order, do not leave the app; backgrounding may pause
    tracking heartbeats and must reconnect once foregrounded.
+
+---
+
+## Session — Uber UI mode check & brand-token conflict
+
+### 1. Decide the Vonix brand blue (blocks one test + brand-fingerprint rule)
+Two specs disagree:
+
+| Source | Blue | Light canvas | Dark canvas |
+|---|---|---|---|
+| `PROJECT_RULES.md` (protected fingerprint) | `#0066FF` | `#F3F6FA` | `#0B0B0F` |
+| Uber-transplant commit `88c5f6f` in `constants/tokens.ts` | `#0057FF` | `#F6F7F9` | `#0A0D12` |
+
+Pick one and I will apply it consistently to `constants/tokens.ts`, the logo
+assets if needed, and `components/__tests__/tokensAndUi.test.ts`. The clean
+resolution is either:
+- **Keep `#0066FF`** (revert only the three constants in `tokens.ts`; keeps the
+  brand-fingerprint rule and the committed test green, and the Uber layouts still
+  look correct with `#0066FF`).
+- **Ratify `#0057FF`** (update `PROJECT_RULES.md` and the token test to
+  `#0057FF` / `#F6F7F9` / `#0A0D12`).
+
+### 2. Update the bundled-fallback tests (8 tests in `foodOrders.test.ts`)
+The master tasks intentionally removed `bundled_catalog` and moved to a
+single server quote. Those 8 tests still assert the old bundled fallback and the
+old quote shape. They should be rewritten to the current contract (`quoteId`,
+`expiresAt`, `lines`, no bundled fallback). Not done as part of this check
+because it is test maintenance for T1/T4/T5 behaviour, outside UI scope.
+
+### 3. Firebase native modules (5 test suites)
+`otpService` and related suites import `@react-native-firebase` / native modules
+that are not registered under Node. They need mocks or an E2E device run; this is
+an environment limitation, not a regression.
+
+### 4. Optional Uber polish still open (verified, still incremental)
+The committed transplant extended existing primitives rather than rebuilding
+whole screens. These remaining gaps are safe to close without touching logic:
+- Home: no `Skeleton` loading state (static grid) and the identity greeting is
+  not rendered; category shortcuts still use outline icons in one rail.
+- Storefront: confirm the sticky horizontal category tabs and the
+  "Organization & legal info" sheet are present in `app/store/[id].tsx`.
+- Activity: confirm `Active / Past` segmented tabs and receipt cards.
+Each is a contained, logic-preserving edit and can be done on request.
