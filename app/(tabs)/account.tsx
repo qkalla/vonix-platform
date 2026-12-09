@@ -612,8 +612,10 @@ const createStyles = (tokens: DesignTokens) =>
       justifyContent: "center",
       gap: tokens.spacing.xs,
       paddingHorizontal: tokens.spacing.xs,
-      borderRadius: tokens.radii.button,
-      backgroundColor: tokens.colors.surfaceMuted,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
     },
     section: {
       paddingTop: tokens.spacing.xs,

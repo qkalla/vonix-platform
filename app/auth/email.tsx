@@ -699,6 +699,11 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   card: {
     gap: 16,
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   codeInput: {
     textAlign: "center",
