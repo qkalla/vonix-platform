@@ -236,10 +236,6 @@ export function OrderTrackingCard({
   const etaMinutes = order.status === "delivering" && order.etaAt
     ? Math.max(0, Math.ceil((Date.parse(order.etaAt) - clock) / 60_000))
     : null;
-  /** Courier is moving but the server has not issued an etaAt yet — show a
-   * truthful "ETA updating" label instead of inventing a number. */
-  const etaUpdating =
-    etaMinutes === null && order.status === "delivering";
   const canCancel = clock > 0 && canCancelFoodOrder(order, clock);
   const routeDestination =
     stage >= 3 ? order.dropoffLocation : order.pickupLocation;
@@ -928,13 +924,8 @@ export function OrderTrackingCard({
                 {etaMinutes} min
               </Text>
             </View>
-          ) : etaUpdating ? (
-            <View style={[styles.etaBadge, { backgroundColor: palette.blueSoft }]}>
-              <ActivityIndicator size="small" color={palette.blue} />
-              <Text style={[styles.etaText, { color: palette.blueText }]}>
-                {t("food.etaUpdating")}
-              </Text>
-            </View>
+          ) : order.status === "delivering" ? (
+            <ActivityIndicator color={palette.blue} />
           ) : null}
           <TouchableOpacity
             accessibilityLabel={t("food.yourOrder")}

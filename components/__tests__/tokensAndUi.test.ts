@@ -17,10 +17,9 @@ describe("Phase 0 design tokens and formatters", () => {
 
     expect(BrandTokens.blue).toBe("#0066FF");
     expect(BrandTokens.white).toBe("#FFFFFF");
-    // Uber canvas surfaces are intentional: cool #F6F7F9 light, deep #0A0D12 dark.
-    expect(light.colors.background).toBe("#F6F7F9");
+    expect(light.colors.background).toBe("#FFFFFF");
     expect(light.colors.primary).toBe("#0066FF");
-    expect(dark.colors.background).toBe("#0A0D12");
+    expect(dark.colors.background).toBe("#0B0B0F");
     expect(dark.colors.primary).toBe("#0066FF");
     expect(light.colors.scrim).toBe("rgba(0,0,0,0.4)");
     expect(dark.colors.scrim).toBe("rgba(0,0,0,0.4)");
@@ -34,11 +33,10 @@ describe("Phase 0 design tokens and formatters", () => {
     expect(tokens.typography.sectionTitle.fontSize).toBe(20);
     expect(tokens.typography.cardTitle.fontSize).toBe(17);
     expect(tokens.typography.body.fontSize).toBe(16);
-    // Uber-style control geometry: 14 px buttons/inputs, 20 px sheets.
-    expect(tokens.radii.button).toBe(14);
-    expect(tokens.radii.input).toBe(14);
+    expect(tokens.radii.button).toBe(12);
+    expect(tokens.radii.input).toBe(12);
     expect(tokens.radii.dialog).toBe(20);
-    expect(tokens.radii.sheet).toBe(20);
+    expect(tokens.radii.sheet).toBe(24);
     expect(tokens.sizes.touchTarget).toBe(44);
   });
 

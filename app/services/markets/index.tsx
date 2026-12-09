@@ -10,7 +10,6 @@ import {
 import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
 import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
 import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
-import { CommerceServiceSwitcher } from "@/components/commerce/CommerceServiceSwitcher";
 import {
   fetchActiveAnnouncements,
   type LiveAnnouncement,
@@ -484,12 +483,9 @@ export default function MarketsScreen() {
           style={{ marginTop: 10 }}
         />
 
-        {/* Uber Eats-style service switcher — Restaurants / Markets / Pharmacy / Shops */}
-        <CommerceServiceSwitcher active="markets" />
-
         <AnnouncementBannerStrip announcements={headerBanners} />
 
-        {/* Top vibrant promo story cards (renders nothing when empty) */}
+        {/* Top vibrant promo story cards */}
         <AnnouncementBannerStrip announcements={promoBanners} />
         <MarketplacePromos vertical="magasins" />
 

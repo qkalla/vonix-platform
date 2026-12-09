@@ -9,7 +9,6 @@ import {
 } from "@/components/ui";
 import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
 import { ServicePromoCarousel } from "@/components/commerce/ServicePromoCarousel";
-import { CommerceServiceSwitcher } from "@/components/commerce/CommerceServiceSwitcher";
 import {
   ItemBottomSheet,
   type ItemSheetSelection,
@@ -343,9 +342,6 @@ function ShopsVerticalContent({ verticalDef }: { verticalDef: ShopVertical }) {
           placeholder={t("shops.searchIn").replace("{title}", title)}
           onClear={() => setSearchQuery("")}
         />
-
-        {/* Uber Eats-style service switcher — Restaurants / Markets / Pharmacy / Shops */}
-        <CommerceServiceSwitcher active="shops" />
 
         <ServicePromoCarousel service={isBeauty ? "BEAUTY" : "SHOP"} />
         <MarketplaceCategoryStrip

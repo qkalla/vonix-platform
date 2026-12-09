@@ -381,8 +381,6 @@ export default function Activity() {
     activeOrder || visibleServerOrders.length || activeFoodOrders.length,
   );
   const hasPastOrders = pastHistory.length > 0;
-  /** Badge counts are the real server-backed lists, never placeholders. */
-  const pastEntryCount = pastHistory.length;
 
   const entryServiceLabel = (entry: UnifiedHistoryEntry): string => {
     if (entry.kind === "store") {
@@ -480,90 +478,26 @@ export default function Activity() {
       <ScreenHeader title={t("activity.title")} />
       <OfflineNotice />
 
-      {/* Uber-style segmented control: full pill, sliding indicator, live counts. */}
       <View style={styles.tabBar}>
-        {tab === "active" || tab === "past" ? (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.tabIndicator,
-              tab === "past" && styles.tabIndicatorPast,
-            ]}
-          />
-        ) : null}
         <TouchableOpacity
-          accessibilityRole="tab"
-          accessibilityLabel={t("activity.tabActive")}
-          accessibilityState={{ selected: tab === "active" }}
-          activeOpacity={0.85}
-          onPress={() => {
-            selectionHaptic();
-            setTab("active");
-          }}
-          style={styles.tabButton}
+          accessibilityRole="button"
+          accessibilityState={{ checked: tab === "active" }}
+          onPress={() => setTab("active")}
+          style={[styles.tabButton, tab === "active" && styles.tabButtonActive]}
         >
-          <Ionicons
-            name={tab === "active" ? "radio-button-on" : "radio-button-off"}
-            size={15}
-            color={tab === "active" ? tokens.colors.primary : tokens.colors.textMuted}
-          />
           <Text style={[styles.tabLabel, tab === "active" && styles.tabLabelActive]}>
             {t("activity.tabActive")}
           </Text>
-          {activeServerOrders.length > 0 ? (
-            <View
-              style={[
-                styles.tabCount,
-                tab === "active" && styles.tabCountActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabCountText,
-                  tab === "active" && styles.tabCountTextActive,
-                ]}
-              >
-                {activeServerOrders.length}
-              </Text>
-            </View>
-          ) : null}
         </TouchableOpacity>
         <TouchableOpacity
-          accessibilityRole="tab"
-          accessibilityLabel={t("activity.tabPast")}
-          accessibilityState={{ selected: tab === "past" }}
-          activeOpacity={0.85}
-          onPress={() => {
-            selectionHaptic();
-            setTab("past");
-          }}
-          style={styles.tabButton}
+          accessibilityRole="button"
+          accessibilityState={{ checked: tab === "past" }}
+          onPress={() => setTab("past")}
+          style={[styles.tabButton, tab === "past" && styles.tabButtonActive]}
         >
-          <Ionicons
-            name="time-outline"
-            size={15}
-            color={tab === "past" ? tokens.colors.primary : tokens.colors.textMuted}
-          />
           <Text style={[styles.tabLabel, tab === "past" && styles.tabLabelActive]}>
             {t("activity.tabPast")}
           </Text>
-          {pastEntryCount > 0 ? (
-            <View
-              style={[
-                styles.tabCount,
-                tab === "past" && styles.tabCountActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabCountText,
-                  tab === "past" && styles.tabCountTextActive,
-                ]}
-              >
-                {pastEntryCount > 99 ? "99+" : pastEntryCount}
-              </Text>
-            </View>
-          ) : null}
         </TouchableOpacity>
       </View>
 
@@ -923,62 +857,19 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surfaceMuted,
   },
-  // White sliding segment that sits above the muted track.
-  tabIndicator: {
-    position: "absolute",
-    top: 4,
-    bottom: 4,
-    left: 4,
-    right: "50%",
-    borderRadius: tokens.radii.pill,
-    backgroundColor: tokens.colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: tokens.colors.border,
-  },
-  tabIndicatorPast: {
-    left: "50%",
-    right: 4,
-  },
   tabButton: {
     flex: 1,
-    zIndex: 1,
-    flexDirection: "row",
     minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
     paddingVertical: tokens.spacing.xs,
-    paddingHorizontal: tokens.spacing.xs,
     borderRadius: tokens.radii.pill,
   },
   tabButtonActive: {
-    backgroundColor: "transparent",
+    backgroundColor: tokens.colors.surface,
   },
   tabLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  tabLabelActive: { color: tokens.colors.primary, fontWeight: "700" },
-  tabCount: {
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 5,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: tokens.colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: tokens.colors.border,
-  },
-  tabCountActive: {
-    backgroundColor: tokens.colors.primary,
-    borderColor: tokens.colors.primary,
-  },
-  tabCountText: {
-    color: tokens.colors.textMuted,
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  tabCountTextActive: {
-    color: tokens.colors.onPrimary,
-  },
+  tabLabelActive: { color: tokens.colors.primary },
   activeCard: {
     padding: tokens.spacing.md,
     borderRadius: tokens.radii.card,
