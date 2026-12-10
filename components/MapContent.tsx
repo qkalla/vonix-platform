@@ -892,7 +892,7 @@ const MapContent = ({
             <VonixRoute
               id="chain-current-trip"
               coordinates={backendTracking.chainRoutes.currentTrip}
-              color="#64748B"
+              color={tokens.colors.textMuted}
             />
             <VonixRoute
               id="chain-next-pickup"

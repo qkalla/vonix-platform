@@ -234,7 +234,7 @@ export function AnnouncementBannerStrip({
                 }
                 style={styles.closeButton}
               >
-                <Ionicons name="close" size={16} color="#0F172A" />
+                <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
               </TouchableOpacity>
             </View>
           );

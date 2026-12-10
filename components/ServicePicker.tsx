@@ -505,6 +505,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffCardActive: {
     borderColor: tokens.colors.blue,
     backgroundColor: tokens.colors.primarySoft,
+    borderWidth: 2,
+    shadowColor: tokens.colors.blue,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 6,
   },
   tariffGradient: {
     ...StyleSheet.absoluteFill,
