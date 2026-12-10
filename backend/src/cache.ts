@@ -175,7 +175,7 @@ export class QueryCache {
    * Set a value directly in the cache without fetching.
    */
   set<T>(key: string, value: T, options: { ttlMs?: number } = {}): void {
-    this.lru.set<T>(key, {
+    this.lru.set(key, {
       value,
       expiresAt: Date.now() + (options.ttlMs ?? this.defaultTtlMs),
     });
