@@ -87,11 +87,15 @@ function managedIntervalsCanRun() {
     !opsIdleSleeping;
 }
 
+function managedIntervalShouldRun(interval) {
+  return managedIntervalsCanRun() &&
+    (!interval.pauseWhenUiBusy || !sessionActive || !isOpsUiBlockingPolling());
+}
+
 function syncManagedIntervals() {
   for (const interval of managedIntervals) {
     if (interval.cancelled) continue;
-    const shouldRun = managedIntervalsCanRun() &&
-      (!interval.pauseWhenUiBusy || !sessionActive || !isOpsUiBlockingPolling());
+    const shouldRun = managedIntervalShouldRun(interval);
     if (shouldRun && interval.timer === null) {
       interval.timer = nativeSetInterval(interval.callback, interval.delay, ...interval.args);
     } else if (!shouldRun && interval.timer !== null) {
@@ -104,19 +108,23 @@ function syncManagedIntervals() {
 function createManagedInterval(callback, delay, args, pauseWhenUiBusy) {
   const interval = { callback, delay, args, timer: null, cancelled: false, pauseWhenUiBusy };
   managedIntervals.add(interval);
-  syncManagedIntervals();
+  if (managedIntervalShouldRun(interval)) {
+    interval.timer = nativeSetInterval(callback, delay, ...args);
+  }
   return interval;
 }
 
-function setInterval(callback, delay, ...args) {
-  return createManagedInterval(callback, delay, args, true);
-}
+// NOTE: these must stay `const` (lexical) bindings, never `function`
+// declarations — top-level function declarations are assigned to window
+// before this script runs, which would make nativeSetInterval above capture
+// the wrapper itself and recurse forever inside syncManagedIntervals.
+const setInterval = (callback, delay, ...args) =>
+  createManagedInterval(callback, delay, args, true);
 
-function setInteractiveInterval(callback, delay, ...args) {
-  return createManagedInterval(callback, delay, args, false);
-}
+const setInteractiveInterval = (callback, delay, ...args) =>
+  createManagedInterval(callback, delay, args, false);
 
-function clearInterval(interval) {
+const clearInterval = (interval) => {
   if (!interval || !managedIntervals.has(interval)) {
     nativeClearInterval(interval);
     return;
@@ -125,7 +133,7 @@ function clearInterval(interval) {
   if (interval.timer !== null) nativeClearInterval(interval.timer);
   interval.timer = null;
   managedIntervals.delete(interval);
-}
+};
 
 function stopOperationalStreams() {
   if (opsEventSource) {
