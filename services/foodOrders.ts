@@ -898,7 +898,16 @@ function parseRestaurantMenu(value: unknown): FoodMenuItem[] {
   if (!Array.isArray(result.items)) {
     throw new Error("Food service returned an invalid menu.");
   }
-  return result.items.map(parseMenuItem);
+  // Skip individual malformed items so one bad item never blanks the whole menu.
+  const items: FoodMenuItem[] = [];
+  for (const item of result.items) {
+    try {
+      items.push(parseMenuItem(item));
+    } catch {
+      // Skip malformed items; the rest of the menu still renders.
+    }
+  }
+  return items;
 }
 
 const orderStatuses: readonly FoodOrderStatus[] = [
