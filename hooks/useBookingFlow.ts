@@ -38,6 +38,7 @@ import { successHaptic } from "@/services/haptics";
 import { subscribeToOrderStatus } from "@/services/trackingSocket";
 import type { FareTier, RequestStatus, RootState } from "@/type";
 import { AuthRequiredError } from "@/services/authGuard";
+import { useLanguage } from "@/services/language";
 
 const requestProgression: readonly RequestStatus[] = [
   "matching",
@@ -49,6 +50,7 @@ const requestProgression: readonly RequestStatus[] = [
 const RIDE_SEARCH_TIMEOUT_MS = 8 * 60 * 1000;
 
 export function useBookingFlow() {
+  const { t } = useLanguage();
   const router = useRouter();
   const dispatch = useDispatch<AppDispatch>();
   const origin = useSelector(selectOrigin);
@@ -259,28 +261,32 @@ export function useBookingFlow() {
       if (cause instanceof AuthRequiredError) {
         dispatch(resetBooking());
       } else {
-      const serverMessage =
-        cause instanceof Error ? cause.message : "Unable to request a booking.";
-      const isValidationOrConflict =
-        cause instanceof ApiError && (cause.status === 400 || cause.status === 409);
-      const message = isValidationOrConflict
-        ? cause.status === 409
-          ? `${serverMessage} Review your route and fare, then try booking again.`
-          : `${serverMessage} Check your pickup, destination, and intermediate stops.`
-        : serverMessage;
-      dispatch(bookingFailed(message));
-      if (isValidationOrConflict) {
-        Alert.alert(
-          cause.status === 409 ? "Booking needs an update" : "Check your trip details",
-          message,
-          [{ text: "OK" }],
-        );
-      }
+        const serverMessage =
+          cause instanceof ApiError && cause.code === "OUT_OF_SERVICE_AREA"
+            ? t("serviceArea.unavailable")
+            : cause instanceof Error
+              ? cause.message
+              : "Unable to request a booking.";
+        const isValidationOrConflict =
+          cause instanceof ApiError && (cause.status === 400 || cause.status === 409);
+        const message = isValidationOrConflict
+          ? cause.status === 409
+            ? `${serverMessage} Review your route and fare, then try booking again.`
+            : `${serverMessage} Check your pickup, destination, and intermediate stops.`
+          : serverMessage;
+        dispatch(bookingFailed(message));
+        if (isValidationOrConflict) {
+          Alert.alert(
+            cause.status === 409 ? "Booking needs an update" : "Check your trip details",
+            message,
+            [{ text: "OK" }],
+          );
+        }
       }
     } finally {
       bookingRequestInFlight.current = false;
     }
-  }, [booking.bookingStatus, booking.requestId, destination, dispatch, origin, quote, service, stops]);
+  }, [booking.bookingStatus, booking.requestId, destination, dispatch, origin, quote, service, stops, t]);
 
   const cancelConfirmed = useCallback(async () => {
     if (!booking.requestId || cancellationInFlight.current) return;

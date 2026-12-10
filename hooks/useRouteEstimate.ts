@@ -12,6 +12,7 @@ import {
   selectService,
 } from "@/store/vonixSlices";
 import { requestRouteQuote } from "@/services/vonixApi";
+import { ApiError } from "@/services/api";
 import type {
   CargoQuoteDetails,
   MopedCapacityDetails,
@@ -166,9 +167,11 @@ export function useRouteEstimate(
         if (controller.signal.aborted) return;
         dispatch(
           quoteFailed(
-            cause instanceof Error
-              ? cause.message
-              : "Unable to calculate a route."
+            cause instanceof ApiError && cause.code === "OUT_OF_SERVICE_AREA"
+              ? "OUT_OF_SERVICE_AREA"
+              : cause instanceof Error
+                ? cause.message
+                : "Unable to calculate a route."
           )
         );
       });

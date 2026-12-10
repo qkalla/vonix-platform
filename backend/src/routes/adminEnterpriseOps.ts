@@ -147,6 +147,8 @@ const announcementSchema = z.object({
   endsAt: z.iso.datetime().nullable().optional(),
   frequencyCap: z.number().int().min(1).max(100).optional(),
   priority: z.number().int().min(0).max(100).optional(),
+  /** Ordered promo card slot (1..3) for FOOD_HEADER / MARKET_HEADER rails. */
+  slot: z.number().int().min(1).max(3).nullable().optional(),
   isActive: z.boolean().optional(),
 }).strict().superRefine((value, context) => {
   if (!value.isActive) return;
@@ -162,6 +164,16 @@ const announcementSchema = z.object({
       code: "custom",
       path: ["ctaRoute"],
       message: "Live campaigns require a valid app CTA route.",
+    });
+  }
+  if (
+    (value.placement === "FOOD_HEADER" || value.placement === "MARKET_HEADER") &&
+    (value.slot == null)
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["slot"],
+      message: "Header promo cards must occupy slot 1, 2 or 3.",
     });
   }
   if (
@@ -867,6 +879,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
         endsAt: input.endsAt ? new Date(input.endsAt) : null,
         frequencyCap: input.frequencyCap ?? 3,
         priority: input.priority ?? 0,
+        ...(input.slot != null ? { slot: input.slot } : {}),
         isActive: input.isActive ?? true,
         createdById: request.user.sub,
         updatedById: request.user.sub,
@@ -972,6 +985,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
     }
     if (patch.frequencyCap !== undefined) data.frequencyCap = patch.frequencyCap;
     if (patch.priority !== undefined) data.priority = patch.priority;
+    if (patch.slot !== undefined) data.slot = patch.slot;
     if (patch.isActive !== undefined) data.isActive = patch.isActive;
     data.updatedById = request.user.sub;
     const row = await prisma.announcement.update({ where: { id }, data });

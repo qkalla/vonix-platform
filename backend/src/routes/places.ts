@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { env } from "../config.js";
 import { ApiError } from "../errors.js";
+import { serviceRegionForPoint } from "../geo/serviceAreas.js";
 
 const reverseQuerySchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90),
@@ -17,6 +18,9 @@ type NominatimAddress = {
   road?: unknown;
   pedestrian?: unknown;
   footway?: unknown;
+  path?: unknown;
+  track?: unknown;
+  residential?: unknown;
   house_number?: unknown;
   neighbourhood?: unknown;
   suburb?: unknown;
@@ -24,13 +28,20 @@ type NominatimAddress = {
   city?: unknown;
   town?: unknown;
   village?: unknown;
+  hamlet?: unknown;
+  isolated_dwelling?: unknown;
   municipality?: unknown;
+  county?: unknown;
+  state_district?: unknown;
+  region?: unknown;
+  province?: unknown;
   state?: unknown;
   country?: unknown;
 };
 
 type NominatimResult = {
   address?: NominatimAddress;
+  display_name?: unknown;
 };
 
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -61,6 +72,46 @@ type NominatimSearchResult = {
   name?: string;
   address?: NominatimAddress;
 };
+
+type GoogleAddressComponent = {
+  long_name?: unknown;
+  short_name?: unknown;
+  types?: unknown;
+};
+
+type GoogleGeocodeResult = {
+  place_id?: unknown;
+  formatted_address?: unknown;
+  address_components?: unknown;
+  geometry?: { location?: { lat?: unknown; lng?: unknown } };
+};
+
+type GoogleGeocodeResponse = {
+  status?: unknown;
+  results?: unknown;
+};
+
+type OverpassElement = {
+  lat?: unknown;
+  lon?: unknown;
+  center?: { lat?: unknown; lon?: unknown };
+  tags?: Record<string, unknown>;
+};
+
+const ARMENIA_BOUNDS = {
+  south: 38.8,
+  north: 41.3,
+  west: 43.4,
+  east: 46.7,
+} as const;
+const ARMENIA_COUNTRY_NAMES = new Set([
+  "armenia",
+  "hayastan",
+  "հայաստան",
+  "арменія",
+  "армения",
+  "arménie",
+]);
 
 function nominatimSuggestion(
   item: NominatimSearchResult,
@@ -134,7 +185,13 @@ function uniqueParts(parts: Array<string | undefined>): string[] {
 
 function formatDescription(address: NominatimAddress | undefined): string | null {
   if (!address) return null;
-  const road = text(address.road) ?? text(address.pedestrian) ?? text(address.footway);
+  const road =
+    text(address.road) ??
+    text(address.pedestrian) ??
+    text(address.footway) ??
+    text(address.path) ??
+    text(address.track) ??
+    text(address.residential);
   const houseNumber = text(address.house_number);
   // Keep a useful street label when the provider omits a house number.
   const street = houseNumber
@@ -150,15 +207,298 @@ function formatDescription(address: NominatimAddress | undefined): string | null
     text(address.city) ??
     text(address.town) ??
     text(address.village) ??
+    text(address.hamlet) ??
+    text(address.isolated_dwelling) ??
     text(address.municipality);
   const description = uniqueParts([
     street,
     locality,
     city,
+    text(address.county),
+    text(address.state_district),
+    text(address.region),
+    text(address.province),
     text(address.state),
     text(address.country),
   ]).join(", ");
   return description || null;
+}
+
+function formatNominatimResult(result: NominatimResult): string | null {
+  const structured = formatDescription(result.address);
+  if (structured) return structured;
+  const displayName = text(result.display_name);
+  if (!displayName) return null;
+  const parts = uniqueParts(displayName.split(",").map((part) => part.trim()))
+    .filter((part) => !/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/u.test(part));
+  return parts.slice(0, 5).join(", ") || null;
+}
+
+function googleComponents(result: GoogleGeocodeResult): GoogleAddressComponent[] {
+  return Array.isArray(result.address_components)
+    ? result.address_components.filter(
+        (component): component is GoogleAddressComponent =>
+          typeof component === "object" && component !== null,
+      )
+    : [];
+}
+
+function googleComponent(
+  components: GoogleAddressComponent[],
+  ...types: string[]
+): string | undefined {
+  for (const component of components) {
+    if (
+      Array.isArray(component.types) &&
+      component.types.some((type) => typeof type === "string" && types.includes(type))
+    ) {
+      return text(component.long_name);
+    }
+  }
+  return undefined;
+}
+
+function googleDescription(result: GoogleGeocodeResult): string | null {
+  const components = googleComponents(result);
+  const street = [
+    googleComponent(components, "street_number"),
+    googleComponent(components, "route"),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const locality =
+    googleComponent(components, "neighborhood", "sublocality_level_1", "sublocality") ??
+    googleComponent(components, "locality", "postal_town");
+  const city = googleComponent(
+    components,
+    "administrative_area_level_3",
+    "administrative_area_level_2",
+  );
+  const description = uniqueParts([
+    street,
+    locality,
+    city,
+    googleComponent(components, "administrative_area_level_1"),
+    googleComponent(components, "country"),
+  ]).join(", ");
+  return description || text(result.formatted_address) || null;
+}
+
+function googleSuggestion(
+  result: GoogleGeocodeResult,
+): PlaceSearchSuggestion | null {
+  const location = result.geometry?.location;
+  const lat = location?.lat;
+  const lng = location?.lng;
+  const placeId = text(result.place_id);
+  const description = googleDescription(result);
+  if (
+    !placeId ||
+    !description ||
+    typeof lat !== "number" ||
+    !Number.isFinite(lat) ||
+    lat < -90 ||
+    lat > 90 ||
+    typeof lng !== "number" ||
+    !Number.isFinite(lng) ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return null;
+  }
+  const components = googleComponents(result);
+  const label =
+    [
+      googleComponent(components, "point_of_interest", "premise", "establishment"),
+      [googleComponent(components, "street_number"), googleComponent(components, "route")]
+        .filter(Boolean)
+        .join(" "),
+      googleComponent(components, "locality", "postal_town"),
+    ].find((candidate) => candidate) ?? description.split(",")[0] ?? description;
+  return {
+    placeId,
+    label: label.slice(0, 120),
+    subtitle: description
+      .split(", ")
+      .filter((part) => part.toLocaleLowerCase() !== label.toLocaleLowerCase())
+      .join(", ")
+      .slice(0, 160),
+    location: { lat, lng },
+  };
+}
+
+async function googleGeocode(
+  input: string,
+  languageCode: string,
+): Promise<PlaceSearchSuggestion[]> {
+  if (!env.GOOGLE_MAPS_API_KEY) return [];
+  const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+  url.searchParams.set("address", input);
+  url.searchParams.set("components", "country:AM");
+  url.searchParams.set("region", "am");
+  url.searchParams.set("language", languageCode);
+  url.searchParams.set("key", env.GOOGLE_MAPS_API_KEY);
+  const response = (await fetchGeocoder(url)) as GoogleGeocodeResponse;
+  if (response.status === "ZERO_RESULTS") return [];
+  if (response.status !== "OK" || !Array.isArray(response.results)) {
+    throw new Error("Google Geocoding returned no usable results.");
+  }
+  return response.results
+    .flatMap((result): PlaceSearchSuggestion[] => {
+      if (typeof result !== "object" || result === null) return [];
+      const suggestion = googleSuggestion(result as GoogleGeocodeResult);
+      return suggestion ? [suggestion] : [];
+    })
+    .slice(0, 6);
+}
+
+async function googleReverseGeocode(
+  lat: number,
+  lng: number,
+  languageCode: string,
+): Promise<string | null> {
+  if (!env.GOOGLE_MAPS_API_KEY) return null;
+  const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+  url.searchParams.set("latlng", `${lat},${lng}`);
+  url.searchParams.set("language", languageCode);
+  url.searchParams.set("region", "am");
+  url.searchParams.set("key", env.GOOGLE_MAPS_API_KEY);
+  const response = (await fetchGeocoder(url)) as GoogleGeocodeResponse;
+  if (response.status === "ZERO_RESULTS") return null;
+  if (response.status !== "OK" || !Array.isArray(response.results)) {
+    throw new Error("Google reverse geocoder returned no usable results.");
+  }
+  for (const result of response.results) {
+    if (typeof result !== "object" || result === null) continue;
+    const description = googleDescription(result as GoogleGeocodeResult);
+    if (description) return description;
+  }
+  return null;
+}
+
+function isWithinArmeniaBounds(lat: number, lng: number): boolean {
+  return (
+    lat >= ARMENIA_BOUNDS.south &&
+    lat <= ARMENIA_BOUNDS.north &&
+    lng >= ARMENIA_BOUNDS.west &&
+    lng <= ARMENIA_BOUNDS.east
+  );
+}
+
+function isArmenianPhotonResult(
+  properties: Record<string, unknown>,
+  lat: number,
+  lng: number,
+): boolean {
+  const countryCode = text(properties.countrycode);
+  if (countryCode) return countryCode.toLowerCase() === "am";
+  const country = text(properties.country);
+  if (country) return ARMENIA_COUNTRY_NAMES.has(country.toLocaleLowerCase());
+  return isWithinArmeniaBounds(lat, lng);
+}
+
+function overpassName(
+  tags: Record<string, unknown> | undefined,
+  languageCode: string,
+): string | undefined {
+  const languageTag =
+    languageCode === "hy"
+      ? ["name:hy", "name:hy-AM"]
+      : languageCode === "ru"
+        ? ["name:ru"]
+        : languageCode === "fr"
+          ? ["name:fr"]
+          : ["name:en"];
+  return (
+    (tags
+      ? [...languageTag, "name"].map((key) => text(tags[key])).find(Boolean)
+      : undefined) ??
+    (tags ? text(tags["name:en"]) : undefined)
+  );
+}
+
+function overpassReverseDescription(
+  value: unknown,
+  languageCode: string,
+  point: { lat: number; lng: number },
+  regionContext?: string,
+): string | null {
+  if (typeof value !== "object" || value === null || !("elements" in value)) {
+    return null;
+  }
+  const elements = (value as { elements?: unknown }).elements;
+  if (!Array.isArray(elements)) return null;
+  const candidates = elements.flatMap((element): Array<{
+    kind: "road" | "settlement";
+    name: string;
+    distance: number;
+  }> => {
+    if (typeof element !== "object" || element === null) return [];
+    const item = element as OverpassElement;
+    const tags = item.tags;
+    const name = overpassName(tags, languageCode);
+    const lat = typeof item.lat === "number" ? item.lat : item.center?.lat;
+    const lng = typeof item.lon === "number" ? item.lon : item.center?.lon;
+    if (
+      !name ||
+      typeof lat !== "number" ||
+      !Number.isFinite(lat) ||
+      typeof lng !== "number" ||
+      !Number.isFinite(lng)
+    ) {
+      return [];
+    }
+    const place = text(tags?.place);
+    if (place && ["city", "town", "village", "hamlet", "locality", "isolated_dwelling"].includes(place)) {
+      return [{ kind: "settlement", name, distance: haversineDistanceKm({ lat, lng }, point) }];
+    }
+    if (text(tags?.highway)) {
+      return [{ kind: "road", name, distance: haversineDistanceKm({ lat, lng }, point) }];
+    }
+    return [];
+  });
+  if (candidates.length === 0) return null;
+  const nearest = (kind: "road" | "settlement") =>
+    candidates
+      .filter((candidate) => candidate.kind === kind)
+      .sort((first, second) => first.distance - second.distance)[0]?.name;
+  const road = nearest("road");
+  const settlement = nearest("settlement");
+  const prefix =
+    languageCode === "hy"
+      ? "Մոտ՝ "
+      : languageCode === "ru"
+        ? "Рядом с "
+        : languageCode === "fr"
+          ? "Près de "
+          : "Near ";
+  return uniqueParts([
+    road ? `${prefix}${road}` : undefined,
+    settlement,
+    regionContext,
+    languageCode === "hy"
+      ? "Հայաստան"
+      : languageCode === "ru"
+        ? "Армения"
+        : languageCode === "fr"
+          ? "Arménie"
+          : "Armenia",
+  ]).join(", ");
+}
+
+function haversineDistanceKm(
+  first: { lat: number; lng: number },
+  second: { lat: number; lng: number },
+): number {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const latitudeDelta = radians(second.lat - first.lat);
+  const longitudeDelta = radians(second.lng - first.lng);
+  const arc =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(radians(first.lat)) *
+      Math.cos(radians(second.lat)) *
+      Math.sin(longitudeDelta / 2) ** 2;
+  return 6_371 * 2 * Math.atan2(Math.sqrt(arc), Math.sqrt(1 - arc));
 }
 
 class GeocoderRateLimitError extends Error {
@@ -261,10 +601,21 @@ export async function geocodeAddress(
   const cached = searchCacheGet(cacheKey)?.[0]?.location;
   if (cached) return cached;
 
+  try {
+    const googleResults = await googleGeocode(query, "en");
+    const googleLocation = googleResults[0]?.location;
+    if (googleLocation) return googleLocation;
+  } catch {
+    // Continue to the regional OpenStreetMap providers when Google is unavailable.
+  }
+
   const photonUrl = new URL(env.PHOTON_BASE_URL);
   photonUrl.searchParams.set("q", query);
   photonUrl.searchParams.set("lang", "en");
   photonUrl.searchParams.set("limit", "1");
+  photonUrl.searchParams.set("lat", "40.1792");
+  photonUrl.searchParams.set("lon", "44.4991");
+  photonUrl.searchParams.set("zoom", "5");
   try {
     const result = await fetchGeocoder(photonUrl);
     const features =
@@ -274,7 +625,9 @@ export async function geocodeAddress(
     if (Array.isArray(features)) {
       for (const feature of features as PhotonFeature[]) {
         const coordinates = feature.geometry?.coordinates;
+        const properties = feature.properties;
         if (
+          properties &&
           Array.isArray(coordinates) &&
           typeof coordinates[0] === "number" &&
           Number.isFinite(coordinates[0]) &&
@@ -283,7 +636,8 @@ export async function geocodeAddress(
           typeof coordinates[1] === "number" &&
           Number.isFinite(coordinates[1]) &&
           coordinates[1] >= -90 &&
-          coordinates[1] <= 90
+          coordinates[1] <= 90 &&
+          isArmenianPhotonResult(properties, coordinates[1], coordinates[0])
         ) {
           const location = { lat: coordinates[1], lng: coordinates[0] };
           searchCacheSet(cacheKey, [{
@@ -304,6 +658,7 @@ export async function geocodeAddress(
   fallbackUrl.searchParams.set("q", query);
   fallbackUrl.searchParams.set("format", "jsonv2");
   fallbackUrl.searchParams.set("addressdetails", "1");
+  fallbackUrl.searchParams.set("countrycodes", "am");
   fallbackUrl.searchParams.set("limit", "1");
   fallbackUrl.searchParams.set("accept-language", "en");
   try {
@@ -336,10 +691,28 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
     const cachedSuggestions = searchCacheGet(cacheKey);
     if (cachedSuggestions) return { suggestions: cachedSuggestions };
 
+    if (env.GOOGLE_MAPS_API_KEY) {
+      try {
+        const googleSuggestions = await googleGeocode(input, languageCode);
+        if (googleSuggestions.length) {
+          searchCacheSet(cacheKey, googleSuggestions);
+          return { suggestions: googleSuggestions };
+        }
+      } catch (cause) {
+        request.log.warn(
+          { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+          "Google address search failed; trying regional OpenStreetMap providers.",
+        );
+      }
+    }
+
     const url = new URL(env.PHOTON_BASE_URL);
     url.searchParams.set("q", input);
     url.searchParams.set("lang", languageCode);
     url.searchParams.set("limit", "6");
+    url.searchParams.set("lat", "40.1792");
+    url.searchParams.set("lon", "44.4991");
+    url.searchParams.set("zoom", "5");
 
     let result: unknown;
     try {
@@ -418,7 +791,8 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
         typeof coordinates[1] !== "number" ||
         !Number.isFinite(coordinates[1]) ||
         coordinates[1] < -90 ||
-        coordinates[1] > 90
+        coordinates[1] > 90 ||
+        !isArmenianPhotonResult(properties, coordinates[1], coordinates[0])
       ) {
         return [];
       }
@@ -514,60 +888,113 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/reverse", async (request) => {
     const { lat, lng, languageCode } = reverseQuerySchema.parse(request.query);
+    // Active coverage region for this point (Yerevan +20km, Gyumri, Dilijan,
+    // Sevan) or null when the address falls outside the 4 live regions.
+    const region = serviceRegionForPoint({ lat, lng });
+    const serviceArea = region
+      ? { inServiceArea: true, regionId: region.id, regionName: region.name }
+      : {
+          inServiceArea: false,
+          regionId: null,
+          regionName: null,
+          message: "Soon we will arrive in your area.",
+        };
     const cacheKey = `${lat.toFixed(5)}:${lng.toFixed(5)}:${languageCode}`;
     const cachedDescription = cacheGet(cacheKey);
     if (cachedDescription) {
       return {
         location: { lat, lng },
         description: cachedDescription,
+        serviceArea,
       };
     }
 
-    const url = new URL(env.NOMINATIM_BASE_URL);
-    url.searchParams.set("format", "jsonv2");
-    url.searchParams.set("lat", String(lat));
-    url.searchParams.set("lon", String(lng));
-    url.searchParams.set("zoom", "18");
-    url.searchParams.set("addressdetails", "1");
-    url.searchParams.set("accept-language", languageCode);
+    let description: string | null = null;
+    let regionContext: string | undefined;
+    let providerUnavailable = false;
 
-    let result: unknown;
-    try {
-      result = await fetchGeocoder(url);
-    } catch (cause) {
-      if (cause instanceof GeocoderRateLimitError) {
-        request.log.info("Reverse geocoding provider rate-limited.");
-        return {
-          location: { lat, lng },
-          description: cacheGet(cacheKey) ?? "",
-        };
+    if (env.GOOGLE_MAPS_API_KEY) {
+      try {
+        description = await googleReverseGeocode(lat, lng, languageCode);
+      } catch (cause) {
+        providerUnavailable = true;
+        request.log.warn(
+          { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+          "Google reverse geocoder failed; trying OpenStreetMap fallback.",
+        );
       }
-      request.log.warn(
-        { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-        "Reverse geocoding provider request failed; returning uncached coordinates.",
-      );
-      // Graceful degradation: callers get a 200 with an empty description
-      // and fall back to a coordinate label instead of a hard failure.
-      return {
-        location: { lat, lng },
-        description: "",
-      };
     }
 
-    const address =
-      typeof result === "object" && result !== null && "address" in result
-        ? (result as NominatimResult).address
-        : undefined;
-    const description = formatDescription(address);
+    for (const zoom of [18, 16, 14, 10]) {
+      if (description) break;
+      const url = new URL(env.NOMINATIM_BASE_URL);
+      url.searchParams.set("format", "jsonv2");
+      url.searchParams.set("lat", String(lat));
+      url.searchParams.set("lon", String(lng));
+      url.searchParams.set("zoom", String(zoom));
+      url.searchParams.set("addressdetails", "1");
+      url.searchParams.set("accept-language", languageCode);
+      try {
+        const result = await fetchGeocoder(url);
+        if (typeof result !== "object" || result === null) continue;
+        const nominatimResult = result as NominatimResult;
+        regionContext =
+          text(nominatimResult.address?.state) ??
+          text(nominatimResult.address?.province) ??
+          text(nominatimResult.address?.region) ??
+          regionContext;
+        description = formatNominatimResult(nominatimResult);
+      } catch (cause) {
+        providerUnavailable = true;
+        request.log.warn(
+          {
+            zoom,
+            errorName: cause instanceof Error ? cause.name : "UnknownError",
+          },
+          "Nominatim reverse geocoder failed.",
+        );
+        break;
+      }
+    }
+
+    if (!description) {
+      const query = [
+        "[out:json][timeout:5];(",
+        `node(around:1500,${lat},${lng})["highway"]["name"];`,
+        `way(around:1500,${lat},${lng})["highway"]["name"];`,
+        `node(around:5000,${lat},${lng})["place"~"city|town|village|hamlet|locality|isolated_dwelling"]["name"];`,
+        `way(around:5000,${lat},${lng})["place"~"city|town|village|hamlet|locality|isolated_dwelling"]["name"];`,
+        ");out center tags;",
+      ].join("");
+      const url = new URL(env.OVERPASS_API_URL);
+      url.searchParams.set("data", query);
+      try {
+        description = overpassReverseDescription(
+          await fetchGeocoder(url),
+          languageCode,
+          { lat, lng },
+          regionContext,
+        );
+      } catch (cause) {
+        providerUnavailable = true;
+        request.log.warn(
+          { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+          "Overpass reverse-geocoding fallback failed.",
+        );
+      }
+    }
+
     if (!description) {
       throw new ApiError(
-        404,
-        "ADDRESS_NOT_FOUND",
-        "No readable address was found for this location.",
+        providerUnavailable ? 503 : 404,
+        providerUnavailable ? "GEOCODING_UNAVAILABLE" : "ADDRESS_NOT_FOUND",
+        providerUnavailable
+          ? "A readable place name is temporarily unavailable."
+          : "No readable address was found for this location.",
       );
     }
 
     cacheSet(cacheKey, description);
-    return { location: { lat, lng }, description };
+    return { location: { lat, lng }, description, serviceArea };
   });
 }

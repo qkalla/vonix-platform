@@ -60,6 +60,8 @@ const envSchema = z.object({
   PHOTON_BASE_URL: z.string().url().default("https://photon.komoot.io/api/"),
   NOMINATIM_BASE_URL: z.string().url().default("https://nominatim.openstreetmap.org/reverse"),
   NOMINATIM_SEARCH_URL: z.string().url().default("https://nominatim.openstreetmap.org/search"),
+  OVERPASS_API_URL: z.string().url().default("https://overpass-api.de/api/interpreter"),
+  GOOGLE_MAPS_API_KEY: optionalNonEmptyString,
   NOMINATIM_USER_AGENT: z
     .string()
     .min(3)
@@ -415,6 +417,13 @@ const envSchema = z.object({
       code: "custom",
       path: ["NOMINATIM_BASE_URL"],
       message: "Reverse geocoding must use HTTPS.",
+    });
+  }
+  if (new URL(value.OVERPASS_API_URL).protocol !== "https:") {
+    context.addIssue({
+      code: "custom",
+      path: ["OVERPASS_API_URL"],
+      message: "Overpass lookups must use HTTPS.",
     });
   }
 });

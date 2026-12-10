@@ -273,9 +273,11 @@ export default function CheckoutScreen() {
           setQuote(null);
           setQuoteError(true);
           setQuoteErrorMessage(
-            cause instanceof ApiError || cause instanceof AuthRequiredError
-              ? cause.message.trim() || null
-              : null,
+            cause instanceof ApiError && cause.code === "OUT_OF_SERVICE_AREA"
+              ? t("serviceArea.unavailable")
+              : cause instanceof ApiError || cause instanceof AuthRequiredError
+                ? cause.message.trim() || null
+                : null,
           );
           setRequote(false);
         });

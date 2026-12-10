@@ -52,6 +52,7 @@ import {
   DEFERRED_CANCELLATION_FEE_AMD,
 } from "../deferredCancellationFees.js";
 import { routeQuoteKey, routeQuoteLockKey } from "./routeQuoteKeys.js";
+import { assertPointsInActiveServiceRegions } from "../geo/serviceAreas.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
 import { redeemPromoForOrder, releasePromoRedemption } from "../promoPricing.js";
 
@@ -274,6 +275,11 @@ async function loadRouteQuoteForOrder(input: {
   ) {
     throw new ApiError(409, "QUOTE_MISMATCH", "The fare quote does not match this order.");
   }
+  assertPointsInActiveServiceRegions([
+    parsedQuote.origin,
+    ...(parsedQuote.stops ?? []),
+    parsedQuote.destination,
+  ]);
   return parsedQuote;
 }
 

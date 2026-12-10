@@ -103,7 +103,7 @@ export function AnnouncementBannerStrip({
     const timer = setInterval(() => {
       const next = (currentIndex + 1) % visibleAnnouncements.length;
       scrollToIndex(next);
-    }, 4500);
+    }, 4000);
     return () => clearInterval(timer);
   }, [currentIndex, paused, scrollToIndex, visibleAnnouncements.length]);
 

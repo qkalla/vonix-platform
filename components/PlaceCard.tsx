@@ -44,8 +44,7 @@ export function PlaceCard({
   const activeTarget = chosen ?? target;
   const resolving = Boolean(place?.resolving);
   const headline = place?.description?.split(",")[0]?.trim() || t("search.mapPoint");
-  const detail = place?.description
-    ?? (place ? `${place.coordinate.lat.toFixed(5)}, ${place.coordinate.lng.toFixed(5)}` : "");
+  const detail = place?.description ?? t("search.mapPoint");
 
   const allOptions: { id: PlaceCardTarget; label: string; icon: React.ComponentProps<typeof Ionicons>["name"] }[] = [
     { id: "origin", label: "Set Pickup", icon: "navigate-outline" },

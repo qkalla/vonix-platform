@@ -136,6 +136,12 @@ function serviceBaseUrl(): string {
 // The hosted API can sleep between requests (free-tier cold starts); without a
 // deadline a hung socket leaves the search UI spinning forever.
 const LOCATION_REQUEST_TIMEOUT_MS = 25_000;
+const UNRESOLVED_PLACE_LABEL: Record<AppLanguage, string> = {
+  en: "Selected map point",
+  hy: "Քարտեզում ընտրված վայր",
+  ru: "Выбранная точка на карте",
+  fr: "Point sélectionné sur la carte",
+};
 
 function fetchLocation(
   url: string,
@@ -360,13 +366,10 @@ export async function reverseGeocode(
   if (!location) {
     throw new Error("Vonix reverse geocoder returned an invalid address.");
   }
-  // Backend degrades gracefully (200 + empty description) when both
-  // geocoding providers are unreachable — fall back to a coordinate label
-  // so pin-picking never hard-fails on flaky networks.
   const label =
     typeof description === "string" && description.trim()
       ? description
-      : `${location.lat.toFixed(5)}, ${location.lng.toFixed(5)}`;
+      : UNRESOLVED_PLACE_LABEL[language];
   return { location, description: label };
 }
 

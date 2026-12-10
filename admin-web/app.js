@@ -4164,6 +4164,39 @@ async function renderPromos(root) {
   ];
   root.innerHTML = `<div class="card"><h2 style="margin-bottom:6px">Campaigns &amp; promotions</h2>
     <p class="muted" style="margin:0 0 12px">Schedule localized ads and offers for customer app placements. Pausing takes effect immediately; scheduled and expired states follow the server clock.</p>
+    <div id="promo-slots-panel" class="promo-slots-panel">
+      <div class="promo-slots-head">
+        <h3 style="margin:0">Promotions &amp; Header Banners</h3>
+        <span class="muted" style="font-size:12px">Live sync · the app refreshes within ~60 s</span>
+      </div>
+      <div class="promo-slots-grid">
+        ${[{"id":"FOOD_HEADER","label":"Food Header"},{"id":"MARKET_HEADER","label":"Market Header"}]
+          .map((rail) => `<div class="promo-slots-rail" data-rail="${rail.id}">
+            <h4 class="promo-slots-rail-title">${rail.label}</h4>
+            <div class="promo-slots-cards">
+              ${[1,2,3].map((slot) => `<div class="promo-slot-card" data-slot="${rail.id}:${slot}">
+                <div class="promo-slot-empty" data-empty>
+                  <strong>Slot ${slot}</strong>
+                  <span>Empty Promo Card</span>
+                  <button type="button" class="promo-slot-add" data-add-slot="${rail.id}:${slot}">＋ Add promo</button>
+                </div>
+                <div class="promo-slot-filled" data-filled hidden>
+                  <img data-slot-img alt="" />
+                  <div class="promo-slot-body">
+                    <strong data-slot-title></strong>
+                    <span data-slot-subtitle></span>
+                    <em data-slot-state></em>
+                  </div>
+                  <div class="promo-slot-actions">
+                    <button type="button" data-edit-slot="${rail.id}:${slot}">Edit</button>
+                    <button type="button" data-clear-slot="${rail.id}:${slot}">Clear Slot</button>
+                  </div>
+                </div>
+              </div>`).join("")}
+            </div>
+          </div>`).join("")}
+      </div>
+    </div>
     <div id="campaigns-results" class="empty">Loading campaigns…</div></div>
     <div class="card"><h3 style="margin-bottom:10px" id="campaign-form-title">Create campaign</h3>
       <div class="drawer-form">
@@ -4182,6 +4215,12 @@ async function renderPromos(root) {
             <option value="">All areas</option>
           </select><span id="campaign-zone-status" class="muted" role="status"></span></label>
           <label>Priority<input id="campaign-priority" type="number" min="0" max="100" value="10" class="drawer-input" /></label>
+          <label>Promo card slot<select id="campaign-slot" class="drawer-input">
+            <option value="">— none (not a header card) —</option>
+            <option value="1">Slot 1 (first)</option>
+            <option value="2">Slot 2</option>
+            <option value="3">Slot 3</option>
+          </select></label>
           <label>Promo badge<input id="campaign-badge" maxlength="50" class="drawer-input" placeholder="Free delivery" /></label>
           <label>Promo code<input id="campaign-code" maxlength="40" class="drawer-input" placeholder="WELCOME" /></label>
           <label>Accent color<input id="campaign-accent" type="color" value="#2563EB" class="drawer-input" /></label>
@@ -4296,6 +4335,7 @@ async function renderPromos(root) {
     root.querySelector("#campaign-form-title").textContent = "Create campaign";
     root.querySelector("#campaign-save").textContent = "Publish campaign";
     root.querySelector("#campaign-priority").value = "10";
+    root.querySelector("#campaign-slot").value = "";
     root.querySelector("#campaign-cap").value = "3";
     root.querySelector("#campaign-accent").value = "#2563EB";
     root.querySelector("#campaign-start").value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -4485,6 +4525,7 @@ async function renderPromos(root) {
             <button class="btn small reject" data-campaign-delete="${esc(c.id)}">Delete</button>
           </td></tr>`;
       }).join("")}</tbody></table>` : `<div class="empty">No campaigns are configured.</div>`;
+    renderPromoSlots();
     campaignResults.querySelectorAll("[data-campaign-edit]").forEach((button) => {
       button.onclick = () => {
         const campaign = campaigns.find((item) => item.id === button.dataset.campaignEdit);
@@ -4506,6 +4547,7 @@ async function renderPromos(root) {
             "The saved target zone is no longer active; choose another zone or All areas.";
         }
         root.querySelector("#campaign-priority").value = String(campaign.priority ?? 10);
+        root.querySelector("#campaign-slot").value = campaign.slot ? String(campaign.slot) : "";
         root.querySelector("#campaign-cap").value = String(campaign.frequencyCap ?? 3);
         root.querySelector("#campaign-badge").value = campaign.badgeText || "";
         root.querySelector("#campaign-code").value = campaign.promoCode || "";
@@ -4580,6 +4622,65 @@ async function renderPromos(root) {
       };
     });
   };
+  /** Renders the Food/Market header rails as 3 fixed, ordered promo slots. */
+  const renderPromoSlots = () => {
+    root.querySelectorAll("[data-slot]").forEach((card) => {
+      const [railId, slotRaw] = card.dataset.slot.split(":");
+      const slot = Number(slotRaw);
+      const campaign = campaigns.find(
+        (item) => item.placement === railId && Number(item.slot) === slot,
+      );
+      const emptyBox = card.querySelector("[data-empty]");
+      const filledBox = card.querySelector("[data-filled]");
+      if (!campaign) {
+        emptyBox.hidden = false;
+        filledBox.hidden = true;
+        card.classList.remove("is-filled");
+        return;
+      }
+      emptyBox.hidden = true;
+      filledBox.hidden = false;
+      card.classList.add("is-filled");
+      const img = filledBox.querySelector("[data-slot-img]");
+      const src = campaign.bannerImageUrl || campaign.imageUrl || "";
+      img.src = src;
+      img.hidden = !src;
+      filledBox.querySelector("[data-slot-title]").textContent = campaign.titleEn || "Untitled promo";
+      filledBox.querySelector("[data-slot-subtitle]").textContent = campaign.bodyEn || "";
+      const state = campaign.isActive ? (campaign.state || "LIVE") : "PAUSED";
+      const stateEl = filledBox.querySelector("[data-slot-state]");
+      stateEl.textContent = state;
+      stateEl.dataset.state = state;
+      filledBox.querySelector("[data-edit-slot]").onclick = () => {
+        const editButton = root.querySelector(`[data-campaign-edit="${CSS.escape(campaign.id)}"]`);
+        if (editButton) editButton.click();
+      };
+      filledBox.querySelector("[data-clear-slot]").onclick = async () => {
+        if (!confirm(`Clear Slot ${slot} for ${railId === "FOOD_HEADER" ? "Food" : "Market"} Header? The card will stop showing in the app.`)) return;
+        try {
+          await api(`/admin/promotions/${campaign.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ isActive: false, slot: null }),
+          });
+          await loadCampaigns();
+        } catch (error) {
+          alert(error.message || "Could not clear this slot.");
+        }
+      };
+    });
+    root.querySelectorAll("[data-add-slot]").forEach((button) => {
+      button.onclick = () => {
+        const [railId, slotRaw] = button.dataset.addSlot.split(":");
+        clearCampaignForm();
+        root.querySelector("#campaign-placement").value = railId;
+        root.querySelector("#campaign-slot").value = slotRaw;
+        root.querySelector("#campaign-start").value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        const firstField = root.querySelector("#campaign-title-en");
+        firstField?.focus?.();
+        firstField?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      };
+    });
+  };
   root.querySelector("#campaign-save").onclick = async () => {
     const value = (id) => root.querySelector(id).value.trim();
     clearCampaignErrors();
@@ -4596,10 +4697,17 @@ async function renderPromos(root) {
       const bodyEn = value("#campaign-body-en");
       if (titleEn.length < 2) showCampaignError("campaign-title-en", "Enter an English title (at least 2 characters).");
       if (bodyEn.length < 2) showCampaignError("campaign-body-en", "Enter English campaign copy (at least 2 characters).");
+      const slotRaw = value("#campaign-slot");
+      const slot = slotRaw ? Number(slotRaw) : null;
+      const isHeaderRail = placement === "FOOD_HEADER" || placement === "MARKET_HEADER";
+      if (isHeaderRail && !slot) {
+        showCampaignError("campaign-slot", "Food/Market header promos need Slot 1, 2 or 3.");
+      }
       if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
         showCampaignError("campaign-end", "End date must be after the start date.");
       }
       if (!startsAt || (end && !endsAt) || titleEn.length < 2 || bodyEn.length < 2 ||
+        (isHeaderRail && !slot) ||
         (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt))) {
         const firstError = root.querySelector(".campaign-field-error:not(:empty)");
         firstError?.previousElementSibling?.focus?.();
@@ -4614,6 +4722,7 @@ async function renderPromos(root) {
         merchantId: value("#campaign-merchant") || null,
         targetZoneId: value("#campaign-zone") || null,
         priority: Number(value("#campaign-priority")),
+        slot: isHeaderRail ? slot : null,
         frequencyCap: Number(value("#campaign-cap")),
         badgeText: value("#campaign-badge") || null,
         promoCode: value("#campaign-code") || null,

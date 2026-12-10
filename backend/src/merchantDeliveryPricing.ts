@@ -1,6 +1,7 @@
 import { DeliveryVertical, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { detectYerevanDistrict } from "./yerevanDistricts.js";
+import { assertPointsInActiveServiceRegions } from "./geo/serviceAreas.js";
 
 export const DELIVERY_RINGS = [
   { maxKm: 2.0, feeAmd: 390, label: "Ring 1" },
@@ -204,6 +205,7 @@ export async function calculateMerchantDeliveryPrice(
     merchant: MerchantDeliveryOverrides;
   },
 ): Promise<DeliveryPrice> {
+  assertPointsInActiveServiceRegions([input.store, input.customer]);
   const distanceKm = Number.isFinite(input.distanceKm)
     ? Math.max(0, input.distanceKm)
     : haversineDistanceKm(input.store, input.customer) * 1.32;

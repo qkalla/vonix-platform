@@ -1446,7 +1446,9 @@ export function ServiceBookingScreen({
             <Text style={styles.errorText}>
               {!API_BASE_URL
                 ? t("booking.routeServiceUnconfigured")
-                : t("booking.routeRetryError")}
+                : quoteError === "OUT_OF_SERVICE_AREA"
+                  ? t("serviceArea.unavailable")
+                  : t("booking.routeRetryError")}
             </Text>
             {API_BASE_URL ? (
               <TouchableOpacity

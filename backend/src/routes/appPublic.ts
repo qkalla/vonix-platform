@@ -157,7 +157,7 @@ export async function listLocalizedActiveAnnouncements(
       ...(type ? { type } : {}),
       ...(options?.placement ? { placement: options.placement } : {}),
     },
-    orderBy: [{ priority: "desc" }, { startsAt: "desc" }],
+    orderBy: [{ slot: "asc" }, { priority: "desc" }, { startsAt: "desc" }],
     take: 4,
     include: {
       merchant: {

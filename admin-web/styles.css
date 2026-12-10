@@ -494,3 +494,104 @@ select.field, textarea.field { border: var(--border-w) solid var(--border); bord
 .cube-dot.on { background: #22c55e; }
 .cube-dot.off { background: #48484a; }
 .cube-badge { font-size: 9px; color: #8b8b93; border: 1px solid #333; border-radius: 6px; padding: 1px 5px; }
+
+/* ── Promo Cards: 3-slot header rails (Food / Market) ─────────────────── */
+.promo-slots-panel {
+  margin: 0 0 20px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+}
+.promo-slots-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.promo-slots-rail + .promo-slots-rail { margin-top: 16px; }
+.promo-slots-rail-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.promo-slots-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 720px) {
+  .promo-slots-cards { grid-template-columns: 1fr; }
+}
+.promo-slot-card {
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  min-height: 140px;
+  overflow: hidden;
+  background: var(--elevated, #f6f7f9);
+}
+.promo-slot-card.is-filled { border-style: solid; }
+.promo-slot-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+}
+.promo-slot-empty strong { color: var(--text, #0f172a); font-size: 12px; }
+.promo-slot-empty span { font-size: 12px; }
+.promo-slot-add {
+  margin-top: 6px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface, #fff);
+  color: #0050c8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.promo-slot-filled { display: flex; flex-direction: column; height: 100%; }
+.promo-slot-filled img {
+  width: 100%;
+  height: 96px;
+  object-fit: cover;
+  display: block;
+}
+.promo-slot-body { padding: 8px 10px 4px; display: flex; flex-direction: column; gap: 2px; }
+.promo-slot-body strong { font-size: 12px; }
+.promo-slot-body span { font-size: 11px; color: var(--muted); }
+.promo-slot-body em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--ok, #15803d);
+}
+.promo-slot-body em[data-state="PAUSED"] { color: #92400e; }
+.promo-slot-body em[data-state="EXPIRED"] { color: var(--danger, #b91c1c); }
+.promo-slot-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+  padding: 6px 10px 10px;
+}
+.promo-slot-actions button {
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface, #fff);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.promo-slot-actions button[data-clear-slot] { color: var(--danger, #b91c1c); }

@@ -158,6 +158,22 @@ describe("Vonix global place search", () => {
     expect(String(fetchSpy.mock.calls[0]?.[0])).toContain("languageCode=hy");
   });
 
+  it("uses a localized map-point label rather than exposing coordinates when unresolved", async () => {
+    jest.spyOn(globalThis, "fetch").mockResolvedValue(
+      responseFor({
+        location: { lat: 40.5484, lng: 44.9482 },
+        description: "",
+      }),
+    );
+
+    await expect(
+      reverseGeocode({ lat: 40.5484, lng: 44.9482 }, "hy"),
+    ).resolves.toEqual({
+      location: { lat: 40.5484, lng: 44.9482 },
+      description: "Քարտեզում ընտրված վայր",
+    });
+  });
+
   it("searches restaurants through the Vonix service with optional global bias", async () => {
     const fetchSpy = jest.spyOn(globalThis, "fetch").mockResolvedValue(
       responseFor({

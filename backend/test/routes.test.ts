@@ -4,6 +4,8 @@ import Fastify from "fastify";
 import { routeRoutes } from "../src/routes/routes.js";
 import { rideRequestSchema } from "../src/schemas.js";
 import { redis } from "../src/redis.js";
+import { ACTIVE_SERVICE_REGIONS } from "../src/geo/serviceAreas.js";
+import { ApiError } from "../src/errors.js";
 
 test("route quote requests OSRM driving geometry and returns fare and ETA", async (context) => {
   const originalFetch = globalThis.fetch;
@@ -64,6 +66,109 @@ test("route quote requests OSRM driving geometry and returns fare and ETA", asyn
       [44.5151, 40.1792],
       [44.52, 40.19],
     ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await app.close();
+  }
+});
+
+test("ride, moped, and cargo quotes calculate inside all four active regions", async (context) => {
+  const originalFetch = globalThis.fetch;
+  context.mock.method(redis, "get", async () => null);
+  context.mock.method(redis, "set", async () => "OK");
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        code: "Ok",
+        routes: [{
+          distance: 2_500,
+          duration: 420,
+          geometry: { coordinates: [[44.5, 40.18], [44.51, 40.19]] },
+        }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  const app = Fastify();
+  app.register(routeRoutes, { prefix: "/v1/routes" });
+  try {
+    for (const region of ACTIVE_SERVICE_REGIONS) {
+      for (const service of ["moped", "cargo"] as const) {
+        const response = await app.inject({
+          method: "POST",
+          url: "/v1/routes/quote",
+          payload: {
+            service,
+            ...(service === "moped"
+              ? {
+                  deliveryCapacity: {
+                    packageType: "small_box",
+                    packageDimensionsCm: { length: 20, width: 20, height: 20 },
+                  },
+                }
+              : service === "cargo"
+                ? {
+                    cargoDetails: {
+                      vehicleClass: "small_van",
+                      movers: 0,
+                      packingMaterials: false,
+                    },
+                  }
+              : {}),
+            origin: region.center,
+            destination: {
+              lat: region.center.lat + 0.001,
+              lng: region.center.lng + 0.001,
+            },
+          },
+        });
+        assert.equal(
+          response.statusCode,
+          200,
+          `${service} quote should be available in ${region.name}`,
+        );
+        assert.equal(response.json().estimatedFare, true);
+      }
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await app.close();
+  }
+});
+
+test("route quote returns OUT_OF_SERVICE_AREA before routing outside active regions", async () => {
+  const originalFetch = globalThis.fetch;
+  let routingRequested = false;
+  globalThis.fetch = async () => {
+    routingRequested = true;
+    throw new Error("OSRM must not be queried outside the active regions.");
+  };
+  const app = Fastify();
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof ApiError) {
+      return reply.code(error.statusCode).send({
+        error: { code: error.code, message: error.message, ...error.details },
+      });
+    }
+    return reply.code(500).send({ error: { code: "INTERNAL_ERROR" } });
+  });
+  app.register(routeRoutes, { prefix: "/v1/routes" });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/routes/quote",
+      payload: {
+        service: "taxi",
+        origin: { lat: 35, lng: -120 },
+        destination: { lat: 35.01, lng: -120.01 },
+      },
+    });
+    assert.equal(response.statusCode, 422);
+    assert.deepEqual(response.json().error, {
+      code: "OUT_OF_SERVICE_AREA",
+      message: "Soon we will arrive in your area.",
+      status: "OUT_OF_SERVICE_AREA",
+    });
+    assert.equal(routingRequested, false);
   } finally {
     globalThis.fetch = originalFetch;
     await app.close();

@@ -48,6 +48,7 @@ import {
   selectFulfillmentBranch,
 } from "../branchOperations.js";
 import { calculateMerchantDeliveryPrice } from "../merchantDeliveryPricing.js";
+import { assertPointsInActiveServiceRegions } from "../geo/serviceAreas.js";
 import { calculateSurgePricing } from "../surgePricingService.js";
 import {
   foodStoreCategory,
@@ -424,6 +425,7 @@ async function buildQuote(
     lat: Number(nearestBranch.latitude),
     lng: Number(nearestBranch.longitude),
   };
+  assertPointsInActiveServiceRegions([pickup, deliveryLocation]);
   const routeMetrics = await getRoadRouteMetrics(pickup, deliveryLocation);
   const deliveryDistanceMeters = routeMetrics.distanceMeters;
   const dispatchOrder = {

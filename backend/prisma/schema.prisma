@@ -1695,6 +1695,8 @@ model Announcement {
   endsAt         DateTime?
   frequencyCap   Int      @default(3)
   priority       Int      @default(10)
+  /** Ordered promo card slot 1..3 for FOOD_HEADER / MARKET_HEADER rails. */
+  slot           Int?
   isActive       Boolean  @default(true)
   impressions    Int      @default(0)
   clicks         Int      @default(0)
@@ -1709,6 +1711,7 @@ model Announcement {
   @@index([type, isActive, startsAt])
   @@index([placement, isActive, startsAt])
   @@index([placement, service, isActive, startsAt])
+  @@index([placement, slot, isActive])
   @@index([merchantId])
   @@index([targetZoneId])
 }

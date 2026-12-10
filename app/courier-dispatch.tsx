@@ -329,11 +329,6 @@ function LocationRow({
           </>
         )}
       </TouchableOpacity>
-      {point ? (
-        <Text style={styles.coords}>
-          {point.lat.toFixed(5)}, {point.lng.toFixed(5)}
-        </Text>
-      ) : null}
     </View>
   );
 }
@@ -401,7 +396,6 @@ const createStyles = (tokens: DesignTokens) =>
       backgroundColor: tokens.colors.blue,
     },
     captureButtonText: { color: tokens.colors.onPrimary, fontWeight: "700" },
-    coords: { color: tokens.colors.muted, fontSize: 12, textAlign: "center" },
     packageRow: { flexDirection: "row", gap: 8 },
     packageChip: {
       flex: 1,

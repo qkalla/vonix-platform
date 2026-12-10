@@ -19,6 +19,7 @@ import {
 import { publishOrderStatus } from "../websocket/tracking.js";
 import { recordFullCardRefund } from "../merchantAcceptance.js";
 import { cellFor, cellProximityRank } from "../geo/h3Index.js";
+import { assertPointsInActiveServiceRegions } from "../geo/serviceAreas.js";
 import { canDriverServeOrder } from "../dispatchService.js";
 import { generateSupportReferenceId } from "./supportChat.js";
 import { assertStaffAccess } from "../staffAccess.js";
@@ -249,6 +250,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
     ) {
       throw new ApiError(409, "QUOTE_MISMATCH", "The quote does not match this search.");
     }
+    assertPointsInActiveServiceRegions([input.origin, input.destination]);
 
     if (
       typeof quote.fareAmd !== "number" ||

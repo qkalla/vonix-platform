@@ -541,7 +541,9 @@ const NavigateCard = ({
           )}
           {quoteError && (
             <Text style={styles.errorText}>
-              {t("booking.routeRetryError")}
+              {quoteError === "OUT_OF_SERVICE_AREA"
+                ? t("serviceArea.unavailable")
+                : t("booking.routeRetryError")}
             </Text>
           )}
           {quote && (
