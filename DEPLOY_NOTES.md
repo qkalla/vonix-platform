@@ -85,3 +85,47 @@ Deploy migrations in this order:
 Then deploy backend code. `/v1/promotions/active` remains public and now
 supports `placement`, `service`, `lat`, `lng`, and `locale`; responses are
 limited to 4 live announcements and cache for 60 seconds.
+
+---
+
+## 2026-12-19 — Promo-card slots, delivery regions, and the pending deploy
+
+### 1. Migration (MUST run before the new code serves traffic)
+- `20261219000000_announcement_promo_slots` adds `Announcement.slot INTEGER` (nullable)
+  plus a partial unique index `("placement","slot") WHERE slot IS NOT NULL AND isActive`.
+- The Docker image runs `npx prisma migrate deploy` on boot (`backend/Dockerfile` CMD),
+  so this applies automatically when the new image starts. It is additive and
+  backward-compatible: old rows have `slot = NULL` and keep working.
+- `schema.prisma` changes were `prisma generate`-ed locally; `backend/tsc` is clean.
+
+### 2. Why the changes are NOT live yet
+`origin/main` tip == `ui-redesign` tip == `c7c74426` (the commit that contains all of
+this work). So `git push origin main` is a no-op: Render's `autoDeploy` only rebuilds
+when the tracked branch **receives a new commit**. The live site still ran the older
+build, which is why https://api.vonixride.live/admin/ showed only the sign-in gate.
+
+To trigger the deploy the owner must either:
+- (a) press **Manual Deploy → Deploy latest commit** on the `vonix-api` service in the
+  Render dashboard (no secret needed), or
+- (b) push any new commit to `main`, or call the Deploy Hook URL with
+  `curl -fsS "https://api.render.com/deploy/<hook>"` (the hook URL lives in the Render
+  dashboard; it is not in the repo).
+
+### 3. Post-deploy smoke tests
+```bash
+# 4 live regions -> inServiceArea true
+curl -s "https://api.vonixride.live/v1/places/reverse?lat=40.1792&lng=44.4991&languageCode=hy" | head -c 400
+curl -s "https://api.vonixride.live/v1/places/reverse?lat=40.7894&lng=43.8475&languageCode=hy" | head -c 400
+# outside the 4 regions -> inServiceArea false + "Soon we will arrive in your area."
+curl -s "https://api.vonixride.live/v1/places/reverse?lat=39.0&lng=46.5&languageCode=en" | head -c 400
+# public header feed returns the 3 ordered slots
+curl -s "https://api.vonixride.live/v1/promotions/announcements?placement=FOOD_HEADER&locale=en" | head -c 600
+```
+Then sign in at https://api.vonixride.live/admin/ → Promotions and confirm the
+**Promotions & Header Banners** panel shows Food Header Slot 1/2/3 and Market
+Header Slot 1/2/3 with "Empty Promo Card" placeholders.
+
+### 4. Mobile app
+The strip now auto-rotates every **4 s** (`AnnouncementBannerStrip`) and still returns
+`null` when 0 cards are live, so no empty box appears. The app is a separate build:
+the carousel timing change needs a new app build to reach devices.
