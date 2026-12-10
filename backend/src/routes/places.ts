@@ -195,15 +195,8 @@ function formatDescription(address: NominatimAddress | undefined): string | null
     text(address.residential);
   const houseNumber = text(address.house_number);
   // Keep a useful street label when the provider omits a house number.
-  const street = houseNumber
-    ? [houseNumber, road].filter(Boolean).join(" ")
-    : road
-      ? `Near ${road}`
-      : "";
-  const locality =
-    text(address.neighbourhood) ??
-    text(address.suburb) ??
-    text(address.city_district);
+  const streetAddress =
+    houseNumber && road ? `${houseNumber} ${road}` : road ?? houseNumber ?? "";
   const city =
     text(address.city) ??
     text(address.town) ??
@@ -211,18 +204,16 @@ function formatDescription(address: NominatimAddress | undefined): string | null
     text(address.hamlet) ??
     text(address.isolated_dwelling) ??
     text(address.municipality);
-  const description = uniqueParts([
-    street,
-    locality,
-    city,
-    text(address.county),
-    text(address.state_district),
-    text(address.region),
-    text(address.province),
-    text(address.state),
-    text(address.country),
-  ]).join(", ");
-  return description || null;
+  // Primary line: street + house number when known, otherwise the street alone.
+  const primary = streetAddress || null;
+  // Secondary line: city/town/village when we have a street, otherwise the
+  // broader region/country — never an empty "Pinned Location".
+  const secondary = streetAddress
+    ? city ?? text(address.county) ?? text(address.state_district)
+    : city ?? text(address.county) ?? text(address.state) ?? text(address.country);
+  return uniqueParts([primary, secondary, text(address.country)])
+    .filter((part) => part.toLocaleLowerCase() !== (primary ?? "").toLocaleLowerCase())
+    .join(", ") || null;
 }
 
 function formatNominatimResult(result: NominatimResult): string | null {

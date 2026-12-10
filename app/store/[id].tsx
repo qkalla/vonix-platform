@@ -890,7 +890,9 @@ export default function StoreScreen() {
                       <TapScale
                         key={`pop-${item.id}`}
                         accessibilityRole="button"
-                        accessibilityLabel={item.name}
+                        accessibilityLabel={
+                          typeof item.name === "string" ? item.name : undefined
+                        }
                         onPress={() => {
                           selectionHaptic();
                           setSheetItem(item);
@@ -916,7 +918,7 @@ export default function StoreScreen() {
                           numberOfLines={2}
                           style={{ color: tokens.colors.text }}
                         >
-                          {item.name}
+                          {item.name || t("menu.unnamedItem")}
                         </Text>
                         <View style={styles.popularFooter}>
                           <Text
@@ -925,7 +927,9 @@ export default function StoreScreen() {
                             tabular
                             style={{ color: tokens.colors.primary }}
                           >
-                            {formatAmd(item.priceAmd)}
+                            {typeof item.priceAmd === "number"
+                              ? formatAmd(item.priceAmd)
+                              : "-- ₣"}
                           </Text>
                           {quantityForItem(item.id) > 0 ? (
                             <View style={styles.popularStepper}>
