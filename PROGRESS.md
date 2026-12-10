@@ -225,6 +225,15 @@
 - [!] Intentionally kept: `SECTOR_BADGE_COLORS` categorical order-sector palette, `#E2E8F0` route-chip label on a fixed dark scrim, and `elevation: 12` on the floating quick-return banner (Android z-order, not a card shadow).
 - [x] `npx tsc --noEmit` clean; no logic, API, or layout changes.
 
+# PASS 3 merchant role — partner surface spec compliance
+
+- [x] `PartnerProfileMenuButton` bottom sheet: removed decorative shadow/elevation block per the no-shadows rule (hairline top border retained for separation).
+- [x] `PartnerDashboardDetail`: open-now dot → `success`/`textMuted`; ok/warn badges → `successSoft`+`success` and `dangerSoft`+`danger` tokens (were raw rgba/hex pairs that ignored dark mode).
+- [x] `RestaurantDashboard` analytics chart track → `surfaceMuted` (was a manual `darkMode ?` hex pair).
+- [x] `RestaurantMenuManager`: 10 placeholder colors → `textSubtle`; 5 Switch `trackColor` off-states → `disabled` token (was `#CBD5E1`/`#3A3A3A`).
+- [!] Camera chrome (`#000` overlay, `#202020` controls in MenuManager/Onboarding) intentionally kept — fixed dark UI over a camera preview, theme-independent by design.
+- [x] `npx tsc --noEmit` clean; no logic or API changes.
+
 # Startup, commerce routing, and location integrity pass
 
 - [x] Startup navigation remains gated behind the splash video first frame, bounded hydration, and video completion; client entry no longer resumes a stale local ride.

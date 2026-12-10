@@ -547,7 +547,7 @@ function OrderFlowChart({
               <View
                 style={[
                   styles.chartTrack,
-                  { backgroundColor: darkMode ? "#27272A" : "#F1F5F9" },
+                  { backgroundColor: tokens.colors.surfaceMuted },
                   active && { backgroundColor: `${color}26` },
                 ]}
               >

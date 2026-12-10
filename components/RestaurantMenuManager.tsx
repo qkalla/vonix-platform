@@ -747,7 +747,7 @@ export function RestaurantMenuManager() {
                   accessibilityLabel={`${branch.name} active`}
                   value={branch.isActive}
                   onValueChange={(value) => void toggleBranch(branch, value)}
-                  trackColor={{ false: "#CBD5E1", true: tokens.colors.blue }}
+                  trackColor={{ false: tokens.colors.disabled, true: tokens.colors.blue }}
                   thumbColor={tokens.colors.onPrimary}
                 />
               </View>
@@ -755,7 +755,7 @@ export function RestaurantMenuManager() {
             <TextInput
               onChangeText={setBranchName}
               placeholder="Branch name"
-              placeholderTextColor="#8D98A8"
+              placeholderTextColor={tokens.colors.textSubtle}
               style={styles.input}
               value={branchName}
             />
@@ -912,7 +912,7 @@ export function RestaurantMenuManager() {
               <TextInput
                 onChangeText={setSectionName}
                 placeholder="New section (e.g. Daily Specials)"
-                placeholderTextColor="#8D98A8"
+                placeholderTextColor={tokens.colors.textSubtle}
                 style={styles.input}
                 value={sectionName}
               />
@@ -931,13 +931,13 @@ export function RestaurantMenuManager() {
             <Text style={styles.sectionHeading}>
               {isGrocery || isRetail ? "Add Product" : "Add a dish or drink"}
             </Text>
-            <TextInput onChangeText={setDishName} placeholder={isGrocery || isRetail ? "Product name" : "Dish name"} placeholderTextColor="#8D98A8" style={styles.input} value={dishName} />
-            <TextInput onChangeText={setDescription} placeholder={isGrocery || isRetail ? "Product details" : "Description and ingredients"} placeholderTextColor="#8D98A8" style={[styles.input, styles.multiline]} multiline value={description} />
+            <TextInput onChangeText={setDishName} placeholder={isGrocery || isRetail ? "Product name" : "Dish name"} placeholderTextColor={tokens.colors.textSubtle} style={styles.input} value={dishName} />
+            <TextInput onChangeText={setDescription} placeholder={isGrocery || isRetail ? "Product details" : "Description and ingredients"} placeholderTextColor={tokens.colors.textSubtle} style={[styles.input, styles.multiline]} multiline value={description} />
             <TextInput
               keyboardType="number-pad"
               onChangeText={setPrice}
               placeholder="Price in Armenian Dram (AMD)"
-              placeholderTextColor="#8D98A8"
+              placeholderTextColor={tokens.colors.textSubtle}
               style={styles.input}
               value={price}
             />
@@ -946,7 +946,7 @@ export function RestaurantMenuManager() {
                 <TextInput
                   onChangeText={setSku}
                   placeholder="SKU (optional)"
-                  placeholderTextColor="#8D98A8"
+                  placeholderTextColor={tokens.colors.textSubtle}
                   autoCapitalize="characters"
                   style={styles.input}
                   value={sku}
@@ -954,7 +954,7 @@ export function RestaurantMenuManager() {
                 <TextInput
                   onChangeText={setBarcode}
                   placeholder="Barcode (optional)"
-                  placeholderTextColor="#8D98A8"
+                  placeholderTextColor={tokens.colors.textSubtle}
                   keyboardType="number-pad"
                   style={styles.input}
                   value={barcode}
@@ -962,7 +962,7 @@ export function RestaurantMenuManager() {
                 <TextInput
                   onChangeText={setWeightGrams}
                   placeholder="Unit / weight in grams (optional)"
-                  placeholderTextColor="#8D98A8"
+                  placeholderTextColor={tokens.colors.textSubtle}
                   keyboardType="number-pad"
                   style={styles.input}
                   value={weightGrams}
@@ -978,7 +978,7 @@ export function RestaurantMenuManager() {
                     accessibilityLabel="In stock"
                     value={inStock}
                     onValueChange={setInStock}
-                    trackColor={{ false: "#CBD5E1", true: tokens.colors.blue }}
+                    trackColor={{ false: tokens.colors.disabled, true: tokens.colors.blue }}
                     thumbColor={tokens.colors.onPrimary}
                   />
                 </View>
@@ -996,7 +996,7 @@ export function RestaurantMenuManager() {
                   accessibilityLabel="Prescription required"
                   value={requiresPrescription}
                   onValueChange={setRequiresPrescription}
-                  trackColor={{ false: "#CBD5E1", true: tokens.colors.blue }}
+                  trackColor={{ false: tokens.colors.disabled, true: tokens.colors.blue }}
                   thumbColor={tokens.colors.onPrimary}
                 />
               </View>
@@ -1006,14 +1006,14 @@ export function RestaurantMenuManager() {
                 <TextInput
                   onChangeText={setSizeLabels}
                   placeholder="Sizes: Small, Large:500"
-                  placeholderTextColor="#8D98A8"
+                  placeholderTextColor={tokens.colors.textSubtle}
                   style={styles.input}
                   value={sizeLabels}
                 />
                 <TextInput
                   onChangeText={setOptionLabels}
                   placeholder="Extras: No garlic, Extra cheese:300"
-                  placeholderTextColor="#8D98A8"
+                  placeholderTextColor={tokens.colors.textSubtle}
                   style={[styles.input, styles.multiline]}
                   multiline
                   value={optionLabels}
@@ -1181,14 +1181,14 @@ function MenuItemRow({
         accessibilityLabel={`${item.name} availability`}
         value={item.available}
         onValueChange={onToggle}
-        trackColor={{ false: "#3A3A3A", true: tokens.colors.blue }}
+        trackColor={{ false: tokens.colors.disabled, true: tokens.colors.blue }}
       />
       {showPrescription ? (
         <Switch
           accessibilityLabel={`${item.name} prescription required`}
           value={item.requiresPrescription}
           onValueChange={onPrescriptionToggle}
-          trackColor={{ false: "#3A3A3A", true: tokens.colors.blue }}
+          trackColor={{ false: tokens.colors.disabled, true: tokens.colors.blue }}
         />
       ) : null}
     </Animated.View>

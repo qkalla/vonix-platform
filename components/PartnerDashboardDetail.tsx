@@ -1730,7 +1730,7 @@ function StoreProfileSection() {
                       <View
                         style={[
                           local.openDot,
-                          { backgroundColor: ops.openNow ? "#22C55E" : tokens.colors.textMuted },
+                          { backgroundColor: ops.openNow ? tokens.colors.success : tokens.colors.textMuted },
                         ]}
                       />
                     ) : null}
@@ -2159,11 +2159,11 @@ const storeProfileStyles = (tokens: DesignTokens) =>
       paddingVertical: 5,
       borderRadius: tokens.radii.pill,
     },
-    badgeOk: { backgroundColor: "rgba(57,217,138,0.15)" },
-    badgeWarn: { backgroundColor: "rgba(242,124,124,0.15)" },
+    badgeOk: { backgroundColor: tokens.colors.successSoft },
+    badgeWarn: { backgroundColor: tokens.colors.dangerSoft },
     badgeText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "700" },
-    badgeOkText: { color: "#39D98A" },
-    badgeWarnText: { color: "#F27C7C" },
+    badgeOkText: { color: tokens.colors.success },
+    badgeWarnText: { color: tokens.colors.danger },
     chipRow: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.xs },
     chip: {
       paddingHorizontal: tokens.spacing.md,
