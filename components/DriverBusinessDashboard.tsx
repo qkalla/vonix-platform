@@ -3420,7 +3420,7 @@ export function DriverDashboardScreen({
                       <Ionicons
                         name={icon}
                         size={18}
-                        color={active ? tokens.colors.blue : "#64748B"}
+                        color={active ? tokens.colors.blue : tokens.colors.textSubtle}
                       />
                       <Text style={[styles.modeLabel, active && styles.modeLabelActive]}>
                         {label}
@@ -3454,7 +3454,7 @@ export function DriverDashboardScreen({
                       <Ionicons
                         name={icon}
                         size={14}
-                        color={enabled ? tokens.colors.blue : "#64748B"}
+                        color={enabled ? tokens.colors.blue : tokens.colors.textSubtle}
                       />
                       <Text style={[styles.addonLabel, enabled && styles.addonLabelActive]}>
                         {label}
@@ -4488,7 +4488,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: "#64748B",
+    backgroundColor: tokens.colors.textSubtle,
   },
   tripAddressCopy: {
     flex: 1,
@@ -4616,7 +4616,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontWeight: "700",
   },
   navigationError: {
-    color: "#B91C1C",
+    color: tokens.colors.danger,
     fontSize: 11,
     lineHeight: 15,
   },
@@ -4630,7 +4630,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.successSoft,
   },
   navigationCompletedText: {
-    color: "#15803D",
+    color: tokens.colors.success,
     fontSize: 13,
     fontWeight: "700",
   },
@@ -5048,11 +5048,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     justifyContent: "center",
     borderRadius: 23,
     backgroundColor: tokens.colors.blue,
-    shadowColor: tokens.colors.blue,
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 5,
   },
   driverWalletCard: {
     gap: 12,
@@ -5143,7 +5138,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: "#94A3B8",
+    backgroundColor: tokens.colors.textSubtle,
   },
   connectionDotActive: {
     backgroundColor: tokens.colors.blue,
@@ -5258,7 +5253,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: 9,
     height: 9,
     borderRadius: 2,
-    backgroundColor: "#0EA5E9",
+    backgroundColor: tokens.colors.mapDestination,
   },
   stopLabels: {
     flex: 1,
@@ -5398,7 +5393,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   errorBannerText: {
     flex: 1,
-    color: "#B91C1C",
+    color: tokens.colors.danger,
     fontSize: 11,
     lineHeight: 16,
   },
@@ -5492,7 +5487,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     marginBottom: 15,
   },
   errorText: {
-    color: "#B91C1C",
+    color: tokens.colors.danger,
     fontSize: 12,
     lineHeight: 17,
     marginBottom: 12,
@@ -5672,15 +5667,15 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.onPrimary,
+    backgroundColor: tokens.colors.surface,
   },
   modeOptionActive: {
     borderColor: tokens.colors.blue,
-    backgroundColor: "#EFF6FF",
+    backgroundColor: tokens.colors.blueSoft,
   },
   modeLabel: {
     flex: 1,
-    color: "#334155",
+    color: tokens.colors.text,
     fontSize: 13,
     fontWeight: "700",
   },
@@ -5690,7 +5685,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: "#CBD5E1",
+    borderColor: tokens.colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -5715,14 +5710,14 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.onPrimary,
+    backgroundColor: tokens.colors.surface,
   },
   addonChipActive: {
     borderColor: tokens.colors.blue,
-    backgroundColor: "#EFF6FF",
+    backgroundColor: tokens.colors.blueSoft,
   },
   addonLabel: {
-    color: "#475569",
+    color: tokens.colors.textMuted,
     fontSize: 12,
     fontWeight: "600",
   },

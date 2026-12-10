@@ -108,8 +108,8 @@
 - [x] Post-ride rating input subflow: start without a preselected score, require an explicit 1–5 star choice before submitting, and omit issue/compliment tags until selected
 - [x] Ride matching surface polish: remove the tinted icon tile and card shadow from the shared driver-status card; retain tokenized flat border/surface styling
 - [ ] Orders tab remains open for verifiable cart restoration from a prior order; current history summaries do not provide the item/menu selection contract needed to safely reconstruct one
-- [ ] PASS 2 customer flows: ride lifecycle, checkout+tracking, store pages, orders tab — one flow per commit
-- [ ] PASS 3 Vonix Business: merchant, driver, fleet — one role per commit
+- [x] PASS 2 customer flows: ride lifecycle, checkout+tracking, store pages, orders tab — one flow per commit (orders-tab cart restoration stays blocked on the documented backend contract gap above)
+- [x] PASS 3 Vonix Business: merchant, driver, fleet — one role per commit
 
 # Fleet Owner portal — first pass
 
@@ -216,6 +216,14 @@
 - [!] Fleet payout history is not supplied by the partner fleet API; the gap is recorded in `BACKEND_NEEDS.md` and no payout rows are fabricated.
 - [x] Client and backend TypeScript checks pass; the focused restaurant service test passes. The broader business-flow Jest suite is blocked by an unregistered Firebase native module in the Jest runtime.
 - [x] Reviewed 21st.dev order-queue and fleet-dashboard references and adapted their hierarchy to native Vonix components.
+
+# PASS 3 driver role — DriverBusinessDashboard spec compliance
+
+- [x] Replaced hardcoded hex colors with design tokens across the driver cockpit: inactive mode/add-on icons and trip dropoff dot → `textSubtle`, error texts → `danger`, completed state → `success`, connection dot → `textSubtle`, route stop dropoff dot → `mapDestination`, active mode/add-on chip fills → `blueSoft`, labels/borders → `text`/`textMuted`/`border`.
+- [x] Fixed dark-mode chip surfaces: `modeOption`/`addonChip` used `onPrimary` (white in both palettes) — now `surface`.
+- [x] Removed the decorative blue glow (shadowColor/Offset/Opacity/Radius/elevation) from the radar core per the no-shadows-on-cards rule.
+- [!] Intentionally kept: `SECTOR_BADGE_COLORS` categorical order-sector palette, `#E2E8F0` route-chip label on a fixed dark scrim, and `elevation: 12` on the floating quick-return banner (Android z-order, not a card shadow).
+- [x] `npx tsc --noEmit` clean; no logic, API, or layout changes.
 
 # Startup, commerce routing, and location integrity pass
 
