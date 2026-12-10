@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { env } from "../config.js";
+import { queryCache } from "../cache.js";
 import { ApiError } from "../errors.js";
 import { serviceRegionForPoint } from "../geo/serviceAreas.js";
 
@@ -519,7 +520,7 @@ async function fetchGeocoder(url: URL): Promise<unknown> {
     }
     lastProviderRequestAt = Date.now();
     const response = await fetch(url, {
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(2500),
       headers: {
         Accept: "application/json",
         "Accept-Language": url.searchParams.get("accept-language") ?? "en",
@@ -899,19 +900,13 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           regionName: null,
           message: "Soon we will arrive in your area.",
         };
-    const cacheKey = `${lat.toFixed(5)}:${lng.toFixed(5)}:${languageCode}`;
-    const cachedDescription = cacheGet(cacheKey);
-    if (cachedDescription) {
-      return {
-        location: { lat, lng },
-        description: cachedDescription,
-        serviceArea,
-      };
-    }
-
-    let description: string | null = null;
-    let regionContext: string | undefined;
-    let providerUnavailable = false;
+    const cacheKey = `reverse:${lat.toFixed(5)}:${lng.toFixed(5)}:${languageCode}`;
+    const description = await queryCache.getOrFetch<string>(
+      cacheKey,
+      async () => {
+        let description: string | null = null;
+        let regionContext: string | undefined;
+        let providerUnavailable = false;
 
     if (env.GOOGLE_MAPS_API_KEY) {
       try {
@@ -984,17 +979,24 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       }
     }
 
-    if (!description) {
-      throw new ApiError(
-        providerUnavailable ? 503 : 404,
-        providerUnavailable ? "GEOCODING_UNAVAILABLE" : "ADDRESS_NOT_FOUND",
-        providerUnavailable
-          ? "A readable place name is temporarily unavailable."
-          : "No readable address was found for this location.",
-      );
-    }
+        if (!description) {
+          throw new ApiError(
+            providerUnavailable ? 503 : 404,
+            providerUnavailable ? "GEOCODING_UNAVAILABLE" : "ADDRESS_NOT_FOUND",
+            providerUnavailable
+              ? "A readable place name is temporarily unavailable."
+              : "No readable address was found for this location.",
+          );
+        }
+        return description;
+      },
+      { ttlMs: 24 * 60 * 60 * 1000 },
+    );
 
-    cacheSet(cacheKey, description);
-    return { location: { lat, lng }, description, serviceArea };
+    return {
+      location: { lat, lng },
+      description,
+      serviceArea,
+    };
   });
 }

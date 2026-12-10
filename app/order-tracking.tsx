@@ -58,6 +58,7 @@ export default function OrderTrackingScreen() {
     lng: number;
     recordedAt: string;
   } | null>(null);
+  const httpPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
@@ -79,27 +80,51 @@ export default function OrderTrackingScreen() {
     }
   }, [orderId]);
 
-  useEffect(() => {
-    if (!orderId || !appIsActive || connectionState === "offline") return;
+  const startHttpPolling = useCallback(() => {
+    if (httpPollRef.current) return;
+    httpPollRef.current = setInterval(() => {
+      void refresh();
+    }, 15_000);
+  }, [refresh]);
 
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refreshAndSchedule = async () => {
+  const stopHttpPolling = useCallback(() => {
+    if (httpPollRef.current) {
+      clearInterval(httpPollRef.current);
+      httpPollRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!orderId) return;
+    void (async () => {
       await refresh();
-      if (active) {
-        timer = setTimeout(() => void refreshAndSchedule(), 10_000);
+    })();
+  }, [orderId, refresh]);
+
+  // WebSocket-first tracking: when the WS socket is connected we do NOT poll
+  // over HTTP. When disconnected we fall back to 15s HTTP poll.
+  useEffect(() => {
+    if (!orderId || !appIsActive) return;
+
+    const start = async () => {
+      await refresh();
+      if (connectionState === "online" || connectionState === "checking") {
+        // WebSocket is the source of truth; no HTTP polling needed.
+        stopHttpPolling();
+      } else {
+        // Offline or disconnected: fall back to 15s HTTP polling.
+        startHttpPolling();
       }
     };
+    void start();
 
-    void refreshAndSchedule();
     return () => {
-      active = false;
-      if (timer) clearTimeout(timer);
+      stopHttpPolling();
     };
-  }, [appIsActive, connectionState, orderId, refresh]);
+  }, [appIsActive, connectionState, orderId, refresh, startHttpPolling, stopHttpPolling]);
 
   useEffect(() => {
-    if (!orderId || !appIsActive || connectionState === "offline") return;
+    if (!orderId || !appIsActive) return;
     return subscribeToDriverLocation(
       orderId,
       (event) => {
@@ -140,7 +165,7 @@ export default function OrderTrackingScreen() {
       undefined,
       () => void refresh(),
     );
-  }, [appIsActive, connectionState, orderId, refresh]);
+  }, [appIsActive, orderId, refresh]);
 
   useEffect(() => {
     const timer = setInterval(() => {

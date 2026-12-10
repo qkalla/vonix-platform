@@ -11,10 +11,11 @@ export type ThrottlePolicy = {
   limit: number;
   windowSeconds: number;
   scope: string;
+  burst?: number;
 };
 
 const policies: ThrottlePolicy[] = [
-  { path: /^\/(?:api\/)?v1\/routes\/quote$/, method: "POST", limit: 30, windowSeconds: 60, scope: "quote" },
+  { path: /^\/(?:api\/)?v1\/routes\/quote$/, method: "POST", limit: 20, windowSeconds: 60, scope: "quote", burst: 8 },
   { path: /^\/(?:api\/)?v1\/dispatch\/options$/, method: "POST", limit: 30, windowSeconds: 60, scope: "dispatch-options" },
   { path: /^\/(?:api\/)?v1\/requests\/?$/, method: "POST", limit: 12, windowSeconds: 60, scope: "ride-create" },
   { path: /^\/(?:api\/)?v1\/driver\/requests\/[^/]+\/(?:accept|reject)$/, method: "POST", limit: 30, windowSeconds: 60, scope: "driver-dispatch-action" },
@@ -23,6 +24,7 @@ const policies: ThrottlePolicy[] = [
   { path: /^\/(?:api\/)?v1\/auth\/otp\/(?:request|send|verify)$/, method: "POST", limit: 5, windowSeconds: 60, scope: "auth-otp" },
   { path: /^\/(?:api\/)?v1\/auth\/partner\/login$/, method: "POST", limit: 5, windowSeconds: 60, scope: "partner-login" },
   { path: /^\/(?:api\/)?v1\/admin\/staff$/, method: "POST", limit: 10, windowSeconds: 60, scope: "staff-provision" },
+  { path: /^\/(?:api\/)?v1\/places\/search$/, method: "POST", limit: 30, windowSeconds: 60, scope: "place-search", burst: 10 },
 ];
 
 export function throttlePolicyFor(
@@ -47,23 +49,26 @@ export function isThrottleLimitExceeded(count: number, limit: number): boolean {
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex").slice(0, 32);
 
-async function consume(key: string, limit: number, windowSeconds: number): Promise<void> {
+async function consume(key: string, limit: number, windowSeconds: number, burst = limit): Promise<void> {
   const result = await redis.eval(
     `
       local count = redis.call("INCR", KEYS[1])
       if count == 1 then
         redis.call("EXPIRE", KEYS[1], ARGV[1])
       end
+      local burst = tonumber(ARGV[2])
+      local effective_limit = limit + burst
       return count
     `,
     1,
     key,
     windowSeconds,
+    burst,
   );
   if (typeof result !== "number") {
     throw new Error("Redis returned an invalid request throttle count.");
   }
-  if (isThrottleLimitExceeded(result, limit)) {
+  if (isThrottleLimitExceeded(result, limit + burst)) {
     throw new ApiError(429, "REQUEST_RATE_LIMITED", "Too many requests. Try again later.");
   }
 }
@@ -93,6 +98,7 @@ export async function throttleCriticalRequest(
         `throttle:${policy.scope}:${scope}`,
         policy.limit,
         policy.windowSeconds,
+        policy.burst,
       );
     }
   } catch (error) {

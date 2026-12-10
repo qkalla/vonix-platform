@@ -7,7 +7,9 @@ import { prisma } from "./db.js";
 import { ApiError, accountDeactivatedError } from "./errors.js";
 import {
   assertNotLocked,
+  assertStaffLoginAllowed,
   clearFailedAttempts,
+  clearStaffLoginFailures,
   consumeOtpRequestLimit,
   createOtp,
   createRefreshSecret,
@@ -15,6 +17,7 @@ import {
   hashSecret,
   normalizeIdentifier,
   recordFailedAttempt,
+  recordStaffLoginFailure,
   verifySecret,
 } from "./security.js";
 import {
@@ -821,10 +824,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const input = loginSchema.parse(request.body);
     const ipKey = `auth:login:ip:${request.ip}`;
     const ipAttempts = await redis.incr(ipKey);
-    if (ipAttempts === 1) await redis.expire(ipKey, 15 * 60);
+    if (ipAttempts === 1) await redis.expire(ipKey, 60 * 60);
     if (ipAttempts > 20) {
       throw new ApiError(429, "LOGIN_RATE_LIMITED", "Try again later.");
     }
+    // VONIX OPS: staff/admin logins are the highest-value credential surface,
+    // so cap them at 5 failed attempts per hour per IP on top of the per-user
+    // lockout. Counted before password verification so a lockout can never be
+    // bypassed by rotating identifiers from one source address.
     const identifier = normalizeIdentifier(input.identifier);
     const user = await prisma.user.findFirst({
       where: { OR: [{ email: identifier }, { phone: identifier }] },
@@ -841,11 +848,15 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     if (!user) throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
+    const isStaffAccount = user.roles.some((r) => (ALL_STAFF_ROLES as string[]).includes(r));
+    if (isStaffAccount) await assertStaffLoginAllowed(request.ip);
     await assertNotLocked(user.id);
     if (!(await verifySecret(user.passwordHash, input.password))) {
       await recordFailedAttempt(user.id);
+      if (isStaffAccount) await recordStaffLoginFailure(request.ip);
       throw new ApiError(401, "INVALID_CREDENTIALS", "Email/phone or password is incorrect.");
     }
+    if (isStaffAccount) await clearStaffLoginFailures(request.ip);
     if (user.deactivatedAt) throw accountDeactivatedError();
     if (user.suspendedAt) {
       throw new ApiError(403, "ACCOUNT_SUSPENDED", "This account is suspended. Contact support.");

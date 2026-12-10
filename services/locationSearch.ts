@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_BASE_URL } from "@/config";
 import type { AppLanguage } from "@/services/language";
 import type { DynamicGeoPoint, UniversalAddress } from "@/type";
+import { queryCache } from "@/services/queryCache";
 
 export type PlaceCategory =
   | "hospital"
@@ -297,7 +298,7 @@ export async function searchPlaces(
   selectedLanguage: AppLanguage = "en",
 ): Promise<PlaceSearchResult[]> {
   const query = input.trim();
-  if (query.length < 2) return [];
+  if (query.length < 3) return [];
   const language = languageForInput(query, selectedLanguage);
   const key = cacheKey(query, language);
   const cached = await readCachedResults(key);
@@ -380,7 +381,7 @@ export async function searchRestaurants(
   center?: DynamicGeoPoint,
 ): Promise<RestaurantSearchResult[]> {
   const query = input.trim();
-  if (query.length < 2) return [];
+  if (query.length < 3) return [];
   const response = await fetchLocation(
     `${serviceBaseUrl()}/v1/places/restaurants/search`,
     {
@@ -424,4 +425,105 @@ export async function searchRestaurants(
       rating: typeof place.rating === "number" ? place.rating : null,
     }];
   });
+}
+
+/**
+ * Debounced search wrapper. Callers should keep a reference to the returned
+ * cancel function and invoke it when the input changes or the component
+ * unmounts, so only the latest keystroke actually hits the network.
+ *
+ * Usage:
+ *   const debouncedSearch = debounceSearch(searchPlaces, 400);
+ *   const cancel = debouncedSearch(query, (results) => setResults(results));
+ */
+export function debounceSearch(
+  searchFn: (
+    input: string,
+    signal?: AbortSignal,
+    language?: AppLanguage,
+  ) => Promise<PlaceSearchResult[]>,
+  delayMs: number = 400,
+) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let currentController: AbortController | null = null;
+
+  return async (
+    input: string,
+    onResult: (results: PlaceSearchResult[]) => void,
+    selectedLanguage: AppLanguage = "en",
+  ): Promise<() => void> => {
+    // Cancel any in-flight request from the previous keystroke.
+    if (currentController) {
+      currentController.abort();
+    }
+    if (timer) clearTimeout(timer);
+
+    const controller = new AbortController();
+    currentController = controller;
+
+    timer = setTimeout(async () => {
+      if (controller.signal.aborted) return;
+      try {
+        const results = await searchFn(input, controller.signal, selectedLanguage);
+        if (!controller.signal.aborted) {
+          onResult(results);
+        }
+      } catch {
+        // Swallow abort errors and other failures; UI shows stale/empty state.
+      }
+    }, delayMs);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      currentController?.abort();
+    };
+  };
+}
+
+/**
+ * Client-first reverse geocoding: try on-device
+ * `Location.reverseGeocodeAsync` first, falling back to the server only when
+ * the device cannot resolve a human-readable address. Skips the network
+ * entirely if the pin moved < 40 meters from the last resolved coordinate.
+ */
+export async function reverseGeocodeClientFirst(
+  point: DynamicGeoPoint,
+  language: AppLanguage = "en",
+  signal?: AbortSignal,
+  lastResolved?: { lat: number; lng: number; label: string },
+): Promise<UniversalAddress> {
+  // Skip if the pin moved less than 40 meters from the last resolved point.
+  if (lastResolved) {
+    const dLat = point.lat - lastResolved.lat;
+    const dLng = point.lng - lastResolved.lng;
+    const distMeters = Math.hypot(dLat * 111_320, dLng * 111_320 * Math.cos((point.lat * Math.PI) / 180));
+    if (distMeters < 40) {
+      return { location: point, description: lastResolved.label };
+    }
+  }
+
+  // Try on-device reverse geocoding first (no network).
+  try {
+    const { Location } = require("expo-location");
+    const addr = await Location.reverseGeocodeAsync({ latitude: point.lat, longitude: point.lng });
+    if (addr && addr.length > 0) {
+      const first = addr[0];
+      const label = [
+        first.street,
+        first.city,
+        first.region,
+        first.country,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      if (label.trim()) {
+        return { location: point, description: label.trim() };
+      }
+    }
+  } catch {
+    // expo-location not available or permission denied — fall through to server.
+  }
+
+  // Fall back to server reverse geocoding.
+  return reverseGeocode(point, language, signal);
 }

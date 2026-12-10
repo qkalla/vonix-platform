@@ -413,6 +413,22 @@ function amount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+function safeCount(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : 0;
+}
+
+/** Image URLs are decorative: a malformed or non-HTTPS value must degrade to
+ *  the local fallback icon, never reject the whole store record. */
+function optionalImageUrl(value: unknown): string | undefined {
+  try {
+    return imageUrl(value);
+  } catch {
+    return undefined;
+  }
+}
+
 function imageUrl(value: unknown): string {
   if (!text(value)) throw new Error("Food service returned an invalid image URL.");
   let url: URL;
@@ -480,51 +496,73 @@ function parseStoreAvailability(
 
 function parseRestaurant(value: unknown): FoodRestaurant {
   const item = record(value, "restaurant");
-  const nearestBranchValue = item.nearestBranch === undefined
+  // The nearest-franchise hint is optional metadata. If it is malformed or
+  // lacks a usable coordinate we drop the hint and keep the store itself.
+  const nearestBranchCandidate = item.nearestBranch === undefined
     ? undefined
     : record(item.nearestBranch, "nearest branch");
+  const nearestBranchValue =
+    nearestBranchCandidate &&
+    text(nearestBranchCandidate.name) &&
+    text(nearestBranchCandidate.address) &&
+    (nearestBranchCandidate.id === null || text(nearestBranchCandidate.id)) &&
+    isCoordinate(nearestBranchCandidate.location)
+      ? nearestBranchCandidate
+      : undefined;
   const nearestBranchLocation = nearestBranchValue
     ? nearestBranchValue.location
     : undefined;
-  if (
-    nearestBranchValue &&
-    (!text(nearestBranchValue.name) ||
-      !text(nearestBranchValue.address) ||
-      (nearestBranchValue.id !== null && !text(nearestBranchValue.id)) ||
-      !isCoordinate(nearestBranchLocation))
-  ) {
-    throw new Error("Food service returned an invalid nearest branch.");
-  }
   const recordRetailCategory = toRetailCategoryId(item.retailCategory);
   const categoryRetailCategory: FoodRestaurant["retailCategory"] =
     item.category === "restaurant"
       ? undefined
       : toRetailCategoryId(item.category);
   const retailCategory = recordRetailCategory ?? categoryRetailCategory;
-  if (
-    !text(item.id) ||
-    !text(item.name) ||
-    !text(item.town) ||
-    !text(item.region) ||
-    !text(item.address) ||
-    (item.isSponsored !== undefined &&
-      typeof item.isSponsored !== "boolean") ||
-    !amount(item.minimumOrderAmd) ||
-    typeof item.rating !== "number" ||
-    !Number.isFinite(item.rating) ||
-    item.rating < 0 ||
-    item.rating > 5 ||
-    (item.deliveryMinutes !== undefined &&
-      (typeof item.deliveryMinutes !== "number" ||
-        !Number.isInteger(item.deliveryMinutes) ||
-        item.deliveryMinutes < 1)) ||
-    (item.distanceMeters !== undefined &&
-      (typeof item.distanceMeters !== "number" ||
-        !Number.isFinite(item.distanceMeters) ||
-        item.distanceMeters < 0))
-  ) {
+  // Identity fields are the only hard requirement: without a usable id or
+  // name the card cannot be rendered or opened. Everything else is normalized
+  // with safe fallbacks so a single null/optional field on the server never
+  // drops a valid active store out of the list.
+  if (!text(item.id) || !text(item.name)) {
     throw new Error("Food service returned an invalid restaurant record.");
   }
+  const town = text(item.town)
+    ? item.town.trim()
+    : text(item.region)
+      ? item.region.trim()
+      : text(item.address)
+        ? item.address.trim()
+        : "Armenia";
+  const region = text(item.region)
+    ? item.region.trim()
+    : text(item.town)
+      ? item.town.trim()
+      : town;
+  const address = text(item.address)
+    ? item.address.trim()
+    : text(item.town)
+      ? item.town.trim()
+      : town;
+  const minimumOrderAmd = amount(item.minimumOrderAmd) ? item.minimumOrderAmd : 0;
+  const rating =
+    typeof item.rating === "number" &&
+    Number.isFinite(item.rating) &&
+    item.rating >= 0 &&
+    item.rating <= 5
+      ? item.rating
+      : 0;
+  const ratingCount = safeCount(item.ratingCount ?? item.reviewCount);
+  const deliveryMinutes =
+    typeof item.deliveryMinutes === "number" &&
+    Number.isInteger(item.deliveryMinutes) &&
+    item.deliveryMinutes >= 1
+      ? item.deliveryMinutes
+      : undefined;
+  const distanceMeters =
+    typeof item.distanceMeters === "number" &&
+    Number.isFinite(item.distanceMeters) &&
+    item.distanceMeters >= 0
+      ? item.distanceMeters
+      : undefined;
   return {
     id: item.id,
     ...(text(item.sectionName) ? { sectionName: item.sectionName } : {}),
@@ -535,21 +573,21 @@ function parseRestaurant(value: unknown): FoodRestaurant {
             : item.sectionIconUrl,
         }
       : {}),
-    name: item.name,
-    town: item.town,
-    region: item.region,
+    name: item.name.trim(),
+    town,
+    region,
     category:
       item.category === "grocery" || categoryRetailCategory
         ? "grocery"
         : "restaurant",
     ...(retailCategory ? { retailCategory } : {}),
-    address: item.address,
-    ...(item.photoUrl === undefined || item.photoUrl === null
-      ? {}
-      : { photoUrl: imageUrl(item.photoUrl) }),
-    ...(item.coverImageUrl === undefined || item.coverImageUrl === null
-      ? {}
-      : { coverImageUrl: imageUrl(item.coverImageUrl) }),
+    address,
+    ...(optionalImageUrl(item.photoUrl)
+      ? { photoUrl: optionalImageUrl(item.photoUrl) as string }
+      : {}),
+    ...(optionalImageUrl(item.coverImageUrl)
+      ? { coverImageUrl: optionalImageUrl(item.coverImageUrl) as string }
+      : {}),
     ...(typeof item.isSponsored === "boolean"
       ? { isSponsored: item.isSponsored }
       : {}),
@@ -562,15 +600,12 @@ function parseRestaurant(value: unknown): FoodRestaurant {
     item.sponsoredRank >= 0
       ? { sponsoredRank: item.sponsoredRank }
       : {}),
-    rating: item.rating,
-    ...(typeof item.deliveryMinutes === "number"
-      ? { deliveryMinutes: item.deliveryMinutes }
-      : {}),
-    minimumOrderAmd: item.minimumOrderAmd,
+    rating,
+    ...(ratingCount > 0 ? { ratingCount } : {}),
+    ...(deliveryMinutes !== undefined ? { deliveryMinutes } : {}),
+    minimumOrderAmd,
     ...parseStoreAvailability(item.availability),
-    ...(typeof item.distanceMeters === "number"
-      ? { distanceMeters: item.distanceMeters }
-      : {}),
+    ...(distanceMeters !== undefined ? { distanceMeters } : {}),
     ...(nearestBranchValue
       ? {
           nearestBranch: {
@@ -677,9 +712,21 @@ function parseRestaurantCatalog(value: unknown): FoodRestaurant[] {
   if (!Array.isArray(result.restaurants) || result.restaurants.length > 100) {
     throw new Error("Food catalog returned an invalid store list.");
   }
-  const restaurants = result.restaurants.map(parseRestaurant);
-  if (new Set(restaurants.map(({ id }) => id)).size !== restaurants.length) {
-    throw new Error("Food catalog returned duplicate restaurants.");
+  // Skip individual malformed records instead of failing the whole catalog:
+  // one bad store must never blank out every other valid store on the screen
+  // (this was the "invalid restaurant record" blank-list bug).
+  const restaurants: FoodRestaurant[] = [];
+  const seen = new Set<string>();
+  for (const value of result.restaurants) {
+    let parsed: FoodRestaurant;
+    try {
+      parsed = parseRestaurant(value);
+    } catch {
+      continue;
+    }
+    if (seen.has(parsed.id)) continue;
+    seen.add(parsed.id);
+    restaurants.push(parsed);
   }
   return restaurants;
 }

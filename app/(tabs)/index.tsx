@@ -34,6 +34,10 @@ import type { AppDispatch } from "@/store/store";
 import { dismissCompletedRideRating, selectBooking, selectDestination, selectTripHistory, setDestination, setOrigin, setService } from "@/store/vonixSlices";
 import { PostRideSupportCard } from "@/components/PostRideSupportCard";
 import { ServicesGrid } from "@/components/home/ServicesGrid";
+import { QuickDestinationStrip, buildQuickDestinations, type QuickDestination } from "@/components/home/QuickDestinationStrip";
+import { SeasonalThemeOverlay } from "@/components/home/SeasonalThemeOverlay";
+import { fetchSeasonalTheme, type SeasonalThemeId } from "@/services/seasonalTheme";
+import { getSavedPlaces, type SavedPlace } from "@/services/savedPlaces";
 import { PromoCarousel } from "@/components/home/PromoCarousel";
 import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
 import {
@@ -67,6 +71,8 @@ const HomeScreen = () => {
     !auth.deactivated &&
     !isExplicitlySignedOut();
   const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>([]);
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
+  const [seasonalTheme, setSeasonalTheme] = useState<SeasonalThemeId>("NONE");
   const [dismissedRecentPlaces, setDismissedRecentPlaces] = useState<Set<string>>(() => new Set());
 
   const [activeOrders, setActiveOrders] = useState<CustomerOrderSummary[]>([]);
@@ -187,6 +193,23 @@ const HomeScreen = () => {
         .catch((cause: unknown) => {
           console.error("Could not load saved and recent places on Home.", cause);
         });
+      // Saved places are the ONLY source for the quick row. Signed-out and
+      // guest users simply get an empty row (no fabricated shortcuts).
+      void getSavedPlaces()
+        .then((places) => {
+          if (!active) return;
+          setSavedPlaces(places);
+        })
+        .catch(() => {
+          if (active) setSavedPlaces([]);
+        });
+      void fetchSeasonalTheme()
+        .then((theme) => {
+          if (active) setSeasonalTheme(theme.theme);
+        })
+        .catch(() => {
+          if (active) setSeasonalTheme("NONE");
+        });
       return () => {
         active = false;
       };
@@ -231,6 +254,18 @@ const HomeScreen = () => {
   );
 
   const recentVisible = recentPlaces.filter((place) => !dismissedRecentPlaces.has(place.id));
+  const quickDestinations = buildQuickDestinations(savedPlaces);
+  const openQuickDestination = useCallback(
+    (destination: QuickDestination) => {
+      selectionHaptic();
+      dispatch(setDestination(destination.place));
+      void router.push({
+        pathname: "/ride-selection",
+        params: { target: "destination" },
+      });
+    },
+    [dispatch, router],
+  );
   const entrance = useChoreographedSplashEntrance();
 
   const activeOrder = activeOrders.length > 0 ? activeOrders[0] : null;
@@ -331,6 +366,12 @@ const HomeScreen = () => {
           </View>
         ) : null}
         <Animated.View style={entrance.section(3)}>
+          {quickDestinations.length > 0 ? (
+            <QuickDestinationStrip
+              destinations={quickDestinations}
+              onSelect={openQuickDestination}
+            />
+          ) : null}
           <View style={styles.servicesSection}>
             <ServicesGrid
               onPress={(categoryId) => {
@@ -417,6 +458,7 @@ const HomeScreen = () => {
       />
 
       <PostRideSupportCard trips={tripHistory} />
+      <SeasonalThemeOverlay theme={seasonalTheme} />
     </SafeAreaView>
   );
 };
@@ -595,9 +637,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontSize: tokens.typography.captionSmall.fontSize,
   },
   recentDivider: { height: 1, backgroundColor: tokens.colors.divider },
-  quickDestRow: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm },
-  quickDestCard: { alignItems: "center", gap: tokens.spacing.xxs, paddingVertical: tokens.spacing.sm, paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
-  quickDestLabel: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   promoCarousel: { paddingHorizontal: tokens.spacing.md, gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xs },
   promoCard: { borderRadius: 20, padding: tokens.spacing.md, justifyContent: "space-between" },
   promoCardContent: { gap: tokens.spacing.xs },

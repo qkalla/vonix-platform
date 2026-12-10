@@ -81,6 +81,13 @@ export default function CheckoutScreen() {
   const { tt } = useUiText();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
+  const sectionCard = useMemo(
+    () => ({
+      backgroundColor: tokens.colors.surface,
+      borderColor: tokens.colors.divider,
+    }),
+    [tokens.colors.surface, tokens.colors.divider],
+  );
   const router = useRouter();
   const { promoCode: promoParam, note: initialNote } = useLocalSearchParams<{
     promoCode?: string;
@@ -553,7 +560,7 @@ export default function CheckoutScreen() {
         />
 
         {deliveryMode === "delivery" ? (
-          <View style={styles.section}>
+          <View style={[styles.section, sectionCard]}>
             {/* 120px MapLibre mini-map thumb (radius 16) */}
             <View style={styles.mapThumb}>
               {deliveryCoords ? (
@@ -674,7 +681,7 @@ export default function CheckoutScreen() {
         <Divider />
 
         {/* Order from <Store> itemized list */}
-        <View style={styles.section}>
+        <View style={[styles.section, sectionCard]}>
           <Text
             variant="sectionTitle"
             style={{ color: tokens.colors.text, marginBottom: 10 }}
@@ -755,7 +762,7 @@ export default function CheckoutScreen() {
         {scheduleRequired ? (
           <>
             <Divider />
-            <View style={styles.section}>
+            <View style={[styles.section, sectionCard]}>
               <Text
                 variant="sectionTitle"
                 style={{ color: tokens.colors.text, marginBottom: 10 }}
@@ -809,7 +816,7 @@ export default function CheckoutScreen() {
         <Divider />
 
         {/* Payment */}
-        <View style={styles.section}>
+        <View style={[styles.section, sectionCard]}>
           <Text
             variant="sectionTitle"
             style={{ color: tokens.colors.text, marginBottom: 12 }}
@@ -842,7 +849,7 @@ export default function CheckoutScreen() {
         <Divider />
 
         {/* Promo code */}
-        <View style={styles.section}>
+        <View style={[styles.section, sectionCard]}>
           <Text
             variant="sectionTitle"
             style={{ color: tokens.colors.text, marginBottom: 10 }}
@@ -929,7 +936,7 @@ export default function CheckoutScreen() {
         <Divider />
 
         {/* Price breakdown */}
-        <View style={styles.section}>
+        <View style={[styles.section, sectionCard]}>
           {quote ? (
             <>
               <PriceRow
@@ -1101,10 +1108,13 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 28,
-    gap: 16,
+    gap: 12,
   },
   section: {
-    paddingVertical: 4,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   mapThumb: {
     width: "100%",

@@ -149,18 +149,58 @@ export async function assertNotLocked(userId: string): Promise<void> {
   }
 }
 
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const FAILED_LOGIN_WINDOW_SECONDS = 60 * 60;
+
+/**
+ * Lockout policy: max 5 failed attempts per hour, per account. The failed
+ * counter and the lock share the same one-hour window so a locked account
+ * cannot be unlocked by waiting out a shorter counter TTL.
+ */
 export async function recordFailedAttempt(userId: string): Promise<void> {
   const key = `auth:failures:${userId}`;
   const attempts = await redis.incr(key);
-  if (attempts === 1) await redis.expire(key, 15 * 60);
-  if (attempts >= 5) {
-    await redis.set(`auth:lock:${userId}`, "1", "EX", 15 * 60);
+  if (attempts === 1) await redis.expire(key, FAILED_LOGIN_WINDOW_SECONDS);
+  if (attempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+    await redis.set(
+      `auth:lock:${userId}`,
+      "1",
+      "EX",
+      FAILED_LOGIN_WINDOW_SECONDS,
+    );
     await redis.del(key);
   }
 }
 
 export async function clearFailedAttempts(userId: string): Promise<void> {
   await redis.del(`auth:failures:${userId}`, `auth:lock:${userId}`);
+}
+
+/**
+ * IP-scoped gate for privileged (staff/admin) logins: at most 5 failed
+ * attempts per source address per hour. Prevents credential stuffing across
+ * many distinct identifiers from one origin.
+ */
+export async function assertStaffLoginAllowed(ip: string): Promise<void> {
+  const key = `auth:staff:failed:ip:${ip}`;
+  const failed = Number((await redis.get(key)) ?? 0);
+  if (failed >= MAX_FAILED_LOGIN_ATTEMPTS) {
+    throw new ApiError(
+      429,
+      "LOGIN_RATE_LIMITED",
+      "Too many failed sign-in attempts. Try again in an hour.",
+    );
+  }
+}
+
+export async function recordStaffLoginFailure(ip: string): Promise<void> {
+  const key = `auth:staff:failed:ip:${ip}`;
+  const count = await redis.incr(key);
+  if (count === 1) await redis.expire(key, FAILED_LOGIN_WINDOW_SECONDS);
+}
+
+export async function clearStaffLoginFailures(ip: string): Promise<void> {
+  await redis.del(`auth:staff:failed:ip:${ip}`);
 }
 
 export async function consumeOtpRequestLimit(

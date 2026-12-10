@@ -56,6 +56,10 @@ export function scopedDatabaseUrl(
   if (!url.searchParams.has("connection_limit")) {
     url.searchParams.set("connection_limit", String(env.DATABASE_POOL_SIZE));
   }
+  // 5s query safety guard so slow queries cannot lock database connections.
+  if (!url.searchParams.has("statement_timeout")) {
+    url.searchParams.set("statement_timeout", "5000");
+  }
   return url.toString();
 }
 

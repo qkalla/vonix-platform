@@ -1,5 +1,6 @@
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
+import compress from "@fastify/compress";
 import jwt from "@fastify/jwt";
 import websocket from "@fastify/websocket";
 import multipart from "@fastify/multipart";
@@ -218,6 +219,7 @@ import {
   publicDirectoryRoutes,
 } from "./routes/kycBridge.js";
 import { edgeSecretOnRequest } from "./security/edgeGuard.js";
+import { hostLockOnRequest } from "./security/hostLock.js";
 import {
   aiSentinelRoutes,
   sentinelMetricsHook,
@@ -348,6 +350,9 @@ export function buildServer() {
   redisSubscriber.on("error", onRedisError);
 
   app.register(cookie);
+  app.register(compress, {
+    threshold: 1024,
+  });
   // Ed25519 (EdDSA) access tokens when JWT_ACCESS_PRIVATE_KEY is configured;
   // falls back to HS256 JWT_ACCESS_SECRET otherwise. Tokens live 15 minutes.
   const jwtAccessKey = env.JWT_ACCESS_PRIVATE_KEY;
@@ -729,6 +734,10 @@ export function buildServer() {
     app.register(adminPromotionUploadRoutes, { prefix });
   }
   app.register(kycScanPublicRoutes);
+  // Zero-trust firewall: VONIX OPS host lockout + Cloudflare Access assertion
+  // + ORIGIN_SECRET. Runs on every request before the edge-secret and auth
+  // hooks; a request rejected here never reaches route handlers.
+  app.addHook("onRequest", hostLockOnRequest as never);
   app.addHook("onRequest", edgeSecretOnRequest as never);
   app.addHook("onResponse", sentinelMetricsHook as never);
   for (const prefix of ["/api/v1/verification", "/v1/verification"]) {

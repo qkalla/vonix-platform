@@ -86,7 +86,7 @@ async function osrmRoute(
   try {
     response = await fetch(url, {
       headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(2500),
     });
   } catch {
     return null;
