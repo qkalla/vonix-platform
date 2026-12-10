@@ -1,8 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "@/services/api";
+import { queryCache } from "@/services/queryCache";
 import type { VonixPlace } from "@/type";
 
 const SAVED_PLACES_KEY = "vonix.passenger.savedPlaces";
+const CACHE_KEY = "queryCache:savedPlaces";
 
 import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
 
@@ -88,32 +90,74 @@ async function fetchRemotePlaces(): Promise<SavedPlace[] | null> {
   }
 }
 
+/**
+ * Hard guest auth gate: when no access token exists, never hit the network.
+ * Return the local cached list (possibly empty) immediately with zero network
+ * requests. Never retry on 401 for guests.
+ */
 export async function getSavedPlaces(): Promise<SavedPlace[]> {
-  const remote = await fetchRemotePlaces();
-  if (remote) {
-    // Merge with local-only entries (saved while offline) that have no
-    // remote counterpart yet, then cache the merged list.
-    let local: SavedPlace[] = [];
-    try {
-      local = await readLocalPlaces();
-    } catch {
-      local = [];
+  // Try SWR cache first (in-memory + persisted).
+  const cached = queryCache.get<SavedPlace[]>(CACHE_KEY);
+  if (cached) return cached;
+
+  return queryCache.getOrFetch<SavedPlace[]>(CACHE_KEY, async () => {
+    const remote = await fetchRemotePlaces();
+    if (remote) {
+      let local: SavedPlace[] = [];
+      try {
+        local = await readLocalPlaces();
+      } catch {
+        local = [];
+      }
+      const remoteIds = new Set(remote.map((item) => item.id));
+      const merged = [
+        ...remote,
+        ...local.filter((item) => !remoteIds.has(item.id)),
+      ];
+      await writeLocalPlaces(merged).catch(() => undefined);
+      return merged;
     }
-    const remoteIds = new Set(remote.map((item) => item.id));
-    const merged = [
-      ...remote,
-      ...local.filter((item) => !remoteIds.has(item.id)),
-    ];
-    await writeLocalPlaces(merged).catch(() => undefined);
-    return merged;
-  }
-  return readLocalPlaces();
+    return readLocalPlaces();
+  }, { ttlMs: 60_000 });
 }
 
 export async function savePlace(
   label: string,
   place: VonixPlace
 ): Promise<SavedPlace[]> {
+  // Guest gate: if not signed in, persist locally only — never hit the network.
+  const { isPersistedSignedOut } = await import("@/services/authState");
+  if (await isPersistedSignedOut()) {
+    const current = await readLocalPlaces();
+    const normalizedLabel = label.trim();
+    if (!normalizedLabel || normalizedLabel.length > 32) {
+      throw new Error("Enter a saved-place name up to 32 characters.");
+    }
+    const lat = place.location?.lat;
+    const lng = place.location?.lng;
+    if (
+      typeof lat !== "number" ||
+      !Number.isFinite(lat) ||
+      typeof lng !== "number" ||
+      !Number.isFinite(lng)
+    ) {
+      throw new Error("This place has no valid coordinates.");
+    }
+    const next: SavedPlace[] = [
+      {
+        id: normalizedLabel.toLowerCase(),
+        label: normalizedLabel,
+        place,
+      },
+      ...current.filter(
+        (item) => item.label.toLowerCase() !== normalizedLabel.toLowerCase()
+      ),
+    ].slice(0, 8);
+    await writeLocalPlaces(next);
+    queryCache.set<SavedPlace[]>(CACHE_KEY, next);
+    return next;
+  }
+
   if (!(await requireSignIn({ type: "savedPlace", returnTo: "/search" }))) {
     throw new AuthRequiredError();
   }
@@ -151,6 +195,7 @@ export async function savePlace(
         ),
       ].slice(0, 8);
       await writeLocalPlaces(next);
+      queryCache.set<SavedPlace[]>(CACHE_KEY, next);
       return next;
     }
   } catch {
@@ -170,6 +215,7 @@ export async function savePlace(
     ),
   ].slice(0, 8);
   await writeLocalPlaces(next);
+  queryCache.set<SavedPlace[]>(CACHE_KEY, next);
   return next;
 }
 
@@ -181,6 +227,7 @@ export async function removeSavedPlace(id: string): Promise<SavedPlace[]> {
   }
   const next = (await readLocalPlaces()).filter((item) => item.id !== id);
   await writeLocalPlaces(next);
+  queryCache.set<SavedPlace[]>(CACHE_KEY, next);
   return next;
 }
 
@@ -215,6 +262,7 @@ export async function renameSavedPlace(
           item.id === id ? renamed : item,
         );
         await writeLocalPlaces(next);
+        queryCache.set<SavedPlace[]>(CACHE_KEY, next);
         return next;
       }
     } catch {
@@ -232,5 +280,6 @@ export async function renameSavedPlace(
       : item
   );
   await writeLocalPlaces(updated);
+  queryCache.set<SavedPlace[]>(CACHE_KEY, updated);
   return updated;
 }

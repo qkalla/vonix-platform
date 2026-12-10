@@ -126,7 +126,7 @@ export function AnnouncementPopupModal({
             }}
             style={styles.closeCircle}
           >
-            <Ionicons name="close" size={18} color="#0F172A" />
+            <Ionicons name="close" size={18} color={tokens.colors.textMuted} />
           </TouchableOpacity>
         </View>
       </View>

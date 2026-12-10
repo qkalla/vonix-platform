@@ -674,6 +674,49 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
     }
     const input = placeSchema.parse(request.body);
     await requireIdempotencyKey(request, "food-order-create");
+    // Per-user anti-spam: cap concurrent food orders and enforce a short
+    // creation cooldown so a single client cannot flood dispatch. Mirrors the
+    // ride/moped/cargo booking guard in requests.ts.
+    const ACTIVE_ORDER_STATUSES = [
+      "REQUESTED",
+      "ACCEPTED",
+      "DRIVER_EN_ROUTE",
+      "ARRIVED_AT_PICKUP",
+      "PREPARING",
+      "READY_FOR_PICKUP",
+      "READY_FOR_DELIVERY",
+      "PICKED_UP",
+      "IN_TRANSIT",
+    ] as const;
+    const activeFoodOrderCount = await prisma.order.count({
+      where: {
+        customerId: request.user.sub,
+        type: OrderType.FOOD_DELIVERY,
+        status: { in: [...ACTIVE_ORDER_STATUSES] },
+      },
+    });
+    if (activeFoodOrderCount >= 5) {
+      throw new ApiError(
+        409,
+        "ACTIVE_ORDER_LIMIT",
+        "You already have 5 active orders. Complete or cancel one before ordering again.",
+      );
+    }
+    const foodCooldownKey = `food:order:cooldown:${request.user.sub}`;
+    const cooldownClaim = await redis.set(
+      foodCooldownKey,
+      "1",
+      "EX",
+      20,
+      "NX",
+    );
+    if (!cooldownClaim) {
+      throw new ApiError(
+        429,
+        "ORDER_RATE_LIMITED",
+        "Please wait a moment before placing another order.",
+      );
+    }
     const quoteKey = `food:quote:${input.quoteId}`;
     const serializedQuote = await redis.eval(
       'local value = redis.call("GET", KEYS[1]); if value then redis.call("DEL", KEYS[1]); end; return value',
@@ -681,6 +724,9 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
       quoteKey,
     ) as string | null;
     if (!serializedQuote) {
+      // Release the cooldown: nothing was created, so the client must be able
+      // to re-quote and retry immediately.
+      await redis.del(foodCooldownKey);
       throw new ApiError(409, "QUOTE_EXPIRED", "This checkout quote expired. Recalculate your order.");
     }
     let quote: StoredFoodQuote;

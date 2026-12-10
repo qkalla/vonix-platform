@@ -98,6 +98,7 @@ type CoordinateValue = number | string | { toNumber(): number };
 
 type MerchantRow = {
   id: string;
+  userId: string;
   businessName: string;
   category: CatalogCategory;
   address: string;
@@ -132,6 +133,7 @@ type MerchantRow = {
 
 const merchantSelect = {
   id: true,
+  userId: true,
   businessName: true,
   category: true,
   address: true,
@@ -165,10 +167,62 @@ const merchantSelect = {
   },
 } as const;
 
+type StoreRating = { average: number; count: number };
+
+/**
+ * Resolve the public town/region label for a merchant. The branch district
+ * is the canonical source; when a merchant has no districted branch we fall
+ * back to the primary address rather than emitting null so the client list
+ * never drops a valid active store on a schema check.
+ */
+function resolveTownRegion(
+  district: string | null | undefined,
+  address: string,
+): string {
+  const trimmedDistrict = typeof district === "string" ? district.trim() : "";
+  if (trimmedDistrict) return trimmedDistrict;
+  const trimmedAddress = typeof address === "string" ? address.trim() : "";
+  return trimmedAddress || "Armenia";
+}
+
+/**
+ * One grouped aggregate for every merchant on the page — no N+1. Ratings are
+ * derived from real customer reviews on the merchant owner's profile; an
+ * unrated store reports 0 with a zero count, which the client renders as
+ * "New" instead of a fabricated score.
+ */
+async function loadMerchantRatings(
+  merchants: { id: string; userId: string }[],
+): Promise<Map<string, StoreRating>> {
+  const ratings = new Map<string, StoreRating>();
+  if (!merchants.length) return ratings;
+  const byUserId = new Map(merchants.map((merchant) => [merchant.userId, merchant.id]));
+  const grouped = await prisma.review.groupBy({
+    by: ["subjectId"],
+    where: { subjectId: { in: [...byUserId.keys()] } },
+    _avg: { rating: true },
+    _count: { _all: true },
+  });
+  for (const row of grouped) {
+    const merchantId = byUserId.get(row.subjectId);
+    if (!merchantId) continue;
+    const average = row._avg.rating;
+    ratings.set(merchantId, {
+      average:
+        typeof average === "number" && Number.isFinite(average)
+          ? Math.round(Math.min(5, Math.max(0, average)) * 10) / 10
+          : 0,
+      count: row._count._all,
+    });
+  }
+  return ratings;
+}
+
 function toRestaurantPayload(
   merchant: MerchantRow,
   deliveryLocation: { lat: number; lng: number } | undefined,
   sponsoredCampaignId: string | null,
+  rating: StoreRating = { average: 0, count: 0 },
 ) {
   const branchSelectionLocation =
     deliveryLocation ?? {
@@ -216,9 +270,12 @@ function toRestaurantPayload(
     phone: merchant.user.phone ?? null,
     lat: Number(merchant.latitude),
     lng: Number(merchant.longitude),
-    town: nearestBranch.district?.trim() || null,
-    region: nearestBranch.district?.trim() || null,
+    town: resolveTownRegion(nearestBranch.district, merchant.address),
+    region: resolveTownRegion(nearestBranch.district, merchant.address),
     address: deliveryLocation ? nearestBranch.address : merchant.address,
+    rating: rating.average,
+    ratingCount: rating.count,
+    reviewCount: rating.count,
     photoUrl: merchant.imageUrl ?? undefined,
     coverImageUrl: (() => {
       const settings =
@@ -396,7 +453,7 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
             { businessName: "asc" },
             { id: "asc" },
           ],
-          take: 100,
+          take: Math.min(30, 100),
         }),
         // Active SPONSORED_TOP_RESULT campaigns pin their merchant to #1.
         prisma.announcement.findMany({
@@ -442,11 +499,13 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
           campaignByMerchant.set(merchant.id, campaign.id);
         }
       }
+      const ratings = await loadMerchantRatings([...byId.values()]);
       const payloads = [...byId.values()].map((merchant) =>
         toRestaurantPayload(
           merchant as MerchantRow,
           deliveryLocation,
           campaignByMerchant.get(merchant.id) ?? null,
+          ratings.get(merchant.id),
         ),
       );
       payloads.sort((a, b) => {

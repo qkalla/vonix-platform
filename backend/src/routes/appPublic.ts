@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { queryCache } from "../cache.js";
 import { ApiError } from "../errors.js";
 import { env } from "../config.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
@@ -257,70 +258,158 @@ export async function listLocalizedActiveAnnouncements(
 export const appConfigRoutes: FastifyPluginAsync = async (app) => {
   app.get("/config", async (request) => {
     const query = publicQuerySchema.parse(request.query ?? {});
-    const publicPromos = await listPublicPromos().catch(() => []);
-    let banners: ReturnType<typeof toFeaturedBanner>[] = [];
-    try {
-      const active = await listActiveCampaignBanners(query.audience, query.locale);
-      banners = active.map(toFeaturedBanner);
-    } catch {
-      banners = [];
-    }
-    const announcements = await listLocalizedActiveAnnouncements(
-      query.locale,
-      "ALL",
-    ).catch(() => []);
-    let remote: {
-      maintenanceMode: boolean;
-      maintenanceServices: string[];
-      maintenanceMessage: string | null;
-      testerAllowlist: string[];
+    const cached = (await queryCache.getOrFetch(
+      `app:config:${query.audience}:${query.locale}`,
+      async () => {
+        const publicPromos = await listPublicPromos().catch(() => []);
+        let banners: ReturnType<typeof toFeaturedBanner>[] = [];
+        try {
+          const active = await listActiveCampaignBanners(query.audience, query.locale);
+          banners = active.map(toFeaturedBanner);
+        } catch {
+          banners = [];
+        }
+        const announcements = await listLocalizedActiveAnnouncements(
+          query.locale,
+          "ALL",
+        ).catch(() => []);
+        let remote: {
+          maintenanceMode: boolean;
+          maintenanceServices: string[];
+          maintenanceMessage: string | null;
+          testerAllowlist: string[];
+          minAppVersion: string | null;
+          latestAppVersion: string | null;
+          iosStoreUrl: string | null;
+          androidStoreUrl: string | null;
+          forceUpdate: boolean;
+          seasonalTheme: string;
+          seasonalThemeStartsAt: Date | null;
+          seasonalThemeEndsAt: Date | null;
+        } | null = null;
+        try {
+          remote = await prisma.appRemoteConfig.findUnique({ where: { id: "global" } });
+        } catch {
+          remote = null;
+        }
+        return {
+          promotions: publicPromos,
+          promos: publicPromos,
+          merchantOverrides: [],
+          banners,
+          announcements,
+          minAppVersion: remote?.minAppVersion ?? null,
+          latestAppVersion: remote?.latestAppVersion ?? null,
+          iosStoreUrl: remote?.iosStoreUrl ?? null,
+          androidStoreUrl: remote?.androidStoreUrl ?? null,
+          maintenanceMode: remote?.maintenanceMode ?? false,
+          maintenanceServices: remote?.maintenanceServices ?? [],
+          maintenanceMessage: remote?.maintenanceMessage ?? null,
+          testerAllowlist: remote?.testerAllowlist ?? [],
+          forceUpdate: remote?.forceUpdate ?? false,
+          seasonalTheme: remote ? effectiveSeasonalTheme(remote) : "DEFAULT",
+          defaultLocale: "en",
+          supportedLocales: ["en", "hy", "ru", "fr"],
+          currency: "AMD",
+          celebration: await resolveActiveCelebration(query.locale).catch(
+            () => null,
+          ),
+          turnstileSiteKey: env.CLOUDFLARE_TURNSTILE_SITE_KEY || null,
+          turnstileRequired: Boolean(
+            env.CLOUDFLARE_TURNSTILE_SECRET_KEY && env.CLOUDFLARE_TURNSTILE_REQUIRED,
+          ),
+          smsDeliveryEnabled: smsDeliveryEnabled(),
+        };
+      },
+      { ttlMs: 30_000 },
+    )) as {
+      promotions: unknown[];
+      promos: unknown[];
+      merchantOverrides: unknown[];
+      banners: ReturnType<typeof toFeaturedBanner>[];
+      announcements: unknown[];
       minAppVersion: string | null;
       latestAppVersion: string | null;
       iosStoreUrl: string | null;
       androidStoreUrl: string | null;
+      maintenanceMode: boolean;
+      maintenanceServices: string[];
+      maintenanceMessage: string | null;
+      testerAllowlist: string[];
       forceUpdate: boolean;
       seasonalTheme: string;
       seasonalThemeStartsAt: Date | null;
       seasonalThemeEndsAt: Date | null;
-    } | null = null;
-    try {
-      remote = await prisma.appRemoteConfig.findUnique({ where: { id: "global" } });
-    } catch {
-      remote = null;
-    }
+      defaultLocale: string;
+      supportedLocales: string[];
+      currency: string;
+      celebration: unknown;
+      turnstileSiteKey: string | null;
+      turnstileRequired: boolean;
+      smsDeliveryEnabled: boolean;
+    };
     return {
       config: {
-        promotions: publicPromos,
-        promos: publicPromos,
-        merchantOverrides: [],
-        banners,
-        announcements,
-        minAppVersion: remote?.minAppVersion ?? null,
-        latestAppVersion: remote?.latestAppVersion ?? null,
-        iosStoreUrl: remote?.iosStoreUrl ?? null,
-        androidStoreUrl: remote?.androidStoreUrl ?? null,
-        maintenanceMode: remote?.maintenanceMode ?? false,
-        maintenanceServices: remote?.maintenanceServices ?? [],
-        maintenanceMessage: remote?.maintenanceMessage ?? null,
-        testerAllowlist: remote?.testerAllowlist ?? [],
-        forceUpdate: remote?.forceUpdate ?? false,
-        seasonalTheme: remote ? effectiveSeasonalTheme(remote) : "DEFAULT",
-        defaultLocale: "en",
-        supportedLocales: ["en", "hy", "ru", "fr"],
-        currency: "AMD",
-        celebration: await resolveActiveCelebration(query.locale).catch(
-          () => null,
-        ),
-        // Public site key only — the secret never leaves the backend.
-        turnstileSiteKey: env.CLOUDFLARE_TURNSTILE_SITE_KEY || null,
-        turnstileRequired: Boolean(
-          env.CLOUDFLARE_TURNSTILE_SECRET_KEY && env.CLOUDFLARE_TURNSTILE_REQUIRED,
-        ),
-        // Lets clients show "Skip for now" on phone verification while the
-        // paid SMS gateway is disabled ($0 email-OTP activation).
-        smsDeliveryEnabled: smsDeliveryEnabled(),
+        promotions: cached.promotions,
+        promos: cached.promos,
+        merchantOverrides: cached.merchantOverrides,
+        banners: cached.banners,
+        announcements: cached.announcements,
+        minAppVersion: cached.minAppVersion,
+        latestAppVersion: cached.latestAppVersion,
+        iosStoreUrl: cached.iosStoreUrl,
+        androidStoreUrl: cached.androidStoreUrl,
+        maintenanceMode: cached.maintenanceMode,
+        maintenanceServices: cached.maintenanceServices,
+        maintenanceMessage: cached.maintenanceMessage,
+        testerAllowlist: cached.testerAllowlist,
+        forceUpdate: cached.forceUpdate,
+        seasonalTheme: cached.seasonalTheme,
+        defaultLocale: cached.defaultLocale,
+        supportedLocales: cached.supportedLocales,
+        currency: cached.currency,
+        celebration: cached.celebration,
+        turnstileSiteKey: cached.turnstileSiteKey,
+        turnstileRequired: cached.turnstileRequired,
+        smsDeliveryEnabled: cached.smsDeliveryEnabled,
       },
     };
+  });
+
+  /**
+   * Lightweight OTA seasonal theme for the consumer home overlay. Single
+   * indexed read of the global remote-config row — no catalog queries — so the
+   * app can poll it cheaply and fail silently to "none" when a theme is off.
+   */
+  app.get("/theme", async (_request, reply) => {
+    reply.header("Cache-Control", "public, max-age=30, s-maxage=120, stale-while-revalidate=300");
+    const cached = await queryCache.getOrFetch<{ theme: string; startsAt: string | null; endsAt: string | null }>(
+      "app:theme:current",
+      async () => {
+        let remote: { seasonalTheme: string; seasonalThemeStartsAt: Date | null; seasonalThemeEndsAt: Date | null } | null = null;
+        try {
+          remote = await prisma.appRemoteConfig.findUnique({
+            where: { id: "global" },
+            select: {
+              seasonalTheme: true,
+              seasonalThemeStartsAt: true,
+              seasonalThemeEndsAt: true,
+            },
+          });
+        } catch {
+          remote = null;
+        }
+        if (!remote) return { theme: "NONE", startsAt: null, endsAt: null };
+        const theme = effectiveSeasonalTheme(remote);
+        return {
+          theme: theme === "DEFAULT" ? "NONE" : theme,
+          startsAt: remote.seasonalThemeStartsAt?.toISOString() ?? null,
+          endsAt: remote.seasonalThemeEndsAt?.toISOString() ?? null,
+        };
+      },
+      { ttlMs: 30_000 },
+    );
+    return cached;
   });
 
   /** Active marketing announcements for the requesting locale/segment. */

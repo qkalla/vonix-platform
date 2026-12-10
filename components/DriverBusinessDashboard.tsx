@@ -3081,7 +3081,7 @@ export function DriverDashboardScreen({
               </View>
             ) : (
               <View style={styles.navigationCompleted}>
-                <Ionicons name="checkmark-circle" size={20} color="#15803D" />
+                <Ionicons name="checkmark-circle" size={20} color={tokens.colors.success} />
                 <Text style={styles.navigationCompletedText}>
                   {t("driver.completeTrip")}
                 </Text>
@@ -3261,7 +3261,7 @@ export function DriverDashboardScreen({
 
             {diagnosticBlockers.length > 0 ? (
               <View style={styles.diagnosticBanner}>
-                <Ionicons name="alert-circle" size={18} color="#B45309" />
+                <Ionicons name="alert-circle" size={18} color={tokens.colors.warning} />
                 <View style={styles.diagnosticCopy}>
                   <Text style={styles.diagnosticTitle}>
                     Orders blocked — action needed
@@ -3577,7 +3577,7 @@ export function DriverDashboardScreen({
 
             {error || locationError ? (
               <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle-outline" size={19} color="#B91C1C" />
+                <Ionicons name="alert-circle-outline" size={19} color={tokens.colors.danger} />
                 <Text style={styles.errorBannerText}>
                   {locationError ?? error}
                 </Text>
@@ -3768,7 +3768,7 @@ export function DriverDashboardScreen({
                       </Text>
                     ) : null}
                     <View style={styles.routeStop}>
-                      <Ionicons name="location" size={15} color="#16A34A" />
+                      <Ionicons name="location" size={15} color={tokens.colors.success} />
                       <Text numberOfLines={1} style={styles.routeStopText}>
                         {dashboard.activeJob.dropoff.label}
                       </Text>

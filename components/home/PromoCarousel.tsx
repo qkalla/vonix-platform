@@ -244,7 +244,7 @@ export function PromoCarousel({
           >
             <View style={styles.leftCol}>
               <View style={styles.eyebrowPill}>
-                <Ionicons name={slide.badgeIcon} size={11} color="#FFFFFF" />
+                <Ionicons name={slide.badgeIcon} size={11} color={tokens.colors.onPrimary} />
                 <Text
                   variant="captionSmall"
                   weight="bold"
@@ -275,7 +275,7 @@ export function PromoCarousel({
                 <Text variant="captionSmall" weight="bold" style={styles.ctaText}>
                   {slide.ctaLabel}
                 </Text>
-                <Ionicons name="arrow-forward" size={12} color="#0F172A" />
+                <Ionicons name="arrow-forward" size={12} color={tokens.colors.textMuted} />
               </View>
             </View>
 

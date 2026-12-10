@@ -145,11 +145,11 @@ export function CampaignBanner({
             { backgroundColor: tokens.colors.primary },
           ]}
         >
-          <Ionicons
-            name={banner.confetti ? "sparkles" : "pricetag-outline"}
-            size={18}
-            color="#FFFFFF"
-          />
+            <Ionicons
+              name={banner.confetti ? "sparkles" : "pricetag-outline"}
+              size={18}
+              color={tokens.colors.onPrimary}
+            />
         </View>
         <View style={styles.copy}>
           <Text
@@ -199,7 +199,7 @@ export function CampaignBanner({
         }
         style={styles.dismissButton}
       >
-        <Ionicons name="close" size={16} color="#0F172A" />
+        <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
       </TouchableOpacity>
       {visibleBanners.length > 1 ? (
         <View style={styles.pagination}>

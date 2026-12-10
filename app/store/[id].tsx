@@ -592,7 +592,7 @@ export default function StoreScreen() {
                 onPress={() => router.back()}
                 style={styles.floatingCircle}
               >
-                <Ionicons name="arrow-back" size={20} color="#0F172A" />
+                <Ionicons name="arrow-back" size={20} color={tokens.colors.textMuted} />
               </TouchableOpacity>
               <View style={styles.floatingRight}>
                 <TouchableOpacity
@@ -619,7 +619,7 @@ export default function StoreScreen() {
                   }}
                   style={styles.floatingCircle}
                 >
-                  <Ionicons name="share-outline" size={20} color="#0F172A" />
+                  <Ionicons name="share-outline" size={20} color={tokens.colors.textMuted} />
                 </TouchableOpacity>
               </View>
             </SafeAreaView>
@@ -668,7 +668,7 @@ export default function StoreScreen() {
               </Text>
               {ratingLabel ? (
                 <View style={styles.ratingBadge}>
-                  <Ionicons name="star" size={15} color="#F59E0B" />
+                  <Ionicons name="star" size={15} color={tokens.colors.warning} />
                   <Text
                     variant="label"
                     weight="semibold"
@@ -962,7 +962,7 @@ export default function StoreScreen() {
                               onPress={() => handleQuickAdd(item)}
                               style={[styles.stepperBtn, styles.stepperAdd, { backgroundColor: brandTint }]}
                             >
-                              <Ionicons name="add" size={14} color="#FFFFFF" />
+                              <Ionicons name="add" size={14} color={tokens.colors.onPrimary} />
                             </TouchableOpacity>
                           )}
                         </View>

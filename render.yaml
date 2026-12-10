@@ -37,3 +37,7 @@ services:
         sync: false # injected by Cloudflare on public API traffic as X-Vonix-Edge-Secret
       - key: VONIX_ADMIN_EDGE_SECRET
         sync: false # injected by Cloudflare on ops hostname as X-Vonix-Admin-Secret
+      - key: ADMIN_ALLOWED_HOST
+        value: vx-8f3a9c2e1b7d4051.vonixride.live # ops host lockout for /admin and /v1/admin/*
+      - key: ORIGIN_SECRET
+        sync: false # injected by edge as x-vonix-origin-secret; 403 on mismatch

@@ -61,14 +61,14 @@ export function AddOrStepperPill({
           <Ionicons
             name={quantity === 1 ? "trash-outline" : "remove"}
             size={15}
-            color="#FFFFFF"
+            color={tokens.colors.onPrimary}
           />
         </TouchableOpacity>
         <Text
           variant="label"
           weight="bold"
           tabular
-          style={{ color: "#FFFFFF", minWidth: 18, textAlign: "center" }}
+          style={{ color: tokens.colors.onPrimary, minWidth: 18, textAlign: "center" }}
         >
           {quantity}
         </Text>
@@ -83,7 +83,7 @@ export function AddOrStepperPill({
           }}
           style={styles.stepperSideBtn}
         >
-          <Ionicons name="add" size={16} color="#FFFFFF" />
+          <Ionicons name="add" size={16} color={tokens.colors.onPrimary} />
         </TouchableOpacity>
       </View>
     );
@@ -613,15 +613,15 @@ const styles = StyleSheet.create({
   },
   rowPhotoWrap: {
     position: "relative",
-    width: 96,
-    height: 96,
-    borderRadius: 14,
+    width: 88,
+    height: 88,
+    borderRadius: 16,
     overflow: "hidden",
   },
   rowPhoto: {
-    width: 96,
-    height: 96,
-    borderRadius: 14,
+    width: 88,
+    height: 88,
+    borderRadius: 16,
   },
   rowPhotoAction: {
     position: "absolute",

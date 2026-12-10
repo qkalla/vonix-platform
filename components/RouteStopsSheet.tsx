@@ -108,7 +108,7 @@ function StopRow({
         onPress={onRemove}
         style={styles.removeButton}
       >
-        <Ionicons name="close" size={19} color="#DC2626" />
+        <Ionicons name="close" size={19} color={tokens.colors.danger} />
       </TouchableOpacity>
     </Animated.View>
   );
@@ -186,7 +186,7 @@ export function RouteStopsSheet({
               (disabled || stops.length >= 6) && styles.disabled,
             ]}
           >
-            <Ionicons name="add" size={21} color="#111827" />
+            <Ionicons name="add" size={21} color={tokens.colors.text} />
             <Text style={styles.addButtonText}>{t("booking.addStop")}</Text>
           </TouchableOpacity>
         </View>

@@ -416,7 +416,7 @@ export function RestaurantKitchenTerminal() {
               </View>
               {dashboard.orders.length === 0 ? (
                 <View style={styles.empty}>
-                  <Ionicons name="receipt-outline" size={28} color="#8491A2" />
+                  <Ionicons name="receipt-outline" size={28} color={tokens.colors.textMuted} />
                   <Text style={styles.title}>No orders in the kitchen queue</Text>
                   <Text style={styles.muted}>Incoming orders appear here while your restaurant is open.</Text>
                 </View>
