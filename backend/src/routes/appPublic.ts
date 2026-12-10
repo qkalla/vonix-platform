@@ -308,6 +308,8 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
           testerAllowlist: remote?.testerAllowlist ?? [],
           forceUpdate: remote?.forceUpdate ?? false,
           seasonalTheme: remote ? effectiveSeasonalTheme(remote) : "DEFAULT",
+          seasonalThemeStartsAt: remote?.seasonalThemeStartsAt?.toISOString() ?? null,
+          seasonalThemeEndsAt: remote?.seasonalThemeEndsAt?.toISOString() ?? null,
           defaultLocale: "en",
           supportedLocales: ["en", "hy", "ru", "fr"],
           currency: "AMD",
@@ -338,8 +340,8 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
       testerAllowlist: string[];
       forceUpdate: boolean;
       seasonalTheme: string;
-      seasonalThemeStartsAt: Date | null;
-      seasonalThemeEndsAt: Date | null;
+      seasonalThemeStartsAt: string | null;
+      seasonalThemeEndsAt: string | null;
       defaultLocale: string;
       supportedLocales: string[];
       currency: string;
@@ -365,6 +367,8 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
         testerAllowlist: cached.testerAllowlist,
         forceUpdate: cached.forceUpdate,
         seasonalTheme: cached.seasonalTheme,
+        seasonalThemeStartsAt: cached.seasonalThemeStartsAt,
+        seasonalThemeEndsAt: cached.seasonalThemeEndsAt,
         defaultLocale: cached.defaultLocale,
         supportedLocales: cached.supportedLocales,
         currency: cached.currency,
