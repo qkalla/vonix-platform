@@ -264,11 +264,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.white,
     borderTopWidth: 1,
     borderColor: tokens.colors.border,
-    shadowColor: "#020617",
-    shadowOffset: { width: 0, height: -8 },
-    shadowOpacity: 0.14,
-    shadowRadius: 20,
-    elevation: 18,
     paddingTop: tokens.spacing.md,
   },
   sheetHeader: {
