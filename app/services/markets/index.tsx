@@ -8,6 +8,7 @@ import {
   SectionHeader,
 } from "@/components/ui";
 import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
+import { SeasonalAmbientHost } from "@/components/home/SeasonalAmbientHost";
 import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
 import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
 import {
@@ -375,6 +376,7 @@ export default function MarketsScreen() {
       style={[styles.screen, { backgroundColor: tokens.colors.background }]}
     >
       <StatusBar style={darkMode ? "light" : "dark"} />
+      <SeasonalAmbientHost />
 
       {/* Floating safe-area header with interactive delivery address selector */}
       <View

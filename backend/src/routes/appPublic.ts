@@ -5,7 +5,7 @@ import { queryCache } from "../cache.js";
 import { ApiError } from "../errors.js";
 import { env } from "../config.js";
 import { getInstallIdFromRequest } from "../installIdentity.js";
-import { effectiveSeasonalTheme } from "./adminRemoteConfig.js";
+import { effectiveSeasonalTheme, effectiveAmbientEffect } from "./adminRemoteConfig.js";
 import { listActiveCampaignBanners } from "./campaigns.js";
 import { resolveActiveCelebration } from "../celebrations.js";
 import { listPublicPromos } from "../promoPricing.js";
@@ -386,11 +386,38 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
    * app can poll it cheaply and fail silently to "none" when a theme is off.
    */
   app.get("/theme", async (_request, reply) => {
-    reply.header("Cache-Control", "public, max-age=30, s-maxage=120, stale-while-revalidate=300");
-    const cached = await queryCache.getOrFetch<{ theme: string; startsAt: string | null; endsAt: string | null }>(
+    // Short TTL: OPS pushes must stop (or start) the overlay within ~30s with no
+    // app update, so the client polls this cheap indexed read.
+    reply.header("Cache-Control", "public, max-age=15, s-maxage=30, stale-while-revalidate=60");
+    const cached = await queryCache.getOrFetch<{
+      theme: string;
+      startsAt: string | null;
+      endsAt: string | null;
+      ambientEffect: string;
+      accentColor: string | null;
+      badgeColor: string | null;
+      assets: unknown;
+    }>(
       "app:theme:current",
       async () => {
-        let remote: { seasonalTheme: string; seasonalThemeStartsAt: Date | null; seasonalThemeEndsAt: Date | null } | null = null;
+        const none = {
+          theme: "NONE",
+          startsAt: null,
+          endsAt: null,
+          ambientEffect: "NONE",
+          accentColor: null,
+          badgeColor: null,
+          assets: null,
+        };
+        let remote: {
+          seasonalTheme: string;
+          seasonalThemeStartsAt: Date | null;
+          seasonalThemeEndsAt: Date | null;
+          ambientEffect: string;
+          themeAccentColor: string | null;
+          themeBadgeColor: string | null;
+          themeAssets: unknown;
+        } | null = null;
         try {
           remote = await prisma.appRemoteConfig.findUnique({
             where: { id: "global" },
@@ -398,17 +425,31 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
               seasonalTheme: true,
               seasonalThemeStartsAt: true,
               seasonalThemeEndsAt: true,
+              ambientEffect: true,
+              themeAccentColor: true,
+              themeBadgeColor: true,
+              themeAssets: true,
             },
           });
         } catch {
           remote = null;
         }
-        if (!remote) return { theme: "NONE", startsAt: null, endsAt: null };
+        if (!remote) return none;
         const theme = effectiveSeasonalTheme(remote);
+        const ambientEffect = effectiveAmbientEffect({
+          ...remote,
+          ambientEffect: remote.ambientEffect ?? "NONE",
+        });
         return {
           theme: theme === "DEFAULT" ? "NONE" : theme,
           startsAt: remote.seasonalThemeStartsAt?.toISOString() ?? null,
           endsAt: remote.seasonalThemeEndsAt?.toISOString() ?? null,
+          // When ambientEffect is NONE (or the theme is off) the client renders
+          // no overlay — this is what stops snow/petals instantly OTA.
+          ambientEffect,
+          accentColor: remote.themeAccentColor ?? null,
+          badgeColor: remote.themeBadgeColor ?? null,
+          assets: remote.themeAssets ?? null,
         };
       },
       { ttlMs: 30_000 },

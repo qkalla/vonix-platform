@@ -8,6 +8,7 @@ import {
   SectionHeader,
 } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
+import { SeasonalAmbientHost } from "@/components/home/SeasonalAmbientHost";
 import { MarketplacePromos } from "@/components/commerce/MarketplacePromos";
 import { MarketplaceCategoryStrip } from "@/components/commerce/MarketplaceCategoryStrip";
 import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
@@ -347,6 +348,7 @@ export default function RestaurantsScreen() {
       style={[styles.screen, { backgroundColor: tokens.colors.background }]}
     >
       <StatusBar style={darkMode ? "light" : "dark"} />
+      <SeasonalAmbientHost />
 
       {/* Floating safe-area header with interactive delivery address selector */}
       <View

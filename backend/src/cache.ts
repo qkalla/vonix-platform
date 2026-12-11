@@ -32,8 +32,14 @@ class SingleflightRegistry<T> {
 
   set(key: string, promise: Promise<T>): void {
     this.inflight.set(key, promise);
-    promise.finally(() => {
-      this.inflight.delete(key);
+    // Observe the settlement so a rejected singleflight promise never surfaces
+    // as an unhandledRejection (which terminates the Node process). Callers
+    // still receive the rejection through the promise they await.
+    void promise.catch(() => {
+      // Intentionally ignored: swallowing here keeps Node alive; the error is
+      // still delivered to every caller awaiting this promise.
+    }).finally(() => {
+      if (this.inflight.get(key) === promise) this.inflight.delete(key);
     });
   }
 
@@ -158,16 +164,16 @@ export class QueryCache {
 
     // 3. Otherwise, create the fetch and register it.
     const promise = (async () => {
-      try {
-        const value = await fetcher();
-        this.lru.set(key, { value, expiresAt: now + ttlMs });
-        return value;
-      } finally {
-        this.singleflight.delete(key);
-      }
-    })();
+      const value = await fetcher();
+      this.lru.set(key, { value, expiresAt: Date.now() + ttlMs });
+      return value;
+    })().finally(() => {
+      if (this.singleflight.get(key) === promise) this.singleflight.delete(key);
+    });
 
     this.singleflight.set(key, promise);
+    // The registered promise is observed by SingleflightRegistry#set, so a
+    // rejection here can never become an unhandledRejection.
     return promise;
   }
 

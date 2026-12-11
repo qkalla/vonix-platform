@@ -5,6 +5,7 @@ import { queryCache } from "../cache.js";
 import { ApiError } from "../errors.js";
 import { serviceRegionForPoint } from "../geo/serviceAreas.js";
 import { geocodeQueryVariants } from "../geo/addressNormalize.js";
+import { detectYerevanDistrict } from "../yerevanDistricts.js";
 
 const reverseQuerySchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90),
@@ -133,7 +134,8 @@ function nominatimSuggestion(
   const address = item.address;
   const road = text(address?.road) ?? text(address?.pedestrian) ?? text(address?.footway);
   const houseNumber = text(address?.house_number);
-  const streetAddress = [houseNumber, road].filter(Boolean).join(" ");
+  // Street-first: "Avanesov Street, 8".
+  const streetAddress = road && houseNumber ? `${road}, ${houseNumber}` : road ?? houseNumber ?? "";
   const label =
     text(item.name) ??
     (streetAddress || null) ??
@@ -195,9 +197,9 @@ function formatDescription(address: NominatimAddress | undefined): string | null
     text(address.track) ??
     text(address.residential);
   const houseNumber = text(address.house_number);
-  // Keep a useful street label when the provider omits a house number.
+  // Street-first per the approved mockups: "Khaghagh Don Street, 1/36".
   const streetAddress =
-    houseNumber && road ? `${houseNumber} ${road}` : road ?? houseNumber ?? "";
+    road && houseNumber ? `${road}, ${houseNumber}` : road ?? houseNumber ?? "";
   const city =
     text(address.city) ??
     text(address.town) ??
@@ -212,9 +214,9 @@ function formatDescription(address: NominatimAddress | undefined): string | null
   const secondary = streetAddress
     ? city ?? text(address.county) ?? text(address.state_district)
     : city ?? text(address.county) ?? text(address.state) ?? text(address.country);
-  return uniqueParts([primary, secondary, text(address.country)])
-    .filter((part) => part.toLocaleLowerCase() !== (primary ?? "").toLocaleLowerCase())
-    .join(", ") || null;
+  // Keep the street (primary) line always; uniqueParts() already drops exact
+  // duplicates so the city never repeats the street label.
+  return uniqueParts([primary, secondary, text(address.country)]).join(", ") || null;
 }
 
 function formatNominatimResult(result: NominatimResult): string | null {
@@ -501,6 +503,64 @@ class GeocoderRateLimitError extends Error {
   }
 }
 
+// Per-request provider timeout: bounds a single provider call so a hung socket
+// can never hold the reverse-geocode pipeline open indefinitely.
+const PROVIDER_TOTAL_TIMEOUT_MS = 5_000;
+
+/** Races a promise against a timeout; rejects with a descriptive error. */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Geocoder provider timed out after ${ms}ms.`)),
+          ms,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Last-resort, provider-independent label derived from local Armenia data +
+ * the coordinate. Guarantees a meaningful street/district description so a
+ * pin drop NEVER resolves to a bare "Pinned location".
+ */
+function localArmeniaFallbackDescription(
+  lat: number,
+  lng: number,
+  languageCode: string,
+): string {
+  const district = detectYerevanDistrict(lat, lng);
+  const inArmenia = isWithinArmeniaBounds(lat, lng);
+  const settlement = inArmenia
+    ? serviceRegionForPoint({ lat, lng })
+    : null;
+  const streetCoord = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  const armeniaName =
+    languageCode === "hy"
+      ? "Հայաստան"
+      : languageCode === "ru"
+        ? "Армения"
+        : languageCode === "fr"
+          ? "Arménie"
+          : "Armenia";
+  if (district) {
+    // Yerevan: primary line is the street/coordinate, subtitle is district.
+    return [`${streetCoord}`, `${district}, Yerevan`].join(", ");
+  }
+  if (settlement) {
+    return [`${streetCoord}`, settlement.name || armeniaName].join(", ");
+  }
+  return [`${streetCoord}`, inArmenia ? armeniaName : ""]
+    .filter(Boolean)
+    .join(", ");
+}
+
 async function fetchGeocoder(url: URL): Promise<unknown> {
   const queuedRequest = requestQueue.then(async () => {
     const delay = Math.max(
@@ -511,12 +571,18 @@ async function fetchGeocoder(url: URL): Promise<unknown> {
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
     lastProviderRequestAt = Date.now();
+    // A descriptive, policy-compliant User-Agent is mandatory for Nominatim/
+    // Overpass. Fall back to a safe default so a missing env value can never
+    // send an empty/blocked header.
+    const userAgent =
+      (env.NOMINATIM_USER_AGENT && env.NOMINATIM_USER_AGENT.trim()) ||
+      "VonixRide/1.0 (+https://vonixride.live; ops@vonixride.live)";
     const response = await fetch(url, {
       signal: AbortSignal.timeout(2500),
       headers: {
         Accept: "application/json",
         "Accept-Language": url.searchParams.get("accept-language") ?? "en",
-        "User-Agent": env.NOMINATIM_USER_AGENT,
+        "User-Agent": userAgent,
       },
     });
     if (response.status === 429) {
@@ -800,7 +866,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
 
       const street = text(properties.street);
       const houseNumber = text(properties.housenumber);
-      const streetAddress = [houseNumber, street].filter(Boolean).join(" ");
+      const streetAddress = street && houseNumber ? `${street}, ${houseNumber}` : street ?? houseNumber ?? "";
       const label =
         text(properties.name) ??
         streetAddress ??
@@ -921,7 +987,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
             }
             const street = text(properties.street);
             const houseNumber = text(properties.housenumber);
-            const streetAddress = [houseNumber, street].filter(Boolean).join(" ");
+            const streetAddress = street && houseNumber ? `${street}, ${houseNumber}` : street ?? houseNumber ?? "";
             const label =
               text(properties.name) ?? streetAddress ?? text(properties.city);
             if (!label) continue;
@@ -982,97 +1048,115 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           message: "Soon we will arrive in your area.",
         };
     const cacheKey = `reverse:${lat.toFixed(5)}:${lng.toFixed(5)}:${languageCode}`;
-    const description = await queryCache.getOrFetch<string>(
-      cacheKey,
-      async () => {
-        let description: string | null = null;
-        let regionContext: string | undefined;
-        let providerUnavailable = false;
 
-    if (env.GOOGLE_MAPS_API_KEY) {
-      try {
-        description = await googleReverseGeocode(lat, lng, languageCode);
-      } catch (cause) {
-        providerUnavailable = true;
-        request.log.warn(
-          { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-          "Google reverse geocoder failed; trying OpenStreetMap fallback.",
-        );
-      }
-    }
+    // Provider resolution: Google -> Nominatim (multi-zoom) -> Overpass -> local
+    // Armenia fallback. Never throws: every provider is individually guarded
+    // and the terminal fallback is coordinate-derived.
+    const resolveDescription = async (): Promise<string> => {
+      let description: string | null = null;
+      let regionContext: string | undefined;
+      let providerUnavailable = false;
 
-    for (const zoom of [18, 16, 14, 10]) {
-      if (description) break;
-      const url = new URL(env.NOMINATIM_BASE_URL);
-      url.searchParams.set("format", "jsonv2");
-      url.searchParams.set("lat", String(lat));
-      url.searchParams.set("lon", String(lng));
-      url.searchParams.set("zoom", String(zoom));
-      url.searchParams.set("addressdetails", "1");
-      url.searchParams.set("accept-language", languageCode);
-      try {
-        const result = await fetchGeocoder(url);
-        if (typeof result !== "object" || result === null) continue;
-        const nominatimResult = result as NominatimResult;
-        regionContext =
-          text(nominatimResult.address?.state) ??
-          text(nominatimResult.address?.province) ??
-          text(nominatimResult.address?.region) ??
-          regionContext;
-        description = formatNominatimResult(nominatimResult);
-      } catch (cause) {
-        providerUnavailable = true;
-        request.log.warn(
-          {
-            zoom,
-            errorName: cause instanceof Error ? cause.name : "UnknownError",
-          },
-          "Nominatim reverse geocoder failed.",
-        );
-        break;
-      }
-    }
-
-    if (!description) {
-      const query = [
-        "[out:json][timeout:5];(",
-        `node(around:1500,${lat},${lng})["highway"]["name"];`,
-        `way(around:1500,${lat},${lng})["highway"]["name"];`,
-        `node(around:5000,${lat},${lng})["place"~"city|town|village|hamlet|locality|isolated_dwelling"]["name"];`,
-        `way(around:5000,${lat},${lng})["place"~"city|town|village|hamlet|locality|isolated_dwelling"]["name"];`,
-        ");out center tags;",
-      ].join("");
-      const url = new URL(env.OVERPASS_API_URL);
-      url.searchParams.set("data", query);
-      try {
-        description = overpassReverseDescription(
-          await fetchGeocoder(url),
-          languageCode,
-          { lat, lng },
-          regionContext,
-        );
-      } catch (cause) {
-        providerUnavailable = true;
-        request.log.warn(
-          { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-          "Overpass reverse-geocoding fallback failed.",
-        );
-      }
-    }
-
-        if (!description) {
-          throw new ApiError(
-            providerUnavailable ? 503 : 404,
-            providerUnavailable ? "GEOCODING_UNAVAILABLE" : "ADDRESS_NOT_FOUND",
-            providerUnavailable
-              ? "A readable place name is temporarily unavailable."
-              : "No readable address was found for this location.",
+      if (env.GOOGLE_MAPS_API_KEY) {
+        try {
+          description = await withTimeout(
+            googleReverseGeocode(lat, lng, languageCode),
+            PROVIDER_TOTAL_TIMEOUT_MS,
+          );
+        } catch (cause) {
+          providerUnavailable = true;
+          request.log.warn(
+            { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+            "Google reverse geocoder failed; trying OpenStreetMap fallback.",
           );
         }
-        return description;
-      },
-      { ttlMs: 24 * 60 * 60 * 1000 },
-    );
+      }
+
+      for (const zoom of [18, 16, 14, 10]) {
+        if (description) break;
+        const url = new URL(env.NOMINATIM_BASE_URL);
+        url.searchParams.set("format", "jsonv2");
+        url.searchParams.set("lat", String(lat));
+        url.searchParams.set("lon", String(lng));
+        url.searchParams.set("zoom", String(zoom));
+        url.searchParams.set("addressdetails", "1");
+        url.searchParams.set("accept-language", languageCode);
+        try {
+          const result = await fetchGeocoder(url);
+          if (typeof result !== "object" || result === null) continue;
+          const nominatimResult = result as NominatimResult;
+          regionContext =
+            text(nominatimResult.address?.state) ??
+            text(nominatimResult.address?.province) ??
+            text(nominatimResult.address?.region) ??
+            regionContext;
+          description = formatNominatimResult(nominatimResult);
+        } catch (cause) {
+          providerUnavailable = true;
+          request.log.warn(
+            { zoom, errorName: cause instanceof Error ? cause.name : "UnknownError" },
+            "Nominatim reverse geocoder failed.",
+          );
+          break;
+        }
+      }
+
+      if (!description) {
+        const query = [
+          "[out:json][timeout:5];(",
+          `node(around:1500,${lat},${lng})["highway"]["name"];`,
+          `way(around:1500,${lat},${lng})["highway"]["name"];`,
+          `node(around:5000,${lat},${lng})["place"~"city|town|village|hamlet|locality|isolated_dwelling"]["name"];`,
+          `way(around:5000,${lat},${lng})["place"~"city|town|village|hamlet|locality|isolated_dwelling"]["name"];`,
+          ");out center tags;",
+        ].join("");
+        const url = new URL(env.OVERPASS_API_URL);
+        url.searchParams.set("data", query);
+        try {
+          description = overpassReverseDescription(
+            await fetchGeocoder(url),
+            languageCode,
+            { lat, lng },
+            regionContext,
+          );
+        } catch (cause) {
+          providerUnavailable = true;
+          request.log.warn(
+            { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+            "Overpass reverse-geocoding fallback failed.",
+          );
+        }
+      }
+
+      if (!description) {
+        // NEVER throw here: a rejection inside queryCache.getOrFetch's shared
+        // single-flight promise can surface as an unhandled rejection and
+        // crash the Node process. Fall back to a local, coordinate-derived
+        // street/district label that is always present and meaningful.
+        request.log.warn(
+          { lat, lng, providerUnavailable },
+          "All reverse-geocoder providers failed; serving local Armenia fallback label.",
+        );
+        description = localArmeniaFallbackDescription(lat, lng, languageCode);
+      }
+      return description;
+    };
+
+    let description: string;
+    try {
+      description = await queryCache.getOrFetch<string>(cacheKey, resolveDescription, {
+        ttlMs: 24 * 60 * 60 * 1000,
+      });
+    } catch (cause) {
+      // Absolute backstop: if the cache layer itself rejects (e.g. a shared
+      // single-flight promise fails), serve the local fallback instead of
+      // propagating an uncaught error that would crash the process.
+      request.log.error(
+        { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+        "Reverse geocode escaped the cache layer; serving local fallback.",
+      );
+      description = localArmeniaFallbackDescription(lat, lng, languageCode);
+    }
 
     return {
       location: { lat, lng },

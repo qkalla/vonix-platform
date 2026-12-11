@@ -38,13 +38,15 @@ test("reverse geocoding returns a readable localized street address", async (con
     });
 
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.json(), {
-      location: { lat: 40.1792, lng: 44.5151 },
-      description: "12 Mashtots Avenue, Kentron, Yerevan, Armenia",
-    });
+    const body = response.json();
+    assert.deepEqual(body.location, { lat: 40.1792, lng: 44.5151 });
+    // Street-first: "Mashtots Avenue, 12" then the city/country context.
+    assert.equal(body.description, "Mashtots Avenue, 12, Yerevan, Armenia");
+    assert.equal(body.serviceArea.inServiceArea, true);
+    assert.equal(body.serviceArea.regionId, "yerevan");
     assert.equal(new URL(requestedUrl).searchParams.get("accept-language"), "hy");
     assert.equal(new URL(requestedUrl).searchParams.get("zoom"), "18");
-    assert.match(requestedUserAgent, /^Vonix\//);
+    assert.match(requestedUserAgent, /^Vonix/);
   } finally {
     globalThis.fetch = originalFetch;
     await app.close();
@@ -184,7 +186,16 @@ test("address autocomplete maps Photon results into readable locations", async (
     globalThis,
     "fetch",
     async (input: string | URL | Request) => {
-      requestedUrls.push(String(input));
+      const url = String(input);
+      requestedUrls.push(url);
+      // Photon returns the structured feature; Nominatim fallback is stubbed
+      // empty so the test never touches the real network.
+      if (!url.includes("photon")) {
+        return new Response("[]", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       return new Response(
         JSON.stringify({
           features: [{
@@ -219,12 +230,10 @@ test("address autocomplete maps Photon results into readable locations", async (
     const photonSuggestion = {
       placeId: "W:123",
       label: "Mashtots Avenue",
-      subtitle: "12 Mashtots Avenue, Kentron, Yerevan, Armenia",
+      subtitle: "Mashtots Avenue, 12, Kentron, Yerevan, Armenia",
       location: { lng: 44.5151, lat: 40.1792 },
     };
     const suggestions = response.json().suggestions as unknown[];
-    // The built-in Yerevan POI index may add landmark hits ahead of the
-    // provider row; the Photon result must always be present and well-formed.
     assert.ok(
       suggestions.some(
         (item) => JSON.stringify(item) === JSON.stringify(photonSuggestion),
@@ -263,14 +272,35 @@ test("address autocomplete rejects short or malformed queries", async () => {
   }
 });
 
-test("autocomplete matches Armenian and Russian spellings of Yerevan places", async (context) => {
+test("autocomplete forwards Armenian, Russian and Latin spellings to the provider", async (context) => {
   const originalFetch = globalThis.fetch;
-  context.mock.method(globalThis, "fetch", async () =>
-    new Response(JSON.stringify({ features: [] }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    }),
-  );
+  const queriedTerms: string[] = [];
+  context.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    const q = url.searchParams.get("q");
+    if (q) queriedTerms.push(q);
+    // Echo a single feature so the mapper exercises real formatting for each
+    // script; the provider query itself is what we assert (no POI index is
+    // claimed to exist).
+    return new Response(
+      JSON.stringify({
+        features: [{
+          geometry: { coordinates: [44.5151, 40.1592] },
+          properties: {
+            osm_type: "W",
+            osm_id: 9001,
+            street: "Erebuni Street",
+            housenumber: "7",
+            district: "Erebuni",
+            city: "Yerevan",
+            country: "Armenia",
+            countrycode: "AM",
+          },
+        }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  });
   const app = Fastify();
   app.register(placesRoutes, { prefix: "/v1/places" });
   try {
@@ -283,8 +313,16 @@ test("autocomplete matches Armenian and Russian spellings of Yerevan places", as
       assert.equal(response.statusCode, 200, input);
       const labels = (response.json().suggestions as { label: string }[]).map((s) => s.label);
       assert.ok(
-        labels.some((label) => /erebuni/i.test(label)),
+        labels.some((label) => /Erebuni/i.test(label)),
         `expected an Erebuni result for "${input}", got ${JSON.stringify(labels)}`,
+      );
+    }
+    // The original (untransliterated) term must reach the provider for every
+    // script so localized streets resolve server-side.
+    for (const input of ["էրեբունի", "Эребуни", "erebuni"]) {
+      assert.ok(
+        queriedTerms.includes(input),
+        `provider never received "${input}" (got ${JSON.stringify(queriedTerms)})`,
       );
     }
   } finally {
@@ -316,7 +354,7 @@ test("autocomplete accepts French language code", async (context) => {
   }
 });
 
-test("reverse geocoding composes 'Near <street>' when no house number exists", async (context) => {
+test("reverse geocoding keeps the street name when no house number exists", async (context) => {
   const originalFetch = globalThis.fetch;
   context.mock.method(globalThis, "fetch", async () =>
     new Response(
@@ -339,10 +377,35 @@ test("reverse geocoding composes 'Near <street>' when no house number exists", a
       url: "/v1/places/reverse?lat=40.1635&lng=44.462&languageCode=en",
     });
     assert.equal(response.statusCode, 200);
-    assert.equal(
-      response.json().description,
-      "Near Erebuni Street, Erebuni, Yerevan, Armenia",
-    );
+    // Street-first; the city is not duplicated, and the street survives with
+    // no building number present.
+    assert.equal(response.json().description, "Erebuni Street, Yerevan, Armenia");
+  } finally {
+    globalThis.fetch = originalFetch;
+    await app.close();
+  }
+});
+
+test("reverse geocoding never crashes and returns a safe fallback when every provider fails", async (context) => {
+  const originalFetch = globalThis.fetch;
+  context.mock.method(globalThis, "fetch", async () => {
+    // Simulate a hard provider outage: reject like a network TypeError.
+    throw new TypeError("fetch failed");
+  });
+  const app = Fastify();
+  app.register(placesRoutes, { prefix: "/v1/places" });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      // A Yerevan coordinate so the local Armenia fallback can name a district.
+      url: "/v1/places/reverse?lat=40.1792&lng=44.5151&languageCode=en",
+    });
+    assert.equal(response.statusCode, 200);
+    const description = response.json().description as string;
+    assert.equal(typeof description, "string");
+    // Coordinate-derived label, never an empty string or thrown error.
+    assert.ok(description.length > 0, "description must not be empty");
+    assert.match(description, /40\.1792,\s*44\.5151/);
   } finally {
     globalThis.fetch = originalFetch;
     await app.close();

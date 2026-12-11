@@ -38,9 +38,13 @@ class SingleflightRegistry<T> {
 
   set(key: string, promise: InflightPromise<T>): void {
     this.inflight.set(key, promise);
-    promise.finally(() => {
-      this.inflight.delete(key);
-    });
+    // Observe settlement so a rejected singleflight promise is never reported as
+    // an unhandled rejection (which surfaces a red-box / LogBox warning).
+    void promise
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.inflight.get(key) === promise) this.inflight.delete(key);
+      });
   }
 
   delete(key: string): void {
@@ -163,15 +167,13 @@ export class QueryCache {
 
     // 3. Otherwise, create the fetch and register it.
     const promise = (async () => {
-      try {
-        const value = await fetcher();
-        this.lru.set(key, { value, storedAt: Date.now(), ttlMs });
-        await this.persist(key, value);
-        return value;
-      } finally {
-        this.singleflight.delete(key);
-      }
-    })();
+      const value = await fetcher();
+      this.lru.set(key, { value, storedAt: Date.now(), ttlMs });
+      await this.persist(key, value);
+      return value;
+    })().finally(() => {
+      if (this.singleflight.get(key) === promise) this.singleflight.delete(key);
+    });
 
     this.singleflight.set(key, promise);
     return promise;

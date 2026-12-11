@@ -11,6 +11,7 @@ import { ActivityIndicator, Animated, Keyboard, Dimensions, KeyboardAvoidingView
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { DriverStatusCard } from "@/components/DriverStatusCard";
+import { SeasonalAmbientHost } from "@/components/home/SeasonalAmbientHost";
 import SearchBar, { type SearchTarget } from "@/components/SearchBar";
 import { ServicePicker, type ServiceFilter, serviceTypeForFilter } from "@/components/ServicePicker";
 import { RideVehicleArtwork, type RideVehicleType } from "@/components/RideVehicleArtwork";
@@ -1003,6 +1004,7 @@ export function ServiceBookingScreen({
       }
     >
     <View style={styles.screen}>
+      <SeasonalAmbientHost />
       <View pointerEvents={searchFocused ? "none" : "auto"} style={StyleSheet.absoluteFill}>
         <RideMap
           onMapPress={selectMapPoint}

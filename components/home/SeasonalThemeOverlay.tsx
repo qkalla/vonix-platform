@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef } from "react";
-import { Animated, Easing, StyleSheet, useWindowDimensions, View } from "react-native";
-import type { SeasonalThemeId } from "@/services/seasonalTheme";
-import { themeShowsSnow } from "@/services/seasonalTheme";
+import React, { useEffect, useMemo, useState } from "react";
+import { Animated, Easing, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import type { AmbientEffect } from "@/services/seasonalTheme";
+import { useAppTheme } from "@/services/theme";
 
-type Snowflake = {
+type Particle = {
   left: number;
   size: number;
   delay: number;
@@ -12,39 +12,71 @@ type Snowflake = {
   opacity: number;
 };
 
-function buildFlakes(count: number): Snowflake[] {
-  const flakes: Snowflake[] = [];
+const GLYPHS: Record<Exclude<AmbientEffect, "NONE">, string> = {
+  SNOW: "❄",
+  PETALS: "✿",
+  CONFETTI: "●",
+  STARS: "✦",
+  WATER_SPARKLE: "💧",
+};
+
+// Per-effect visual tuning so each ambient layer reads distinctly.
+const STYLE: Record<
+  Exclude<AmbientEffect, "NONE">,
+  { count: number; minSize: number; maxSize: number; light: string; dark: string }
+> = {
+  SNOW: { count: 20, minSize: 4, maxSize: 9, light: "#94a3b8", dark: "#FFFFFF" },
+  PETALS: { count: 16, minSize: 10, maxSize: 16, light: "#f472b6", dark: "#f9a8d4" },
+  CONFETTI: { count: 22, minSize: 6, maxSize: 12, light: "#2563eb", dark: "#93c5fd" },
+  STARS: { count: 18, minSize: 8, maxSize: 14, light: "#eab308", dark: "#fde047" },
+  WATER_SPARKLE: { count: 18, minSize: 8, maxSize: 14, light: "#0ea5e9", dark: "#7dd3fc" },
+};
+
+function buildParticles(count: number, minSize: number, maxSize: number): Particle[] {
+  const particles: Particle[] = [];
   for (let i = 0; i < count; i += 1) {
     // Deterministic-ish distribution across the width; avoids clustering.
     const left = ((i * 137.508) % 100) / 100;
-    flakes.push({
+    particles.push({
       left,
-      size: 4 + ((i * 7) % 5),
+      size: minSize + ((i * 7) % Math.max(1, maxSize - minSize + 1)),
       delay: (i * 260) % 3200,
       duration: 6500 + ((i * 523) % 5000),
       drift: ((i % 2 === 0 ? 1 : -1) * (8 + ((i * 3) % 16))) / 100,
       opacity: 0.35 + ((i * 13) % 40) / 100,
     });
   }
-  return flakes;
+  return particles;
 }
 
-function Snowflake({ flake, height }: { flake: Snowflake; height: number }) {
-  const progress = useRef(new Animated.Value(0)).current;
+function Flake({
+  particle,
+  height,
+  glyph,
+  color,
+}: {
+  particle: Particle;
+  height: number;
+  glyph: string;
+  color: string;
+}) {
+  // Animated.Value held in state (not a ref) so it is stable across renders
+  // without accessing a ref during render.
+  const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const animation = Animated.loop(
       Animated.timing(progress, {
         toValue: 1,
-        duration: flake.duration,
-        delay: flake.delay,
+        duration: particle.duration,
+        delay: particle.delay,
         easing: Easing.linear,
         useNativeDriver: true,
       }),
     );
     animation.start();
     return () => animation.stop();
-  }, [flake.duration, flake.delay, progress]);
+  }, [particle.duration, particle.delay, progress]);
 
   const translateY = progress.interpolate({
     inputRange: [0, 1],
@@ -52,7 +84,7 @@ function Snowflake({ flake, height }: { flake: Snowflake; height: number }) {
   });
   const translateX = progress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, flake.drift * 120],
+    outputRange: [0, particle.drift * 120],
   });
 
   return (
@@ -60,33 +92,51 @@ function Snowflake({ flake, height }: { flake: Snowflake; height: number }) {
       pointerEvents="none"
       style={{
         position: "absolute",
-        left: `${flake.left * 100}%`,
-        width: flake.size,
-        height: flake.size,
-        borderRadius: flake.size / 2,
-        backgroundColor: "#FFFFFF",
-        opacity: flake.opacity,
+        left: `${particle.left * 100}%`,
+        opacity: particle.opacity,
         transform: [{ translateY }, { translateX }],
       }}
-    />
+    >
+      <Text style={{ fontSize: particle.size, color, lineHeight: particle.size + 2 }}>
+        {glyph}
+      </Text>
+    </Animated.View>
   );
 }
 
 /**
- * OTA seasonal overlay. Renders nothing when the theme is `NONE` (the default),
- * so there is zero cost or visual change unless VONIX OPS enables a theme.
- * `pointerEvents="none"` everywhere — it can never intercept a tap.
+ * OTA seasonal ambient overlay. Renders nothing when the effect is `NONE` (the
+ * default), so there is zero cost or visual change unless VONIX OPS pushes an
+ * effect. `pointerEvents="none"` everywhere — it can never intercept a tap.
+ *
+ * Colors adapt to dark/light mode via `useAppTheme`, so it looks correct on
+ * Home, Ride, Food and Market in both themes.
  */
-export function SeasonalThemeOverlay({ theme }: { theme: SeasonalThemeId }) {
-  const { width, height } = useWindowDimensions();
-  const flakes = useMemo(() => buildFlakes(width > 480 ? 26 : 18), [width]);
+export function SeasonalThemeOverlay({ effect }: { effect: AmbientEffect }) {
+  const { height } = useWindowDimensions();
+  const { darkMode } = useAppTheme();
 
-  if (!themeShowsSnow(theme)) return null;
+  const config = effect === "NONE" ? null : STYLE[effect];
+  const particles = useMemo(
+    () => (config ? buildParticles(config.count, config.minSize, config.maxSize) : []),
+    [config],
+  );
+
+  if (!config || effect === "NONE") return null;
+
+  const glyph = GLYPHS[effect];
+  const color = darkMode ? config.dark : config.light;
 
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.layer]}>
-      {flakes.map((flake, index) => (
-        <Snowflake key={index} flake={flake} height={height} />
+      {particles.map((particle, index) => (
+        <Flake
+          key={index}
+          particle={particle}
+          height={height}
+          glyph={glyph}
+          color={color}
+        />
       ))}
     </View>
   );

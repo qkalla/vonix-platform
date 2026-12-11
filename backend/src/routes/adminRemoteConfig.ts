@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { recordAdminAudit } from "../audit.js";
+import { queryCache } from "../cache.js";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
 import { assertStaffAccess } from "../staffAccess.js";
@@ -24,7 +25,36 @@ const READ_ROLES = [
 const WRITE_ROLES = [Role.ADMIN, Role.SUPER_ADMIN, Role.SYSTEM_SRE] as const;
 
 const SERVICES = ["ride", "cargo", "moped", "food", "market", "shop"] as const;
-const THEMES = ["DEFAULT", "NEW_YEAR", "HOLIDAY", "SUMMER"] as const;
+const THEMES = ["DEFAULT", "CLASSIC", "NEW_YEAR", "HOLIDAY", "SUMMER"] as const;
+// Ambient particle effects pushed to the client app OTA. NONE stops any overlay.
+const AMBIENT_EFFECTS = [
+  "NONE",
+  "SNOW",
+  "PETALS",
+  "CONFETTI",
+  "STARS",
+  "WATER_SPARKLE",
+] as const;
+
+const hexColor = z
+  .string()
+  .regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, "Use a #RRGGBB hex color");
+
+// Bounded set of OTA celebration assets (keys or URLs) the client can render.
+const themeAssetsSchema = z
+  .object({
+    celebrationName: z.string().max(120).optional(),
+    greetingEn: z.string().max(200).optional(),
+    greetingHy: z.string().max(200).optional(),
+    greetingRu: z.string().max(200).optional(),
+    greetingFr: z.string().max(200).optional(),
+    accentColor: hexColor.optional(),
+    badgeColor: hexColor.optional(),
+    bannerImageUrl: z.url().max(500).optional(),
+    iconUrl: z.url().max(500).optional(),
+  })
+  .partial()
+  .nullable();
 
 const remoteConfigSchema = z.object({
   maintenanceMode: z.boolean().optional(),
@@ -39,6 +69,10 @@ const remoteConfigSchema = z.object({
   seasonalTheme: z.enum(THEMES).optional(),
   seasonalThemeStartsAt: z.iso.datetime().nullable().optional(),
   seasonalThemeEndsAt: z.iso.datetime().nullable().optional(),
+  ambientEffect: z.enum(AMBIENT_EFFECTS).optional(),
+  themeAccentColor: hexColor.nullable().optional(),
+  themeBadgeColor: hexColor.nullable().optional(),
+  themeAssets: themeAssetsSchema.optional(),
   surgeMinMultiplier: z.number().min(1).max(3).optional(),
   surgeMaxMultiplier: z.number().min(1).max(3).optional(),
 }).strict();
@@ -62,10 +96,30 @@ export function effectiveSeasonalTheme(config: {
   seasonalThemeStartsAt: Date | null;
   seasonalThemeEndsAt: Date | null;
 }, now = new Date()): string {
-  if (config.seasonalTheme === "DEFAULT") return "DEFAULT";
+  // DEFAULT / CLASSIC both mean "no seasonal skin"; CLASSIC is the legacy alias.
+  if (config.seasonalTheme === "DEFAULT" || config.seasonalTheme === "CLASSIC") {
+    return "DEFAULT";
+  }
   if (config.seasonalThemeStartsAt && now < config.seasonalThemeStartsAt) return "DEFAULT";
   if (config.seasonalThemeEndsAt && now > config.seasonalThemeEndsAt) return "DEFAULT";
   return config.seasonalTheme;
+}
+
+/**
+ * Ambient effect actually pushed to clients. When the effective theme is off
+ * (DEFAULT/CLASSIC or outside its window), the effect is forced to NONE so the
+ * overlay stops immediately on every screen without an app update.
+ */
+export function effectiveAmbientEffect(config: {
+  seasonalTheme: string;
+  seasonalThemeStartsAt: Date | null;
+  seasonalThemeEndsAt: Date | null;
+  ambientEffect: string;
+}, now = new Date()): string {
+  const theme = effectiveSeasonalTheme(config, now);
+  if (theme === "DEFAULT") return "NONE";
+  const effect = config.ambientEffect;
+  return (AMBIENT_EFFECTS as readonly string[]).includes(effect) ? effect : "NONE";
 }
 
 export async function adminRemoteConfigRoutes(app: FastifyInstance): Promise<void> {
@@ -81,6 +135,10 @@ export async function adminRemoteConfigRoutes(app: FastifyInstance): Promise<voi
       remoteConfig: {
         ...config,
         effectiveSeasonalTheme: effectiveSeasonalTheme(config),
+        effectiveAmbientEffect: effectiveAmbientEffect({
+          ...config,
+          ambientEffect: config.ambientEffect ?? "NONE",
+        }),
       },
     };
   });
@@ -111,6 +169,12 @@ export async function adminRemoteConfigRoutes(app: FastifyInstance): Promise<voi
         ...(input.seasonalTheme !== undefined ? { seasonalTheme: input.seasonalTheme } : {}),
         ...(input.seasonalThemeStartsAt !== undefined ? { seasonalThemeStartsAt: input.seasonalThemeStartsAt ? new Date(input.seasonalThemeStartsAt) : null } : {}),
         ...(input.seasonalThemeEndsAt !== undefined ? { seasonalThemeEndsAt: input.seasonalThemeEndsAt ? new Date(input.seasonalThemeEndsAt) : null } : {}),
+        ...(input.ambientEffect !== undefined ? { ambientEffect: input.ambientEffect } : {}),
+        ...(input.themeAccentColor !== undefined ? { themeAccentColor: input.themeAccentColor } : {}),
+        ...(input.themeBadgeColor !== undefined ? { themeBadgeColor: input.themeBadgeColor } : {}),
+        ...(input.themeAssets !== undefined && input.themeAssets !== null
+          ? { themeAssets: input.themeAssets }
+          : {}),
         ...(input.surgeMinMultiplier !== undefined ? { surgeMinMultiplier: input.surgeMinMultiplier } : {}),
         ...(input.surgeMaxMultiplier !== undefined ? { surgeMaxMultiplier: input.surgeMaxMultiplier } : {}),
         updatedById: request.user.sub,
@@ -122,7 +186,19 @@ export async function adminRemoteConfigRoutes(app: FastifyInstance): Promise<voi
       entityId: "global",
       metadata: { changed: Object.keys(input) },
     });
-    return { remoteConfig: { ...updated, effectiveSeasonalTheme: effectiveSeasonalTheme(updated) } };
+    // Bust the public OTA theme feed so a pushed theme/ambient change reaches
+    // the client app immediately instead of after the 30s cache TTL.
+    queryCache.invalidate("app:theme:current");
+    return {
+      remoteConfig: {
+        ...updated,
+        effectiveSeasonalTheme: effectiveSeasonalTheme(updated),
+        effectiveAmbientEffect: effectiveAmbientEffect({
+          ...updated,
+          ambientEffect: updated.ambientEffect ?? "NONE",
+        }),
+      },
+    };
   });
 
   app.get("/audit-log", async (request) => {

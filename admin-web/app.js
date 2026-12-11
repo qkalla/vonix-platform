@@ -5557,7 +5557,9 @@ async function renderRemoteConfig(root) {
   try {
     const { remoteConfig: rc } = await api("/admin/remote-config");
     const services = ["ride", "cargo", "moped", "food", "market", "shop"];
-    const themes = ["DEFAULT", "NEW_YEAR", "HOLIDAY", "SUMMER"];
+    const themes = ["DEFAULT", "CLASSIC", "NEW_YEAR", "HOLIDAY", "SUMMER"];
+    const ambientEffects = ["NONE", "SNOW", "PETALS", "CONFETTI", "STARS", "WATER_SPARKLE"];
+    const themeAssets = (rc.themeAssets && typeof rc.themeAssets === "object") ? rc.themeAssets : {};
     const svcList = Array.isArray(rc.maintenanceServices) ? rc.maintenanceServices : [];
     const allowList = Array.isArray(rc.testerAllowlist) ? rc.testerAllowlist : [];
     root.innerHTML = `
@@ -5582,14 +5584,27 @@ async function renderRemoteConfig(root) {
         ${canWrite ? `<button class="btn primary" id="rc-save" style="margin-top:12px">Save remote config</button><span id="rc-note" class="muted" style="margin-left:10px"></span>` : `<p class="muted" style="margin-top:10px">Read-only — ADMIN/SUPER_ADMIN required to edit.</p>`}
       </div>
       <div class="card"><h3 style="margin-bottom:10px">Seasonal theme engine</h3>
-        <p class="muted" style="font-size:12px">Active theme: <strong>${esc(rc.effectiveSeasonalTheme || "DEFAULT")}</strong> (scheduled: ${esc(rc.seasonalTheme || "DEFAULT")}${rc.seasonalThemeStartsAt ? ` from ${esc(String(rc.seasonalThemeStartsAt).slice(0, 16).replace("T", " "))}` : ""}${rc.seasonalThemeEndsAt ? ` until ${esc(String(rc.seasonalThemeEndsAt).slice(0, 16).replace("T", " "))}` : ""})</p>
+        <p class="muted" style="font-size:12px">Active theme: <strong>${esc(rc.effectiveSeasonalTheme || "DEFAULT")}</strong> (scheduled: ${esc(rc.seasonalTheme || "DEFAULT")}${rc.seasonalThemeStartsAt ? ` from ${esc(String(rc.seasonalThemeStartsAt).slice(0, 16).replace("T", " "))}` : ""}${rc.seasonalThemeEndsAt ? ` until ${esc(String(rc.seasonalThemeEndsAt).slice(0, 16).replace("T", " "))}` : ""}) · Ambient now: <strong>${esc(rc.effectiveAmbientEffect || "NONE")}</strong></p>
         <div class="form-grid">
           <label>Theme
             <select id="rc-theme" ${canWrite ? "" : "disabled"}>${themes.map((t) => `<option value="${t}" ${rc.seasonalTheme === t ? "selected" : ""}>${t}</option>`).join("")}</select>
           </label>
+          <label>Ambient effect
+            <select id="rc-ambient" ${canWrite ? "" : "disabled"}>${ambientEffects.map((a) => `<option value="${a}" ${(rc.ambientEffect || "NONE") === a ? "selected" : ""}>${a}</option>`).join("")}</select>
+          </label>
           <label>Starts at <input id="rc-theme-start" type="datetime-local" value="${esc(rc.seasonalThemeStartsAt ? String(rc.seasonalThemeStartsAt).slice(0, 16) : "")}" ${canWrite ? "" : "disabled"}/></label>
           <label>Ends at <input id="rc-theme-end" type="datetime-local" value="${esc(rc.seasonalThemeEndsAt ? String(rc.seasonalThemeEndsAt).slice(0, 16) : "")}" ${canWrite ? "" : "disabled"}/></label>
+          <label>Accent color <input id="rc-accent" type="color" value="${esc(rc.themeAccentColor || "#0066FF")}" ${canWrite ? "" : "disabled"}/></label>
+          <label>Badge color <input id="rc-badge" type="color" value="${esc(rc.themeBadgeColor || "#F59E0B")}" ${canWrite ? "" : "disabled"}/></label>
+          <label>Celebration name <input id="rc-celname" value="${esc(themeAssets.celebrationName || "")}" placeholder="e.g. New Year" ${canWrite ? "" : "disabled"}/></label>
+          <label>Greeting (EN) <input id="rc-greet-en" value="${esc(themeAssets.greetingEn || "")}" placeholder="Happy New Year!" ${canWrite ? "" : "disabled"}/></label>
+          <label>Greeting (HY) <input id="rc-greet-hy" value="${esc(themeAssets.greetingHy || "")}" ${canWrite ? "" : "disabled"}/></label>
+          <label>Greeting (RU) <input id="rc-greet-ru" value="${esc(themeAssets.greetingRu || "")}" ${canWrite ? "" : "disabled"}/></label>
+          <label>Greeting (FR) <input id="rc-greet-fr" value="${esc(themeAssets.greetingFr || "")}" ${canWrite ? "" : "disabled"}/></label>
+          <label>Banner image URL <input id="rc-asset-banner" value="${esc(themeAssets.bannerImageUrl || "")}" placeholder="https://media.vonixride.live/…" ${canWrite ? "" : "disabled"}/></label>
+          <label>Icon URL <input id="rc-asset-icon" value="${esc(themeAssets.iconUrl || "")}" placeholder="https://media.vonixride.live/…" ${canWrite ? "" : "disabled"}/></label>
         </div>
+        ${canWrite ? `<button class="btn primary" id="rc-theme-save" style="margin-top:12px">Save &amp; push theme</button><span id="rc-theme-note" class="muted" style="margin-left:10px"></span>` : `<p class="muted" style="margin-top:10px">Read-only — ADMIN/SUPER_ADMIN required to push.</p>`}
       </div>`;
     const save = document.getElementById("rc-save");
     if (save) {
@@ -5606,9 +5621,6 @@ async function renderRemoteConfig(root) {
           maintenanceMessage: document.getElementById("rc-msg").value.trim() || null,
           maintenanceServices: [...root.querySelectorAll(".rc-svc:checked")].map((c) => c.value),
           testerAllowlist: document.getElementById("rc-allowlist").value.split("\n").map((s) => s.trim()).filter(Boolean),
-          seasonalTheme: document.getElementById("rc-theme").value,
-          seasonalThemeStartsAt: toIso(document.getElementById("rc-theme-start").value),
-          seasonalThemeEndsAt: toIso(document.getElementById("rc-theme-end").value),
         };
         try {
           await api("/admin/remote-config", { method: "PUT", body: JSON.stringify(payload) });
@@ -5617,6 +5629,61 @@ async function renderRemoteConfig(root) {
         } catch (e) {
           note.textContent = e.message;
           note.className = "error";
+        }
+      });
+    }
+    // Save & Push Theme: persists theme, window, ambient effect, accent/badge and
+    // celebration assets in one PUT, then busts the public theme cache so the
+    // client app applies (or stops) the overlay within the ~30s poll window.
+    const themeSave = document.getElementById("rc-theme-save");
+    if (themeSave) {
+      themeSave.addEventListener("click", async () => {
+        const note = document.getElementById("rc-theme-note");
+        const toIso = (v) => v ? new Date(v).toISOString() : null;
+        const val = (id) => (document.getElementById(id)?.value || "").trim();
+        const assets = {};
+        const celName = val("rc-celname");
+        const gEn = val("rc-greet-en");
+        const gHy = val("rc-greet-hy");
+        const gRu = val("rc-greet-ru");
+        const gFr = val("rc-greet-fr");
+        const banner = val("rc-asset-banner");
+        const icon = val("rc-asset-icon");
+        if (celName) assets.celebrationName = celName;
+        if (gEn) assets.greetingEn = gEn;
+        if (gHy) assets.greetingHy = gHy;
+        if (gRu) assets.greetingRu = gRu;
+        if (gFr) assets.greetingFr = gFr;
+        if (banner) assets.bannerImageUrl = banner;
+        if (icon) assets.iconUrl = icon;
+        const selectedTheme = document.getElementById("rc-theme").value;
+        // Picking DEFAULT/CLASSIC always means no overlay, so coerce NONE.
+        const ambient = (selectedTheme === "DEFAULT" || selectedTheme === "CLASSIC")
+          ? "NONE"
+          : document.getElementById("rc-ambient").value;
+        const payload = {
+          seasonalTheme: selectedTheme,
+          seasonalThemeStartsAt: toIso(document.getElementById("rc-theme-start").value),
+          seasonalThemeEndsAt: toIso(document.getElementById("rc-theme-end").value),
+          ambientEffect: ambient,
+          themeAccentColor: val("rc-accent") || null,
+          themeBadgeColor: val("rc-badge") || null,
+          themeAssets: Object.keys(assets).length ? assets : null,
+        };
+        themeSave.disabled = true;
+        note.textContent = "Pushing…";
+        note.className = "muted";
+        try {
+          const result = await api("/admin/remote-config", { method: "PUT", body: JSON.stringify(payload) });
+          const eff = result?.remoteConfig?.effectiveSeasonalTheme || "DEFAULT";
+          const effAmbient = result?.remoteConfig?.effectiveAmbientEffect || "NONE";
+          note.textContent = `Pushed. Active theme ${eff} · ambient ${effAmbient}.`;
+          note.className = "muted";
+        } catch (e) {
+          note.textContent = e.message;
+          note.className = "error";
+        } finally {
+          themeSave.disabled = false;
         }
       });
     }

@@ -1522,6 +1522,10 @@ model AppRemoteConfig {
   seasonalTheme         String    @default("DEFAULT")
   seasonalThemeStartsAt DateTime?
   seasonalThemeEndsAt   DateTime?
+  ambientEffect         String    @default("NONE")
+  themeAccentColor      String?
+  themeBadgeColor       String?
+  themeAssets           Json?
   surgeMinMultiplier    Float     @default(1.0)
   surgeMaxMultiplier    Float     @default(2.5)
   directLinkCommissionPercent Float @default(4)

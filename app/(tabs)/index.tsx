@@ -36,7 +36,7 @@ import { PostRideSupportCard } from "@/components/PostRideSupportCard";
 import { ServicesGrid } from "@/components/home/ServicesGrid";
 import { QuickDestinationStrip, buildQuickDestinations, type QuickDestination } from "@/components/home/QuickDestinationStrip";
 import { SeasonalThemeOverlay } from "@/components/home/SeasonalThemeOverlay";
-import { fetchSeasonalTheme, type SeasonalThemeId } from "@/services/seasonalTheme";
+import { fetchSeasonalTheme, type SeasonalThemeId, type AmbientEffect } from "@/services/seasonalTheme";
 import { getSavedPlaces, type SavedPlace } from "@/services/savedPlaces";
 import { PromoCarousel } from "@/components/home/PromoCarousel";
 import { AnnouncementBannerStrip } from "@/components/commerce/AnnouncementBannerStrip";
@@ -73,6 +73,7 @@ const HomeScreen = () => {
   const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>([]);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
   const [seasonalTheme, setSeasonalTheme] = useState<SeasonalThemeId>("NONE");
+  const [ambientEffect, setAmbientEffect] = useState<AmbientEffect>("NONE");
   const [dismissedRecentPlaces, setDismissedRecentPlaces] = useState<Set<string>>(() => new Set());
 
   const [activeOrders, setActiveOrders] = useState<CustomerOrderSummary[]>([]);
@@ -202,12 +203,16 @@ const HomeScreen = () => {
         .catch(() => {
           if (active) setSavedPlaces([]);
         });
-      void fetchSeasonalTheme()
+      void fetchSeasonalTheme({ force: true })
         .then((theme) => {
-          if (active) setSeasonalTheme(theme.theme);
+          if (!active) return;
+          setSeasonalTheme(theme.theme);
+          setAmbientEffect(theme.ambientEffect);
         })
         .catch(() => {
-          if (active) setSeasonalTheme("NONE");
+          if (!active) return;
+          setSeasonalTheme("NONE");
+          setAmbientEffect("NONE");
         });
       return () => {
         active = false;
@@ -457,7 +462,7 @@ const HomeScreen = () => {
       />
 
       <PostRideSupportCard trips={tripHistory} />
-      <SeasonalThemeOverlay theme={seasonalTheme} />
+      <SeasonalThemeOverlay effect={ambientEffect} />
     </SafeAreaView>
   );
 };

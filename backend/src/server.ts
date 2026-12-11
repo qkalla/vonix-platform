@@ -1080,6 +1080,26 @@ export function buildServer() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // Process-level safety nets: a stray rejected promise or thrown error from a
+  // background provider (e.g. a geocoding fetch) must never take the API down
+  // and trigger a Render restart/crash loop. Handlers log and keep running;
+  // request-scoped failures are already mapped to HTTP errors by Fastify.
+  process.on("unhandledRejection", (reason: unknown) => {
+    const errorName = reason instanceof Error ? reason.name : "UnknownError";
+    console.error(
+      JSON.stringify({ level: "error", msg: "Unhandled promise rejection (kept process alive).", errorName }),
+    );
+  });
+  process.on("uncaughtException", (error: Error) => {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        msg: "Uncaught exception (kept process alive).",
+        errorName: error?.name ?? "UnknownError",
+        errorMessage: error?.message ?? "Unknown uncaught error.",
+      }),
+    );
+  });
   const app = buildServer();
   try {
     // Bind the port FIRST so Render's "open ports" probe and /health*
