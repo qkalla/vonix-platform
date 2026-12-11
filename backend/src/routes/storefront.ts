@@ -579,9 +579,9 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
             name: localizedCatalogName(item.i18n, item.name, languageCode),
             description: item.description ?? "",
             ...(item.imageUrl ? { photoUrl: item.imageUrl } : {}),
-            priceAmd: item.priceAmd,
-            requiresPrescription: item.requiresPrescription,
-            optionGroups: item.optionGroups.map((group) => ({
+            priceAmd: item.priceAmd ?? 0,
+            requiresPrescription: item.requiresPrescription ?? false,
+            optionGroups: (item.optionGroups ?? []).map((group) => ({
               id: group.id,
               label: group.label,
               required: group.required,
@@ -590,7 +590,7 @@ export function createStorefrontRoutes(): FastifyPluginAsync {
               options: group.options.map((option) => ({
                 id: option.id,
                 label: option.label,
-                priceAmd: option.priceDeltaAmd,
+                priceAmd: option.priceDeltaAmd ?? 0,
               })),
             })),
           })),

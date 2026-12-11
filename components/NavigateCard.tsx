@@ -881,7 +881,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   driverLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: tokens.spacing.sm },
   driverRating: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xxs },
-  driverRatingText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  driverRatingText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   errorText: {
     color: tokens.colors.danger,
     fontSize: tokens.typography.caption.fontSize,

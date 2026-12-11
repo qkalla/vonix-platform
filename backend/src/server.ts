@@ -341,6 +341,15 @@ export function buildServer() {
     bodyLimit: 256 * 1024,
     trustProxy: env.TRUST_PROXY,
   });
+  // No-store cache headers for all admin routes to prevent stale admin data
+  app.addHook("onResponse", (request, reply) => {
+    const url = request.raw.url || "";
+    if (url.startsWith("/admin") || url.startsWith("/v1/admin")) {
+      reply.header("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+      reply.header("Pragma", "no-cache");
+      reply.header("Expires", "0");
+    }
+  });
   const onRedisError = (error: Error) => {
     app.log.warn(
       { errorName: error.name },

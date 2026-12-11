@@ -173,7 +173,7 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-function uniqueParts(parts: Array<string | undefined>): string[] {
+function uniqueParts(parts: Array<string | null | undefined>): string[] {
   const seen = new Set<string>();
   return parts.filter((part): part is string => {
     if (!part) return false;

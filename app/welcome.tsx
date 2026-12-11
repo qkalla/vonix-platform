@@ -396,7 +396,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) =>
       textAlign: "center",
     },
     termsLink: {
-      color: tokens.colors.primary,
+      color: tokens.colors.text,
       fontWeight: "600",
     },
   });

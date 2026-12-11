@@ -25,11 +25,13 @@ export function PromoCard({
   message,
   promoCode,
   ctaLabel,
-  accent = "#0066FF",
+  accent,
   onPress,
 }: Props) {
   const tokens = useTokens();
   const styles = createStyles(tokens);
+
+  const resolvedAccent = accent ?? tokens.colors.primary;
 
   const handlePress = useCallback(() => {
     impactHaptic();
@@ -50,8 +52,8 @@ export function PromoCard({
       ]}
     >
       <Animated.View style={[styles.cardBase, { transform: [{ scale: 1 }] }]}>
-        <View style={[styles.icon, { backgroundColor: accent + "14" }]}>
-          <Ionicons name="gift-outline" size={18} color={accent} />
+        <View style={[styles.icon, { backgroundColor: resolvedAccent + "14" }]}>
+          <Ionicons name="gift-outline" size={18} color={resolvedAccent} />
         </View>
         <View style={styles.copy}>
           <Text style={[styles.title, { color: tokens.colors.text }]}>
@@ -61,14 +63,14 @@ export function PromoCard({
             {message}
           </Text>
           {promoCode ? (
-            <Text style={[styles.promo, { color: accent }]}>
+            <Text style={[styles.promo, { color: resolvedAccent }]}>
               {promoCode}
             </Text>
           ) : null}
         </View>
         {ctaLabel ? (
           <View style={styles.cta}>
-            <Text style={[styles.ctaText, { color: accent }]}>{ctaLabel}</Text>
+            <Text style={[styles.ctaText, { color: resolvedAccent }]}>{ctaLabel}</Text>
           </View>
         ) : null}
       </Animated.View>

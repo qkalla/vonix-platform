@@ -29,7 +29,6 @@ import {
   rememberRecentPlace,
 } from "@/services/recentPlaces";
 import {
-  getFrequentPlaces,
   recordPlaceVisit,
   type HabitPlaceVisit,
 } from "@/services/habits";
@@ -148,19 +147,11 @@ export default function SearchBar({
   const [savedPlaces, setSavedPlaces] = useState<
     Awaited<ReturnType<typeof getSavedPlaces>>
   >([]);
-  const [frequentPlaces, setFrequentPlaces] = useState<HabitPlaceVisit[]>([]);
   const blurTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const normalizedQuery = query.trim();
   const suggestions =
     searchResult.query === normalizedQuery ? searchResult.suggestions : [];
   const localSuggestions: PlaceSearchResult[] = [
-    ...frequentPlaces.map((entry) => ({
-      id: `frequent-${entry.key}`,
-      placeId: entry.key,
-      label: entry.label,
-      subtitle: `Frequent · ${entry.place.description}`,
-      location: entry.place.location,
-    })),
     ...recentPlaces.map((entry) => ({
       id: `recent-${entry.id}`,
       placeId: entry.id,
@@ -254,12 +245,11 @@ export default function SearchBar({
 
   useEffect(() => {
     let active = true;
-    void Promise.all([getRecentPlaces(), getSavedPlaces(), getFrequentPlaces(4)])
-      .then(([recent, saved, frequent]) => {
+    void Promise.all([getRecentPlaces(), getSavedPlaces()])
+      .then(([recent, saved]) => {
         if (!active) return;
         setRecentPlaces(recent);
         setSavedPlaces(saved);
-        setFrequentPlaces(frequent);
       })
       .catch((cause: unknown) => {
         console.warn("Recent and saved search locations could not be loaded.", cause);
@@ -334,6 +324,7 @@ export default function SearchBar({
           accessibilityLabel={placeholder}
           autoFocus={autoFocus}
           autoCorrect={false}
+          blurOnSubmit={false}
           editable={!disabled}
           ref={inputRef}
           onBlur={() => {
@@ -349,6 +340,11 @@ export default function SearchBar({
             blurTimeout.current = null;
             setFocused(true);
             onFocusChange?.(true);
+            // Auto-clear "Pinned Location" placeholder on focus so the user
+            // never has to manually delete it before typing.
+            if (query.trim() === t("search.pinnedLocation")) {
+              setQuery("");
+            }
           }}
           placeholder={selectedPlace?.description ?? placeholder}
           placeholderTextColor={
