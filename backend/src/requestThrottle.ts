@@ -49,9 +49,26 @@ export function isThrottleLimitExceeded(count: number, limit: number): boolean {
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex").slice(0, 32);
 
+// In-memory fallback for when Redis is unavailable.
+// Maps throttle key -> { count, expiryMs }.
+const fallbackWindow = new Map<string, { count: number; expiryMs: number }>();
+
+function consumeInMemory(key: string, limit: number, windowSeconds: number, burst = limit): void {
+  const now = Date.now();
+  const expiryMs = now + windowSeconds * 1000;
+  const entry = fallbackWindow.get(key);
+  if (!entry || entry.expiryMs <= now) {
+    fallbackWindow.set(key, { count: 1, expiryMs });
+    return;
+  }
+  entry.count += 1;
+  fallbackWindow.set(key, entry);
+}
+
 async function consume(key: string, limit: number, windowSeconds: number, burst = limit): Promise<void> {
-  const result = await redis.eval(
-    `
+  try {
+    const result = await redis.eval(
+      `
       local count = redis.call("INCR", KEYS[1])
       if count == 1 then
         redis.call("EXPIRE", KEYS[1], ARGV[1])
@@ -69,6 +86,11 @@ async function consume(key: string, limit: number, windowSeconds: number, burst 
     throw new Error("Redis returned an invalid request throttle count.");
   }
   if (isThrottleLimitExceeded(result, limit + burst)) {
+    throw new ApiError(429, "REQUEST_RATE_LIMITED", "Too many requests. Try again later.");
+  }
+} catch {
+  consumeInMemory(key, limit, windowSeconds, burst);
+  if (isThrottleLimitExceeded(fallbackWindow.get(key)!.count, limit + burst)) {
     throw new ApiError(429, "REQUEST_RATE_LIMITED", "Too many requests. Try again later.");
   }
 }
