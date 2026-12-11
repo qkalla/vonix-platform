@@ -13,6 +13,7 @@ import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { useTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 import { useLanguage } from "@/services/language";
+import { useUiText } from "@/components/ui/i18n";
 import { reverseGeocode } from "@/services/locationSearch";
 import { getSavedPlaces, type SavedPlace } from "@/services/savedPlaces";
 import {
@@ -38,6 +39,7 @@ export default function LocationPickerScreen() {
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const { t, language } = useLanguage();
+  const { tt } = useUiText();
   const dispatch = useDispatch<AppDispatch>();
   const { target: targetParam } = useLocalSearchParams<{ target?: string }>();
   const target: SearchTarget =
@@ -55,6 +57,7 @@ export default function LocationPickerScreen() {
   );
   const [resolving, setResolving] = useState(false);
   const [dragPin, setDragPin] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
   const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>([]);
   const { getCurrentLocation, loading: locating } = useCurrentLocation();
@@ -63,6 +66,7 @@ export default function LocationPickerScreen() {
   const sequence = useRef(0);
   const dragSequence = useRef(0);
   const dragTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragAbort = useRef<AbortController | null>(null);
   const cameraRef = useRef<CameraRef>(null);
 
   const handleMapPoint = async (coordinate: Coordinate) => {
@@ -82,22 +86,31 @@ export default function LocationPickerScreen() {
 
   const handleCenterChange = (coordinate: Coordinate) => {
     if (!dragPin) return;
+    setDragging(true);
     const currentSequence = ++dragSequence.current;
     if (dragTimer.current) clearTimeout(dragTimer.current);
+    // 250ms debounce with an AbortController so a fast pan never fires a
+    // stale reverse-geocode that resolves after the map has settled elsewhere.
     dragTimer.current = setTimeout(() => {
       dragTimer.current = null;
+      if (dragAbort.current) dragAbort.current.abort();
+      const controller = new AbortController();
+      dragAbort.current = controller;
       setResolving(true);
-      void reverseGeocode(coordinate, language)
+      void reverseGeocode(coordinate, language, controller.signal)
         .then((address) => {
-          if (currentSequence !== dragSequence.current) return;
+          if (currentSequence !== dragSequence.current || controller.signal.aborted) return;
           setPin({
             coordinate,
             place: { location: coordinate, description: address.description },
           });
           setResolving(false);
+          setDragging(false);
+          // Subtle haptic tick when the pin lands on the new center.
+          void import("@/services/haptics").then(({ selectionHaptic }) => selectionHaptic());
         })
         .catch((cause: unknown) => {
-          if (currentSequence !== dragSequence.current) return;
+          if (currentSequence !== dragSequence.current || controller.signal.aborted) return;
           console.warn("Could not resolve the dragged pin address.", cause);
           setPin({
             coordinate,
@@ -107,8 +120,9 @@ export default function LocationPickerScreen() {
             },
           });
           setResolving(false);
+          setDragging(false);
         });
-    }, 300);
+    }, 250);
   };
 
   const exitDragPin = () => {
@@ -249,7 +263,9 @@ export default function LocationPickerScreen() {
           />
         ) : null}
       </VonixMap>
-      {dragPin ? <CenterPin top={Math.round(windowHeight / 2)} /> : null}
+      {dragPin ? (
+        <CenterPin top={Math.round(windowHeight / 2)} lifted={dragging} />
+      ) : null}
 
       <SafeAreaView edges={["top"]} pointerEvents="box-none" style={styles.safeArea}>
         <View style={styles.topPanel}>
@@ -385,9 +401,13 @@ export default function LocationPickerScreen() {
           <Text numberOfLines={2} style={styles.pinText}>
             {resolving
               ? t("locationPicker.resolving")
-              : pin?.place.description ??
-                selectedPlace?.description ??
-                t("locationPicker.tapMap")}
+              : dragPin && dragging
+                ? tt("pinpoint.moveMap", "Move map to adjust pin")
+                : dragPin && pin?.place.description
+                  ? pin.place.description
+                  : pin?.place.description ??
+                    selectedPlace?.description ??
+                    t("locationPicker.tapMap")}
           </Text>
           {pin ? (
             <TouchableOpacity

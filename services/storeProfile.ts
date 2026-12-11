@@ -184,3 +184,68 @@ export async function deleteStoreAccount(password: string): Promise<void> {
     body: JSON.stringify({ password }),
   });
 }
+
+export type DeliveryFeeTier = { maxKm: number; feeAmd: number };
+
+export type MerchantDeliveryZone = {
+  branchId: string | null;
+  name: string;
+  address: string;
+  center: { lat: number; lng: number };
+  deliveryRadiusKm: number;
+  deliveryZonePolygon: {
+    type: "Polygon";
+    coordinates: [number, number][][];
+  } | null;
+  deliveryFeeTiers: DeliveryFeeTier[] | null;
+};
+
+function parseZone(data: Record<string, unknown>): MerchantDeliveryZone {
+  const zone = asRecord(data.deliveryZone);
+  const center = asRecord(zone.center);
+  const polygonRaw = zone.deliveryZonePolygon;
+  const polygon =
+    polygonRaw && typeof polygonRaw === "object"
+      ? (polygonRaw as MerchantDeliveryZone["deliveryZonePolygon"])
+      : null;
+  const tiers = Array.isArray(zone.deliveryFeeTiers)
+    ? (zone.deliveryFeeTiers as DeliveryFeeTier[])
+    : null;
+  return {
+    branchId: zone.branchId ? String(zone.branchId) : null,
+    name: String(zone.name ?? ""),
+    address: String(zone.address ?? ""),
+    center: {
+      lat: num(center.lat) ?? 0,
+      lng: num(center.lng) ?? 0,
+    },
+    deliveryRadiusKm: num(zone.deliveryRadiusKm) ?? 5,
+    deliveryZonePolygon: polygon,
+    deliveryFeeTiers: tiers,
+  };
+}
+
+export async function fetchDeliveryZone(
+  branchId?: string | null,
+): Promise<MerchantDeliveryZone> {
+  const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+  return parseZone(asRecord(await storeRequest(`/v1/merchants/me/delivery-zone${query}`)));
+}
+
+export async function updateDeliveryZone(input: {
+  branchId?: string | null;
+  deliveryRadiusKm: number;
+  deliveryZonePolygon: MerchantDeliveryZone["deliveryZonePolygon"];
+  deliveryFeeTiers: DeliveryFeeTier[] | null;
+}): Promise<void> {
+  await storeRequest("/v1/merchants/me/delivery-zone", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...(input.branchId ? { branchId: input.branchId } : {}),
+      deliveryRadiusKm: input.deliveryRadiusKm,
+      deliveryZonePolygon: input.deliveryZonePolygon,
+      deliveryFeeTiers: input.deliveryFeeTiers,
+    }),
+  });
+}

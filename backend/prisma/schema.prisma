@@ -679,6 +679,12 @@ model MerchantBranch {
   operatingHours  Json?
   openStatus      String          @default("open")
   itemAvailability Json?
+  /** Per-branch delivery radius in km used when no polygon is set (default 5). */
+  deliveryRadiusKm   Decimal        @default(5.0) @db.Decimal(6, 2)
+  /** Optional GeoJSON Polygon (lng/lat coordinate order) for delivery coverage. */
+  deliveryZonePolygon Json?
+  /** Optional tiered fee array: [{ maxKm, feeAmd }] ordered ascending. */
+  deliveryFeeTiers   Json?
   orders          Order[]
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt

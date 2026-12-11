@@ -289,3 +289,110 @@ export function haversineDistanceKm(
       Math.sin(longitudeDelta / 2) ** 2;
   return 6_371 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }
+
+/**
+ * Branch-level delivery-zone gate shared by the storefront list/detail and the
+ * checkout quote so a deliverable store can never pass the storefront but fail
+ * at checkout. Returns whether the branch delivers to `point` and, when not,
+ * the reason plus the formatted next-open label.
+ */
+export type BranchDeliveryGate = {
+  deliversToAddress: boolean;
+  deliveryBlockedReason: "OUT_OF_DELIVERY_ZONE" | "STORE_CLOSED" | null;
+};
+
+export type BranchDeliveryZone = {
+  latitude: number | string | { toNumber(): number };
+  longitude: number | string | { toNumber(): number };
+  deliveryRadiusKm?: number | string | { toNumber(): number } | null | undefined;
+  deliveryZonePolygon?: unknown;
+};
+
+const DEFAULT_BRANCH_DELIVERY_RADIUS_KM = 5;
+
+function toNum(value: unknown, fallback = 0): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : fallback;
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+  if (value && typeof value === "object" && "toNumber" in value) {
+    try {
+      const parsed = (value as { toNumber(): number }).toNumber();
+      return Number.isFinite(parsed) ? parsed : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * True when `point` is inside the branch delivery coverage: the GeoJSON
+ * polygon (when present) OR within `deliveryRadiusKm` of the branch. A polygon
+ * is authoritative when set; the radius is the fallback.
+ */
+export function branchDeliversToPoint(
+  branch: BranchDeliveryZone,
+  point: DeliveryPoint,
+): boolean {
+  if (branch.deliveryZonePolygon) {
+    const parsed = deliveryPolygonSchema.safeParse(branch.deliveryZonePolygon);
+    if (parsed.success) return containsPoint(parsed.data, point);
+  }
+  const branchPoint: DeliveryPoint = {
+    lat: toNum(branch.latitude),
+    lng: toNum(branch.longitude),
+  };
+  const radiusKm = toNum(branch.deliveryRadiusKm, DEFAULT_BRANCH_DELIVERY_RADIUS_KM);
+  const effectiveRadius = radiusKm > 0 ? radiusKm : DEFAULT_BRANCH_DELIVERY_RADIUS_KM;
+  return haversineDistanceKm(branchPoint, point) <= effectiveRadius;
+}
+
+/**
+ * Human-readable "Opens today at HH:MM" / "Opens tomorrow at HH:MM" label for
+ * a Yerevan-local opening time. Never returns a raw ISO timestamp.
+ */
+export function formatOpensAtLocal(
+  opensAt: Date | string | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (!opensAt) return null;
+  const target = typeof opensAt === "string" ? new Date(opensAt) : opensAt;
+  if (!Number.isFinite(target.getTime())) return null;
+  const tz = "Asia/Yerevan";
+  const targetDay = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(target);
+  const todayDay = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const tomorrowDay = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(tomorrow);
+  const timeLabel = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(target);
+  if (targetDay === todayDay) return `Opens today at ${timeLabel}`;
+  if (targetDay === tomorrowDay) return `Opens tomorrow at ${timeLabel}`;
+  const dateLabel = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz,
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+  }).format(target);
+  return `Opens ${dateLabel} at ${timeLabel}`;
+}

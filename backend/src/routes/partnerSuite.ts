@@ -115,6 +115,62 @@ export const deleteAccountSchema = z
   .object({ password: z.string().min(1).max(200) })
   .strict();
 
+/**
+ * Delivery-zone editor payload shared by partner self-service and VONIX OPS.
+ * `deliveryZonePolygon` is a GeoJSON Polygon (lng/lat coordinate order); when
+ * present it supersedes the radius. `deliveryFeeTiers` is an ascending array
+ * of `{ maxKm, feeAmd }` bands.
+ */
+const geojsonPolygonSchema = z.object({
+  type: z.literal("Polygon"),
+  coordinates: z
+    .array(
+      z
+        .array(
+          z.tuple([
+            z.number().finite().min(-180).max(180),
+            z.number().finite().min(-90).max(90),
+          ]),
+        )
+        .min(4),
+    )
+    .min(1),
+});
+
+export const deliveryZoneSchema = z
+  .object({
+    branchId: z.string().cuid().optional(),
+    deliveryRadiusKm: z.number().min(1).max(25).default(5),
+    deliveryZonePolygon: geojsonPolygonSchema.nullable().optional(),
+    deliveryFeeTiers: z
+      .array(
+        z
+          .object({
+            maxKm: z.number().positive().max(50),
+            feeAmd: z.number().int().min(0).max(100_000),
+          })
+          .strict(),
+      )
+      .max(10)
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const tiers = value.deliveryFeeTiers;
+    if (tiers && tiers.length > 1) {
+      for (let i = 1; i < tiers.length; i += 1) {
+        if (tiers[i]!.maxKm <= tiers[i - 1]!.maxKm) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["deliveryFeeTiers", i, "maxKm"],
+            message: "Fee tiers must be in ascending maxKm order.",
+          });
+        }
+      }
+    }
+  });
+
 type AuthedUser = { sub: string; roles: Role[] };
 
 async function requireDriverProfile(user: AuthedUser) {
@@ -619,6 +675,87 @@ export async function merchantSuiteRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     return { storeSettings: next };
+  });
+
+  app.get("/me/delivery-zone", async (request) => {
+    const merchant = await requireMerchantProfile(request.user);
+    const branchId = (request.query as { branchId?: string })?.branchId;
+    const branch = await prisma.merchantBranch.findFirst({
+      where: {
+        merchantId: merchant.id,
+        isActive: true,
+        ...(branchId ? { id: branchId } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        name: true,
+        address: true,
+        latitude: true,
+        longitude: true,
+        deliveryRadiusKm: true,
+        deliveryZonePolygon: true,
+        deliveryFeeTiers: true,
+      },
+    });
+    if (!branch) {
+      return {
+        deliveryZone: {
+          branchId: null,
+          name: merchant.businessName,
+          address: merchant.address,
+          center: { lat: Number(merchant.latitude), lng: Number(merchant.longitude) },
+          deliveryRadiusKm: 5,
+          deliveryZonePolygon: null,
+          deliveryFeeTiers: null,
+        },
+      };
+    }
+    return {
+      deliveryZone: {
+        branchId: branch.id,
+        name: branch.name,
+        address: branch.address,
+        center: { lat: Number(branch.latitude), lng: Number(branch.longitude) },
+        deliveryRadiusKm: Number(branch.deliveryRadiusKm ?? 5),
+        deliveryZonePolygon: branch.deliveryZonePolygon ?? null,
+        deliveryFeeTiers: branch.deliveryFeeTiers ?? null,
+      },
+    };
+  });
+
+  app.put("/me/delivery-zone", async (request) => {
+    const merchant = await requireMerchantProfile(request.user);
+    const input = deliveryZoneSchema.parse(request.body);
+    const branch = await prisma.merchantBranch.findFirst({
+      where: {
+        merchantId: merchant.id,
+        isActive: true,
+        ...(input.branchId ? { id: input.branchId } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    if (!branch) {
+      throw new ApiError(
+        404,
+        "BRANCH_NOT_FOUND",
+        "Create an active store branch before setting a delivery zone.",
+      );
+    }
+    await prisma.merchantBranch.update({
+      where: { id: branch.id },
+      data: {
+        deliveryRadiusKm: input.deliveryRadiusKm,
+        deliveryZonePolygon: input.deliveryZonePolygon
+          ? (input.deliveryZonePolygon as Prisma.InputJsonValue)
+          : Prisma.DbNull,
+        deliveryFeeTiers: input.deliveryFeeTiers
+          ? (input.deliveryFeeTiers as Prisma.InputJsonValue)
+          : Prisma.DbNull,
+      },
+    });
+    return { ok: true, branchId: branch.id };
   });
 
   /**

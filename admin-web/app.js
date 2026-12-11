@@ -2559,6 +2559,272 @@ function paintPartners(root) {
   });
 }
 
+/* ---------- Merchant branch delivery-zone editor ---------- */
+
+/**
+ * Leaflet-based delivery-zone editor for a merchant branch. Supports a radius
+ * circle (1–25 km) and tap-to-draw polygon vertices, persisted to neondb via
+ * PUT /admin/merchants/:id/delivery-zone. Uses the same Leaflet build already
+ * loaded by the platform Geofence editor.
+ */
+async function openMerchantDeliveryZoneEditor(merchantId, merchantName) {
+  let overlay = document.getElementById("merchant-zone-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "merchant-zone-overlay";
+    overlay.className = "drawer-overlay";
+    document.body.appendChild(overlay);
+  }
+  overlay.classList.remove("hidden");
+  overlay.innerHTML = `<div class="drawer" style="max-width:820px"><div class="empty">Loading delivery zone…</div></div>`;
+  overlay.onclick = (event) => { if (event.target === overlay) overlay.classList.add("hidden"); };
+  let zone;
+  try {
+    zone = await api(`/admin/merchants/${encodeURIComponent(merchantId)}/delivery-zone`);
+  } catch (error) {
+    overlay.querySelector(".drawer").innerHTML =
+      `<div class="empty">${esc(error.message || "Could not load the delivery zone.")}</div>`;
+    return;
+  }
+  const z = zone.deliveryZone || {};
+  const center = z.center || { lat: 40.1792, lng: 44.4991 };
+  const state = {
+    mode: z.deliveryZonePolygon?.coordinates?.length ? "polygon" : "radius",
+    radiusKm: Number(z.deliveryRadiusKm) || 5,
+    polygon: Array.isArray(z.deliveryZonePolygon?.coordinates?.[0])
+      ? z.deliveryZonePolygon.coordinates[0].map(([lng, lat]) => ({ lat, lng }))
+      : [],
+    tiers: Array.isArray(z.deliveryFeeTiers) ? [...z.deliveryFeeTiers] : [],
+  };
+  const drawer = overlay.querySelector(".drawer");
+  drawer.innerHTML = `
+    <div class="drawer-head">
+      <div><h3>Delivery zone</h3><span class="muted">${esc(merchantName)} · ${esc(z.name || "")}</span></div>
+      <button class="btn ghost small" id="mz-close">Close</button>
+    </div>
+    <div class="drawer-body">
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <button class="sector-tab ${state.mode === "radius" ? "active" : ""}" data-mz-mode="radius">Radius</button>
+        <button class="sector-tab ${state.mode === "polygon" ? "active" : ""}" data-mz-mode="polygon">Draw zone</button>
+      </div>
+      <div id="mz-map" style="height:360px;border-radius:12px;overflow:hidden;background:#0d0d0f"></div>
+      <div id="mz-radius-wrap" style="margin-top:12px;${state.mode === "radius" ? "" : "display:none"}">
+        <label class="muted" style="font-size:12px">Delivery radius: <strong id="mz-radius-val">${state.radiusKm} km</strong>
+          <input id="mz-radius" type="range" min="1" max="25" step="0.5" value="${state.radiusKm}" style="width:100%;margin-top:6px" />
+        </label>
+      </div>
+      <div id="mz-poly-wrap" style="margin-top:12px;${state.mode === "polygon" ? "" : "display:none"}">
+        <p class="muted" style="font-size:12px;margin:0 0 6px">Tap the map to add zone corners (min 3). Drag markers to fine-tune.</p>
+        <button class="btn ghost small" id="mz-undo">Undo last corner</button>
+        <button class="btn ghost small" id="mz-clear">Clear</button>
+        <span class="muted" style="font-size:12px;margin-left:8px"><span id="mz-vertices">${Math.max(0, state.polygon.length)}</span> corners</span>
+      </div>
+      <div style="margin-top:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong style="font-size:13px">Distance fee tiers</strong>
+          <button class="btn ghost small" id="mz-add-tier">+ Add tier</button>
+        </div>
+        <div id="mz-tiers" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div>
+      </div>
+      <div class="hidden" id="mz-error" style="color:#e5484d;margin-top:10px;font-size:13px"></div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button class="btn primary" id="mz-save">Save delivery zone</button>
+      </div>
+    </div>`;
+  drawer.querySelector("#mz-close").onclick = () => overlay.classList.add("hidden");
+
+  const renderTiers = () => {
+    const host = drawer.querySelector("#mz-tiers");
+    host.innerHTML = state.tiers.length
+      ? state.tiers.map((tier, index) => `
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="muted" style="font-size:12px">≤ km</span>
+          <input type="number" min="1" max="50" value="${Number(tier.maxKm) || 1}" data-mz-tier-km="${index}" class="drawer-input" style="width:90px" />
+          <span class="muted" style="font-size:12px">fee AMD</span>
+          <input type="number" min="0" max="100000" value="${Number(tier.feeAmd) || 0}" data-mz-tier-fee="${index}" class="drawer-input" style="width:130px" />
+          <button class="btn ghost small" data-mz-tier-remove="${index}">Remove</button>
+        </div>`).join("")
+      : `<span class="muted" style="font-size:12px">Optional — add 0–3, 3–6, 6–10 km bands.</span>`;
+    host.querySelectorAll("[data-mz-tier-km]").forEach((input) => {
+      input.addEventListener("input", () => {
+        state.tiers[Number(input.dataset.mzTierKm)].maxKm = Number(input.value) || 1;
+      });
+    });
+    host.querySelectorAll("[data-mz-tier-fee]").forEach((input) => {
+      input.addEventListener("input", () => {
+        state.tiers[Number(input.dataset.mzTierFee)].feeAmd = Number(input.value) || 0;
+      });
+    });
+    host.querySelectorAll("[data-mz-tier-remove]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.tiers.splice(Number(button.dataset.mzTierRemove), 1);
+        renderTiers();
+      });
+    });
+  };
+  renderTiers();
+  drawer.querySelector("#mz-add-tier").addEventListener("click", () => {
+    const last = state.tiers[state.tiers.length - 1];
+    state.tiers.push({ maxKm: Math.min(50, (last?.maxKm || 2) + 2), feeAmd: last?.feeAmd || 500 });
+    renderTiers();
+  });
+
+  await loadMapLibre();
+  const map = new maplibregl.Map({
+    container: drawer.querySelector("#mz-map"),
+    style: FLEET_MAP_STYLE,
+    center: [center.lng, center.lat],
+    zoom: 13,
+    attributionControl: { compact: true },
+  });
+  map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+  const circleSourceId = "mz-radius";
+  const polygonSourceId = "mz-polygon";
+  const vertices = [];
+  const polygonMarkers = [];
+  let radiusSourceAdded = false;
+
+  const buildCircle = (km) => {
+    const latDelta = km / 111.32;
+    const lngDelta = km / (111.32 * Math.cos((center.lat * Math.PI) / 180));
+    const ring = [];
+    for (let i = 0; i <= 64; i += 1) {
+      const a = (i / 64) * Math.PI * 2;
+      ring.push([center.lng + lngDelta * Math.cos(a), center.lat + latDelta * Math.sin(a)]);
+    }
+    return { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }] };
+  };
+
+  const drawCircle = () => {
+    if (!map.isStyleLoaded()) return;
+    const data = buildCircle(state.radiusKm);
+    if (!map.getSource(circleSourceId)) {
+      map.addSource(circleSourceId, { type: "geojson", data });
+      map.addLayer({ id: `${circleSourceId}-fill`, type: "fill", source: circleSourceId, paint: { "fill-color": "#0066FF", "fill-opacity": 0.14 } });
+      map.addLayer({ id: `${circleSourceId}-line`, type: "line", source: circleSourceId, paint: { "line-color": "#0066FF", "line-width": 1.5 } });
+      radiusSourceAdded = true;
+    } else {
+      map.getSource(circleSourceId).setData(data);
+    }
+    const vis = state.mode === "radius" ? "visible" : "none";
+    for (const layerId of [`${circleSourceId}-fill`, `${circleSourceId}-line`]) {
+      if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", vis);
+    }
+  };
+
+  const drawPolygon = () => {
+    if (!map.isStyleLoaded()) return;
+    const ring = state.polygon.map((p) => [p.lng, p.lat]);
+    if (ring.length >= 3) ring.push([...ring[0]]);
+    const data = { type: "FeatureCollection", features: state.polygon.length >= 3
+      ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }]
+      : [] };
+    if (!map.getSource(polygonSourceId)) {
+      map.addSource(polygonSourceId, { type: "geojson", data });
+      map.addLayer({ id: `${polygonSourceId}-fill`, type: "fill", source: polygonSourceId, paint: { "fill-color": "#22C55E", "fill-opacity": 0.18 } });
+      map.addLayer({ id: `${polygonSourceId}-line`, type: "line", source: polygonSourceId, paint: { "line-color": "#16A34A", "line-width": 2 } });
+    } else {
+      map.getSource(polygonSourceId).setData(data);
+    }
+    for (const marker of polygonMarkers) marker.remove();
+    polygonMarkers.length = 0;
+    if (state.mode === "polygon") {
+      state.polygon.forEach((point, index) => {
+        const marker = new maplibregl.Marker({ color: "#16A34A" })
+          .setLngLat([point.lng, point.lat])
+          .addTo(map);
+        marker.getElement().addEventListener("click", () => {
+          state.polygon.splice(index, 1);
+          drawPolygon();
+          drawer.querySelector("#mz-vertices").textContent = String(Math.max(0, state.polygon.length));
+        });
+        polygonMarkers.push(marker);
+      });
+    }
+    const vis = state.mode === "polygon" ? "visible" : "none";
+    for (const layerId of [`${polygonSourceId}-fill`, `${polygonSourceId}-line`]) {
+      if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", vis);
+    }
+  };
+
+  map.on("load", () => { drawCircle(); drawPolygon(); refineStoreMarker(); });
+  map.on("style.load", () => { drawCircle(); drawPolygon(); });
+
+  // Store pin.
+  let storeMarker = null;
+  function refineStoreMarker() {
+    if (storeMarker) storeMarker.remove();
+    storeMarker = new maplibregl.Marker({ color: "#0066FF" })
+      .setLngLat([center.lng, center.lat])
+      .addTo(map);
+  }
+
+  map.on("click", (event) => {
+    if (state.mode !== "polygon") return;
+    state.polygon.push({ lat: event.lngLat.lat, lng: event.lngLat.lng });
+    drawer.querySelector("#mz-vertices").textContent = String(Math.max(0, state.polygon.length));
+    drawPolygon();
+  });
+
+  drawer.querySelectorAll("[data-mz-mode]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.mode = button.dataset.mzMode;
+      drawer.querySelectorAll("[data-mz-mode]").forEach((b) => b.classList.toggle("active", b === button));
+      drawer.querySelector("#mz-radius-wrap").style.display = state.mode === "radius" ? "" : "none";
+      drawer.querySelector("#mz-poly-wrap").style.display = state.mode === "polygon" ? "" : "none";
+      drawCircle();
+      drawPolygon();
+    });
+  });
+  drawer.querySelector("#mz-radius").addEventListener("input", (event) => {
+    state.radiusKm = Number(event.target.value) || 5;
+    drawer.querySelector("#mz-radius-val").textContent = `${state.radiusKm} km`;
+    drawCircle();
+  });
+  drawer.querySelector("#mz-undo").addEventListener("click", () => {
+    state.polygon.pop();
+    drawer.querySelector("#mz-vertices").textContent = String(Math.max(0, state.polygon.length));
+    drawPolygon();
+  });
+  drawer.querySelector("#mz-clear").addEventListener("click", () => {
+    state.polygon = [];
+    drawer.querySelector("#mz-vertices").textContent = "0";
+    drawPolygon();
+  });
+  drawer.querySelector("#mz-save").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const err = drawer.querySelector("#mz-error");
+    err.classList.add("hidden");
+    if (state.mode === "polygon" && state.polygon.length < 3) {
+      err.textContent = "Add at least 3 corners to the polygon zone, or switch to Radius.";
+      err.classList.remove("hidden");
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Saving…";
+    try {
+      const ring = state.polygon.map((p) => [p.lng, p.lat]);
+      if (ring.length >= 3) ring.push([...ring[0]]);
+      await api(`/admin/merchants/${encodeURIComponent(merchantId)}/delivery-zone`, {
+        method: "PUT",
+        body: JSON.stringify({
+          deliveryRadiusKm: state.radiusKm,
+          deliveryZonePolygon: state.mode === "polygon" ? { type: "Polygon", coordinates: [ring] } : null,
+          deliveryFeeTiers: state.tiers.length ? state.tiers : null,
+        }),
+      });
+      button.textContent = "Saved ✓";
+      setTimeout(() => { button.disabled = false; button.textContent = "Save delivery zone"; }, 1800);
+    } catch (error) {
+      err.textContent = error.message || "Could not save the delivery zone.";
+      err.classList.remove("hidden");
+      button.disabled = false;
+      button.textContent = "Save delivery zone";
+    }
+  });
+}
+
 async function renderPartners(root) {
   root.innerHTML = `<div class="empty">Loading partners…</div>`;
   const toolbar = document.createElement("div");
@@ -2717,6 +2983,58 @@ document.addEventListener("change", (event) => {
   }
 });
 
+/**
+ * Delegated submit/cancel for #partner-create. Matches every supported
+ * selector so the buttons work regardless of when the form was rendered:
+ *   submit → #partner-create-submit, [data-action="partner-create-submit"],
+ *            #ca-submit, button[type=submit] inside #partner-create
+ *   cancel → #partner-create-cancel, [data-action="partner-create-cancel"],
+ *            #ca-cancel
+ */
+const PARTNER_SUBMIT_SELECTOR =
+  "#partner-create-submit, [data-action=\"partner-create-submit\"], #ca-submit";
+const PARTNER_CANCEL_SELECTOR =
+  "#partner-create-cancel, [data-action=\"partner-create-cancel\"], #ca-cancel";
+
+function resetAndClosePartnerCreate() {
+  const host = document.getElementById("partner-create");
+  if (!host) return;
+  host.innerHTML = "";
+  host.classList.add("hidden");
+  activeCreateFormControls = null;
+  const anchor = document.getElementById("partners-results") || host;
+  anchor.scrollIntoView?.({ block: "start", behavior: "smooth" });
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+  const cancelBtn = target.closest(PARTNER_CANCEL_SELECTOR);
+  if (cancelBtn) {
+    event.preventDefault();
+    resetAndClosePartnerCreate();
+    return;
+  }
+  const submitBtn = target.closest(PARTNER_SUBMIT_SELECTOR) ||
+    target.closest("#partner-create button[type=\"submit\"]");
+  if (submitBtn) {
+    event.preventDefault();
+    const host = document.getElementById("partner-create");
+    const fn = host?.__submitCreateAccountForm;
+    if (typeof fn === "function") void fn();
+  }
+}, true);
+
+document.addEventListener("submit", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLFormElement)) return;
+  if (!target.matches("#partner-create form, form[data-partner-create-form]")) return;
+  event.preventDefault();
+  const host = document.getElementById("partner-create");
+  const fn = host?.__submitCreateAccountForm;
+  if (typeof fn === "function") void fn();
+}, true);
+
 function renderCreateAccountForm(host, onCreated, kind, root) {
   const canCreate = kind === "consumer"
     ? canCreateConsumerAccount()
@@ -2781,8 +3099,10 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
   ` : "";
   host.innerHTML = `
     <h3 style="margin-bottom:6px">${kind === "consumer" ? "Create user" : "Create partner"}</h3>
+    <div id="ca-success" class="hidden" role="status" style="margin-bottom:8px"></div>
     ${kind === "partner" ? '<p class="muted" style="margin:0 0 12px">Partner accounts remain unverified until documents are submitted and approved by a separate KYC officer.</p>' : ""}
     <div id="ca-error" class="empty hidden" style="color:var(--bad,#e5484d);margin-bottom:8px"></div>
+    <form id="partner-create-form" data-partner-create-form novalidate autocomplete="off" style="display:contents">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
       <label class="muted" style="font-size:12px">First name
         <input id="ca-first" class="drawer-input" style="margin-top:4px" autocomplete="given-name" required /></label>
@@ -2800,9 +3120,10 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
     </div>
     <div style="margin-top:10px;display:flex;gap:8px">
       ${kind === "consumer" ? '<label class="muted" style="display:flex;align-items:center;gap:6px"><input id="ca-consumer-kyc" type="checkbox" style="width:auto" /> Continue with Phone (Consumer ID KYC)</label>' : ""}
-      <button class="sector-tab active" id="ca-submit">${kind === "consumer" ? "Create user" : "Create Partner & Submit for Verification"}</button>
-      <button class="sector-tab" id="ca-cancel">Cancel</button>
-    </div>`;
+      <button type="submit" class="sector-tab active" id="ca-submit" data-action="partner-create-submit">${kind === "consumer" ? "Create user" : "Create Partner & Submit for Verification"}</button>
+      <button type="button" class="sector-tab" id="ca-cancel" data-action="partner-create-cancel">Cancel</button>
+    </div>
+    </form>`;
 
   const $ = (id) => host.querySelector(`#${id}`);
   let selectedBusinessLocation = null;
@@ -2879,15 +3200,16 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
       }, 300);
     });
   }
-  $("#ca-cancel").addEventListener("click", () => {
-    host.classList.add("hidden");
-    host.innerHTML = "";
-    activeCreateFormControls = null;
-  });
-  $("#ca-submit").addEventListener("click", async () => {
+  // Cancel is handled by the document-level delegated listener
+  // (resetAndClosePartnerCreate) so it works across re-renders.
+  let submitting = false;
+  const submitCreateAccountForm = async () => {
+    if (submitting) return;
     const submit = $("#ca-submit");
     const err = $("#ca-error");
+    const success = $("#ca-success");
     err.classList.add("hidden");
+    if (success) success.classList.add("hidden");
     const body = {
       kind,
       email: $("#ca-email").value.trim(),
@@ -2972,7 +3294,10 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
         return;
       }
     }
+    submitting = true;
     submit.disabled = true;
+    const originalLabel = submit.textContent;
+    submit.textContent = "Creating partner…";
     try {
       const result = await api("/admin/partners/create-account", {
         method: "POST",
@@ -2980,6 +3305,13 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
       });
       if (kind === "partner") {
         const accountId = result.account.id;
+        // Clear, prominent success banner with the generated VNX-… Account ID.
+        const banner = $("#ca-success");
+        if (banner) {
+          banner.className = "pill ok";
+          banner.innerHTML = `Partner submitted for verification · Account ID <strong>${esc(result.account.accountId)}</strong>. A KycReviewCase was queued in the Verification Department.`;
+          banner.classList.remove("hidden");
+        }
         host.innerHTML = `
           <div class="pill ok">Partner profile created · ${esc(result.account.accountId)}</div>
           <p class="muted" style="margin:8px 0">Keep this panel open to pair a phone and attach documents to this profile.</p>
@@ -3017,8 +3349,27 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
       err.textContent = e.message || "Could not create the account.";
       err.classList.remove("hidden");
       submit.disabled = false;
+      submit.textContent = originalLabel;
+    } finally {
+      submitting = false;
     }
+  };
+
+  // Wire the button both directly (fast path for the freshly rendered form)
+  // and via the document-level delegated listeners below (robust across any
+  // re-render). The form submit event is suppressed so the page never reloads.
+  $("#ca-submit").addEventListener("click", (event) => {
+    event.preventDefault();
+    void submitCreateAccountForm();
   });
+  const formEl = $("partner-create-form");
+  if (formEl) {
+    formEl.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void submitCreateAccountForm();
+    });
+  }
+  host.__submitCreateAccountForm = submitCreateAccountForm;
 }
 
 /* ---------- Partner drawer ---------- */
@@ -3129,7 +3480,8 @@ function renderDrawer(overlay, kind, id, p, root) {
             <tr><td class="muted">Address</td><td>${esc(p.address || "—")}</td></tr>
             <tr><td class="muted">Coords</td><td>${p.latitude != null ? `${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)}` : "—"}</td></tr>
             <tr><td class="muted">Branches</td><td>${(p.branches || []).length}</td></tr>
-          </tbody></table></div>` : ""}
+          </tbody></table>
+          <button class="btn primary" id="merchant-zone-edit" style="margin-top:10px">Edit delivery zone</button></div>` : ""}
       <div class="card" style="margin-top:12px"><h3 style="margin-bottom:8px">Verification documents</h3><div>${docs}</div>
         <div style="margin-top:10px"><strong>Phone-scanned partner documents</strong>${partnerDocumentRows}</div>
         ${canRunPartnerKycScan && partnerUserId ? '<button class="btn primary" id="partner-detail-scan" style="margin-top:10px">📱 Scan with Phone</button>' : ""}
@@ -3146,6 +3498,9 @@ function renderDrawer(overlay, kind, id, p, root) {
     </div>`;
 
   overlay.querySelector("#drawer-close").onclick = () => overlay.classList.add("hidden");
+  overlay.querySelector("#merchant-zone-edit")?.addEventListener("click", () => {
+    openMerchantDeliveryZoneEditor(p.id, p.businessName || p.name || "Merchant");
+  });
   overlay.querySelector("#partner-detail-scan")?.addEventListener("click", () => {
     const role = Object.keys(KYC_DOCUMENT_CHECKLISTS).find((candidate) =>
       partnerRoles.includes({

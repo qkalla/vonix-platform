@@ -16,6 +16,10 @@ import {
   selectFulfillmentBranch,
 } from "../branchOperations.js";
 import { decryptPII } from "../fieldCrypto.js";
+import {
+  branchDeliversToPoint,
+  formatOpensAtLocal,
+} from "../merchantDeliveryPricing.js";
 
 const languageQuery = z.object({
   languageCode: z.enum(["en", "hy", "ru", "fr"]).default("en"),
@@ -128,6 +132,8 @@ type MerchantRow = {
     operatingHours?: Prisma.JsonValue | null;
     openStatus?: string | null;
     itemAvailability?: Prisma.JsonValue | null;
+    deliveryRadiusKm?: CoordinateValue | null;
+    deliveryZonePolygon?: Prisma.JsonValue | null;
   }[];
 };
 
@@ -163,6 +169,8 @@ const merchantSelect = {
       operatingHours: true,
       openStatus: true,
       itemAvailability: true,
+      deliveryRadiusKm: true,
+      deliveryZonePolygon: true,
     },
   },
 } as const;
@@ -250,6 +258,40 @@ function toRestaurantPayload(
       { acceptsOrders: merchant.acceptsOrders, storeSettings: merchant.storeSettings },
     );
   const distanceMeters = Math.round(distanceKm * 1_000 * 1.25);
+  // Delivery-zone gate (shared with checkout quote): polygon if set, otherwise
+  // radius. A store is only deliverable when it is in-zone AND open.
+  const availabilityGate = storeAvailability({
+    acceptsOrders: merchant.acceptsOrders,
+    storeSettings: merchant.storeSettings,
+  });
+  const deliveryZoneForBranch = nearestBranch.id === null
+    ? { latitude: nearestBranch.latitude, longitude: nearestBranch.longitude, deliveryRadiusKm: 5 }
+    : {
+        latitude: nearestBranch.latitude,
+        longitude: nearestBranch.longitude,
+        deliveryRadiusKm: (nearestBranch as { deliveryRadiusKm?: unknown }).deliveryRadiusKm as
+          | number
+          | string
+          | { toNumber(): number }
+          | null
+          | undefined,
+        deliveryZonePolygon: (nearestBranch as { deliveryZonePolygon?: unknown })
+          .deliveryZonePolygon,
+      };
+  const deliversToAddress = deliveryLocation
+    ? branchDeliversToPoint(deliveryZoneForBranch, deliveryLocation)
+    : true;
+  const deliveryBlockedReason: "OUT_OF_DELIVERY_ZONE" | "STORE_CLOSED" | null =
+    !availabilityGate.openNow
+      ? "STORE_CLOSED"
+      : !deliversToAddress
+        ? "OUT_OF_DELIVERY_ZONE"
+        : null;
+  const openAtRaw =
+    (branchOpensAt as string | null | undefined) ?? availabilityGate.opensAt;
+  const opensAtLocalFormatted = availabilityGate.openNow
+    ? null
+    : formatOpensAtLocal(openAtRaw);
   const storefrontSettings =
     merchant.storeSettings &&
     typeof merchant.storeSettings === "object" &&
@@ -276,6 +318,9 @@ function toRestaurantPayload(
     rating: rating.average,
     ratingCount: rating.count,
     reviewCount: rating.count,
+    deliversToAddress,
+    deliveryBlockedReason,
+    opensAtLocalFormatted,
     photoUrl: merchant.imageUrl ?? undefined,
     coverImageUrl: (() => {
       const settings =
@@ -352,6 +397,9 @@ function toRestaurantPayload(
         openNow: a.openNow,
         opensAt: a.opensAt,
         opensAtLabel: formatYerevanTime(a.opensAt),
+        opensAtLocalFormatted: a.openNow
+          ? null
+          : formatOpensAtLocal(openAtRaw),
       };
     })(),
     ...publicStoreCategory(merchant.category, merchant.businessName),

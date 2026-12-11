@@ -56,6 +56,7 @@ import {
 } from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
+import { useUiText } from "@/components/ui/i18n";
 import { formatAmd } from "@/services/orderTotals";
 import { useAppTheme } from "@/services/theme";
 import { Ionicons } from "@expo/vector-icons";
@@ -95,6 +96,7 @@ type SectionGroup = {
 
 export default function StoreScreen() {
   const { language, t } = useLanguage();
+  const { tt } = useUiText();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
@@ -309,6 +311,9 @@ export default function StoreScreen() {
   const commitSelection = useCallback(
     async (selection: ItemSheetSelection, forceNewStore = false) => {
       if (!store) return;
+      // Hard gate: undeliverable or closed stores can never add to the basket,
+      // so the cart and checkout stay reachable only for valid orders.
+      if (store.isOpen === false || store.deliversToAddress === false) return;
       const all = await loadDraftBaskets();
       const otherStore = all.find(
         (b) => b.merchantId !== store.id && b.itemCount > 0,
@@ -380,6 +385,9 @@ export default function StoreScreen() {
 
   const handleQuickAdd = useCallback(
     (item: FoodMenuItem) => {
+      if (store && (store.isOpen === false || store.deliversToAddress === false)) {
+        return;
+      }
       if (
         item.requiresPrescription ||
         item.optionGroups.some((g) => g.required)
@@ -395,7 +403,7 @@ export default function StoreScreen() {
         note: "",
       });
     },
-    [commitSelection],
+    [commitSelection, store],
   );
 
   const syncScrollSpy = useCallback(
@@ -519,6 +527,17 @@ export default function StoreScreen() {
 
   const isOpen = store.isOpen !== false;
   const hasAvailability = typeof store.isOpen === "boolean";
+  // Delivery-zone eligibility from the server (branch polygon/radius). Default
+  // to deliverable when the field is absent so older cached records still add.
+  const deliversToAddress = store.deliversToAddress !== false;
+  const outOfZone = !deliversToAddress;
+  // Items can only enter the basket when the store is open AND delivers here.
+  const canAddToCart = isOpen && deliversToAddress;
+  const closedLabel =
+    store.opensAtLocalFormatted ??
+    (store.opensAt
+      ? t("food.closedOpens").replace("{time}", store.opensAt)
+      : t("food.storeClosed"));
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMin =
     typeof store.deliveryMinutes === "number" &&
@@ -637,6 +656,51 @@ export default function StoreScreen() {
 
           <View style={styles.headerMeta}>
             <CommerceOfflineBanner />
+
+            {outOfZone ? (
+              <View
+                style={[
+                  styles.zoneBanner,
+                  {
+                    backgroundColor: tokens.colors.dangerSoft,
+                    borderColor: tokens.colors.danger,
+                  },
+                ]}
+                accessibilityRole="alert"
+              >
+                <Ionicons name="location-outline" size={18} color={tokens.colors.danger} />
+                <Text
+                  variant="caption"
+                  weight="semibold"
+                  style={{ color: tokens.colors.danger, flex: 1 }}
+                >
+                  {tt(
+                    "food.outOfZoneBanner",
+                    "This store does not deliver to your selected address",
+                  )}
+                </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={tt("checkout.changeAddress", "Change address")}
+                  onPress={() => {
+                    selectionHaptic();
+                    router.push("/location-picker" as never);
+                  }}
+                  style={[
+                    styles.zoneBannerAction,
+                    { backgroundColor: tokens.colors.danger },
+                  ]}
+                >
+                  <Text
+                    variant="captionSmall"
+                    weight="semibold"
+                    style={{ color: "#FFFFFF" }}
+                  >
+                    {tt("checkout.changeAddress", "Change address")}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
 
             {brandHero ? (
               <View
@@ -784,9 +848,7 @@ export default function StoreScreen() {
                     ? store.closesAt
                       ? t("food.openUntil").replace("{time}", store.closesAt)
                       : t("food.openNow")
-                    : store.opensAt
-                      ? t("food.closedOpens").replace("{time}", store.opensAt)
-                      : t("food.storeClosed")}
+                    : closedLabel}
                 </Text>
               </View>
             ) : null}
@@ -1120,7 +1182,12 @@ export default function StoreScreen() {
                         key={item.id}
                         item={item}
                         quantity={quantityForItem(item.id)}
-                        storeOpen={isOpen}
+                        storeOpen={canAddToCart}
+                        closedLabel={
+                          outOfZone
+                            ? tt("food.outOfZone", "Does not deliver to your area")
+                            : closedLabel
+                        }
                         onPress={(it) => setSheetItem(it)}
                         onQuickAdd={handleQuickAdd}
                         onIncrement={(it) => void updateQuickQty(it, 1)}
@@ -1137,7 +1204,12 @@ export default function StoreScreen() {
                                 key={item.id}
                                 item={item}
                                 quantity={quantityForItem(item.id)}
-                                storeOpen={isOpen}
+                                storeOpen={canAddToCart}
+                                closedLabel={
+                                  outOfZone
+                                    ? tt("food.outOfZone", "Does not deliver to your area")
+                                    : closedLabel
+                                }
                                 onPress={(it) => setSheetItem(it)}
                                 onQuickAdd={handleQuickAdd}
                                 onIncrement={(it) => void updateQuickQty(it, 1)}
@@ -1148,7 +1220,12 @@ export default function StoreScreen() {
                                 key={item.id}
                                 item={item}
                                 quantity={quantityForItem(item.id)}
-                                storeOpen={isOpen}
+                                storeOpen={canAddToCart}
+                                closedLabel={
+                                  outOfZone
+                                    ? tt("food.outOfZone", "Does not deliver to your area")
+                                    : closedLabel
+                                }
                                 onPress={(it) => setSheetItem(it)}
                                 onQuickAdd={handleQuickAdd}
                                 onIncrement={(it) => void updateQuickQty(it, 1)}
@@ -1512,6 +1589,20 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 8,
     marginTop: 10,
+  },
+  zoneBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  zoneBannerAction: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
   },
   popularCard: {
     width: 156,

@@ -16,6 +16,31 @@ import { ALL_STAFF_ROLES, assertStaffAccess, isStaffRole } from "../staffAccess.
 import { redis } from "../redis.js";
 import { encryptBankIban, normalizeAndValidateIban } from "../merchantBanking.js";
 import { geocodeAddress } from "./places.js";
+import { submitKycReviewCase } from "../kycReview.js";
+import { deliveryZoneSchema } from "./partnerSuite.js";
+
+/**
+ * Queue a KycReviewCase for a freshly created partner so they surface in the
+ * Verification Department queue immediately after OPS staff create them.
+ * Runs in its own transaction and is best-effort: a KYC queueing failure must
+ * never roll back a successfully created account.
+ */
+async function ensureKycReviewCase(
+  userId: string,
+  applicantRole: string,
+): Promise<void> {
+  try {
+    await prisma.$transaction((tx) =>
+      submitKycReviewCase(tx, {
+        userId,
+        source: "OFFICE_WALK_IN",
+        applicantRole,
+      }),
+    );
+  } catch {
+    // Non-fatal: the account exists; the KYC officer can re-queue manually.
+  }
+}
 
 const READ_ROLES = [
   Role.ADMIN,
@@ -849,6 +874,85 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
     throw new ApiError(400, "INVALID_KIND", "kind must be driver or merchant for edits.");
   });
 
+  app.get("/merchants/:id/delivery-zone", async (request) => {
+    requireStaff(request, READ_ROLES);
+    const { id } = z.object({ id: z.string().min(1).max(128) }).parse(request.params);
+    const branchId = (request.query as { branchId?: string })?.branchId;
+    const branch = await prisma.merchantBranch.findFirst({
+      where: {
+        merchantId: id,
+        isActive: true,
+        ...(branchId ? { id: branchId } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        name: true,
+        address: true,
+        latitude: true,
+        longitude: true,
+        deliveryRadiusKm: true,
+        deliveryZonePolygon: true,
+        deliveryFeeTiers: true,
+      },
+    });
+    if (!branch) {
+      throw new ApiError(404, "BRANCH_NOT_FOUND", "This merchant has no active branch.");
+    }
+    return {
+      deliveryZone: {
+        branchId: branch.id,
+        name: branch.name,
+        address: branch.address,
+        center: { lat: Number(branch.latitude), lng: Number(branch.longitude) },
+        deliveryRadiusKm: Number(branch.deliveryRadiusKm ?? 5),
+        deliveryZonePolygon: branch.deliveryZonePolygon ?? null,
+        deliveryFeeTiers: branch.deliveryFeeTiers ?? null,
+      },
+    };
+  });
+
+  app.put("/merchants/:id/delivery-zone", async (request) => {
+    requireStaff(request, WRITE_ROLES);
+    const { id } = z.object({ id: z.string().min(1).max(128) }).parse(request.params);
+    const input = deliveryZoneSchema.parse(request.body);
+    const branch = await prisma.merchantBranch.findFirst({
+      where: {
+        merchantId: id,
+        isActive: true,
+        ...(input.branchId ? { id: input.branchId } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    if (!branch) {
+      throw new ApiError(404, "BRANCH_NOT_FOUND", "This merchant has no active branch.");
+    }
+    await prisma.merchantBranch.update({
+      where: { id: branch.id },
+      data: {
+        deliveryRadiusKm: input.deliveryRadiusKm,
+        deliveryZonePolygon: input.deliveryZonePolygon
+          ? (input.deliveryZonePolygon as Prisma.InputJsonValue)
+          : Prisma.DbNull,
+        deliveryFeeTiers: input.deliveryFeeTiers
+          ? (input.deliveryFeeTiers as Prisma.InputJsonValue)
+          : Prisma.DbNull,
+      },
+    });
+    await recordAdminAudit(request, {
+      action: "merchant.delivery_zone.update",
+      entityType: "MerchantBranch",
+      entityId: branch.id,
+      metadata: {
+        deliveryRadiusKm: input.deliveryRadiusKm,
+        hasPolygon: Boolean(input.deliveryZonePolygon),
+        tierCount: input.deliveryFeeTiers?.length ?? 0,
+      },
+    });
+    return { ok: true, branchId: branch.id };
+  });
+
   app.post("/partners/:kind/:id/freeze", async (request) => {
     requireStaff(request, WRITE_ROLES);
     const { kind, id } = request.params as { kind: string; id: string };
@@ -1064,6 +1168,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           reason: input.reason,
         },
       });
+      await ensureKycReviewCase(user.id, partnerRole);
       return { kind: "driver", account: user };
     }
 
@@ -1124,6 +1229,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
           reason: input.reason,
         },
       });
+      await ensureKycReviewCase(user.id, partnerRole);
       return { kind: "fleet", account: user, fleetPartnerId: fleet.id };
     }
 
@@ -1250,6 +1356,7 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
         reason: input.reason,
       },
     });
+    await ensureKycReviewCase(user.id, partnerRole);
     return { kind: "merchant", account: user };
   });
 }

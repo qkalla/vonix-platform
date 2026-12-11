@@ -48,6 +48,10 @@ import {
   selectFulfillmentBranch,
 } from "../branchOperations.js";
 import { calculateMerchantDeliveryPrice } from "../merchantDeliveryPricing.js";
+import {
+  branchDeliversToPoint,
+  formatOpensAtLocal,
+} from "../merchantDeliveryPricing.js";
 import { assertPointsInActiveServiceRegions } from "../geo/serviceAreas.js";
 import { calculateSurgePricing } from "../surgePricingService.js";
 import {
@@ -270,6 +274,8 @@ async function buildQuote(
             operatingHours: true,
             openStatus: true,
             itemAvailability: true,
+            deliveryRadiusKm: true,
+            deliveryZonePolygon: true,
           },
         },
       },
@@ -336,6 +342,34 @@ async function buildQuote(
     input.preferredBranchId ?? null,
   );
   const nearestBranch = fulfillment.branch;
+  // Delivery-zone parity with the storefront: the SAME polygon/radius gate runs
+  // here (against the RESOLVED delivery location, which may come from a saved
+  // address) so a store that lists as deliverable can never fail at checkout.
+  if (
+    input.fulfillmentMode !== "pickup" &&
+    !branchDeliversToPoint(
+      {
+        latitude: nearestBranch.latitude as number | string | { toNumber(): number },
+        longitude: nearestBranch.longitude as number | string | { toNumber(): number },
+        deliveryRadiusKm: (nearestBranch as { deliveryRadiusKm?: unknown }).deliveryRadiusKm as
+          | number
+          | string
+          | { toNumber(): number }
+          | null
+          | undefined,
+        deliveryZonePolygon: (nearestBranch as { deliveryZonePolygon?: unknown })
+          .deliveryZonePolygon,
+      },
+      deliveryLocation,
+    )
+  ) {
+    throw new ApiError(
+      422,
+      "OUT_OF_DELIVERY_ZONE",
+      "This store doesn't deliver to the new address",
+      { deliveryBlockedReason: "OUT_OF_DELIVERY_ZONE" },
+    );
+  }
   const resolvedDeliveryAddress =
     input.deliveryAddress?.trim() ||
     savedAddress?.description ||
@@ -571,6 +605,9 @@ async function buildQuote(
         openNow: fulfillment.openNow,
         opensAt: fulfillment.opensAt ?? a.opensAt,
         opensAtLabel: formatYerevanTime(fulfillment.opensAt ?? a.opensAt),
+        opensAtLocalFormatted: fulfillment.openNow
+          ? null
+          : formatOpensAtLocal(fulfillment.opensAt ?? a.opensAt),
         reason: a.reason,
       };
     })(),

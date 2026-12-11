@@ -50,6 +50,12 @@ export type FoodRestaurant = {
   freeDeliveryThresholdAmd?: number;
   isOpen?: boolean;
   opensAt?: string;
+  /** Human-readable local opening time, e.g. "Opens today at 09:00". Never ISO. */
+  opensAtLocalFormatted?: string | null;
+  /** Whether the store delivers to the caller's selected address (branch polygon/radius). */
+  deliversToAddress?: boolean;
+  /** When not deliverable, the blocking reason. */
+  deliveryBlockedReason?: "OUT_OF_DELIVERY_ZONE" | "STORE_CLOSED" | null;
   closesAt?: string;
   cuisineTags?: string[];
   distanceMeters?: number;
@@ -481,15 +487,24 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
 
 function parseStoreAvailability(
   value: unknown,
-): Pick<FoodRestaurant, "isOpen" | "opensAt"> {
+): Pick<FoodRestaurant, "isOpen" | "opensAt" | "opensAtLocalFormatted"> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const availability = value as Record<string, unknown>;
-  const result: Pick<FoodRestaurant, "isOpen" | "opensAt"> = {};
+  const result: Pick<
+    FoodRestaurant,
+    "isOpen" | "opensAt" | "opensAtLocalFormatted"
+  > = {};
   if (typeof availability.openNow === "boolean") {
     result.isOpen = availability.openNow;
   }
   if (typeof availability.opensAt === "string" && availability.opensAt) {
     result.opensAt = availability.opensAt;
+  }
+  if (
+    typeof availability.opensAtLocalFormatted === "string" &&
+    availability.opensAtLocalFormatted
+  ) {
+    result.opensAtLocalFormatted = availability.opensAtLocalFormatted;
   }
   return result;
 }
@@ -605,6 +620,19 @@ function parseRestaurant(value: unknown): FoodRestaurant {
     ...(deliveryMinutes !== undefined ? { deliveryMinutes } : {}),
     minimumOrderAmd,
     ...parseStoreAvailability(item.availability),
+    ...(typeof item.deliversToAddress === "boolean"
+      ? { deliversToAddress: item.deliversToAddress }
+      : {}),
+    ...(item.deliveryBlockedReason === "OUT_OF_DELIVERY_ZONE" ||
+    item.deliveryBlockedReason === "STORE_CLOSED" ||
+    item.deliveryBlockedReason === null
+      ? {
+          deliveryBlockedReason: item.deliveryBlockedReason as
+            | "OUT_OF_DELIVERY_ZONE"
+            | "STORE_CLOSED"
+            | null,
+        }
+      : {}),
     ...(distanceMeters !== undefined ? { distanceMeters } : {}),
     ...(nearestBranchValue
       ? {

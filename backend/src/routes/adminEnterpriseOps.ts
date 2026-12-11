@@ -120,7 +120,7 @@ const workerUpdateSchema = z.object({
   allowedCidrs: z.array(z.string().trim().min(1).max(64)).max(100).optional(),
 }).strict();
 
-const announcementSchema = z.object({
+const announcementBaseSchema = z.object({
   type: z.enum(["POPUP", "BANNER", "PUSH"]),
   placement: z.enum(CAMPAIGN_PLACEMENTS).nullable().optional(),
   service: z.enum(["ALL", "RIDE", "MOPED", "CARGO", "DELIVERY", "RESTAURANT", "GROCERY", "PHARMACY", "SHOP", "BEAUTY"]).nullable().optional(),
@@ -150,7 +150,15 @@ const announcementSchema = z.object({
   /** Ordered promo card slot (1..3) for FOOD_HEADER / MARKET_HEADER rails. */
   slot: z.number().int().min(1).max(3).nullable().optional(),
   isActive: z.boolean().optional(),
-}).strict().superRefine((value, context) => {
+}).strict();
+
+/**
+ * Zod v4 forbids `.partial()` on an object schema that carries refinements.
+ * The update/stop PATCH routes only need a partial shape, so the refinement is
+ * attached to the full create schema while `announcementBaseSchema` stays a
+ * refinement-free object that can safely be `.partial()`-derived.
+ */
+const announcementSchema = announcementBaseSchema.superRefine((value, context) => {
   if (!value.isActive) return;
   if (!value.bannerImageUrl && !value.imageUrl) {
     context.addIssue({
@@ -897,7 +905,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   app.patch("/announcements/:id", async (request) => {
     requireRoles(request, MARKETING_WRITE);
     const { id } = z.object({ id: z.string().min(4).max(64) }).parse(request.params);
-    const patch = announcementSchema.partial().parse(request.body ?? {});
+    const patch = announcementBaseSchema.partial().parse(request.body ?? {});
     const data: Prisma.AnnouncementUpdateInput = {};
     if (patch.type !== undefined) data.type = patch.type;
     if (patch.placement !== undefined) data.placement = patch.placement;
@@ -1139,7 +1147,7 @@ export async function adminEnterpriseOpsRoutes(app: FastifyInstance): Promise<vo
   app.patch("/promotions/:id", async (request) => {
     requireRoles(request, MARKETING_WRITE);
     const { id } = z.object({ id: z.string().min(4).max(64) }).parse(request.params);
-    const patch = announcementSchema.partial().parse(request.body ?? {});
+    const patch = announcementBaseSchema.partial().parse(request.body ?? {});
     const data: Prisma.AnnouncementUpdateInput = { updatedById: request.user.sub };
     if (patch.type !== undefined) data.type = patch.type;
     if (patch.placement !== undefined) data.placement = patch.placement;

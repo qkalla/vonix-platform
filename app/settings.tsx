@@ -315,6 +315,28 @@ export default function SettingsScreen() {
               />
             </View>
 
+            {IS_BUSINESS_APP &&
+            partnerRole &&
+            ["restaurant", "grocery_store", "retail_shop"].includes(partnerRole) ? (
+              <>
+                <Divider />
+                <View style={styles.section}>
+                  <AppText variant="caption" tone="muted" style={styles.groupTitle}>
+                    {tt("ui.account.group.store", "Store")}
+                  </AppText>
+                  <ListRow
+                    icon="map-outline"
+                    title={tt("business.deliveryZone", "Delivery zone")}
+                    subtitle={tt(
+                      "business.deliveryZoneHint",
+                      "Set your radius or draw the coverage area",
+                    )}
+                    onPress={() => push("/business/delivery-zone" as never)}
+                  />
+                </View>
+              </>
+            ) : null}
+
             {IS_BUSINESS_APP ? (
               <>
                 <Divider />

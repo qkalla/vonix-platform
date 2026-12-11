@@ -127,6 +127,7 @@ export function RestaurantProductRow({
   item,
   quantity = 0,
   storeOpen = true,
+  closedLabel,
   onPress,
   onQuickAdd,
   onIncrement,
@@ -135,6 +136,8 @@ export function RestaurantProductRow({
   item: FoodMenuItem;
   quantity?: number;
   storeOpen?: boolean;
+  /** Shown when the item can't be added (closed or out-of-zone). */
+  closedLabel?: string;
   onPress: (item: FoodMenuItem) => void;
   onQuickAdd: (item: FoodMenuItem) => void;
   onIncrement: (item: FoodMenuItem) => void;
@@ -251,7 +254,7 @@ export function RestaurantProductRow({
               variant="captionSmall"
               style={{ color: tokens.colors.textMuted }}
             >
-              {t("food.storeClosed")}
+              {closedLabel ?? t("food.storeClosed")}
             </Text>
           ) : null}
         </View>
@@ -299,6 +302,7 @@ export function ProductGridCard({
   item,
   quantity = 0,
   storeOpen = true,
+  closedLabel,
   onPress,
   onQuickAdd,
   onIncrement,
@@ -307,6 +311,7 @@ export function ProductGridCard({
   item: FoodMenuItem;
   quantity?: number;
   storeOpen?: boolean;
+  closedLabel?: string;
   onPress: (item: FoodMenuItem) => void;
   onQuickAdd: (item: FoodMenuItem) => void;
   onIncrement: (item: FoodMenuItem) => void;
@@ -443,6 +448,14 @@ export function ProductGridCard({
           >
             {t("food.prescriptionRequired")}
           </Text>
+        ) : !storeOpen ? (
+          <Text
+            variant="captionSmall"
+            weight="medium"
+            style={{ color: tokens.colors.textMuted, marginTop: 4 }}
+          >
+            {closedLabel ?? t("food.storeClosed")}
+          </Text>
         ) : null}
       </View>
     </TapScale>
@@ -458,6 +471,7 @@ export function EditorialProductCard({
   item,
   quantity = 0,
   storeOpen = true,
+  closedLabel,
   onPress,
   onQuickAdd,
   onIncrement,
@@ -466,12 +480,14 @@ export function EditorialProductCard({
   item: FoodMenuItem;
   quantity?: number;
   storeOpen?: boolean;
+  closedLabel?: string;
   onPress: (item: FoodMenuItem) => void;
   onQuickAdd: (item: FoodMenuItem) => void;
   onIncrement: (item: FoodMenuItem) => void;
   onDecrement: (item: FoodMenuItem) => void;
 }) {
   const tokens = useTokens();
+  const { t } = useLanguage();
   const photo = resolveItemPhoto(item);
   const soldOut = item.soldOut === true;
   const actionDisabled = soldOut || !storeOpen;
@@ -556,6 +572,15 @@ export function EditorialProductCard({
         >
           {formatAmd(item.priceAmd)}
         </Text>
+        {!storeOpen && !soldOut ? (
+          <Text
+            variant="captionSmall"
+            weight="medium"
+            style={{ color: tokens.colors.textMuted, marginTop: 4 }}
+          >
+            {closedLabel ?? t("food.storeClosed")}
+          </Text>
+        ) : null}
       </View>
     </TapScale>
   );

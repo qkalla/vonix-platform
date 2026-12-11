@@ -4,6 +4,7 @@ import { env } from "../config.js";
 import { queryCache } from "../cache.js";
 import { ApiError } from "../errors.js";
 import { serviceRegionForPoint } from "../geo/serviceAreas.js";
+import { geocodeQueryVariants } from "../geo/addressNormalize.js";
 
 const reverseQuerySchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90),
@@ -706,6 +707,14 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
     url.searchParams.set("lon", "44.4991");
     url.searchParams.set("zoom", "5");
 
+    // Transliteration: when the query is Armenian/Cyrillic or uses an
+    // abbreviated street type, also query the Latin form so a building typed
+    // in any script resolves. The original query is always tried first.
+    const variants = geocodeQueryVariants(input);
+    const extraQueries = [variants.latin, variants.expanded].filter(
+      (value): value is string => Boolean(value),
+    );
+
     let result: unknown;
     try {
       result = await fetchGeocoder(url);
@@ -870,6 +879,87 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
             { errorName: cause instanceof Error ? cause.name : "UnknownError" },
             "Armenia address fallback request failed; keeping primary results.",
           );
+        }
+      }
+    }
+
+    // Transliteration merge: query the Latin/expanded variants so a street typed
+    // in Armenian or Russian still resolves to the same building.
+    if (extraQueries.length) {
+      const seen = new Set(merged.map((item) => item.placeId.toLowerCase()));
+      const seenLabels = new Set(
+        merged.map((item) => item.label.toLocaleLowerCase()),
+      );
+      for (const query of extraQueries) {
+        if (merged.length >= 8) break;
+        try {
+          const variantUrl = new URL(env.PHOTON_BASE_URL);
+          variantUrl.searchParams.set("q", query);
+          variantUrl.searchParams.set("lang", languageCode);
+          variantUrl.searchParams.set("limit", "6");
+          variantUrl.searchParams.set("lat", "40.1792");
+          variantUrl.searchParams.set("lon", "44.4991");
+          variantUrl.searchParams.set("zoom", "5");
+          const variantResult = await fetchGeocoder(variantUrl);
+          const variantFeatures =
+            typeof variantResult === "object" && variantResult !== null && "features" in variantResult
+              ? (variantResult as { features?: unknown }).features
+              : undefined;
+          if (!Array.isArray(variantFeatures)) continue;
+          for (const feature of variantFeatures as PhotonFeature[]) {
+            const properties = feature?.properties;
+            const coordinates = feature?.geometry?.coordinates;
+            if (
+              !properties ||
+              !Array.isArray(coordinates) ||
+              coordinates.length < 2 ||
+              typeof coordinates[0] !== "number" ||
+              typeof coordinates[1] !== "number" ||
+              !isArmenianPhotonResult(properties, coordinates[1], coordinates[0])
+            ) {
+              continue;
+            }
+            const street = text(properties.street);
+            const houseNumber = text(properties.housenumber);
+            const streetAddress = [houseNumber, street].filter(Boolean).join(" ");
+            const label =
+              text(properties.name) ?? streetAddress ?? text(properties.city);
+            if (!label) continue;
+            const placeId =
+              typeof properties.osm_type === "string" &&
+              (typeof properties.osm_id === "string" ||
+                typeof properties.osm_id === "number")
+                ? `${properties.osm_type}:${properties.osm_id}`
+                : `${coordinates[0]},${coordinates[1]}`;
+            const idKey = placeId.toLowerCase();
+            const labelKey = label.toLocaleLowerCase();
+            if (seen.has(idKey) || seenLabels.has(labelKey)) continue;
+            seen.add(idKey);
+            seenLabels.add(labelKey);
+            merged.push({
+              placeId,
+              label,
+              subtitle: uniqueParts([
+                streetAddress === label ? undefined : streetAddress,
+                text(properties.locality),
+                text(properties.district),
+                text(properties.city),
+                text(properties.state),
+                text(properties.country),
+              ])
+                .filter((part) => part.toLocaleLowerCase() !== labelKey)
+                .join(", "),
+              location: { lng: coordinates[0], lat: coordinates[1] },
+            });
+            if (merged.length >= 8) break;
+          }
+        } catch (cause) {
+          if (!(cause instanceof GeocoderRateLimitError)) {
+            request.log.warn(
+              { errorName: cause instanceof Error ? cause.name : "UnknownError" },
+              "Transliterated address variant query failed; keeping results.",
+            );
+          }
         }
       }
     }

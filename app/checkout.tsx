@@ -102,6 +102,8 @@ export default function CheckoutScreen() {
   const [requote, setRequote] = useState(false);
   const [quoteError, setQuoteError] = useState(false);
   const [quoteErrorMessage, setQuoteErrorMessage] = useState<string | null>(null);
+  /** True when the store does not deliver to the selected address. */
+  const [quoteOutOfZone, setQuoteOutOfZone] = useState(false);
   const [quoteRetryVersion, setQuoteRetryVersion] = useState(0);
   const quoteRetryVersionRef = useRef(0);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -244,6 +246,7 @@ export default function CheckoutScreen() {
     setQuote(null);
     setQuoteError(false);
     setQuoteErrorMessage(null);
+    setQuoteOutOfZone(false);
     setRequote(true);
     setQuoteRetryVersion(nextVersion);
   }, []);
@@ -273,18 +276,27 @@ export default function CheckoutScreen() {
           setRequote(false);
           setQuoteError(false);
           setQuoteErrorMessage(null);
+          setQuoteOutOfZone(false);
         })
         .catch((cause) => {
           if (!alive || requestVersion !== quoteRetryVersionRef.current) return;
           console.warn("Could not retrieve checkout quote.", cause);
           setQuote(null);
           setQuoteError(true);
+          const outOfZone =
+            cause instanceof ApiError && cause.code === "OUT_OF_DELIVERY_ZONE";
+          setQuoteOutOfZone(outOfZone);
           setQuoteErrorMessage(
-            cause instanceof ApiError && cause.code === "OUT_OF_SERVICE_AREA"
-              ? t("serviceArea.unavailable")
-              : cause instanceof ApiError || cause instanceof AuthRequiredError
-                ? cause.message.trim() || null
-                : null,
+            outOfZone
+              ? tt(
+                  "food.outOfZoneCheckout",
+                  "This store doesn't deliver to the new address",
+                )
+              : cause instanceof ApiError && cause.code === "OUT_OF_SERVICE_AREA"
+                ? t("serviceArea.unavailable")
+                : cause instanceof ApiError || cause instanceof AuthRequiredError
+                  ? cause.message.trim() || null
+                  : null,
           );
           setRequote(false);
         });
@@ -1028,7 +1040,7 @@ export default function CheckoutScreen() {
             {t("checkout.recalculating")}
           </Text>
         ) : quoteError ? (
-          <View style={{ flexDirection: "row", justifyContent: "center", marginBottom: 4 }}>
+          <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", marginBottom: 4, flexWrap: "wrap" }}>
             <Text
               variant="captionSmall"
               style={{ color: tokens.colors.danger, marginRight: 8 }}
@@ -1038,15 +1050,24 @@ export default function CheckoutScreen() {
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel={t("connectivity.retry")}
-              onPress={retryQuote}
+              accessibilityLabel={quoteOutOfZone ? tt("checkout.changeAddress", "Change address") : t("connectivity.retry")}
+              onPress={() => {
+                selectionHaptic();
+                if (quoteOutOfZone) {
+                  router.push("/location-picker" as never);
+                } else {
+                  retryQuote();
+                }
+              }}
             >
               <Text
                 variant="captionSmall"
                 weight="semibold"
                 style={{ color: tokens.colors.primary }}
               >
-                {t("connectivity.retry")}
+                {quoteOutOfZone
+                  ? tt("checkout.changeAddress", "Change address")
+                  : t("connectivity.retry")}
               </Text>
             </TouchableOpacity>
           </View>
