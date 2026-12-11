@@ -180,7 +180,7 @@ export async function handleExpiredPartnerSession(): Promise<void> {
   }
 }
 
-let refreshInFlight: Promise<PartnerAuthTokens> | null = null;
+let refreshInFlightPromise: Promise<PartnerAuthTokens> | null = null;
 
 export async function refreshPartnerAuthTokens(
   rejectedAccessToken?: string,
@@ -199,8 +199,8 @@ export async function refreshPartnerAuthTokens(
     }
   }
 
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
+  if (!refreshInFlightPromise) {
+    refreshInFlightPromise = (async () => {
       const partnerRole = await SecureStore.getItemAsync(PARTNER_ROLE_KEY);
       const partnerRefreshToken = await SecureStore.getItemAsync(
         PARTNER_REFRESH_TOKEN_KEY,
@@ -232,6 +232,13 @@ export async function refreshPartnerAuthTokens(
 
       markServerAvailable();
       if (response.status === 401) throw new PartnerSessionExpiredError();
+      if (response.status >= 500) {
+        // Transient upstream failure — never expire the session or log out;
+        // surface a retryable error so the caller keeps its tokens.
+        throw new Error(
+          "The authentication service is temporarily unavailable. Try again shortly.",
+        );
+      }
       if (!response.ok) {
         throw new Error(
           `Could not refresh your partner session (${response.status}).`,
@@ -250,11 +257,11 @@ export async function refreshPartnerAuthTokens(
       await persistPartnerAuthTokens(payload, isDriverRole);
       return payload;
     })().finally(() => {
-      refreshInFlight = null;
+      refreshInFlightPromise = null;
     });
   }
 
-  return refreshInFlight;
+  return refreshInFlightPromise;
 }
 
 /** Extracts the URL path (no origin/query) for request signing. */

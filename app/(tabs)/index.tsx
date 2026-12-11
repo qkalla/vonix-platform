@@ -169,14 +169,13 @@ const HomeScreen = () => {
         }
       };
       void load();
+      // Refresh once on return to foreground; no background polling loop.
       const appStateSubscription = AppState.addEventListener("change", (state) => {
         appActive = state === "active";
         if (appActive) void load();
       });
-      const timer = setInterval(load, 10_000);
       return () => {
         cancelled = true;
-        clearInterval(timer);
         appStateSubscription.remove();
       };
     }, [isSignedIn]),

@@ -163,6 +163,7 @@ export function StoreCover({
   radius = 16,
   isOpen = true,
   opensAt,
+  opensAtLabel,
   style,
 }: {
   name: string;
@@ -173,6 +174,8 @@ export function StoreCover({
   radius?: number;
   isOpen?: boolean;
   opensAt?: string;
+  /** Pre-formatted local label ("Opens today at 09:00"); preferred over raw ISO. */
+  opensAtLabel?: string | null;
   style?: StyleProp<ViewStyle>;
 }) {
   const tokens = useTokens();
@@ -232,7 +235,7 @@ export function StoreCover({
           ]}
         >
           <Text variant="captionSmall" weight="semibold" style={{ color: "#FFFFFF" }}>
-            {opensAt ? `Opens at ${opensAt}` : "Closed"}
+            {opensAtLabel ?? (opensAt ? `Opens at ${opensAt}` : "Closed")}
           </Text>
         </View>
       ) : null}

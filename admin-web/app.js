@@ -431,6 +431,23 @@ function fmtAmd(value) {
   return `${Number(value ?? 0).toLocaleString("en-US")} AMD`;
 }
 
+/** Reads an image File's intrinsic pixel dimensions via an object URL. */
+function readImageDimensions(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Could not decode the image."));
+    };
+    img.src = url;
+  });
+}
+
 function fmtDate(value) {
   if (!value) return "—";
   return new Date(value).toLocaleString("en-GB", {
@@ -6069,7 +6086,23 @@ async function renderAnnouncements(root) {
         announcementUpload.value = "";
         return;
       }
-      note.textContent = "Uploading and optimizing…";
+      // Validate pixel dimensions before upload so a tiny or non-banner asset
+      // never becomes a blurry promo card. Banners should be at least
+      // 600×300 px; the exact size is echoed back as "WIDTH × HEIGHT px".
+      const dimensions = await readImageDimensions(file).catch(() => null);
+      if (!dimensions) {
+        note.textContent = "Could not read the image dimensions. Choose a valid PNG/JPEG/WebP file.";
+        note.className = "error";
+        announcementUpload.value = "";
+        return;
+      }
+      if (dimensions.width < 600 || dimensions.height < 300) {
+        note.textContent = `Image is ${dimensions.width} × ${dimensions.height} px — banners must be at least 600 × 300 px.`;
+        note.className = "error";
+        announcementUpload.value = "";
+        return;
+      }
+      note.textContent = `Uploading ${dimensions.width} × ${dimensions.height} px…`;
       note.className = "muted";
       announcementUpload.disabled = true;
       try {
@@ -6081,7 +6114,7 @@ async function renderAnnouncements(root) {
         });
         document.getElementById("an-banner").value = uploaded.imageUrl;
         preview.innerHTML = `<img src="${esc(uploaded.imageUrl)}" alt="Uploaded banner preview" style="max-width:100%;max-height:220px;border-radius:12px;object-fit:cover"/>`;
-        note.textContent = "Image uploaded and verified.";
+        note.textContent = `Image uploaded and verified · ${dimensions.width} × ${dimensions.height} px.`;
       } catch (error) {
         note.textContent = error.message || "Image upload failed.";
         note.className = "error";

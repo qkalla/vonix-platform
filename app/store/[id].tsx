@@ -602,6 +602,7 @@ export default function StoreScreen() {
                 radius={0}
                 isOpen={isOpen}
                 opensAt={store.opensAt}
+                opensAtLabel={closedLabel}
               />
             </Animated.View>
             <SafeAreaView edges={["top"]} style={styles.floatingBar}>
