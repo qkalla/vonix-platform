@@ -904,6 +904,17 @@ async function openKycScanModal(root, options = {}) {
         extractedFields = r.fields && typeof r.fields === "object" ? r.fields : {};
         out.style.display = "block";
         out.textContent = JSON.stringify(extractedFields, null, 2) + "\n\n" + (r.note || "");
+        // Auto-fill the Create Partner form with the OCR result so staff do not
+        // retype identity/business fields. Only empty inputs are written.
+        if (activeCreateFormControls && typeof activeCreateFormControls.applyFields === "function") {
+          activeCreateFormControls.applyFields(extractedFields);
+          const filledCount = Object.values(extractedFields).filter(
+            (value) => typeof value === "string" && value.trim(),
+          ).length;
+          if (filledCount > 0) {
+            out.textContent += `\n\nApplied ${filledCount} field(s) to the Create Partner form. Review and edit before submitting.`;
+          }
+        }
       } catch (e) {
         if (out) { out.style.display = "block"; out.textContent = e.message; }
       } finally {
@@ -2650,6 +2661,62 @@ const KYC_DOCUMENT_CHECKLISTS = {
   beauty: ["Owner ID", "Business registration", "Tax registration", "Storefront photo"],
 };
 
+/**
+ * Reference handle to the live control methods of the currently-open
+ * #partner-create form. Set by renderCreateAccountForm so the KYC scan modal
+ * (and any document-scan flow) can auto-fill the form without re-querying or
+ * assuming the form is still mounted.
+ */
+let activeCreateFormControls = null;
+
+/**
+ * Delegated binding for #partner-create. Using document-level event delegation
+ * guarantees role switching, submit, and cancel work regardless of when the
+ * form is (re)rendered — the inline per-element listeners were the reason the
+ * card sometimes appeared inert after a re-render. Inputs are identified by
+ * id; the submit/cancel buttons by data attributes.
+ */
+const PARTNER_ROLE_SELECT = "#ca-role";
+const PARTNER_VEHICLE_IDS = ["ca-vehicle-wrap", "ca-plate-wrap", "ca-make-wrap", "ca-model-wrap", "ca-color-wrap"];
+
+function syncPartnerRoleVisibility() {
+  const card = document.getElementById("partner-create");
+  if (!card || card.classList.contains("hidden")) return;
+  const roleSelect = card.querySelector(PARTNER_ROLE_SELECT);
+  if (!roleSelect) return;
+  const role = roleSelect.value;
+  const isFleet = FLEET_ROLES.has(role);
+  const isMerchant = MERCHANT_ROLES.has(role);
+  const isDriver = DRIVER_ROLES.has(role);
+  const show = (id, visible) => {
+    const el = card.querySelector(`#${id}`);
+    if (el) el.style.display = visible ? "" : "none";
+  };
+  for (const id of PARTNER_VEHICLE_IDS) show(id, isDriver);
+  show("ca-fleetcap-wrap", isFleet);
+  show("ca-biz-wrap", isMerchant || isFleet);
+  show("ca-tax-wrap", isMerchant || isFleet);
+  show("ca-owner-id-wrap", isMerchant);
+  show("ca-addr-wrap", isMerchant);
+  show("ca-commission-wrap", isMerchant);
+  show("ca-lat-wrap", isMerchant);
+  show("ca-lng-wrap", isMerchant);
+  show("ca-shop-activity-wrap", role === "shop");
+  const bizLabel = card.querySelector("#ca-biz-label");
+  if (bizLabel) bizLabel.textContent = isFleet ? "Company / Fleet name" : "Business name";
+  if (isDriver) {
+    const veh = card.querySelector("#ca-veh");
+    if (veh) veh.value = role === "moped_courier" ? "MOPED" : role === "cargo_driver" ? "VAN" : "CAR";
+  }
+}
+
+document.addEventListener("change", (event) => {
+  const target = event.target;
+  if (target instanceof HTMLSelectElement && target.matches(PARTNER_ROLE_SELECT)) {
+    syncPartnerRoleVisibility();
+  }
+});
+
 function renderCreateAccountForm(host, onCreated, kind, root) {
   const canCreate = kind === "consumer"
     ? canCreateConsumerAccount()
@@ -2704,6 +2771,12 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
         <input id="ca-owner-id" class="drawer-input" style="margin-top:4px" autocomplete="off" /></label>
       <label class="muted" style="font-size:12px;display:none" id="ca-shop-activity-wrap">Shop Activity
         <select id="ca-shop-activity" class="drawer-input" style="margin-top:4px"><option value="" selected disabled>Select shop activity</option>${SHOP_ACTIVITIES.map((activity) => `<option value="${esc(activity)}">${esc(activity)}</option>`).join("")}</select></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-commission-wrap">Commission %
+        <input id="ca-commission" type="number" min="0" max="100" step="0.1" class="drawer-input" style="margin-top:4px" placeholder="e.g. 15" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-lat-wrap">Latitude
+        <input id="ca-lat" class="drawer-input" style="margin-top:4px" placeholder="Select an address above" /></label>
+      <label class="muted" style="font-size:12px;display:none" id="ca-lng-wrap">Longitude
+        <input id="ca-lng" class="drawer-input" style="margin-top:4px" placeholder="Select an address above" /></label>
     </div>
   ` : "";
   host.innerHTML = `
@@ -2734,27 +2807,36 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
   const $ = (id) => host.querySelector(`#${id}`);
   let selectedBusinessLocation = null;
   let addressSearchTimer = null;
-  const syncVisibility = () => {
-    if (kind !== "partner") return;
-    const role = $("#ca-role").value;
-    const isFleet = FLEET_ROLES.has(role);
-    const isMerchant = MERCHANT_ROLES.has(role);
-    const isDriver = DRIVER_ROLES.has(role);
-    const show = (id, visible) => { $(`#${id}`).style.display = visible ? "" : "none"; };
-    for (const id of ["ca-vehicle-wrap", "ca-plate-wrap", "ca-make-wrap", "ca-model-wrap", "ca-color-wrap"]) show(id, isDriver);
-    show("ca-fleetcap-wrap", isFleet);
-    show("ca-biz-wrap", isMerchant || isFleet);
-    show("ca-tax-wrap", isMerchant || isFleet);
-    show("ca-owner-id-wrap", isMerchant);
-    show("ca-addr-wrap", isMerchant);
-    show("ca-shop-activity-wrap", role === "shop");
-    $("#ca-biz-label").textContent = isFleet ? "Company / Fleet name" : "Business name";
-    const defaultVehicle = role === "moped_courier" ? "MOPED" : role === "cargo_driver" ? "VAN" : "CAR";
-    if (isDriver) $("#ca-veh").value = defaultVehicle;
+  activeCreateFormControls = {
+    host,
+    kind,
+    applyFields: (fields) => {
+      if (!fields || typeof fields !== "object") return;
+      const softSet = (id, value) => {
+        if (typeof value !== "string" || !value.trim()) return;
+        const input = host.querySelector(`#${id}`);
+        if (input instanceof HTMLInputElement && !input.value.trim()) {
+          input.value = value.trim();
+        }
+      };
+      softSet("ca-first", fields.firstName ?? fields.ownerFirstName);
+      softSet("ca-last", fields.lastName ?? fields.ownerLastName);
+      softSet("ca-owner-id", fields.ownerIdNumber ?? fields.driverLicenseNumber);
+      softSet("ca-plate", fields.plateNumber);
+      softSet("ca-color", fields.vehicleColor);
+      softSet("ca-biz", fields.businessName);
+      softSet("ca-tax", fields.tinHvhh);
+      softSet("ca-addr", fields.businessAddress);
+      if (typeof fields.vehicleMakeModel === "string" && fields.vehicleMakeModel.trim()) {
+        const parts = fields.vehicleMakeModel.trim().split(/\s+/);
+        softSet("ca-make", parts[0]);
+        if (parts.length > 1) softSet("ca-model", parts.slice(1).join(" "));
+      }
+    },
   };
   if (kind === "partner") {
-    $("#ca-role").addEventListener("change", syncVisibility);
-    syncVisibility();
+    syncPartnerRoleVisibility();
+    $("#ca-role").addEventListener("change", syncPartnerRoleVisibility);
     $("#ca-addr").addEventListener("input", (event) => {
       selectedBusinessLocation = null;
       const input = event.target.value.trim();
@@ -2783,6 +2865,8 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
               if (!selected || typeof selected.location?.lat !== "number" || typeof selected.location?.lng !== "number") return;
               selectedBusinessLocation = selected.location;
               $("#ca-addr").value = selected.label;
+              if ($("#ca-lat")) $("#ca-lat").value = String(selected.location.lat);
+              if ($("#ca-lng")) $("#ca-lng").value = String(selected.location.lng);
               suggestions.classList.add("hidden");
               suggestions.replaceChildren();
             });
@@ -2798,6 +2882,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
   $("#ca-cancel").addEventListener("click", () => {
     host.classList.add("hidden");
     host.innerHTML = "";
+    activeCreateFormControls = null;
   });
   $("#ca-submit").addEventListener("click", async () => {
     const submit = $("#ca-submit");
@@ -2845,6 +2930,25 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
           if ($("#ca-owner-id").value.trim()) {
             registrationDetails.ownerIdNumber = $("#ca-owner-id").value.trim();
           }
+          const commissionRaw = $("#ca-commission") ? $("#ca-commission").value.trim() : "";
+          if (commissionRaw) {
+            const commission = Number(commissionRaw);
+            if (Number.isFinite(commission) && commission >= 0 && commission <= 100) {
+              registrationDetails.merchantCommissionPercent = commission;
+            }
+          }
+          // Manual lat/lng entry as a fallback to geocoding.
+          const latRaw = $("#ca-lat") ? $("#ca-lat").value.trim() : "";
+          const lngRaw = $("#ca-lng") ? $("#ca-lng").value.trim() : "";
+          if (!selectedBusinessLocation && latRaw && lngRaw) {
+            const lat = Number(latRaw);
+            const lng = Number(lngRaw);
+            if (Number.isFinite(lat) && Number.isFinite(lng) &&
+                lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+              body.latitude = lat;
+              body.longitude = lng;
+            }
+          }
         }
       }
       body.registrationDetails = registrationDetails;
@@ -2853,8 +2957,12 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
         err.classList.remove("hidden");
         return;
       }
-      if (MERCHANT_ROLES.has(body.partnerRole) && !selectedBusinessLocation) {
-        err.textContent = "Choose a geocoded business address from the suggestions.";
+      if (
+        MERCHANT_ROLES.has(body.partnerRole) &&
+        !selectedBusinessLocation &&
+        !(body.latitude != null && body.longitude != null)
+      ) {
+        err.textContent = "Choose a geocoded business address from the suggestions, or enter valid latitude and longitude.";
         err.classList.remove("hidden");
         return;
       }
