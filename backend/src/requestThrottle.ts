@@ -94,6 +94,7 @@ async function consume(key: string, limit: number, windowSeconds: number, burst 
     throw new ApiError(429, "REQUEST_RATE_LIMITED", "Too many requests. Try again later.");
   }
 }
+}
 
 export async function throttleCriticalRequest(
   request: FastifyRequest,
