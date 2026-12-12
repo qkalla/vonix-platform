@@ -341,6 +341,12 @@ export default function SettingsScreen() {
               <>
                 <Divider />
                 <ListRow
+                  icon="phone-portrait-outline"
+                  title={tt("ui.devices.title")}
+                  onPress={() => push("/settings/devices" as never)}
+                  showDivider
+                />
+                <ListRow
                   icon="log-out-outline"
                   title={tt("ui.account.logout")}
                   destructive

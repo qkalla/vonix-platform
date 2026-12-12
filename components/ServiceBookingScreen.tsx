@@ -1488,6 +1488,7 @@ export function ServiceBookingScreen({
                 selected={offer.id === selectedOfferId}
                 disabled={booking.isSubmitting}
                 forceDark={uiDark}
+                refreshing={quoteStatus === "loading" && Boolean(quoteId)}
                 onSelect={() =>
                   quoteId
                     ? setSelectedOffer({ quoteId, id: offer.id })

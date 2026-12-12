@@ -1292,6 +1292,9 @@ const TOMTOM_KEY = "ZyrEM0WrxrnXc7dX3g8CQ0nVh9HQzUKw";
 
 // Full TomTom basemap — official night style raster + labels, 100% TomTom
 // road geometry. Traffic flow tiles render above via external-traffic-raster.
+// A Carto Voyager (OSM) raster sits UNDER the TomTom layer so a missing/expired
+// TomTom key or a blocked tile request still renders real roads instead of a
+// black box, and the background is a neutral slate rather than near-black.
 const FLEET_MAP_STYLE = (() => {
   const nightRaster = {
     "raster-opacity": 1,
@@ -1302,6 +1305,17 @@ const FLEET_MAP_STYLE = (() => {
   return {
     version: 8,
     sources: {
+      "carto-voyager": {
+        type: "raster",
+        tiles: [
+          "https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
+          "https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
+          "https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
+        ],
+        tileSize: 256,
+        attribution: "© OpenStreetMap contributors © CARTO",
+        maxzoom: 20,
+      },
       "tomtom-basemap": {
         type: "raster",
         tiles: [`https://api.tomtom.com/map/1/tile/basic/night/{z}/{x}/{y}.png?key=${TOMTOM_KEY}&tileSize=256`],
@@ -1317,7 +1331,8 @@ const FLEET_MAP_STYLE = (() => {
       },
     },
     layers: [
-      { id: "background", type: "background", paint: { "background-color": "#0A0A0A" } },
+      { id: "background", type: "background", paint: { "background-color": "#1F2937" } },
+      { id: "carto-voyager", type: "raster", source: "carto-voyager", minzoom: 0, maxzoom: 20 },
       { id: "tomtom-basemap", type: "raster", source: "tomtom-basemap", paint: nightRaster },
       { id: "tomtom-labels", type: "raster", source: "tomtom-labels", paint: { ...nightRaster, "raster-opacity": 0.95 } },
     ],
@@ -4043,8 +4058,11 @@ async function initPricingMap(el) {
   el._map = map;
   map.addControl(new maplibregl.NavigationControl(), "top-right");
   ensureTrafficLayer(el);
-
-  const densityFC = { type: "FeatureCollection", features: [] };
+  // The Geofence & surge tab can mount into a container that was hidden (zero
+  // size) when the map was created — force a resize once it is visible so the
+  // canvas never stays a black box.
+  requestAnimationFrame(() => map.resize());
+  setTimeout(() => map.resize(), 250);
   const zoneFC = { type: "FeatureCollection", features: [] };
   map.on("load", () => {
     map.addSource("pricing-density", { type: "geojson", data: densityFC });
@@ -4166,6 +4184,14 @@ async function renderPricing(root) {
   });
   document.addEventListener("fullscreenchange", () => document.getElementById("pricing-live-map")?._map?.resize());
   await initPricingMap(document.getElementById("pricing-live-map"));
+  // Observe the container: when the Geofence & surge tab becomes visible (or
+  // the window resizes), the canvas must resize or it stays a black box.
+  const mapEl = document.getElementById("pricing-live-map");
+  if (mapEl?._map && typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => mapEl._map?.resize());
+    ro.observe(mapEl);
+    mapEl._mapResizeObserver = ro;
+  }
   const results = root.querySelector("#zones-results");
   const load = async () => {
     const [data, liveData] = await Promise.all([

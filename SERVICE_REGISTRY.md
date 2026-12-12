@@ -70,6 +70,13 @@ extend the listed owner instead of adding a parallel implementation.
   `backend/src/idempotency.ts`, `backend/src/errors.ts`,
   `backend/src/config.ts`, `backend/src/cache.ts`, `backend/src/db.ts`,
   `backend/src/audit.ts`, `backend/src/fieldCrypto.ts`.
+- **Sessions / Active Devices:** `backend/src/sessions.ts` owns device metadata,
+  the Redis `revoked_session:<id>` marker, sliding renewal and the
+  `/v1/auth/sessions` listing; the guard in `backend/src/accessControl.ts`
+  enforces it. Client: `services/sessions.ts` + `components/account/ActiveDevicesScreen.tsx`
+  (shared by both apps at `app/account/devices` and `app/settings/devices`).
+- **Device headers:** `services/deviceHeaders.ts` (`X-Device-*` from Platform +
+  expo-constants) — single source for login/refresh device identity.
 
 ## Adding a concern
 

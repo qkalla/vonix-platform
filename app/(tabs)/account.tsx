@@ -477,6 +477,12 @@ export default function AccountScreen() {
 
             <View style={styles.section}>
               <ListRow
+                icon="phone-portrait-outline"
+                title={tt("ui.devices.title")}
+                onPress={() => push("/account/devices" as never)}
+                showDivider
+              />
+              <ListRow
                 icon="log-out-outline"
                 title={tt("ui.account.logout")}
                 showChevron={false}

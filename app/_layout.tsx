@@ -120,6 +120,7 @@ function ThemedNavigation() {
   const { tt } = useUiText();
   const auth = useAuthState();
   const [welcomeBack, setWelcomeBack] = useState(false);
+  const [sessionRevokedNotice, setSessionRevokedNotice] = useState(false);
   const prevAuthStatus = useRef(auth.status);
   const welcomeBackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -142,6 +143,18 @@ function ThemedNavigation() {
           void signOut({ deactivate: true }).then(() => {
             router.replace("/account-deactivated" as never);
           });
+        } else if (code === "SESSION_REVOKED") {
+          // An OPS/user disconnect on another device. Tokens are already wiped
+          // by the API layer; send the user to sign in with a localized notice.
+          setWelcomeBack(false);
+          if (welcomeBackTimer.current) {
+            clearTimeout(welcomeBackTimer.current);
+            welcomeBackTimer.current = null;
+          }
+          markSignedOut();
+          setSessionRevokedNotice(true);
+          setTimeout(() => setSessionRevokedNotice(false), 6000);
+          router.replace("/welcome" as never);
         } else if (code === "UNAUTHORIZED") {
           setWelcomeBack(false);
           if (welcomeBackTimer.current) {
@@ -341,6 +354,12 @@ function ThemedNavigation() {
           visible={welcomeBack && auth.status === "signedIn"}
           tone="success"
           message={tt("ui.welcomeBack")}
+          style={{ position: "absolute", top: 60, alignSelf: "center" }}
+        />
+        <Toast
+          visible={sessionRevokedNotice}
+          tone="warning"
+          message={tt("ui.sessionRevoked")}
           style={{ position: "absolute", top: 60, alignSelf: "center" }}
         />
       </View>

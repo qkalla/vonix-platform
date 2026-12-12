@@ -36,6 +36,13 @@ import { effectiveStaffAllowlist, isIpAllowed } from "./ipAllowlist.js";
 import { verifyTotp } from "./totp.js";
 import { verifyFirebaseIdToken } from "./firebaseAuth.js";
 import { assertDeletionAllowed, getDeletionEligibility } from "./accountLifecycle.js";
+import {
+  listActiveSessions,
+  revokeSession,
+  sessionMetadataFromRequest,
+  touchSession,
+  type SessionMetadata,
+} from "./sessions.js";
 
 const passwordResetSchema = z.object({
   email: z.email(),
@@ -106,10 +113,15 @@ function setAccessCookie(reply: FastifyReply, token: string): void {
 async function issueRefresh(
   userId: string,
   reply: FastifyReply,
-  options: { rotateSessionId?: string; revokeExisting?: boolean } = {},
+  options: {
+    rotateSessionId?: string;
+    revokeExisting?: boolean;
+    metadata?: SessionMetadata;
+  } = {},
 ): Promise<{ refreshToken: string; sessionId: string }> {
   const secret = createRefreshSecret();
   const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_SECONDS * 1000);
+  const metadata: Partial<SessionMetadata> = options.metadata ?? {};
   const session = await prisma.$transaction(async (tx) => {
     if (options.rotateSessionId) {
       const revoked = await tx.refreshSession.updateMany({
@@ -142,6 +154,13 @@ async function issueRefresh(
         userId,
         tokenHash: await hashSecret(secret),
         expiresAt,
+        ...(metadata.deviceName ? { deviceName: metadata.deviceName } : {}),
+        ...(metadata.deviceModel ? { deviceModel: metadata.deviceModel } : {}),
+        ...(metadata.platform ? { platform: metadata.platform } : {}),
+        ...(metadata.osVersion ? { osVersion: metadata.osVersion } : {}),
+        ...(metadata.appVersion ? { appVersion: metadata.appVersion } : {}),
+        ...(metadata.ipAddress ? { ipAddress: metadata.ipAddress } : {}),
+        ...(metadata.locationLabel ? { locationLabel: metadata.locationLabel } : {}),
       },
       select: { id: true },
     });
@@ -277,13 +296,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       },
       select: { id: true, roles: true },
     });
-    const session = await issueRefresh(user.id, reply);
+    const session = await issueRefresh(user.id, reply, { metadata: sessionMetadataFromRequest(request) });
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
     );
     return reply.code(201).send({
       accessToken,
+      refreshToken: session.refreshToken,
       tokenType: "Bearer",
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
       guest: true,
@@ -628,7 +648,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         appSource: appSource ?? "vonix",
       };
     }
-    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true, metadata: sessionMetadataFromRequest(request) });
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
@@ -637,6 +657,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     return {
       success: true,
       accessToken,
+      refreshToken: session.refreshToken,
       tokenType: "Bearer",
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
       appSource: appSource ?? "vonix",
@@ -807,13 +828,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (identity.provider === "apple" && input.authorizationCode) {
       await storeAppleRefreshToken(user.id, input.authorizationCode);
     }
-    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true, metadata: sessionMetadataFromRequest(request) });
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
     );
     return {
       accessToken,
+      refreshToken: session.refreshToken,
       tokenType: "Bearer",
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
       isNewUser,
@@ -872,13 +894,18 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (pwChallenge) {
       return { ...pwChallenge, tokenType: "Bearer", expiresIn: 300 };
     }
-    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true, metadata: sessionMetadataFromRequest(request) });
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
     );
     setAccessCookie(reply, accessToken);
-    return { accessToken, tokenType: "Bearer", expiresIn: env.ACCESS_TOKEN_TTL_SECONDS };
+    return {
+      accessToken,
+      refreshToken: session.refreshToken,
+      tokenType: "Bearer",
+      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+    };
   });
 
   /**
@@ -934,13 +961,18 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         details: { ip: request.ip, userAgent: request.headers["user-agent"] ?? null },
       },
     }).catch(() => undefined);
-    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true, metadata: sessionMetadataFromRequest(request) });
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
     );
     setAccessCookie(reply, accessToken);
-    return { accessToken, tokenType: "Bearer", expiresIn: env.ACCESS_TOKEN_TTL_SECONDS };
+    return {
+      accessToken,
+      refreshToken: session.refreshToken,
+      tokenType: "Bearer",
+      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+    };
   });
 
   const PARTNER_LOGIN_ROLES = [
@@ -986,7 +1018,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(403, "NOT_A_PARTNER_ACCOUNT", "This account does not have partner portal access.");
     }
     await clearFailedAttempts(user.id);
-    const session = await issueRefresh(user.id, reply, { revokeExisting: true });
+    const session = await issueRefresh(user.id, reply, { revokeExisting: true, metadata: sessionMetadataFromRequest(request) });
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
@@ -1001,7 +1033,13 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post("/refresh", async (request, reply) => {
-    const token = request.cookies[env.REFRESH_COOKIE_NAME];
+    // Web (OPS/partner portal) refresh travels in the HttpOnly cookie; native
+    // apps have no cookie jar persistence guarantee, so they send the token in
+    // the JSON body. Accept either — the cookie wins when both are present.
+    const body = (request.body ?? {}) as { refreshToken?: unknown };
+    const bodyToken =
+      typeof body.refreshToken === "string" ? body.refreshToken : undefined;
+    const token = request.cookies[env.REFRESH_COOKIE_NAME] ?? bodyToken;
     const [sessionId, secret, extra] = token?.split(".") ?? [];
     if (!sessionId || !secret || extra) {
       reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
@@ -1020,15 +1058,24 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
       throw new ApiError(401, "INVALID_REFRESH_TOKEN", "Sign in again.");
     }
+    // Preserve the original device metadata across rotation so the Active
+    // Devices list stays stable; only lastActiveAt / ipAddress are refreshed.
+    const meta = sessionMetadataFromRequest(request);
     const nextSession = await issueRefresh(session.userId, reply, {
       rotateSessionId: session.id,
+      metadata: meta,
     });
     const accessToken = await reply.jwtSign(
       { sub: session.userId, sid: nextSession.sessionId, roles: session.user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
     );
     setAccessCookie(reply, accessToken);
-    return { accessToken, tokenType: "Bearer", expiresIn: env.ACCESS_TOKEN_TTL_SECONDS };
+    return {
+      accessToken,
+      refreshToken: nextSession.refreshToken,
+      tokenType: "Bearer",
+      expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
+    };
   });
 
   app.post("/logout", async (request, reply) => {
@@ -1050,6 +1097,53 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     reply.clearCookie(env.REFRESH_COOKIE_NAME, refreshCookieOptions);
     reply.clearCookie(ACCESS_COOKIE_NAME, accessCookieOptions);
     return reply.code(204).send();
+  });
+
+  /**
+   * Active devices: every non-revoked, unexpired session for the caller.
+   * The current session is flagged so the UI can pin it at the top.
+   */
+  app.get("/sessions", { preHandler: [app.authenticate] }, async (request) => {
+    const sessions = await listActiveSessions(request.user.sub, request.user.sid);
+    return { sessions };
+  });
+
+  /** Revoke one device by id. Cannot be used to revoke the current session. */
+  app.delete(
+    "/sessions/:sessionId",
+    { preHandler: [app.authenticate] },
+    async (request, reply) => {
+      const { sessionId } = z
+        .object({ sessionId: z.string().min(1).max(64) })
+        .parse(request.params);
+      if (sessionId === request.user.sid) {
+        throw new ApiError(400, "CANNOT_REVOKE_CURRENT", "Use sign out to end this session.");
+      }
+      const target = await prisma.refreshSession.findFirst({
+        where: { id: sessionId, userId: request.user.sub },
+        select: { id: true },
+      });
+      if (!target) throw new ApiError(404, "SESSION_NOT_FOUND", "Session not found.");
+      await revokeSession(target.id, env.REFRESH_TOKEN_TTL_SECONDS);
+      return reply.code(204).send();
+    },
+  );
+
+  /** Revoke every session except the current one. */
+  app.delete("/sessions", { preHandler: [app.authenticate] }, async (request) => {
+    const others = await prisma.refreshSession.findMany({
+      where: {
+        userId: request.user.sub,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        id: { not: request.user.sid },
+      },
+      select: { id: true },
+    });
+    await Promise.all(
+      others.map((row) => revokeSession(row.id, env.REFRESH_TOKEN_TTL_SECONDS)),
+    );
+    return { revoked: others.length };
   });
 
   /** Live deletion-eligibility preview (debt, active ops, disputes, payout). */
@@ -1240,6 +1334,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     await clearFailedAttempts(candidate.id);
     const session = await issueRefresh(candidate.id, reply, {
       revokeExisting: true,
+      metadata: sessionMetadataFromRequest(request),
     });
     const accessToken = await reply.jwtSign(
       { sub: candidate.id, sid: session.sessionId, roles: candidate.roles },
@@ -1248,6 +1343,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     setAccessCookie(reply, accessToken);
     return {
       accessToken,
+      refreshToken: session.refreshToken,
       tokenType: "Bearer",
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
       appSource: input.appSource ?? "vonix",

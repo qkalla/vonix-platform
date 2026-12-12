@@ -1,5 +1,5 @@
 import { Role } from "@prisma/client";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
 import { createAccountId } from "../accountId.js";
 import { z } from "zod";
@@ -31,6 +31,7 @@ import { loginSchema } from "../schemas.js";
 import { creditSignupVonixCoins } from "../vonixCoins.js";
 import { smsDeliveryEnabled } from "../smsProvider.js";
 import { PARTNER_AGREEMENT_VERSION } from "../partnerAgreements.js";
+import { sessionMetadataFromRequest } from "../sessions.js";
 
 const partnerLoginSchema = loginSchema.extend({
   role: z.enum([
@@ -329,6 +330,7 @@ async function issuePartnerRefreshSession(
   userId: string,
   reply: FastifyReply,
   revokeExisting = false,
+  metadata: Partial<ReturnType<typeof sessionMetadataFromRequest>> = {},
 ) {
   const secret = createRefreshSecret();
   const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_SECONDS * 1000);
@@ -350,6 +352,13 @@ async function issuePartnerRefreshSession(
         userId,
         tokenHash: await hashSecret(secret),
         expiresAt,
+        ...(metadata.deviceName ? { deviceName: metadata.deviceName } : {}),
+        ...(metadata.deviceModel ? { deviceModel: metadata.deviceModel } : {}),
+        ...(metadata.platform ? { platform: metadata.platform } : {}),
+        ...(metadata.osVersion ? { osVersion: metadata.osVersion } : {}),
+        ...(metadata.appVersion ? { appVersion: metadata.appVersion } : {}),
+        ...(metadata.ipAddress ? { ipAddress: metadata.ipAddress } : {}),
+        ...(metadata.locationLabel ? { locationLabel: metadata.locationLabel } : {}),
       },
       select: { id: true },
     });
@@ -363,6 +372,7 @@ async function issuePartnerRefreshSession(
 }
 
 async function issuePartnerSession(
+  request: FastifyRequest,
   reply: FastifyReply,
   user: { id: string; roles: Role[] },
   applicationId: string,
@@ -370,7 +380,12 @@ async function issuePartnerSession(
   verificationStatus: "not_started" | "pending" | "approved",
 ) {
   await clearFailedAttempts(user.id);
-  const session = await issuePartnerRefreshSession(user.id, reply, true);
+  const session = await issuePartnerRefreshSession(
+    user.id,
+    reply,
+    true,
+    sessionMetadataFromRequest(request),
+  );
   const accessToken = await reply.jwtSign(
     {
       sub: user.id,
@@ -991,7 +1006,12 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
       registrationResendKey(input.registrationId),
     );
     await clearFailedAttempts(user.id);
-    const session = await issuePartnerRefreshSession(user.id, reply, true);
+    const session = await issuePartnerRefreshSession(
+      user.id,
+      reply,
+      true,
+      sessionMetadataFromRequest(request),
+    );
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
@@ -1199,6 +1219,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     const partnerApplication = await resolvePartnerApplication(user.id, input.role);
     await redis.del(key, attemptsKey, emailOtpResendKey(input.appVariant, email));
     return issuePartnerSession(
+      request,
       reply,
       user,
       partnerApplication.applicationId,
@@ -1255,6 +1276,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
         input.role,
       );
       return issuePartnerSession(
+        request,
         reply,
         firebaseUser,
         firebaseApplication.applicationId,
@@ -1340,6 +1362,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
 
     await redis.del(key, attemptsKey, phoneOtpResendKey(input.appVariant, phoneNumber));
     return issuePartnerSession(
+      request,
       reply,
       user,
       partnerApplication.applicationId,
@@ -1436,7 +1459,12 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
     const partnerApplication = await resolvePartnerApplication(user.id, input.role);
 
     await clearFailedAttempts(user.id);
-    const session = await issuePartnerRefreshSession(user.id, reply, true);
+    const session = await issuePartnerRefreshSession(
+      user.id,
+      reply,
+      true,
+      sessionMetadataFromRequest(request),
+    );
     const accessToken = await reply.jwtSign(
       { sub: user.id, sid: session.sessionId, roles: user.roles },
       { expiresIn: env.ACCESS_TOKEN_TTL_SECONDS },
@@ -1482,6 +1510,7 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
 
     const nextSecret = createRefreshSecret();
     const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_SECONDS * 1000);
+    const meta = sessionMetadataFromRequest(request);
     const nextSession = await prisma.$transaction(async (tx) => {
       const revoked = await tx.refreshSession.updateMany({
         where: {
@@ -1501,6 +1530,13 @@ export async function partnerAuthRoutes(app: FastifyInstance): Promise<void> {
           userId: session.userId,
           tokenHash: await hashSecret(nextSecret),
           expiresAt,
+          ...(meta.deviceName ? { deviceName: meta.deviceName } : {}),
+          ...(meta.deviceModel ? { deviceModel: meta.deviceModel } : {}),
+          ...(meta.platform ? { platform: meta.platform } : {}),
+          ...(meta.osVersion ? { osVersion: meta.osVersion } : {}),
+          ...(meta.appVersion ? { appVersion: meta.appVersion } : {}),
+          ...(meta.ipAddress ? { ipAddress: meta.ipAddress } : {}),
+          ...(meta.locationLabel ? { locationLabel: meta.locationLabel } : {}),
         },
         select: { id: true },
       });

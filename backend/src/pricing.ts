@@ -209,6 +209,19 @@ export function calculateOrderFinancials(input: {
   };
 }
 export const MAX_SURGE_MULTIPLIER = 1.25;
+/**
+ * Hard, configurable surge ceiling for traffic-aware dynamic pricing. The spec
+ * requires short 2 km rides stay affordable while remaining driver-profitable,
+ * so no surge may ever exceed 1.45x. This is the single source of truth — every
+ * surge multiplier (zone engine, weather/demand combine) is clamped to it.
+ */
+export const STRICT_SURGE_CEILING = 1.45;
+
+/** Clamp any surge multiplier into [1, STRICT_SURGE_CEILING]. */
+export function clampStrictSurge(multiplier: number): number {
+  if (!Number.isFinite(multiplier)) return 1;
+  return Math.min(STRICT_SURGE_CEILING, Math.max(1, multiplier));
+}
 const RIDE_FREE_WAIT_MINUTES = 4;
 const RIDE_WAIT_AMD_PER_MINUTE = 40;
 const CARGO_FREE_DROPOFF_WAIT_MINUTES = 10;

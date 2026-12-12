@@ -1,6 +1,27 @@
 # Vonix Master Task State
 
-NEXT: DONE — owner reverted all UI/theme changes (7b6409d0 + docs) via safe git revert. App restored byte-identical to pre-change state. Do not redo theme work unless the owner explicitly asks.
+NEXT: `agent/feat-yandex-ux-sessions-agreements` — persistent sessions + device manager, booking-sheet route preservation + shimmer, strict surge cap, OPS map fallback DONE. Promo commission-override + e-HDM OPS panel + 3-page trilingual agreement PDF remain (foundations exist; see notes).
+
+## Branch `agent/feat-yandex-ux-sessions-agreements`
+- [x] Persistent 365-day sessions: RefreshSession device columns (idempotent migration
+      `20261220000000_refresh_session_device_metadata`), `/v1/auth/sessions` list/revoke,
+      Redis `revoked_session` guard returning `SESSION_REVOKED`, body-token refresh.
+- [x] Mobile single-flight refresh (existing) + 60s timeout + refresh-token persistence +
+      device headers; only clears tokens on explicit 401/403, never on abort/offline/5xx.
+- [x] Active Devices screen (shared) in Vonix + Vonix Business (dark/light, en/ru/hy/fr).
+- [x] Booking sheet: GPS no longer overwrites user pickup/route on AppState resume
+      (`useAutoOrigin.shouldOverwriteOnResume`); price shimmer on quote refresh;
+      Uber-minimalist compact tariff card (no blue price/ETA, no card shadow, no tinted tile).
+- [x] Strict surge ceiling `STRICT_SURGE_CEILING = 1.45` (fare + zone engine clamped); tests added.
+- [x] OPS map: Carto Voyager fallback under TomTom + resize on tab open (no black map).
+- [ ] Promo `newAccountsOnly` + partner commission-override settlement + dual-app promo UI
+      (existing engine already covers atomic cap / per-user / phone+device anti-abuse / release).
+- [ ] e-HDM OPS configuration panel (fiscal receipt generation already exists server-side).
+- [ ] 3-page trilingual agreement PDF generator + in-app KYC signature (PDF signature helper exists).
+
+## Known pre-existing test failures (NOT caused by this branch — verified on baseline)
+- `test/fare.test.ts` "applies all six ride class rates…" and "applies real-time demand surge…"
+  fail on the branch baseline without any of this branch's changes.
 
 ## Uber UI transplant — verification (commit 88c5f6f / bb78f00 / 6629b70f)
 - [x] UI commits stay inside app/ components/ constants/ (no forbidden dirs, no duplicate files)

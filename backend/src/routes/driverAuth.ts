@@ -1,5 +1,5 @@
 import { Role, VehicleType, VerificationStatus } from "@prisma/client";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createAccountId } from "../accountId.js";
@@ -8,6 +8,7 @@ import { prisma } from "../db.js";
 import { ApiError, accountDeactivatedError } from "../errors.js";
 import { redis } from "../redis.js";
 import { verifyFirebaseIdToken } from "../firebaseAuth.js";
+import { sessionMetadataFromRequest } from "../sessions.js";
 import {
   assertNotLocked,
   clearFailedAttempts,
@@ -82,15 +83,24 @@ function normalizePhone(value: string): string {
 async function issueDriverSession(
   reply: FastifyReply,
   user: { id: string; roles: Role[] },
+  request?: FastifyRequest,
 ) {
   await clearFailedAttempts(user.id);
   const secret = createRefreshSecret();
   const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_SECONDS * 1000);
+  const meta = request ? sessionMetadataFromRequest(request) : null;
   const session = await prisma.refreshSession.create({
     data: {
       userId: user.id,
       tokenHash: await hashSecret(secret),
       expiresAt,
+      ...(meta?.deviceName ? { deviceName: meta.deviceName } : {}),
+      ...(meta?.deviceModel ? { deviceModel: meta.deviceModel } : {}),
+      ...(meta?.platform ? { platform: meta.platform } : {}),
+      ...(meta?.osVersion ? { osVersion: meta.osVersion } : {}),
+      ...(meta?.appVersion ? { appVersion: meta.appVersion } : {}),
+      ...(meta?.ipAddress ? { ipAddress: meta.ipAddress } : {}),
+      ...(meta?.locationLabel ? { locationLabel: meta.locationLabel } : {}),
     },
     select: { id: true },
   });
@@ -197,7 +207,7 @@ export async function driverAuthRoutes(app: FastifyInstance): Promise<void> {
           data: { phoneVerifiedAt: new Date() },
         });
       }
-      return issueDriverSession(reply, firebaseUser);
+      return issueDriverSession(reply, firebaseUser, request);
     }
     if (!input.challengeId || !input.code) {
       throw new ApiError(401, "INVALID_OTP", "The verification code is invalid or expired.");
@@ -253,7 +263,7 @@ export async function driverAuthRoutes(app: FastifyInstance): Promise<void> {
       });
     }
     await redis.del(key, otpChallengeKey(input.challengeId), attemptsKey, otpResendKey(phoneNumber));
-    return issueDriverSession(reply, user);
+    return issueDriverSession(reply, user, request);
   });
 
   /**

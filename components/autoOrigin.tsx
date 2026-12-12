@@ -99,10 +99,17 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
 export function useAutoOrigin({
   language,
   enabled = true,
+  shouldOverwriteOnResume = () => true,
   onResolved,
 }: {
   language: AppLanguage;
   enabled?: boolean;
+  /**
+   * Guard consulted before a background-resume GPS fix overwrites the current
+   * pickup. Booking screens pass a check so a user-selected pickup (or an
+   * active route) is never clobbered by GPS when the app returns to foreground.
+   */
+  shouldOverwriteOnResume?: () => boolean;
   onResolved?: (place: VonixPlace) => void;
 }) {
   const [state, setState] = useState<AutoOriginState>(() => snapshot);
@@ -183,11 +190,18 @@ export function useAutoOrigin({
     }
   }, [languageRef, resolvedRef]);
 
+  const shouldOverwriteRef = useRef(shouldOverwriteOnResume);
+  useEffect(() => {
+    shouldOverwriteRef.current = shouldOverwriteOnResume;
+  }, [shouldOverwriteOnResume]);
+
   useEffect(() => {
     if (!enabled) return;
     void resolveNow();
     const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "active") void resolveNow();
+      // Never overwrite a deliberate pick / active route on resume — only a
+      // genuine foreground return with no route in progress may refresh GPS.
+      if (next === "active" && shouldOverwriteRef.current()) void resolveNow();
     });
     return () => subscription.remove();
   }, [enabled, resolveNow]);

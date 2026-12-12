@@ -1292,15 +1292,24 @@ model MerchantStaff {
 }
 
 model RefreshSession {
-  id        String    @id @default(cuid())
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tokenHash String
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime  @default(now())
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash     String
+  deviceName    String?
+  deviceModel   String?
+  platform      String?
+  osVersion     String?
+  appVersion    String?
+  ipAddress     String?
+  locationLabel String?
+  lastActiveAt  DateTime  @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  createdAt     DateTime  @default(now())
 
   @@index([userId, expiresAt])
+  @@index([userId, revokedAt, lastActiveAt])
 }
 
 enum PromoDiscountType {
