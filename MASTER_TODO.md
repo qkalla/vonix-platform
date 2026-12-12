@@ -2,6 +2,16 @@
 
 NEXT: DONE — owner reverted all UI/theme changes (7b6409d0 + docs) via safe git revert. App restored byte-identical to pre-change state. Do not redo theme work unless the owner explicitly asks.
 
+## Ops auth + stability fixes (agent/fix-ops-auth-stability)
+- [x] OPS partner form: repaired `$("#…")` double-hash selectors that aborted render before the submit handler was registered; form now submits
+- [x] OPS partner form: backend-mirrored inline validation, loading/disabled state, inline API errors, partner table refresh on success
+- [x] OPS `api()`: 20 s AbortController timeout per request (no indefinite spinner)
+- [x] Merchant SSE: 401/403/4xx stop reconnecting (no loop), single retry timer, backoff reset, malformed frames ignored
+- [x] Merchant SSE: pauses in background, resumes on active, cleans up timers/listeners/abort on unmount
+- [x] `/auth/me`: 15 s timeout; stale sessions clear cleanly instead of background 401 spam
+- [x] Mobile API client: default 20 s timeout, no retry once aborted; `/addresses` payload guarded for null/NaN
+- [x] Verified: OPS form flow in Chromium (0 console errors, 0 failed requests), root/backend tsc, admin-web syntax, merchantEvents/api/authState tests
+
 ## Uber UI transplant — verification (commit 88c5f6f / bb78f00 / 6629b70f)
 - [x] UI commits stay inside app/ components/ constants/ (no forbidden dirs, no duplicate files)
 - [x] App tsc 0 errors, backend tsc 0 errors, admin-web node --check pass

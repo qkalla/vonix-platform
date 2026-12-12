@@ -187,6 +187,10 @@ export async function refreshAuthState(): Promise<AuthState> {
       }
       const controller = new AbortController();
       activeRefreshController = controller;
+      const timeoutTimer = setTimeout(
+        () => controller.abort(new Error("Auth check timed out.")),
+        15_000,
+      );
       try {
         const payload = await api.get<{ user?: { id?: string; isGuest?: boolean } }>("/auth/me", {
           retryOnUnauthorized: false,
@@ -240,6 +244,7 @@ export async function refreshAuthState(): Promise<AuthState> {
           emit({ status: "signedOut", isGuest: true, deactivated: false });
         }
       } finally {
+        clearTimeout(timeoutTimer);
         if (activeRefreshController === controller) {
           activeRefreshController = null;
         }

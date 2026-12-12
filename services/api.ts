@@ -107,6 +107,8 @@ type ApiRequestOptions = Omit<RequestInit, "body" | "credentials"> & {
   body?: unknown;
   authenticated?: boolean;
   retryOnUnauthorized?: boolean;
+  /** Total budget for the request including read retries. Defaults to 20 s. */
+  timeoutMs?: number;
   /** Internal: set on the challenge-verify call itself to avoid recursion. */
   skipAccessChallenge?: boolean;
 };
@@ -424,7 +426,8 @@ async function requestResponse(
   options: ApiRequestOptions["body"],
   authenticated: boolean,
   retryOnUnauthorized: boolean,
-  init: Omit<ApiRequestOptions, "body" | "authenticated" | "retryOnUnauthorized"> = {},
+  init: Omit<ApiRequestOptions, "body" | "authenticated" | "retryOnUnauthorized" | "timeoutMs"> = {},
+  timeoutMs = 20_000,
 ): Promise<Response> {
   assertServerAvailable();
   const token = authenticated ? await getApiAccessToken() : null;
@@ -448,7 +451,14 @@ async function requestResponse(
     if (upstreamSignal.aborted) controller.abort(upstreamSignal.reason);
     else upstreamSignal.addEventListener("abort", onUpstreamAbort, { once: true });
   }
+  const timeoutTimer = timeoutMs > 0
+    ? setTimeout(
+        () => controller.abort(new Error("API request timed out.")),
+        timeoutMs,
+      )
+    : null;
   const finish = () => {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
     inflightControllers.delete(controller);
     upstreamSignal?.removeEventListener("abort", onUpstreamAbort);
   };
@@ -485,7 +495,7 @@ async function requestResponse(
       try {
         response = await send(prefix);
       } catch (cause) {
-        if (!mayRetry || attempt >= 2 || init.signal?.aborted) throw cause;
+        if (!mayRetry || attempt >= 2 || init.signal?.aborted || controller.signal.aborted) throw cause;
         await waitBeforeRetry(retryDelay(undefined, attempt), init.signal);
         continue;
       }
@@ -506,7 +516,7 @@ async function requestResponse(
     }
   } catch (cause) {
     if (epoch !== sessionEpoch) throw new SessionEpochError();
-    if (!init.signal?.aborted) markServerUnavailable();
+    if (!init.signal?.aborted && !controller.signal.aborted) markServerUnavailable();
     finish();
     throw cause;
   }
@@ -539,7 +549,7 @@ async function requestResponse(
         markServerAvailable();
       } catch (cause) {
         if (epoch !== sessionEpoch) throw new SessionEpochError();
-        if (!init.signal?.aborted) markServerUnavailable();
+        if (!init.signal?.aborted && !controller.signal.aborted) markServerUnavailable();
         finish();
         throw cause;
       }
@@ -551,7 +561,7 @@ async function requestResponse(
       ) {
         if (await tryRecoverGuestSession(epoch)) {
           finish();
-          return requestResponse(method, path, options, authenticated, false, init);
+          return requestResponse(method, path, options, authenticated, false, init, timeoutMs);
         }
         await clearApiAccessToken();
         finish();
@@ -565,7 +575,7 @@ async function requestResponse(
   if (response.status === 401 && authenticated) {
     if (await tryRecoverGuestSession(epoch)) {
       finish();
-      return requestResponse(method, path, options, authenticated, false, init);
+      return requestResponse(method, path, options, authenticated, false, init, timeoutMs);
     }
     await clearApiAccessToken();
     finish();
@@ -585,6 +595,7 @@ export async function request<T>(
     authenticated = true,
     retryOnUnauthorized = true,
     skipAccessChallenge = false,
+    timeoutMs = 20_000,
     ...init
   } = options;
   const response = await requestResponse(
@@ -594,6 +605,7 @@ export async function request<T>(
     authenticated,
     retryOnUnauthorized,
     init,
+    timeoutMs,
   );
   const payload = await readJson(response);
   if (!response.ok) {
@@ -617,6 +629,7 @@ export async function request<T>(
           authenticated,
           retryOnUnauthorized,
           init,
+          timeoutMs,
         );
         const retryPayload = await readJson(retryResponse);
         if (retryResponse.ok) return retryPayload as T;

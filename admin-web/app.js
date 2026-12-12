@@ -3253,11 +3253,11 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
   };
   if (kind === "partner") {
     syncPartnerRoleVisibility();
-    $("#ca-role").addEventListener("change", syncPartnerRoleVisibility);
-    $("#ca-addr").addEventListener("input", (event) => {
+    $("ca-role").addEventListener("change", syncPartnerRoleVisibility);
+    $("ca-addr").addEventListener("input", (event) => {
       selectedBusinessLocation = null;
       const input = event.target.value.trim();
-      const suggestions = $("#ca-address-suggestions");
+      const suggestions = $("ca-address-suggestions");
       clearTimeout(addressSearchTimer);
       if (input.length < 2) {
         suggestions.replaceChildren();
@@ -3270,7 +3270,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
             method: "POST",
             body: JSON.stringify({ input, languageCode: "en" }),
           });
-          if ($("#ca-addr").value.trim() !== input) return;
+          if ($("ca-addr").value.trim() !== input) return;
           const items = Array.isArray(result.suggestions) ? result.suggestions : [];
           suggestions.innerHTML = items.map((item, index) =>
             `<button type="button" class="sector-tab" data-place-index="${index}" style="display:block;width:100%;text-align:left;margin-top:4px">${esc(item.label)}${item.subtitle ? `<br/><span class="muted">${esc(item.subtitle)}</span>` : ""}</button>`
@@ -3281,15 +3281,15 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
               const selected = items[Number(button.dataset.placeIndex)];
               if (!selected || typeof selected.location?.lat !== "number" || typeof selected.location?.lng !== "number") return;
               selectedBusinessLocation = selected.location;
-              $("#ca-addr").value = selected.label;
-              if ($("#ca-lat")) $("#ca-lat").value = String(selected.location.lat);
-              if ($("#ca-lng")) $("#ca-lng").value = String(selected.location.lng);
+              $("ca-addr").value = selected.label;
+              if ($("ca-lat")) $("ca-lat").value = String(selected.location.lat);
+              if ($("ca-lng")) $("ca-lng").value = String(selected.location.lng);
               suggestions.classList.add("hidden");
               suggestions.replaceChildren();
             });
           });
         } catch (error) {
-          if ($("#ca-addr").value.trim() !== input) return;
+          if ($("ca-addr").value.trim() !== input) return;
           suggestions.innerHTML = `<span class="muted">${esc(error.message || "Address search is unavailable.")}</span>`;
           suggestions.classList.remove("hidden");
         }
@@ -3300,7 +3300,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
   // (resetAndClosePartnerCreate) so it works across re-renders.
   let submitting = false;
   const setSubmitting = (busy) => {
-    const button = $("#ca-submit");
+    const button = $("ca-submit");
     if (!button) return;
     if (busy) {
       button.dataset.idleLabel = button.textContent;
@@ -3313,7 +3313,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
     button.setAttribute("aria-busy", busy ? "true" : "false");
   };
   const clearError = () => {
-    const err = $("#ca-error");
+    const err = $("ca-error");
     if (err) {
       err.textContent = "";
       err.classList.add("hidden");
@@ -3321,7 +3321,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
     host.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
   };
   const showError = (message, fieldId) => {
-    const err = $("#ca-error");
+    const err = $("ca-error");
     if (err) {
       err.textContent = message;
       err.classList.remove("hidden");
@@ -3339,27 +3339,27 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
     clearError();
     const body = {
       kind,
-      email: $("#ca-email").value.trim(),
-      password: $("#ca-pass").value,
-      firstName: $("#ca-first").value.trim(),
-      lastName: $("#ca-last").value.trim(),
-      phone: $("#ca-phone").value.trim(),
-      reason: $("#ca-reason").value.trim(),
+      email: $("ca-email").value.trim(),
+      password: $("ca-pass").value,
+      firstName: $("ca-first").value.trim(),
+      lastName: $("ca-last").value.trim(),
+      phone: $("ca-phone").value.trim(),
+      reason: $("ca-reason").value.trim(),
     };
     if (kind === "partner") {
-      body.partnerRole = $("#ca-role").value;
+      body.partnerRole = $("ca-role").value;
       const registrationDetails = {};
       if (DRIVER_ROLES.has(body.partnerRole)) {
-        body.vehicleType = $("#ca-veh").value;
-        body.vehicleRegistration = $("#ca-plate").value.trim();
-        body.vehicleMake = $("#ca-make").value.trim();
-        body.vehicleModel = $("#ca-model").value.trim();
-        body.vehicleColor = $("#ca-color").value.trim();
+        body.vehicleType = $("ca-veh").value;
+        body.vehicleRegistration = $("ca-plate").value.trim();
+        body.vehicleMake = $("ca-make").value.trim();
+        body.vehicleModel = $("ca-model").value.trim();
+        body.vehicleColor = $("ca-color").value.trim();
       } else {
-        body.businessName = $("#ca-biz").value.trim();
-        body.taxId = $("#ca-tax").value.trim();
+        body.businessName = $("ca-biz").value.trim();
+        body.taxId = $("ca-tax").value.trim();
         if (FLEET_ROLES.has(body.partnerRole)) {
-          body.fleetCapacity = Number($("#ca-fleetcap").value);
+          body.fleetCapacity = Number($("ca-fleetcap").value);
         } else {
           body.category = {
             restaurant: "FOOD",
@@ -3368,18 +3368,18 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
             shop: "SHOP",
             beauty: "BEAUTY",
           }[body.partnerRole];
-          body.address = $("#ca-addr").value.trim();
+          body.address = $("ca-addr").value.trim();
           if (selectedBusinessLocation) {
             body.latitude = selectedBusinessLocation.lat;
             body.longitude = selectedBusinessLocation.lng;
           }
           if (body.partnerRole === "shop") {
-            registrationDetails.shopActivity = $("#ca-shop-activity").value;
+            registrationDetails.shopActivity = $("ca-shop-activity").value;
           }
-          if ($("#ca-owner-id").value.trim()) {
-            registrationDetails.ownerIdNumber = $("#ca-owner-id").value.trim();
+          if ($("ca-owner-id").value.trim()) {
+            registrationDetails.ownerIdNumber = $("ca-owner-id").value.trim();
           }
-          const commissionRaw = $("#ca-commission") ? $("#ca-commission").value.trim() : "";
+          const commissionRaw = $("ca-commission") ? $("ca-commission").value.trim() : "";
           if (commissionRaw) {
             const commission = Number(commissionRaw);
             if (Number.isFinite(commission) && commission >= 0 && commission <= 100) {
@@ -3387,8 +3387,8 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
             }
           }
           // Manual lat/lng entry as a fallback to geocoding.
-          const latRaw = $("#ca-lat") ? $("#ca-lat").value.trim() : "";
-          const lngRaw = $("#ca-lng") ? $("#ca-lng").value.trim() : "";
+          const latRaw = $("ca-lat") ? $("ca-lat").value.trim() : "";
+          const lngRaw = $("ca-lng") ? $("ca-lng").value.trim() : "";
           if (!selectedBusinessLocation && latRaw && lngRaw) {
             const lat = Number(latRaw);
             const lng = Number(lngRaw);
@@ -3433,7 +3433,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
           inlineHost: host.querySelector("#partner-inline-scan"),
           onSubmitted: onCreated,
         });
-      } else if ($("#ca-consumer-kyc")?.checked) {
+      } else if ($("ca-consumer-kyc")?.checked) {
         host.innerHTML = `
           <div class="pill ok">Consumer created · ${esc(account.accountId || account.id)}</div>
           <p class="muted" style="margin:8px 0">Keep this panel open to pair a phone and attach identity documents.</p>
