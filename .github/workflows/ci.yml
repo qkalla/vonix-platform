@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+
+jobs:
+  app-typecheck:
+    name: App typecheck (root)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+  backend-typecheck:
+    name: Backend typecheck and Prisma validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Prisma schema validate
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+        run: npx prisma validate
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+  admin-web-syntax:
+    name: admin-web syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Syntax check OPS scripts
+        run: |
+          node --check admin-web/app.js
+          node --check admin-web/partner.js
+          node --check admin-web/support-widget.js
+
+  guardrails:
+    name: Repository guardrails
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: No committed env files or private keys
+        run: |
+          set -eu
+          bad="$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vi 'example' || true)"
+          keys="$(git ls-files | grep -E '\.(pem|key|p12|p8)$' || true)"
+          if [ -n "$bad" ] || [ -n "$keys" ]; then
+            echo "Refusing to accept committed secrets:"
+            printf '%s\n%s\n' "$bad" "$keys"
+            exit 1
+          fi
+
+      - name: No duplicate-style filenames
+        run: |
+          set -eu
+          dupes="$(git ls-files | grep -E '(V2|New|Copy|Final|Temp|Old|utils2)\.(ts|tsx|js|jsx|css|html)$' || true)"
+          if [ -n "$dupes" ]; then
+            echo "Forbidden duplicate-style filenames (see AGENTS.md):"
+            printf '%s\n' "$dupes"
+            exit 1
+          fi
+
+      - name: Migrations are never edited
+        if: github.event_name == 'pull_request'
+        run: |
+          set -eu
+          changed="$(git diff --name-only --diff-filter=M "origin/${{ github.base_ref }}...HEAD" -- backend/prisma/migrations || true)"
+          if [ -n "$changed" ]; then
+            echo "Applied migrations must not be edited. Add a new migration instead:"
+            printf '%s\n' "$changed"
+            exit 1
+          fi

@@ -1,9 +1,38 @@
 # VONIX MASTER SPEC (for the coding agent)
 
-Repo: /Users/macbook/Desktop/vonix, branch `ui-redesign`.
-Products: **Vonix** (customer app), **Vonix Business** (driver, courier, cargo, merchant app), **VONIX OPS** (`admin-web/`), **backend** (`backend/src`, PostgreSQL via Prisma, Redis, Cloudflare R2).
+Repo: `/Users/macbook/Desktop/vonix`. Work on a task branch off `main`
+(`feat/…`, `fix/…`, `chore/…`). `main` is protected: never push to it, never
+merge into it, never force anything.
 
-Read this whole file at the start of every session. Then read `MASTER_TODO.md` and continue from the first unchecked task. Do nothing outside the current task.
+Products: **Vonix** (customer app), **Vonix Business** (driver, courier, cargo,
+merchant app), **VONIX OPS** (`admin-web/`), **backend** (`backend/src`,
+PostgreSQL via Prisma, Redis, Cloudflare R2).
+
+Read this whole file at the start of every session. Then read `MASTER_TODO.md`
+and continue from the first unchecked task. Do nothing outside the current task.
+
+## 0.0 REPO STRUCTURE (verified)
+
+| Surface | App ID | Paths | Stack |
+|---|---|---|---|
+| Vonix (customer) | `com.vonix.app` | `app/` (expo-router), `components/`, `services/`, `hooks/`, `store/`, `constants/`, `assets/` | Expo SDK / React Native / TypeScript |
+| Vonix Business | `com.vonix.business` | `app/business/`, `app/driver/`, `app/dashboard/`, `app/store/`, `app/restaurant-manager/`; native project `ios-business/`; variant `VONIX_APP_VARIANT=business` | Same codebase, separate native identity |
+| Backend | — | `backend/src` (routes in `backend/src/routes/`), `backend/prisma`, `backend/test`, `backend/scripts` | Fastify, Zod, Prisma, Redis, Docker |
+| VONIX OPS | — | `admin-web/index.html`, `admin-web/app.js` (~7k lines), `admin-web/styles.css`, `admin-web/partner.*`, `admin-web/support-widget.js` | Vanilla JS, no build step |
+| Deploy / infra | — | `render.yaml`, `deploy/` (DigitalOcean, HA), `eas.json`, `backend/Dockerfile` | Render + Cloudflare edge |
+
+Key conventions:
+
+- Design tokens live in `constants/tokens.ts`; shared UI in `components/ui/`
+  (`kit.tsx`, `primitives.tsx`, `buttons.tsx`, `inputs.tsx`, `overlays.tsx`).
+- i18n lives in `services/language.tsx` (locale set `en`, `ru`, `hy`, `fr`)
+  and `components/ui/i18n.ts` (UI overrides).
+- The pricing owner is `backend/src/pricing.ts`; the canonical service map is
+  `SERVICE_REGISTRY.md` (extend it, do not fork it).
+- Protected native identity: `app.json`, `app.config.js`, `ios/`,
+  `ios-business/`, `android/`, icons, splash, `assets/3d`.
+- Repository instruction rules: `AGENTS.md`, `PROJECT_RULES.md`,
+  `SECURITY_CHECKLIST.md`, `SPEED_RULES.md`, `DESIGN_SPEC.md`.
 
 ---
 

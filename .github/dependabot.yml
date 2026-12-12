@@ -1,0 +1,77 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Yerevan
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - app
+    commit-message:
+      prefix: chore(deps-app)
+    groups:
+      expo:
+        patterns:
+          - expo
+          - expo-*
+          - "@expo/*"
+      react-native:
+        patterns:
+          - react
+          - react-dom
+          - react-native
+          - react-native-*
+          - "@react-native/*"
+    ignore:
+      # Native identity and build compatibility are owner-controlled.
+      - dependency-name: expo
+        update-types: [version-update:semver-major]
+      - dependency-name: react-native
+        update-types: [version-update:semver-major]
+      - dependency-name: react
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: npm
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Yerevan
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - backend
+    commit-message:
+      prefix: chore(deps-backend)
+    groups:
+      prisma:
+        patterns:
+          - prisma
+          - "@prisma/*"
+      fastify:
+        patterns:
+          - fastify
+          - fastify-*
+          - "@fastify/*"
+    ignore:
+      - dependency-name: prisma
+        update-types: [version-update:semver-major]
+      - dependency-name: "@prisma/client"
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - ci
+    commit-message:
+      prefix: chore(deps-ci)

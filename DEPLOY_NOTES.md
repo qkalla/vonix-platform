@@ -129,3 +129,63 @@ Header Slot 1/2/3 with "Empty Promo Card" placeholders.
 The strip now auto-rotates every **4 s** (`AnnouncementBannerStrip`) and still returns
 `null` when 0 cards are live, so no empty box appears. The app is a separate build:
 the carousel timing change needs a new app build to reach devices.
+
+---
+
+# DEPLOY_NOTES — repo surfaces and gates
+
+Verified against the repository layout. Keep this section current; it is the
+map an on-call agent reads first.
+
+## Deploy targets
+
+| Target | Source | How it ships |
+|---|---|---|
+| `vonix-api` (Render) | `backend/` via `backend/Dockerfile`, blueprint `render.yaml` | Docker image on Render, region Frankfurt, health check `/healthz`, `autoDeploy` from `main` |
+| Backend alternative | `deploy/digitalocean/` (setup, TLS, compose, deploy scripts); `deploy/ha/` | Docker Compose on DigitalOcean, HA standby via `deploy/ha/promote-standby.sh` |
+| VONIX OPS | `admin-web/` static files served by the backend | Ships with the backend image; no separate build step |
+| Vonix app | `app/`, `components/`, `services/`, `constants/`, `assets/`, `app.json`, `app.config.js` | EAS profiles in `eas.json` (`vonix`, `vonix-android`) |
+| Vonix Business app | same tree with `VONIX_APP_VARIANT=business`, native `ios-business/` | EAS profiles `vonix-business`, `vonix-business-android`, `business-sandbox`; local release via `npm run build:business:ios:standalone` |
+
+Agents never deploy. Deploys, Render button presses, EAS builds, and database
+migrations against production are owner actions recorded in `MANUAL_STEPS.md`.
+
+## Migration policy
+
+- Additive only (new tables, nullable/defaulted columns, indexes). Never edit
+  an applied migration.
+- Apply order is the directory order under `backend/prisma/migrations/`.
+  Record each new migration here with its effect and backward compatibility.
+- Migration and code deploy must be independently safe (old code ignores new
+  columns; new code tolerates the column before the migration runs).
+
+## Environment
+
+- Never commit secrets. Real values live only in Render/DigitalOcean
+  dashboards and local `.env` files (gitignored).
+- New variables must be optional and fail closed, documented here by name and
+  purpose only. Examples: `backend/.env.example`,
+  `deploy/digitalocean/.env.production.example`.
+
+## Pre-merge gates (required, from repo root)
+
+```bash
+npx tsc --noEmit
+cd backend && npx tsc --noEmit && cd ..
+node --check admin-web/app.js
+```
+
+Plus targeted backend tests for money/state changes
+(`cd backend && npm test -- <pattern>`), and for `admin-web/` changes a real
+browser check of console errors and failed network requests
+(`.opencode/skills/verify-with-browser/`). Report failures; never bypass them.
+
+## Rollback
+
+1. Revert the code commit on a branch and open a PR (never force-push `main`).
+2. Migrations are additive, so a code rollback does not require a schema
+   rollback. Leave new tables/columns in place.
+3. Invalidate caches only for the affected surface; keep `JWT_*` secrets
+   unchanged so sessions are not mass-revoked.
+4. Re-run the smoke checks and confirm `/healthz`, one public route, and one
+   authenticated route.
