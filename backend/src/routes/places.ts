@@ -216,7 +216,11 @@ function formatDescription(address: NominatimAddress | undefined): string | null
     : city ?? text(address.county) ?? text(address.state) ?? text(address.country);
   // Keep the street (primary) line always; uniqueParts() already drops exact
   // duplicates so the city never repeats the street label.
-  return uniqueParts([primary, secondary, text(address.country)]).join(", ") || null;
+  return uniqueParts([
+    primary,
+    secondary,
+    text(address.country),
+  ].filter((part): part is string => part != null)).join(", ") || null;
 }
 
 function formatNominatimResult(result: NominatimResult): string | null {

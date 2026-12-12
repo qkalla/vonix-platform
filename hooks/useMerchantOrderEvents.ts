@@ -1,12 +1,21 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   streamMerchantEvents,
   type MerchantOrderEvent,
 } from "@/services/merchantEvents";
+import { getPartnerRole } from "@/services/partnerOnboarding";
 
 const RECONNECT_BASE_MS = 2_000;
 const RECONNECT_MAX_MS = 30_000;
 const EVENT_DEBOUNCE_MS = 400;
+
+const MERCHANT_PARTNER_ROLES = new Set([
+  "restaurant",
+  "grocery_store",
+  "pharmacy",
+  "beauty",
+  "shop",
+]);
 
 export function useMerchantOrderEvents(
   onOrderEvent: (event: MerchantOrderEvent) => void,
@@ -14,9 +23,24 @@ export function useMerchantOrderEvents(
 ): void {
   const callbackRef = useRef(onOrderEvent);
   callbackRef.current = onOrderEvent;
+  const [isMerchant, setIsMerchant] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (!enabled) return;
+    let active = true;
+    getPartnerRole()
+      .then((role) => {
+        if (active) setIsMerchant(MERCHANT_PARTNER_ROLES.has(role as string));
+      })
+      .catch(() => {
+        if (active) setIsMerchant(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!enabled || !isMerchant) return;
     let active = true;
     let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -55,8 +79,18 @@ export function useMerchantOrderEvents(
             debounceTimer = setTimeout(flush, EVENT_DEBOUNCE_MS);
           }
         }, controller.signal);
-      } catch {
-        // Stream ended or failed — reconnect below.
+        // Stream ended normally (server closed). Don't reconnect unless
+        // it was a transient network error; a 401/403 means we should stop.
+      } catch (err) {
+        if (!active) return;
+        // 401/403 means the client is not authorized to listen; stop retrying.
+        if (err && typeof err === "object" && "status" in err && (err.status === 401 || err.status === 403)) {
+          active = false;
+          controller?.abort();
+          return;
+        }
+        // Transient network error — retry with backoff.
+        scheduleRetry();
       } finally {
         controller = null;
       }

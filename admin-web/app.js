@@ -348,10 +348,18 @@ function apiErrorCode(body) {
 
 async function api(path, options = {}, attempt = 0) {
   let res;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20_000);
+  const abortFromCaller = () => controller.abort();
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener("abort", abortFromCaller, { once: true });
+  }
   try {
     res = await fetch(`${API}${path}`, {
       credentials: "same-origin",
       ...options,
+      signal: controller.signal,
       cache: "no-store",
       headers: {
         ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
@@ -360,6 +368,9 @@ async function api(path, options = {}, attempt = 0) {
       },
     });
   } catch (err) {
+    if (err && err.name === "AbortError") {
+      throw new Error("The request timed out. Check the connection and try again.");
+    }
     // Transient network failure (server rebooting) — retry with backoff.
     if (attempt < 3 && document.visibilityState !== "hidden" && !opsIdleSleeping) {
       await sleep(400 * 2 ** attempt);
@@ -369,6 +380,9 @@ async function api(path, options = {}, attempt = 0) {
     }
     showOfflineBanner(true);
     throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    options.signal?.removeEventListener?.("abort", abortFromCaller);
   }
   showOfflineBanner(false);
   if (res.status === 401 && path !== "/auth/login" && !options._retried) {
@@ -3052,6 +3066,72 @@ document.addEventListener("submit", (event) => {
   if (typeof fn === "function") void fn();
 }, true);
 
+/**
+ * Mirrors the backend `createAccountSchema` so an invalid form never submits
+ * and every failure is explained inline instead of disappearing in the network
+ * tab. Returns `{ fieldId, message }` or `null`.
+ */
+function validateCreateAccountInput(body, kind) {
+  const fail = (fieldId, message) => ({ fieldId, message });
+  const email = body.email || "";
+  if (!email) return fail("ca-email", "Email is required.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return fail("ca-email", "Enter a valid email address.");
+  }
+  const phone = body.phone || "";
+  if (!phone) return fail("ca-phone", "Phone number is required.");
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
+    return fail("ca-phone", "Phone must be in E.164 format (e.g. +37499123456).");
+  }
+  const password = body.password || "";
+  if (password.length < 12) return fail("ca-pass", "Password must be at least 12 characters.");
+  if (password.length > 128) return fail("ca-pass", "Password must be 128 characters or fewer.");
+  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password)) {
+    return fail("ca-pass", "Password must contain a lowercase letter, an uppercase letter and a digit.");
+  }
+  if (!body.firstName || body.firstName.length < 2) {
+    return fail("ca-first", "First name must be at least 2 characters.");
+  }
+  if (!body.lastName || body.lastName.length < 2) {
+    return fail("ca-last", "Last name must be at least 2 characters.");
+  }
+  if (!body.reason || body.reason.length < 5) {
+    return fail("ca-reason", "Reason must be at least 5 characters (it is stored in the audit log).");
+  }
+  if (kind !== "partner") return null;
+  if (!body.partnerRole) return fail("ca-role", "Select a partner role.");
+  if (DRIVER_ROLES.has(body.partnerRole)) {
+    if (!body.vehicleType) return fail("ca-veh", "Select a vehicle type.");
+    if (!body.vehicleRegistration) return fail("ca-plate", "Vehicle plate / registration is required.");
+    if (!body.vehicleMake) return fail("ca-make", "Vehicle make is required.");
+    if (!body.vehicleModel) return fail("ca-model", "Vehicle model is required.");
+    if (!body.vehicleColor) return fail("ca-color", "Vehicle color is required.");
+    return null;
+  }
+  if (!body.businessName || body.businessName.length < 2) {
+    return fail("ca-biz", "Business name must be at least 2 characters.");
+  }
+  if (!body.taxId || body.taxId.length < 3) {
+    return fail("ca-tax", "Tax ID (TIN) is required.");
+  }
+  if (FLEET_ROLES.has(body.partnerRole)) {
+    if (!Number.isFinite(body.fleetCapacity) || body.fleetCapacity < 1) {
+      return fail("ca-fleetcap", "Fleet capacity must be at least 1 vehicle.");
+    }
+    return null;
+  }
+  if (!body.address || body.address.length < 5) {
+    return fail("ca-addr", "Enter the business address.");
+  }
+  if (!Number.isFinite(body.latitude) || !Number.isFinite(body.longitude)) {
+    return fail("ca-addr", "Choose a business address from the suggestions, or enter valid latitude and longitude.");
+  }
+  if (body.partnerRole === "shop" && !body.registrationDetails?.shopActivity) {
+    return fail("ca-shop-activity", "Select a shop activity.");
+  }
+  return null;
+}
+
 function renderCreateAccountForm(host, onCreated, kind, root) {
   const canCreate = kind === "consumer"
     ? canCreateConsumerAccount()
@@ -3116,9 +3196,7 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
   ` : "";
   host.innerHTML = `
     <h3 style="margin-bottom:6px">${kind === "consumer" ? "Create user" : "Create partner"}</h3>
-    <div id="ca-success" class="hidden" role="status" style="margin-bottom:8px"></div>
     ${kind === "partner" ? '<p class="muted" style="margin:0 0 12px">Partner accounts remain unverified until documents are submitted and approved by a separate KYC officer.</p>' : ""}
-    <div id="ca-error" class="empty hidden" style="color:var(--bad,#e5484d);margin-bottom:8px"></div>
     <form id="partner-create-form" data-partner-create-form novalidate autocomplete="off" style="display:contents">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
       <label class="muted" style="font-size:12px">First name
@@ -3135,7 +3213,8 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
       <label class="muted" style="font-size:12px;grid-column:1/-1">Reason
         <input id="ca-reason" class="drawer-input" style="margin-top:4px" required /></label>
     </div>
-    <div style="margin-top:10px;display:flex;gap:8px">
+    <div style="margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+      <div id="ca-error" class="hidden" role="alert" aria-live="polite" style="flex-basis:100%;color:var(--bad,#e5484d);font-size:12px;line-height:1.45;margin:0 0 4px"></div>
       ${kind === "consumer" ? '<label class="muted" style="display:flex;align-items:center;gap:6px"><input id="ca-consumer-kyc" type="checkbox" style="width:auto" /> Continue with Phone (Consumer ID KYC)</label>' : ""}
       <button type="submit" class="sector-tab active" id="ca-submit" data-action="partner-create-submit">${kind === "consumer" ? "Create user" : "Create Partner & Submit for Verification"}</button>
       <button type="button" class="sector-tab" id="ca-cancel" data-action="partner-create-cancel">Cancel</button>
@@ -3220,13 +3299,44 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
   // Cancel is handled by the document-level delegated listener
   // (resetAndClosePartnerCreate) so it works across re-renders.
   let submitting = false;
+  const setSubmitting = (busy) => {
+    const button = $("#ca-submit");
+    if (!button) return;
+    if (busy) {
+      button.dataset.idleLabel = button.textContent;
+      button.textContent = kind === "consumer" ? "Creating user…" : "Creating partner…";
+    } else if (button.dataset.idleLabel) {
+      button.textContent = button.dataset.idleLabel;
+      delete button.dataset.idleLabel;
+    }
+    button.disabled = busy;
+    button.setAttribute("aria-busy", busy ? "true" : "false");
+  };
+  const clearError = () => {
+    const err = $("#ca-error");
+    if (err) {
+      err.textContent = "";
+      err.classList.add("hidden");
+    }
+    host.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+  };
+  const showError = (message, fieldId) => {
+    const err = $("#ca-error");
+    if (err) {
+      err.textContent = message;
+      err.classList.remove("hidden");
+      err.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    }
+    const field = fieldId ? $(fieldId) : null;
+    if (field instanceof HTMLElement) {
+      field.setAttribute("aria-invalid", "true");
+      field.focus({ preventScroll: true });
+      field.addEventListener("input", () => field.removeAttribute("aria-invalid"), { once: true });
+    }
+  };
   const submitCreateAccountForm = async () => {
     if (submitting) return;
-    const submit = $("#ca-submit");
-    const err = $("#ca-error");
-    const success = $("#ca-success");
-    err.classList.add("hidden");
-    if (success) success.classList.add("hidden");
+    clearError();
     const body = {
       kind,
       email: $("#ca-email").value.trim(),
@@ -3291,101 +3401,67 @@ function renderCreateAccountForm(host, onCreated, kind, root) {
         }
       }
       body.registrationDetails = registrationDetails;
-      if (!body.phone) {
-        err.textContent = "Partner phone number is required.";
-        err.classList.remove("hidden");
-        return;
-      }
-      if (
-        MERCHANT_ROLES.has(body.partnerRole) &&
-        !selectedBusinessLocation &&
-        !(body.latitude != null && body.longitude != null)
-      ) {
-        err.textContent = "Choose a geocoded business address from the suggestions, or enter valid latitude and longitude.";
-        err.classList.remove("hidden");
-        return;
-      }
-      if (body.partnerRole === "shop" && !$("#ca-shop-activity").value) {
-        err.textContent = "Select a shop activity.";
-        err.classList.remove("hidden");
-        return;
-      }
     }
+
+    const invalid = validateCreateAccountInput(body, kind);
+    if (invalid) {
+      showError(invalid.message, invalid.fieldId);
+      return;
+    }
+
     submitting = true;
-    submit.disabled = true;
-    const originalLabel = submit.textContent;
-    submit.textContent = "Creating partner…";
+    setSubmitting(true);
     try {
       const result = await api("/admin/partners/create-account", {
         method: "POST",
         body: JSON.stringify(body),
       });
+      const account = result && result.account;
+      if (!account || typeof account.id !== "string" || !account.id) {
+        throw new Error("The server did not return the created account. Refresh the partner list to confirm.");
+      }
       if (kind === "partner") {
-        const accountId = result.account.id;
-        // Clear, prominent success banner with the generated VNX-… Account ID.
-        const banner = $("#ca-success");
-        if (banner) {
-          banner.className = "pill ok";
-          banner.innerHTML = `Partner submitted for verification · Account ID <strong>${esc(result.account.accountId)}</strong>. A KycReviewCase was queued in the Verification Department.`;
-          banner.classList.remove("hidden");
-        }
         host.innerHTML = `
-          <div class="pill ok">Partner profile created · ${esc(result.account.accountId)}</div>
+          <div class="pill ok">Partner profile created · ${esc(account.accountId || account.id)}</div>
           <p class="muted" style="margin:8px 0">Keep this panel open to pair a phone and attach documents to this profile.</p>
           <div id="partner-inline-scan"></div>`;
         onCreated();
         openKycScanModal(root, {
-          targetUserId: accountId,
+          targetUserId: account.id,
           partnerRole: body.partnerRole,
           note: `OPS onboarding ${body.partnerRole}`,
           inlineHost: host.querySelector("#partner-inline-scan"),
           onSubmitted: onCreated,
         });
+      } else if ($("#ca-consumer-kyc")?.checked) {
+        host.innerHTML = `
+          <div class="pill ok">Consumer created · ${esc(account.accountId || account.id)}</div>
+          <p class="muted" style="margin:8px 0">Keep this panel open to pair a phone and attach identity documents.</p>
+          <div id="partner-inline-scan"></div>`;
+        onCreated();
+        openKycScanModal(root, {
+          targetUserId: account.id,
+          partnerRole: "consumer",
+          note: "OPS consumer identity KYC",
+          inlineHost: host.querySelector("#partner-inline-scan"),
+          onSubmitted: onCreated,
+        });
       } else {
-        if ($("#ca-consumer-kyc")?.checked) {
-          host.innerHTML = `
-            <div class="pill ok">Consumer created · ${esc(result.account.accountId)}</div>
-            <p class="muted" style="margin:8px 0">Keep this panel open to pair a phone and attach identity documents.</p>
-            <div id="partner-inline-scan"></div>`;
-          onCreated();
-          openKycScanModal(root, {
-            targetUserId: result.account.id,
-            partnerRole: "consumer",
-            note: "OPS consumer identity KYC",
-            inlineHost: host.querySelector("#partner-inline-scan"),
-            onSubmitted: onCreated,
-          });
-        } else {
-          host.classList.add("hidden");
-          host.innerHTML = "";
-          alert(`User created: ${result.account.email} (${result.account.accountId})`);
-          onCreated();
-        }
+        host.classList.add("hidden");
+        host.innerHTML = "";
+        onCreated();
+        alert(`User created: ${account.email || body.email} (${account.accountId || account.id})`);
       }
-    } catch (e) {
-      err.textContent = e.message || "Could not create the account.";
-      err.classList.remove("hidden");
-      submit.disabled = false;
-      submit.textContent = originalLabel;
+    } catch (error) {
+      showError(error && error.message ? error.message : "Could not create the account. Check the connection and try again.");
     } finally {
       submitting = false;
+      setSubmitting(false);
     }
   };
 
-  // Wire the button both directly (fast path for the freshly rendered form)
-  // and via the document-level delegated listeners below (robust across any
-  // re-render). The form submit event is suppressed so the page never reloads.
-  $("#ca-submit").addEventListener("click", (event) => {
-    event.preventDefault();
-    void submitCreateAccountForm();
-  });
-  const formEl = $("partner-create-form");
-  if (formEl) {
-    formEl.addEventListener("submit", (event) => {
-      event.preventDefault();
-      void submitCreateAccountForm();
-    });
-  }
+  // Submit is handled by the document-level delegated listeners above, so it
+  // keeps working after any re-render. Register the live handler for them.
   host.__submitCreateAccountForm = submitCreateAccountForm;
 }
 
