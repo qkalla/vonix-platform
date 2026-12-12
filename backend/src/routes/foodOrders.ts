@@ -31,6 +31,7 @@ import { requireIdempotencyKey } from "../idempotency.js";
 import {
   applyWelcomeDiscount,
   applyVonixCoinRedemption,
+  calculateFoodOrderTotals,
   calculatePricingReceipt,
   cleanAmd,
   DEFAULT_PLATFORM_COMMISSION_RATE,
@@ -549,8 +550,14 @@ async function buildQuote(
     promoResolution?.discountAmd ?? 0,
     Math.max(0, preDiscountTotalAmd - coinRedemptionAmd - welcomeDiscountAmd),
   );
-  const totalAmd =
-    preDiscountTotalAmd - coinRedemptionAmd - welcomeDiscountAmd - promoDiscountAmd;
+  const totalAmd = calculateFoodOrderTotals({
+    itemSubtotalAmd,
+    deliveryFeeAmd,
+    serviceFeeAmd,
+    coinRedemptionAmd,
+    welcomeDiscountAmd,
+    promoDiscountAmd,
+  }).totalAmd;
   const type =
     merchant.category === "FOOD"
       ? OrderType.FOOD_DELIVERY

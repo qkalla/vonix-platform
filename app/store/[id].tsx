@@ -57,7 +57,7 @@ import {
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { useUiText } from "@/components/ui/i18n";
-import { formatAmd } from "@/services/orderTotals";
+import { canAddToBasket, formatAmd } from "@/services/orderTotals";
 import { useAppTheme } from "@/services/theme";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -114,6 +114,12 @@ export default function StoreScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [store, setStore] = useState<FoodRestaurant | null>(null);
+  // Delivery-zone eligibility from the server (branch polygon/radius). Stores
+  // outside the zone stay browsable, but the basket is blocked until the
+  // customer changes the delivery address — one tap from the banner or item
+  // sheet. Missing fields default to deliverable for older cached records.
+  const outOfZone = store?.deliversToAddress === false;
+  const canAddToCart = canAddToBasket(store);
   const [menu, setMenu] = useState<FoodMenuItem[]>([]);
   const [menuUnavailable, setMenuUnavailable] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -363,6 +369,13 @@ export default function StoreScreen() {
   const updateQuickQty = useCallback(
     async (item: FoodMenuItem, delta: number) => {
       if (!store || !basket) return;
+      if (delta > 0 && !canAddToCart) {
+        if (outOfZone) {
+          selectionHaptic();
+          router.push("/location-picker" as never);
+        }
+        return;
+      }
       const nextItems = applyQuantityDelta(basket.items, item.id, delta);
       const nextDraft = draftBasketFromCart({
         merchantId: store.id,
@@ -380,12 +393,17 @@ export default function StoreScreen() {
         setBasket(null);
       }
     },
-    [store, basket],
+    [basket, canAddToCart, outOfZone, router, store],
   );
 
   const handleQuickAdd = useCallback(
     (item: FoodMenuItem) => {
-      if (store && (store.isOpen === false || store.deliversToAddress === false)) {
+      if (store && store.isOpen === false) return;
+      if (outOfZone) {
+        // Out-of-zone stores stay browsable; one tap fixes the address instead
+        // of silently dropping the add-to-cart.
+        selectionHaptic();
+        router.push("/location-picker" as never);
         return;
       }
       if (
@@ -403,7 +421,7 @@ export default function StoreScreen() {
         note: "",
       });
     },
-    [commitSelection, store],
+    [commitSelection, outOfZone, router, store],
   );
 
   const syncScrollSpy = useCallback(
@@ -527,12 +545,6 @@ export default function StoreScreen() {
 
   const isOpen = store.isOpen !== false;
   const hasAvailability = typeof store.isOpen === "boolean";
-  // Delivery-zone eligibility from the server (branch polygon/radius). Default
-  // to deliverable when the field is absent so older cached records still add.
-  const deliversToAddress = store.deliversToAddress !== false;
-  const outOfZone = !deliversToAddress;
-  // Items can only enter the basket when the store is open AND delivers here.
-  const canAddToCart = isOpen && deliversToAddress;
   const closedLabel =
     store.opensAtLocalFormatted ??
     (store.opensAt
@@ -677,7 +689,7 @@ export default function StoreScreen() {
                 >
                   {tt(
                     "food.outOfZoneBanner",
-                    "This store does not deliver to your selected address",
+                    "Outside your delivery area — change address to order",
                   )}
                 </Text>
                 <TouchableOpacity
@@ -1331,7 +1343,21 @@ export default function StoreScreen() {
       <ItemBottomSheet
         visible={Boolean(sheetItem)}
         item={sheetItem}
-        storeOpen={isOpen}
+        storeOpen={canAddToCart}
+        blockedLabel={
+          outOfZone
+            ? tt("checkout.changeAddress", "Change address")
+            : t("food.storeClosed")
+        }
+        onBlockedPress={
+          outOfZone
+            ? () => {
+                setSheetItem(null);
+                selectionHaptic();
+                router.push("/location-picker" as never);
+              }
+            : undefined
+        }
         onClose={() => setSheetItem(null)}
         onAddToOrder={(sel) => {
           setSheetItem(null);

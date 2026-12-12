@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   calculatePricingReceipt,
   calculateOrderFinancials,
+  calculateFoodOrderTotals,
   applyWelcomeDiscount,
   calculateProviderPayoutAmd,
   calculateWaitingCharge,
@@ -202,4 +203,54 @@ test("keeps the exact moped delivery tariff in the receipt before total rounding
     { label: "Service fee", amountAmd: 100 },
     { label: "Rounding", amountAmd: 30 },
   ]);
+});
+
+test("food checkout arithmetic rounds once and applies every discount", () => {
+  const totals = calculateFoodOrderTotals({
+    itemSubtotalAmd: 5_200,
+    deliveryFeeAmd: 470,
+    serviceFeeAmd: 100,
+    coinRedemptionAmd: 200,
+    welcomeDiscountAmd: 300,
+    promoDiscountAmd: 150,
+  });
+  assert.equal(totals.preDiscountTotalAmd, 5_800);
+  assert.equal(totals.totalAmd, 5_150);
+  assert.deepEqual(
+    calculateFoodOrderTotals({
+      itemSubtotalAmd: 1_000,
+      deliveryFeeAmd: 0,
+      serviceFeeAmd: 0,
+    }),
+    { preDiscountTotalAmd: 1_000, totalAmd: 1_000 },
+  );
+});
+
+test("food checkout arithmetic clamps discounts and rejects invalid AMD", () => {
+  const totals = calculateFoodOrderTotals({
+    itemSubtotalAmd: 1_000,
+    deliveryFeeAmd: 100,
+    serviceFeeAmd: 0,
+    welcomeDiscountAmd: 5_000,
+  });
+  assert.equal(totals.preDiscountTotalAmd, 1_100);
+  assert.equal(totals.totalAmd, 0);
+  assert.throws(
+    () =>
+      calculateFoodOrderTotals({
+        itemSubtotalAmd: Number.NaN,
+        deliveryFeeAmd: 0,
+        serviceFeeAmd: 0,
+      }),
+    /non-negative integer/,
+  );
+  assert.throws(
+    () =>
+      calculateFoodOrderTotals({
+        itemSubtotalAmd: 1_000,
+        deliveryFeeAmd: -1,
+        serviceFeeAmd: 0,
+      }),
+    /non-negative integer/,
+  );
 });

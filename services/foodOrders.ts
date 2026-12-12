@@ -4,6 +4,7 @@ import { api } from "@/services/api";
 import { getLastCampaignClick } from "@/services/announcements";
 import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
 import { assertServiceAvailable } from "@/services/promotions";
+import { cleanAmdTotal } from "@/services/orderTotals";
 import type { AppLanguage } from "@/services/language";
 import type { DynamicGeoPoint } from "@/type";
 
@@ -1442,7 +1443,7 @@ export async function getFoodCheckoutQuote(input: {
     result.expiresInSeconds > 5 * 60 ||
     !Number.isSafeInteger(unroundedTotalAmd) ||
     result.totalAmd !==
-      Math.round(unroundedTotalAmd / 100) * 100 -
+      cleanAmdTotal(unroundedTotalAmd) -
         coinRedemptionAmd -
         welcomeDiscountAmd -
         promoDiscountAmd ||

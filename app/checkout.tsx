@@ -107,6 +107,8 @@ export default function CheckoutScreen() {
   const [quoteRetryVersion, setQuoteRetryVersion] = useState(0);
   const quoteRetryVersionRef = useRef(0);
   const [orderError, setOrderError] = useState<string | null>(null);
+  /** True when order placement failed because the address left the zone. */
+  const [orderOutOfZone, setOrderOutOfZone] = useState(false);
   const [placing, setPlacing] = useState(false);
 
   const [deliveryMode, setDeliveryMode] = useState<"delivery" | "pickup">(
@@ -247,6 +249,7 @@ export default function CheckoutScreen() {
     setQuoteError(false);
     setQuoteErrorMessage(null);
     setQuoteOutOfZone(false);
+    setOrderOutOfZone(false);
     setRequote(true);
     setQuoteRetryVersion(nextVersion);
   }, []);
@@ -277,6 +280,7 @@ export default function CheckoutScreen() {
           setQuoteError(false);
           setQuoteErrorMessage(null);
           setQuoteOutOfZone(false);
+          setOrderOutOfZone(false);
         })
         .catch((cause) => {
           if (!alive || requestVersion !== quoteRetryVersionRef.current) return;
@@ -381,6 +385,7 @@ export default function CheckoutScreen() {
     if (placing || !basket || !quote || disabledReason) return;
     setPlacing(true);
     setOrderError(null);
+    setOrderOutOfZone(false);
     selectionHaptic();
 
     const detailParts = [
@@ -453,6 +458,21 @@ export default function CheckoutScreen() {
       // AuthRequiredError means the sign-in sheet is already open.
       if (!(cause instanceof AuthRequiredError)) {
         if (
+          cause instanceof ApiError &&
+          cause.code === "OUT_OF_DELIVERY_ZONE"
+        ) {
+          // Structured server code: the address changed after the quote was
+          // issued and no longer falls inside the branch zone. Keep the basket,
+          // drop the stale quote, and offer the one-tap address fix.
+          setQuote(null);
+          setOrderOutOfZone(true);
+          setOrderError(
+            tt(
+              "food.outOfZoneCheckout",
+              "This store doesn't deliver to the new address",
+            ),
+          );
+        } else if (
           cause instanceof ApiError &&
           QUOTE_RETRY_CODES.has(cause.code ?? "")
         ) {
@@ -1016,17 +1036,45 @@ export default function CheckoutScreen() {
         ]}
       >
         {orderError ? (
-          <Text
-            variant="captionSmall"
+          <View
             style={{
-              color: tokens.colors.danger,
-              textAlign: "center",
+              flexDirection: "row",
+              justifyContent: "center",
+              alignItems: "center",
+              flexWrap: "wrap",
               marginBottom: 4,
             }}
-            accessibilityRole="alert"
           >
-            {orderError}
-          </Text>
+            <Text
+              variant="captionSmall"
+              style={{
+                color: tokens.colors.danger,
+                textAlign: "center",
+                marginRight: orderOutOfZone ? 8 : 0,
+              }}
+              accessibilityRole="alert"
+            >
+              {orderError}
+            </Text>
+            {orderOutOfZone ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={tt("checkout.changeAddress", "Change address")}
+                onPress={() => {
+                  selectionHaptic();
+                  router.push("/location-picker" as never);
+                }}
+              >
+                <Text
+                  variant="captionSmall"
+                  weight="semibold"
+                  style={{ color: tokens.colors.primary }}
+                >
+                  {tt("checkout.changeAddress", "Change address")}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
         ) : null}
         {requote ? (
           <Text

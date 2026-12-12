@@ -74,15 +74,17 @@ async function writeLocalPlaces(places: SavedPlace[]): Promise<void> {
 
 async function fetchRemotePlaces(): Promise<SavedPlace[] | null> {
   try {
-    const data = await api.get<{ addresses?: RemoteAddress[] }>("/addresses");
-    const addresses = Array.isArray(data.addresses) ? data.addresses : [];
+    const data = await api.get<{ addresses?: RemoteAddress[] } | null>("/addresses");
+    const addresses = Array.isArray(data?.addresses) ? data.addresses : [];
     return addresses
       .filter(
         (address) =>
           typeof address?.id === "string" &&
           typeof address?.label === "string" &&
           typeof address?.lat === "number" &&
-          typeof address?.lng === "number",
+          Number.isFinite(address.lat) &&
+          typeof address?.lng === "number" &&
+          Number.isFinite(address.lng),
       )
       .map(remoteToSavedPlace);
   } catch {

@@ -42,20 +42,71 @@ export type BreakdownLabels = {
 };
 
 /** Rounds a money input to a safe, non-negative integer (NaN → 0). */
-function safeAmount(value: number | undefined): number {
+export function safeAmountAmd(value: number | undefined): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 0;
   return Math.max(0, Math.round(value));
 }
 
+/**
+ * Mirrors the backend `cleanAmd` rounding (ceil to the next 100 AMD) so the
+ * client never rejects a valid server quote whose total rounds up. Values that
+ * are not finite/positive collapse to 0 instead of leaking NaN into the UI.
+ */
+export function cleanAmdTotal(value: number | undefined): number {
+  const safe = safeAmountAmd(value);
+  return Math.ceil(safe / 100) * 100;
+}
+
 export function cartSubtotalAmd(lines: CartLine[]): number {
   return lines.reduce(
-    (sum, line) => sum + safeAmount(line.priceAmd) * safeAmount(line.quantity),
+    (sum, line) => sum + safeAmountAmd(line.priceAmd) * safeAmountAmd(line.quantity),
     0,
   );
 }
 
+/** One cart row total including selected add-ons, without NaN propagation. */
+export function cartLineTotalAmd(line: {
+  priceAmd: number;
+  quantity: number;
+  addons?: readonly { priceAmd?: number }[] | null;
+}): number {
+  const addonsTotal = (line.addons ?? []).reduce(
+    (sum, addon) => sum + safeAmountAmd(addon?.priceAmd),
+    0,
+  );
+  return (safeAmountAmd(line.priceAmd) + addonsTotal) * safeAmountAmd(line.quantity);
+}
+
+export type StoreOrderability = {
+  isOpen?: boolean;
+  deliversToAddress?: boolean;
+};
+
+export type StoreOrderBlockReason = "STORE_CLOSED" | "OUT_OF_DELIVERY_ZONE" | null;
+
+/**
+ * Single source of truth for add-to-cart eligibility. Stores outside the
+ * customer's delivery area stay browsable, but their basket is blocked until
+ * the address changes. Missing flags fall back to deliverable so older cached
+ * records keep working.
+ */
+export function storeOrderBlockReason(
+  store: StoreOrderability | null | undefined,
+): StoreOrderBlockReason {
+  if (!store) return "STORE_CLOSED";
+  if (store.isOpen === false) return "STORE_CLOSED";
+  if (store.deliversToAddress === false) return "OUT_OF_DELIVERY_ZONE";
+  return null;
+}
+
+export function canAddToBasket(
+  store: StoreOrderability | null | undefined,
+): boolean {
+  return storeOrderBlockReason(store) === null;
+}
+
 export function cartItemCount(lines: CartLine[]): number {
-  return lines.reduce((sum, line) => sum + safeAmount(line.quantity), 0);
+  return lines.reduce((sum, line) => sum + safeAmountAmd(line.quantity), 0);
 }
 
 export function formatItemCount(count: number): string {
@@ -71,12 +122,12 @@ export function formatAmd(value: number): string {
 
 /** Delivery totals. Fees are 0 for self pick-up; tip always adds to the total. */
 export function computeCheckoutTotals(input: CheckoutInput): CheckoutTotals {
-  const subtotal = safeAmount(input.subtotalAmd);
+  const subtotal = safeAmountAmd(input.subtotalAmd);
   const mode = input.fulfillment;
-  const deliveryFee = mode === "pickup" ? 0 : safeAmount(input.deliveryFeeAmd);
-  const serviceFee = safeAmount(input.serviceFeeAmd);
-  const discount = mode === "pickup" ? 0 : safeAmount(input.discountAmd);
-  const tip = safeAmount(input.tipAmd);
+  const deliveryFee = mode === "pickup" ? 0 : safeAmountAmd(input.deliveryFeeAmd);
+  const serviceFee = safeAmountAmd(input.serviceFeeAmd);
+  const discount = mode === "pickup" ? 0 : safeAmountAmd(input.discountAmd);
+  const tip = safeAmountAmd(input.tipAmd);
   const total = Math.max(0, subtotal + deliveryFee + serviceFee - discount + tip);
   return { subtotal, deliveryFee, serviceFee, discount, tip, total };
 }

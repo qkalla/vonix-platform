@@ -1,12 +1,16 @@
 import {
   breakdownRows,
   buildSpecialInstructions,
+  canAddToBasket,
   cartItemCount,
+  cartLineTotalAmd,
   cartSubtotalAmd,
+  cleanAmdTotal,
   computeCheckoutTotals,
   formatAmd,
   formatItemCount,
   resolveFulfillmentModes,
+  storeOrderBlockReason,
 } from "@/services/orderTotals";
 
 const labels = {
@@ -165,5 +169,55 @@ describe("buildSpecialInstructions", () => {
 
   it("keeps only the pieces that exist", () => {
     expect(buildSpecialInstructions({ comment: "Leave at door" })).toBe("Leave at door");
+  });
+});
+
+describe("out-of-area basket guard", () => {
+  it("keeps out-of-zone stores browsable but blocks the basket", () => {
+    expect(
+      storeOrderBlockReason({ isOpen: true, deliversToAddress: false }),
+    ).toBe("OUT_OF_DELIVERY_ZONE");
+    expect(
+      canAddToBasket({ isOpen: true, deliversToAddress: false }),
+    ).toBe(false);
+  });
+
+  it("blocks closed stores even when they deliver to the address", () => {
+    expect(
+      storeOrderBlockReason({ isOpen: false, deliversToAddress: true }),
+    ).toBe("STORE_CLOSED");
+    expect(canAddToBasket({ isOpen: false, deliversToAddress: true })).toBe(false);
+  });
+
+  it("defaults missing flags to orderable for older cached records", () => {
+    expect(storeOrderBlockReason({})).toBeNull();
+    expect(canAddToBasket({ isOpen: true })).toBe(true);
+    expect(canAddToBasket(null)).toBe(false);
+  });
+});
+
+describe("server-aligned money math", () => {
+  it("rounds up to the next clean 100 AMD like the backend", () => {
+    expect(cleanAmdTotal(1_800)).toBe(1_800);
+    expect(cleanAmdTotal(1_801)).toBe(1_900);
+    expect(cleanAmdTotal(1_849)).toBe(1_900);
+    expect(cleanAmdTotal(Number.NaN)).toBe(0);
+  });
+
+  it("includes add-ons and never returns NaN", () => {
+    expect(
+      cartLineTotalAmd({
+        priceAmd: 1_200,
+        quantity: 2,
+        addons: [{ priceAmd: 150 }, { priceAmd: 50 }],
+      }),
+    ).toBe(2_800);
+    expect(
+      cartLineTotalAmd({
+        priceAmd: Number.NaN,
+        quantity: 1,
+        addons: [{ priceAmd: Number.NaN }],
+      }),
+    ).toBe(0);
   });
 });

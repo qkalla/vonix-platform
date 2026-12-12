@@ -16,7 +16,7 @@ import type {
 } from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
-import { formatAmd } from "@/services/orderTotals";
+import { cartLineTotalAmd, formatAmd } from "@/services/orderTotals";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -39,12 +39,19 @@ export function ItemBottomSheet({
   visible,
   item,
   storeOpen = true,
+  blockedLabel,
+  onBlockedPress,
   onClose,
   onAddToOrder,
 }: {
   visible: boolean;
   item: FoodMenuItem | null;
   storeOpen?: boolean;
+  /** Shown instead of the add label when the basket is blocked (closed store
+   * or out-of-delivery-zone address). */
+  blockedLabel?: string;
+  /** One-tap recovery for a blocked basket, e.g. open the address picker. */
+  onBlockedPress?: () => void;
   onClose: () => void;
   onAddToOrder: (selection: ItemSheetSelection) => void;
 }) {
@@ -88,16 +95,13 @@ export function ItemBottomSheet({
     return out;
   }, [optionGroups, selectedByGroup]);
 
-  const unitTotalAmd = useMemo(() => {
-    if (!item) return 0;
-    const addonsSum = selectedAddonsList.reduce(
-      (sum, opt) => sum + opt.priceAmd,
-      0,
-    );
-    return item.priceAmd + addonsSum;
-  }, [item, selectedAddonsList]);
-
-  const lineTotalAmd = unitTotalAmd * quantity;
+  const lineTotalAmd = item
+    ? cartLineTotalAmd({
+        priceAmd: item.priceAmd,
+        quantity,
+        addons: selectedAddonsList,
+      })
+    : 0;
 
   const toggleOption = (group: FoodOptionGroup, optionId: string) => {
     selectionHaptic();
@@ -131,7 +135,9 @@ export function ItemBottomSheet({
 
   const isRx = item.requiresPrescription === true;
   const soldOut = item.soldOut === true;
-  const canAdd = storeOpen && !soldOut && !isRx && requiredSatisfied;
+  const blocked = !storeOpen;
+  const canAdd = !blocked && !soldOut && !isRx && requiredSatisfied;
+  const blockedActionable = blocked && !soldOut && typeof onBlockedPress === "function";
 
   return (
     <BottomSheet
@@ -374,12 +380,19 @@ export function ItemBottomSheet({
               label={
                 soldOut
                   ? t("food.soldOut")
-                  : !storeOpen
-                    ? t("food.storeClosed")
+                  : blocked
+                    ? (blockedLabel ?? t("food.storeClosed"))
                     : `${t("food.addToOrder")} · ${formatAmd(lineTotalAmd)}`
               }
-              disabled={!canAdd}
+              disabled={!canAdd && !blockedActionable}
               onPress={() => {
+                if (blocked) {
+                  if (blockedActionable) {
+                    selectionHaptic();
+                    onBlockedPress?.();
+                  }
+                  return;
+                }
                 if (!canAdd) return;
                 selectionHaptic();
                 const selectedAddons = optionGroups

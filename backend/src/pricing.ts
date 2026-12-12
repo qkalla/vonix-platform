@@ -225,6 +225,51 @@ export function cleanAmd(amountAmd: number): number {
   return roundedAmountAmd;
 }
 
+/**
+ * Canonical food/market checkout arithmetic. The server is the only pricing
+ * authority: subtotal (menu + selected options), delivery, service fee and
+ * every discount are combined in integer AMD, rounded up once to a clean 100,
+ * and clamped so the payable total can never go negative.
+ */
+export function calculateFoodOrderTotals(input: {
+  itemSubtotalAmd: number;
+  deliveryFeeAmd: number;
+  serviceFeeAmd: number;
+  coinRedemptionAmd?: number;
+  welcomeDiscountAmd?: number;
+  promoDiscountAmd?: number;
+}): { preDiscountTotalAmd: number; totalAmd: number } {
+  const itemSubtotalAmd = validateAmd(input.itemSubtotalAmd, "Item subtotal");
+  const deliveryFeeAmd = validateAmd(input.deliveryFeeAmd, "Delivery fee");
+  const serviceFeeAmd = validateAmd(input.serviceFeeAmd, "Service fee");
+  const coinRedemptionAmd = validateAmd(
+    input.coinRedemptionAmd ?? 0,
+    "Coin redemption",
+  );
+  const welcomeDiscountAmd = validateAmd(
+    input.welcomeDiscountAmd ?? 0,
+    "Welcome discount",
+  );
+  const promoDiscountAmd = validateAmd(
+    input.promoDiscountAmd ?? 0,
+    "Promo discount",
+  );
+  const preDiscountTotalAmd = cleanAmd(
+    itemSubtotalAmd + deliveryFeeAmd + serviceFeeAmd,
+  );
+  const totalAmd = Math.max(
+    0,
+    preDiscountTotalAmd -
+      coinRedemptionAmd -
+      welcomeDiscountAmd -
+      promoDiscountAmd,
+  );
+  if (!Number.isSafeInteger(totalAmd)) {
+    throw new Error("Food order total exceeds the safe integer range.");
+  }
+  return { preDiscountTotalAmd, totalAmd };
+}
+
 export function capSurgeMultiplier(
   weatherMultiplier: number,
   demandMultiplier: number,
