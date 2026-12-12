@@ -201,6 +201,29 @@ export function StoreCard({
           </View>
         ) : null}
 
+        {store.deliversToAddress === false ? (
+          <View
+            style={[
+              styles.zonePill,
+              { backgroundColor: tokens.colors.dangerSoft },
+            ]}
+          >
+            <Ionicons
+              name="location-outline"
+              size={12}
+              color={tokens.colors.danger}
+            />
+            <Text
+              variant="captionSmall"
+              weight="bold"
+              numberOfLines={1}
+              style={{ color: tokens.colors.danger, fontSize: 11 }}
+            >
+              {t("food.outsideDeliveryAreaBadge")}
+            </Text>
+          </View>
+        ) : null}
+
         {/* Favorite action stays clear of the ETA pill. */}
         {onToggleFavorite ? (
           <TouchableOpacity
@@ -347,6 +370,18 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 10,
     left: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  zonePill: {
+    position: "absolute",
+    bottom: 10,
+    left: 10,
+    maxWidth: "70%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,

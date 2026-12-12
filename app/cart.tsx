@@ -26,7 +26,7 @@ import {
 } from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
-import { formatAmd } from "@/services/orderTotals";
+import { cartLineTotalAmd, formatAmd } from "@/services/orderTotals";
 import { useAppTheme } from "@/services/theme";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -308,11 +308,11 @@ export default function CartScreen() {
               : line.item.photoUrl
                 ? { uri: line.item.photoUrl }
                 : undefined;
-            const addonsSum = (line.addons ?? []).reduce(
-              (s, a) => s + a.priceAmd,
-              0,
-            );
-            const linePrice = (line.item.priceAmd + addonsSum) * line.quantity;
+            const linePrice = cartLineTotalAmd({
+              priceAmd: line.item.priceAmd,
+              quantity: line.quantity,
+              addons: line.addons,
+            });
             const optionsCaption = (line.addons ?? [])
               .map((a) => a.label)
               .join(", ");
