@@ -215,6 +215,28 @@ export const TypographyTokens = {
     lineHeight: 16,
     letterSpacing: 0,
   },
+  vehicleName: {
+    fontFamily: FontFamilies.semibold,
+    fontWeight: "600",
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: 0,
+  },
+  vehicleSubtitle: {
+    fontFamily: FontFamilies.medium,
+    fontWeight: "500",
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0,
+  },
+  vehiclePrice: {
+    fontFamily: FontFamilies.bold,
+    fontWeight: "700",
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: 0,
+    fontVariant: ["tabular-nums"],
+  },
 } satisfies Record<string, TextStyle>;
 
 export const TabularTextStyle: TextStyle = {
@@ -243,6 +265,7 @@ export const RadiiTokens = {
   dialog: 20,
   sheet: 24,
   pill: 9999,
+  vehicleRow: 12,
 } as const;
 
 export const SizeTokens = {
@@ -254,6 +277,9 @@ export const SizeTokens = {
   listRowHeight: 56,
   bottomNavHeight: 64,
   topBarHeight: 56,
+  vehicleRowHeight: 72,
+  vehicleArtWidth: 84,
+  vehicleArtHeight: 52,
 } as const;
 
 export function createFloatingShadow(shadowColor: string): ViewStyle {
