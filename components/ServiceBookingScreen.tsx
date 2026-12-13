@@ -1332,6 +1332,7 @@ export function ServiceBookingScreen({
             contentContainerStyle={[
               styles.content,
               isRide && styles.compactRideContent,
+              { paddingBottom: confirmFooterHeight },
             ]}
             scrollEnabled={
               !sheetDetailVisible || bodyScrollLocked
@@ -1631,6 +1632,10 @@ export function ServiceBookingScreen({
             style={[
               styles.confirmFooter,
               {
+                position: "absolute",
+                bottom: 0,
+                left: 0,
+                right: 0,
                 backgroundColor: uiDark
                   ? tokens.colors.background
                   : tokens.colors.onPrimary,
@@ -1638,7 +1643,7 @@ export function ServiceBookingScreen({
               uiDark && styles.darkConfirmFooter,
             ]}
             onLayout={(event) => {
-              if (isRide) setConfirmFooterHeight(event.nativeEvent.layout.height);
+              setConfirmFooterHeight(event.nativeEvent.layout.height);
             }}
           >
             {actionDisabled && disabledReason && !booking.isSubmitting ? (
