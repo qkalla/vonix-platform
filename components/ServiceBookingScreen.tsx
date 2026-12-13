@@ -966,13 +966,25 @@ export function ServiceBookingScreen({
     !booking.isSubmitting;
   const confirmDisabled = !canBook;
   const actionDisabled = confirmDisabled && !requiresCargoUpgrade;
+  const hasDestination = Boolean(destination);
+  const isQuoting = quoteStatus === "loading";
+  const isReady = quoteStatus === "ready" && Boolean(quote);
+  const ctaFareAmd = isReady
+    ? selectedOfferOption?.fareAmd ?? quote?.fareAmd
+    : undefined;
+  const ctaLabel = isQuoting
+    ? t("booking.gettingPrice")
+    : !hasDestination
+      ? t("booking.chooseDestination")
+      : `Confirm ${selectedCategoryLabel}`;
+  const ctaDisabled = isQuoting || (hasDestination && actionDisabled);
   const disabledReason = booking.isSubmitting
     ? null
     : !isValidBookingPlace(origin)
       ? t("booking.reasonPickup")
-      : !isValidBookingPlace(destination)
-        ? t("booking.reasonDropoff")
-        : stops.some((stop) => !isValidBookingPlace(stop))
+    : !isValidBookingPlace(destination)
+      ? null
+      : stops.some((stop) => !isValidBookingPlace(stop))
           ? t("booking.reasonStops")
           : !quote || quoteStatus !== "ready"
             ? t("booking.reasonQuote")
@@ -1666,7 +1678,82 @@ export function ServiceBookingScreen({
                 {disabledReason}
               </Text>
             ) : null}
-            <View style={styles.promoRow}>
+            <View style={styles.ctaRow}>
+              <TapScale
+                accessibilityLabel={ctaLabel}
+                accessibilityRole="button"
+                disabled={ctaDisabled}
+                onPress={() => {
+                  if (ctaDisabled) return;
+                  selectionHaptic();
+                  if (!hasDestination) {
+                    focusRouteTarget("destination");
+                    return;
+                  }
+                  beginBooking();
+                }}
+                style={styles.ctaTouch}
+              >
+                <View
+                  style={[
+                    styles.cta,
+                    ctaDisabled && styles.ctaDisabled,
+                  ]}
+                >
+                  <View style={styles.ctaCopy}>
+                    <Text
+                      style={[
+                        styles.ctaText,
+                        ctaDisabled && styles.ctaTextDisabled,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {ctaLabel}
+                    </Text>
+                    {ctaFareAmd !== undefined ? (
+                      <Text
+                        style={[
+                          styles.ctaFare,
+                          ctaDisabled && styles.ctaTextDisabled,
+                        ]}
+                      >
+                        · {formatAmd(ctaFareAmd)}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              </TapScale>
+            </View>
+            <View style={styles.footerRow}>
+              <TouchableOpacity
+                accessibilityLabel={t("payment.selectMethod")}
+                accessibilityRole="button"
+                onPress={() => setPaymentSheetVisible(true)}
+                style={[
+                  styles.paymentButton,
+                  uiDark && styles.paymentButtonDark,
+                ]}
+              >
+                <Ionicons
+                  name={paymentMethodIcons[paymentMethod]}
+                  size={18}
+                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.paymentButtonText,
+                    uiDark && { color: tokens.colors.onPrimary },
+                  ]}
+                >
+                  {t(`payment.${paymentMethod}`)}
+                </Text>
+                <Ionicons
+                  name="chevron-forward-outline"
+                  size={16}
+                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+                />
+              </TouchableOpacity>
               {!promoExpanded ? (
                 <TouchableOpacity
                   accessibilityRole="button"
@@ -1762,112 +1849,23 @@ export function ServiceBookingScreen({
                   ) : null}
                 </View>
               )}
-            </View>
-            <View style={styles.confirmRow}>
-            <TapScale
-              accessibilityLabel={t("booking.confirm")}
-              disabled={actionDisabled}
-              onPress={() => {
-                selectionHaptic();
-                beginBooking();
-              }}
-              style={styles.confirmTouch}
-            >
-              <View
-                style={[
-                  styles.confirm,
-                  styles.confirmMain,
-                  actionDisabled && styles.confirmDisabled,
-                ]}
-              >
-              {booking.isSubmitting ? (
-                <ActivityIndicator color={tokens.colors.text} />
-              ) : (
-                <>
-                  <View style={styles.confirmCopy}>
-                    <Text
-                      style={[
-                        styles.confirmText,
-                        actionDisabled && styles.confirmTextDisabled,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {requiresCargoUpgrade
-                          ? t("booking.upgradeToCargo")
-                        : requestedService === "cargo"
-                          ? t("booking.confirmCargo")
-                          : requestedService === "moped"
-                            ? t("booking.confirmMoped")
-                            : t("booking.confirm")}
-                    </Text>
-                    {!booking.isSubmitting ? (
-                      <Text
-                        style={[
-                          styles.confirmCategory,
-                          actionDisabled && styles.confirmTextDisabled,
-                        ]}
-                      >
-                        {selectedCategoryLabel}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Text
-                    style={[
-                      styles.confirmFare,
-                      actionDisabled && styles.confirmTextDisabled,
-                    ]}
-                  >
-                    {quote
-                      ? formatAmd(
-                          selectedOfferOption?.fareAmd ?? quote.fareAmd,
-                        )
-                      : ""}
-                  </Text>
-                </>
-              )}
-              </View>
-            </TapScale>
-            <TouchableOpacity
-              accessibilityLabel={t("payment.selectMethod")}
-              accessibilityRole="button"
-              onPress={() => setPaymentSheetVisible(true)}
-              style={[
-                styles.paymentButton,
-                uiDark && styles.paymentButtonDark,
-              ]}
-            >
-              <Ionicons
-                name={paymentMethodIcons[paymentMethod]}
-                size={18}
-                color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-              />
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.paymentButtonText,
-                  uiDark && { color: tokens.colors.onPrimary },
-                ]}
-              >
-                {t(`payment.${paymentMethod}`)}
-              </Text>
-            </TouchableOpacity>
-            {isRide ? (
-              <TouchableOpacity
-                accessibilityLabel={t("rideOptions.title")}
-                accessibilityRole="button"
-                onPress={() => setRideOptionsVisible(true)}
-                style={[
-                  styles.rideOptionsButton,
-                  uiDark && styles.paymentButtonDark,
-                ]}
-              >
-                <Ionicons
-                  name="options-outline"
-                  size={19}
-                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-                />
-              </TouchableOpacity>
-            ) : null}
+              {isRide ? (
+                <TouchableOpacity
+                  accessibilityLabel={t("rideOptions.title")}
+                  accessibilityRole="button"
+                  onPress={() => setRideOptionsVisible(true)}
+                  style={[
+                    styles.rideOptionsButton,
+                    uiDark && styles.paymentButtonDark,
+                  ]}
+                >
+                  <Ionicons
+                    name="options-outline"
+                    size={19}
+                    color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+                  />
+                </TouchableOpacity>
+              ) : null}
             </View>
           </View>
         ) : null}
@@ -2667,6 +2665,48 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   confirmText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   confirmFare: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   confirmTextDisabled: { color: tokens.colors.textMuted },
+  ctaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+  },
+  ctaTouch: { flex: 1, minWidth: 0 },
+  cta: {
+    height: tokens.sizes.ctaHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.cta,
+    backgroundColor: tokens.colors.blue,
+    overflow: "hidden",
+  },
+  ctaDisabled: {
+    backgroundColor: tokens.colors.disabled,
+    opacity: 0.8,
+  },
+  ctaCopy: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
+  ctaText: {
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "600",
+  },
+  ctaTextDisabled: { color: tokens.colors.onPrimaryMuted },
+  ctaFare: {
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  footerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+  },
   prohibitedGoodsCard: {
     flexDirection: "row",
     alignItems: "flex-start",

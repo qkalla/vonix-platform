@@ -266,6 +266,7 @@ export const RadiiTokens = {
   sheet: 24,
   pill: 9999,
   vehicleRow: 12,
+  cta: 16,
 } as const;
 
 export const SizeTokens = {
@@ -280,6 +281,7 @@ export const SizeTokens = {
   vehicleRowHeight: 72,
   vehicleArtWidth: 84,
   vehicleArtHeight: 52,
+  ctaHeight: 54,
 } as const;
 
 export function createFloatingShadow(shadowColor: string): ViewStyle {
