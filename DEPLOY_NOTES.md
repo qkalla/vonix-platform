@@ -14,7 +14,15 @@
 - OPS Verification already maps `type: document.kind`, so uploaded scan photos
   render in "DOCS & SELFIE" (no client change needed).
 
-No migration. No new env vars. No route path changes.
+### Promo route de-duplication (Render boot crash)
+- `FastifyError: Method 'GET' already declared for route '/api/promotions/active'`
+  came from `promotionRoutes` declaring `GET /active` twice. The signed-in
+  `GET /active` + `POST /redeem` moved to a separate `promosRoutes` plugin under
+  `/api/promos`, `/api/v1/promos`, `/v1/promos` (the path `services/promoClient.ts`
+  already calls). Public `GET /promotions/active` and `POST /promotions/validate`
+  unchanged. Allowlist adds `/promos/active` (guest-readable); `redeem` stays authed.
+
+No migration. No new env vars.
 
 ## 2026-12-20 — Persistent sessions, strict surge cap, OPS map fallback
 

@@ -608,7 +608,17 @@ export const promotionRoutes: FastifyPluginAsync = async (app) => {
       commissionOverrideExpiresAt: outcome.commissionOverrideExpiresAt,
     };
   });
+};
 
+
+/**
+ * Signed-in promo endpoints used by `services/promoClient.ts`
+ * (`GET /v1/promos/active`, `POST /v1/promos/redeem`). Kept as a SEPARATE
+ * plugin from `promotionRoutes` because `GET /promotions/active` is the
+ * public feed — sharing the same path+method caused the Fastify
+ * "Method 'GET' already declared for route '/api/promotions/active'" crash.
+ */
+export const promosRoutes: FastifyPluginAsync = async (app) => {
   /**
    * Get the currently active promo for the signed-in user (rider discount
    * or partner commission override). Returns the rule details and remaining

@@ -180,6 +180,7 @@ import {
   announcementPublicRoutes,
   appConfigRoutes,
   promotionRoutes,
+  promosRoutes,
 } from "./routes/appPublic.js";
 import {
   driverSuiteRoutes,
@@ -276,6 +277,7 @@ const PUBLIC_API_PATTERNS: readonly RegExp[] = [
   /^\/(?:api|api\/v1|v1)\/app\/announcements\/?$/,
   /^\/(?:api|api\/v1|v1)\/announcements\/[^/]+\/(?:impression|click)\/?$/,
   /^\/(?:api|api\/v1|v1)\/promotions\/active\/?$/,
+  /^\/(?:api|api\/v1|v1)\/promos\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/public\//,
   /^\/(?:api|api\/v1|v1)\/campaigns\/active\/?$/,
   /^\/(?:api|api\/v1|v1)\/partner\/benchmarks\/?$/,
@@ -706,6 +708,12 @@ export function buildServer() {
   }
   for (const prefix of ["/api/promotions", "/api/v1/promotions", "/v1/promotions"]) {
     app.register(promotionRoutes, { prefix });
+  }
+  // Signed-in promo endpoints (`/promos/active`, `/promos/redeem`) — a DISTINCT
+  // prefix so `GET /promotions/active` (public feed) and `GET /promos/active`
+  // never collide on the same method+path (the "already declared" boot crash).
+  for (const prefix of ["/api/promos", "/api/v1/promos", "/v1/promos"]) {
+    app.register(promosRoutes, { prefix });
   }
   for (const prefix of ["/api/announcements", "/api/v1/announcements", "/v1/announcements"]) {
     app.register(announcementPublicRoutes, { prefix });
