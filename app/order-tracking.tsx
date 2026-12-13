@@ -1,4 +1,5 @@
-import { ErrorState, Skeleton } from "@/components/ui";
+import { AppText, ErrorState, Skeleton } from "@/components/ui";
+import QRCode from "react-native-qrcode-svg";
 import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -228,6 +229,36 @@ export default function OrderTrackingScreen() {
           setOrder(updated);
         }}
       />
+      {terminalStatuses.has(order.status) && order.fiscalReceipt && (
+        <View style={styles.fiscalCard}>
+          <AppText variant="caption" tone="muted" style={styles.fiscalLabel}>
+            {t("fiscal.receipt")}
+          </AppText>
+          <View style={styles.fiscalRow}>
+            <AppText variant="caption" tone="muted">{t("fiscal.receiptNumber")}</AppText>
+            <AppText variant="body">{order.fiscalReceipt.receiptReference}</AppText>
+          </View>
+          <View style={styles.fiscalRow}>
+            <AppText variant="caption" tone="muted">{t("fiscal.transactionId")}</AppText>
+            <AppText variant="body">{order.fiscalReceipt.receiptReference}</AppText>
+          </View>
+          <View style={styles.fiscalRow}>
+            <AppText variant="caption" tone="muted">{t("fiscal.stateDuty")}</AppText>
+            <AppText variant="body">
+              {order.fiscalReceipt.stateDutyFeeAmd} ֏
+              {order.fiscalReceipt.ehdmIssued ? ` · ${t("fiscal.cardDuty")}` : ""}
+            </AppText>
+          </View>
+          {order.fiscalReceipt.qrData ? (
+            <View style={styles.fiscalQr}>
+              <QRCode value={order.fiscalReceipt.qrData} size={180} />
+              <AppText variant="caption" tone="muted" style={styles.fiscalQrLabel}>
+                {t("fiscal.qrCode")}
+              </AppText>
+            </View>
+          ) : null}
+        </View>
+      )}
     </View>
   );
 }
@@ -261,5 +292,33 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.onPrimary,
     fontWeight: "600",
     fontSize: tokens.typography.label.fontSize,
+  },
+  fiscalCard: {
+    backgroundColor: tokens.colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.divider,
+    borderRadius: tokens.radii.card,
+    padding: tokens.spacing.md,
+    margin: tokens.spacing.screen,
+    marginTop: tokens.spacing.lg,
+    gap: tokens.spacing.sm,
+  },
+  fiscalLabel: {
+    fontSize: 11,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  fiscalRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: tokens.spacing.md,
+  },
+  fiscalQr: {
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+  },
+  fiscalQrLabel: {
+    fontSize: 11,
+    textAlign: "center",
   },
 });

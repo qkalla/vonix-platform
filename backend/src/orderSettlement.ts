@@ -22,6 +22,12 @@ import {
 } from "./deferredCancellationFees.js";
 import { creditVonixCoins } from "./vonixCoins.js";
 import { DeferredCancellationFeeStatus } from "@prisma/client";
+import { activeCommissionOverride } from "./promoRule.js";
+import {
+  generateEhdmReceipt,
+  persistEhdmReceipt,
+  type EhdmPaymentMethod,
+} from "./ehdm.js";
 
 type OrderToSettle = {
   id: string;
@@ -125,6 +131,37 @@ export async function settleCompletedOrder(
   const driverCommissionRate = driverPromoActive
     ? 0
     : courierCommissionRate(order);
+
+  // Partner commission override: check driver and merchant profiles for an
+  // active 0% override. When active, the platform commission is 0% for the
+  // affected party for the duration of the override window.
+  const merchantPromoActive = order.merchantId
+    ? (await activeCommissionOverride(transaction, order.customerId, completedAt))?.active ?? false
+    : false;
+  const merchantCommissionRate = merchantPromoActive
+    ? 0
+    : undefined; // use default from pricing.ts
+
+  const driverOverrideActive = driverPromoActive;
+  const merchantOverrideActive = merchantPromoActive;
+  if (driverOverrideActive || merchantOverrideActive) {
+    await transaction.auditLog.create({
+      data: {
+        actorId: order.customerId,
+        action: "PROMO_COMMISSION_OVERRIDE_SETTLEMENT",
+        entityType: "Order",
+        entityId: order.id,
+        metadata: {
+          driverCommissionRate: driverOverrideActive ? 0 : courierCommissionRate(order),
+          merchantCommissionRate: merchantOverrideActive ? 0 : undefined,
+          driverOverrideActive,
+          merchantOverrideActive,
+          settledAt: completedAt.toISOString(),
+        } as Prisma.InputJsonValue,
+      },
+    });
+  }
+
   const welcomeDiscountAmd = order.welcomeDiscountAmd ?? 0;
   const tripFareAmd =
     order.fareAmd - order.deferredCancellationFeeAmd + welcomeDiscountAmd;
@@ -148,6 +185,9 @@ export async function settleCompletedOrder(
       : {}),
     driverTipAmd: order.driverTipAmd ?? 0,
     driverCommissionRate,
+    ...(merchantCommissionRate !== undefined
+      ? { merchantCommissionRate }
+      : {}),
     ...(driverCommissionRate === MOPED_PLATFORM_COMMISSION_RATE
       ? {
           driverCommissionableAmd:
@@ -283,6 +323,24 @@ export async function settleCompletedOrder(
       platformCommissionAmd: financials.platformCommission,
       issuedAt: completedAt,
     },
+  });
+  // e-HDM fiscal receipt: immutable, tamper-evident, with 4% card / 5% cash
+  // state duty on the platform commission base.
+  const paymentMethod: EhdmPaymentMethod =
+    (order.paymentMethod ?? PaymentMethod.CASH) === PaymentMethod.CASH
+      ? "CASH"
+      : "CARD";
+  const ehdmResult = await generateEhdmReceipt({
+    orderId: order.id,
+    amountAmd: receipt.totalAmd,
+    platformCommissionAmd: receipt.commissionAmd,
+    paymentMethod,
+    completedAt,
+  });
+  await persistEhdmReceipt(transaction, {
+    orderId: order.id,
+    result: ehdmResult,
+    externalProvider: "VONIX_EHDM",
   });
   await transaction.orderLedgerEntry.createMany({
     data: receipt.settlements.map((share) => {

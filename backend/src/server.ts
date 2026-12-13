@@ -1,3 +1,7 @@
+import { readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import compress from "@fastify/compress";
@@ -338,7 +342,9 @@ export function buildServer() {
         req: (request) => ({ method: request.method }),
       },
     },
-    bodyLimit: 256 * 1024,
+    // 15 MB body limit to accommodate KYC image, signature, and receipt
+    // multipart uploads (multipart's own fileSize limit is 10 MB).
+    bodyLimit: 15 * 1024 * 1024,
     trustProxy: env.TRUST_PROXY,
   });
   // No-store cache headers for all admin routes to prevent stale admin data
@@ -392,6 +398,23 @@ export function buildServer() {
   app.register(multipart, {
     limits: { fileSize: 10 * 1024 * 1024, files: 4, fields: 8, parts: 12 },
   });
+
+  // Ensure local upload directories exist before the server accepts requests.
+  // Render's ephemeral filesystem starts empty; mkdir -p equivalent prevents
+  // ENOENT on KYC scans, merchant/courier documents, and receipts.
+  ;(async () => {
+    const uploadRoot = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "..",
+      "private-uploads",
+    );
+    for (const dir of ["kyc-scan", "merchant-documents", "courier-documents"]) {
+      await mkdir(join(uploadRoot, dir), { recursive: true }).catch(() => {
+        // Directory may already exist or be read-only; uploads fall back to R2.
+      });
+    }
+  })();
 
   const routeTable: { method: string; url: string }[] = [];
   app.decorate("routeTable", routeTable);

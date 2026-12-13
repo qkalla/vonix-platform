@@ -23,6 +23,7 @@ export const registerSchema = z.object({
   middleName: cleanText(80).optional(),
   lastName: cleanText(80),
   birthDate: z.iso.date().optional(),
+  promoCode: z.string().trim().min(1).max(32).optional(),
   role: z.enum([
     Role.CLIENT,
     Role.RIDE_DRIVER,

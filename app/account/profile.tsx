@@ -45,6 +45,7 @@ import {
   sendFirebasePhoneOtp,
 } from "@/services/firebasePhoneAuth";
 import { useAppTheme } from "@/services/theme";
+import { redeemPromoCode, getActivePromo } from "@/services/promoClient";
 
 const PROFILE_AVATARS = ["🙂", "😎", "🤓", "🥳", "😇", "🤠"] as const;
 
@@ -78,6 +79,19 @@ export default function EditProfileScreen() {
   const [contactBusy, setContactBusy] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
   const [fbVerificationId, setFbVerificationId] = useState<string | null>(null);
+  const [activePromo, setActivePromo] = useState<{
+    code: string;
+    discountType: string;
+    discountValue: number;
+    minOrderPriceAmd: number;
+    validUntil: string;
+    isPartnerOverride: boolean;
+    commissionOverrideExpiresAt: string | null;
+    daysLeft: number | null;
+  } | null>(null);
+  const [redeemCode, setRedeemCode] = useState("");
+  const [redeemError, setRedeemError] = useState<string | undefined>(undefined);
+  const [redeemBusy, setRedeemBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -114,6 +128,53 @@ export default function EditProfileScreen() {
       active = false;
     };
   }, [signedIn]);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    let active = true;
+    void (async () => {
+      try {
+        const data = await getActivePromo();
+        if (!active) return;
+        setActivePromo(data?.active ?? null);
+      } catch {
+        // offline — skip silently
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [signedIn]);
+
+  const handleRedeemPromo = useCallback(async () => {
+    const code = redeemCode.trim();
+    if (!code) return;
+    setRedeemBusy(true);
+    setRedeemError(undefined);
+    try {
+      const result = await redeemPromoCode(code);
+      setActivePromo({
+        code: result.code,
+        discountType: result.discountType ?? "PERCENTAGE",
+        discountValue: result.discountValue ?? 0,
+        minOrderPriceAmd: result.minOrderPriceAmd ?? 0,
+        validUntil: result.commissionOverrideExpiresAt ?? new Date().toISOString(),
+        isPartnerOverride: result.isPartnerOverride ?? false,
+        commissionOverrideExpiresAt: result.commissionOverrideExpiresAt ?? null,
+        daysLeft: null,
+      });
+      setRedeemCode("");
+      setToast(tt("ui.promo.redeemed"));
+    } catch (cause) {
+      setRedeemError(
+        cause instanceof ApiError && cause.message
+          ? cause.message
+          : tt("auth.promoCodeInvalid"),
+      );
+    } finally {
+      setRedeemBusy(false);
+    }
+  }, [redeemCode, tt]);
 
   const pickAvatar = useCallback((emoji: string) => {
     selectionHaptic();
@@ -386,6 +447,64 @@ export default function EditProfileScreen() {
                   </View>
                 </View>
               ) : null}
+
+              {/* Active Promo status card */}
+              <View style={styles.promoCard}>
+                <AppText variant="caption" tone="muted" style={styles.promoLabel}>
+                  {tt("ui.promo.activePromo")}
+                </AppText>
+                {activePromo ? (
+                  <>
+                    <AppText variant="body" tone="primary" style={styles.promoValue}>
+                      {activePromo.isPartnerOverride
+                        ? tt("ui.promo.commissionOverride")
+                        : `${tt("ui.promo.appliedDiscount")} ${activePromo.discountValue}${activePromo.discountType === "PERCENTAGE" ? "%" : " ֏"}`}
+                    </AppText>
+                    {activePromo.daysLeft != null ? (
+                      <AppText variant="caption" tone="muted" style={styles.promoSub}>
+                        {`${tt("ui.promo.daysLeft")}: ${activePromo.daysLeft}`}
+                      </AppText>
+                    ) : null}
+                    <AppText variant="caption" tone="muted" style={styles.promoSub}>
+                      {`${tt("ui.promo.validUntil")}: ${new Date(activePromo.validUntil).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+                    </AppText>
+                    <AppText variant="caption" tone="muted" style={styles.promoSub}>
+                      {`${tt("ui.promo.minOrder")}: ${activePromo.minOrderPriceAmd} ֏`}
+                    </AppText>
+                  </>
+                ) : (
+                  <AppText variant="body" tone="muted" style={styles.promoValue}>
+                    {tt("ui.promo.noActive")}
+                  </AppText>
+                )}
+              </View>
+
+              {/* Redeem Promo Code card */}
+              <View style={styles.promoCard}>
+                <AppText variant="caption" tone="muted" style={styles.promoLabel}>
+                  {tt("ui.promo.redeem")}
+                </AppText>
+                <TextField
+                  label={tt("auth.promoCodePlaceholder")}
+                  value={redeemCode}
+                  onChangeText={setRedeemCode}
+                  error={redeemError}
+                  autoCapitalize="characters"
+                  placeholder={tt("auth.promoCodePlaceholder")}
+                  hint={tt("auth.promoCodeHint")}
+                />
+                {redeemError ? (
+                  <AppText variant="caption" tone="danger" style={styles.promoError}>
+                    {redeemError}
+                  </AppText>
+                ) : null}
+                <PrimaryButton
+                  label={redeemBusy ? tt("ui.common.redeeming") : tt("ui.promo.redeem")}
+                  fullWidth
+                  loading={redeemBusy}
+                  onPress={handleRedeemPromo}
+                />
+              </View>
             </>
           )}
         </ScrollView>
@@ -556,6 +675,32 @@ const createStyles = (tokens: DesignTokens) =>
     },
     contactSheetBody: {
       gap: tokens.spacing.md,
+    },
+    promoCard: {
+      backgroundColor: tokens.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.divider,
+      borderRadius: tokens.radii.card,
+      padding: tokens.spacing.md,
+      marginHorizontal: tokens.spacing.screen,
+      marginTop: tokens.spacing.sm,
+      gap: tokens.spacing.sm,
+    },
+    promoLabel: {
+      fontSize: 11,
+      textTransform: "uppercase",
+      letterSpacing: 0.5,
+    },
+    promoValue: {
+      fontSize: 18,
+      fontWeight: "600",
+    },
+    promoSub: {
+      fontSize: 12,
+    },
+    promoError: {
+      fontSize: 12,
+      textAlign: "left",
     },
     footer: {
       paddingHorizontal: tokens.spacing.screen,
