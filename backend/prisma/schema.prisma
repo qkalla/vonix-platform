@@ -612,6 +612,7 @@ model MerchantProfile {
   deliveryFreeThresholdAmd   Int?
   deliveryPromoFeeAmd        Int?
   imageUrl                   String?
+  promoCommissionFreeUntil   DateTime?
   menuSections               MenuSection[]
   documents                  MerchantDocument[]
   orders                     Order[]
@@ -944,9 +945,28 @@ model OrderFiscalReceipt {
   issuedAt              DateTime         @default(now())
   externalProvider      String           @default("INTERNAL_SUMMARY")
   externalReceiptId     String?
+  /** e-HDM fiscal receipt tracking. */
+  ehdmIssued            Boolean          @default(false)
+  ehdmSource            String?
+  ehdmReceiptNumber     String?
 
   @@index([issuedAt])
   @@index([kind, issuedAt])
+  @@index([ehdmIssued])
+}
+
+/** e-HDM (electronic fiscal receipt) configuration for the SRC (State Revenue
+ *  Committee) integration. Single global row keyed by id = 'global'. */
+model EhdmConfig {
+  id          String   @id @default("global")
+  tin         String?    // ՀՎՀՀ taxpayer identification number
+  crn         String?    // civic registration number
+  srcEndpoint String?    // SRC receipt submission endpoint
+  srcUsername String?    // SRC API username
+  srcPassword String?    // SRC API password (encrypted at rest)
+  autoIssue   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 model PartnerAgreementAcceptance {
@@ -1292,20 +1312,47 @@ model MerchantStaff {
 }
 
 model RefreshSession {
-  id        String    @id @default(cuid())
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tokenHash String
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime  @default(now())
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash     String
+  deviceName    String?
+  deviceModel   String?
+  platform      String?
+  osVersion     String?
+  appVersion    String?
+  ipAddress     String?
+  locationLabel String?
+  lastActiveAt  DateTime  @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  createdAt     DateTime  @default(now())
 
   @@index([userId, expiresAt])
+  @@index([userId, revokedAt, lastActiveAt])
 }
 
 enum PromoDiscountType {
   PERCENT
   FIXED_AMD
+}
+
+enum PromoRuleDiscountType {
+  PERCENTAGE
+  FIXED_AMD
+  PARTNER_COMMISSION_OVERRIDE
+}
+
+enum PromoRuleCategory {
+  CUSTOMER
+  CAR_RIDE
+  RESTAURANT
+  MARKET
+  SHOP
+  MOPED
+  CARGO
+  MERCHANT
+  FLEET
 }
 
 model PricingZone {
@@ -1342,8 +1389,39 @@ model PromoCode {
   createdAt      DateTime           @default(now())
   redemptions    PromoRedemption[]
   claimLedger    PromoClaimLedger[]
+  rule           PromoRule?
 
   @@index([isActive, startsAt, endsAt])
+}
+
+/** Canonical promo rule store. One-to-one with PromoCode; holds every rule
+ *  field (validity, schedule, price & eligibility, one-time limits, partner
+ *  commission override) so the engine has a single source of truth. */
+model PromoRule {
+  id                 String                  @id @default(cuid())
+  promoCodeId        String                  @unique
+  promoCode          PromoCode               @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  code               String                  @unique // denormalized uppercase lookup key
+  discountType       PromoRuleDiscountType
+  discountValue      Int                     // 0 for 0% partner commission, else AMD/percentage amount
+  maxDiscountAmd     Int?
+  validFrom          DateTime
+  validUntil         DateTime
+  allowedDaysOfWeek  Int[]                   @default([]) // 1..7, empty = all days
+  allowedTimeStart   String?                 // "08:00" in Asia/Yerevan
+  allowedTimeEnd     String?                 // "22:00"
+  minOrderPriceAmd   Int                     @default(0)
+  maxRedemptions     Int?                    // atomic global usage cap
+  perUserLimit       Int                     @default(1) // strictly one-time per user/phone/TIN
+  newAccountsOnly    Boolean                 @default(false)
+  durationDays       Int?                    // e.g. 15 days for partner commission override
+  applicableCategories PromoRuleCategory[] @default([]) // target categories
+  isActive           Boolean                 @default(true)
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  @@index([code])
+  @@index([isActive, validFrom, validUntil])
 }
 
 model PromoRedemption {

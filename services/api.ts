@@ -14,6 +14,7 @@ import {
   markServerUnavailable,
 } from "@/services/connectivity";
 import { emitAccountEvent } from "@/services/accountEvents";
+import { getDeviceHeaders } from "@/services/deviceHeaders";
 
 const ACCESS_TOKEN_KEY = "vonix.api.accessToken";
 const REFRESH_TOKEN_KEY = "vonix.api.refreshToken";
@@ -328,6 +329,30 @@ export async function setApiAccessToken(token: string): Promise<void> {
   blockKeychainToken = false;
 }
 
+/** Read the stored refresh token (used by the single-flight refresh). */
+export async function getApiRefreshToken(): Promise<string | null> {
+  if (blockKeychainToken) return null;
+  try {
+    return await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Persist the rotated refresh token returned by /auth/refresh. */
+export async function setApiRefreshToken(token: string | null): Promise<void> {
+  try {
+    if (token) {
+      await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, token);
+    } else {
+      await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+    }
+  } catch {
+    // Refresh-token persistence is best-effort; the in-memory access token
+    // still works until the next cold start.
+  }
+}
+
 export async function clearApiAccessToken(): Promise<void> {
   try {
     await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
@@ -345,18 +370,30 @@ export async function refreshApiAccessToken(): Promise<string> {
   if (signedOutLock) {
     throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
   }
+  // Single-flight mutex: concurrent 401s all await this one promise, so two
+  // parallel responses can never race the refresh-token rotation.
   if (!refreshInFlight) {
     const epoch = sessionEpoch;
     const controller = new AbortController();
     refreshAbortController = controller;
+    // 60s timeout: the hosted API can be asleep on cold start. Abort only on
+    // that timeout or a new session epoch — never treat it as a logout.
+    const timeout = setTimeout(
+      () => controller.abort(new Error("Session refresh timed out.")),
+      60_000,
+    );
     refreshInFlight = (async () => {
+      const refreshToken = await getApiRefreshToken();
+      if (!refreshToken) {
+        throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
+      }
       const response = await requestResponse(
         "POST",
         "/auth/refresh",
-        undefined,
+        { refreshToken },
         false,
         false,
-        { signal: controller.signal },
+        { signal: controller.signal, headers: getDeviceHeaders() },
       );
       if (epoch !== sessionEpoch || signedOutLock) {
         throw new SessionEpochError();
@@ -364,6 +401,20 @@ export async function refreshApiAccessToken(): Promise<string> {
       const payload: unknown = await readJson(response);
       if (epoch !== sessionEpoch || signedOutLock) {
         throw new SessionEpochError();
+      }
+      if (response.status === 401 || response.status === 403) {
+        // Definitive server rejection (SESSION_REVOKED / invalid token): the
+        // only case where the refresh token is discarded.
+        throw new ApiError("Session expired. Sign in again.", 401, "SESSION_REVOKED");
+      }
+      if (!response.ok) {
+        // 5xx / 429 / network — transient. Keep tokens; the caller surfaces a
+        // soft error and the next attempt retries silently.
+        throw new ApiError(
+          `Auth service is temporarily unavailable (${response.status}).`,
+          503,
+          "REFRESH_UNAVAILABLE",
+        );
       }
       if (
         typeof payload !== "object" ||
@@ -374,9 +425,14 @@ export async function refreshApiAccessToken(): Promise<string> {
       ) {
         throw new ApiError("Auth service returned an invalid refresh response.", 502);
       }
+      const rotated = (payload as { refreshToken?: unknown }).refreshToken;
+      if (typeof rotated === "string" && rotated.length >= 16) {
+        await setApiRefreshToken(rotated);
+      }
       await setApiAccessToken(payload.accessToken);
       return payload.accessToken;
     })().finally(() => {
+      clearTimeout(timeout);
       if (refreshAbortController === controller) {
         refreshAbortController = null;
       }
@@ -555,17 +611,24 @@ async function requestResponse(
       }
     } catch (cause) {
       if (epoch !== sessionEpoch) throw new SessionEpochError();
-      if (
-        response.status === 401 ||
-        (cause instanceof ApiError && cause.status === 401)
-      ) {
+      // Only a definitive auth rejection (401/403 from the refresh endpoint or
+      // an explicit SESSION_REVOKED) clears tokens. AbortError, offline, and
+      // 5xx/502/503/504 must never wipe the session.
+      const definitive =
+        cause instanceof ApiError &&
+        (cause.code === "SESSION_REVOKED" ||
+          cause.code === "INVALID_REFRESH_TOKEN" ||
+          (cause.status === 401 && cause.code !== "REFRESH_UNAVAILABLE"));
+      if (definitive) {
         if (await tryRecoverGuestSession(epoch)) {
           finish();
           return requestResponse(method, path, options, authenticated, false, init, timeoutMs);
         }
         await clearApiAccessToken();
         finish();
-        throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
+        throw cause instanceof ApiError
+          ? cause
+          : new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
       }
       finish();
       throw cause;
@@ -577,8 +640,21 @@ async function requestResponse(
       finish();
       return requestResponse(method, path, options, authenticated, false, init, timeoutMs);
     }
+    // Preserve an explicit SESSION_REVOKED code so the auth state can show the
+    // localized "device signed out" notice after wiping local tokens.
+    const revokedBody = await response.clone().json().catch(() => null);
+    const revokedCode =
+      revokedBody &&
+      typeof revokedBody === "object" &&
+      "error" in revokedBody &&
+      typeof (revokedBody as { error?: { code?: unknown } }).error === "object"
+        ? (revokedBody as { error?: { code?: unknown } }).error?.code
+        : undefined;
     await clearApiAccessToken();
     finish();
+    if (revokedCode === "SESSION_REVOKED") {
+      throw new ApiError("This device was signed out. Sign in again.", 401, "SESSION_REVOKED");
+    }
     throw new ApiError("Session expired. Sign in again.", 401, "UNAUTHORIZED");
   }
   finish();

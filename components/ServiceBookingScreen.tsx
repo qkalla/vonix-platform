@@ -14,7 +14,6 @@ import { DriverStatusCard } from "@/components/DriverStatusCard";
 import { SeasonalAmbientHost } from "@/components/home/SeasonalAmbientHost";
 import SearchBar, { type SearchTarget } from "@/components/SearchBar";
 import { ServicePicker, type ServiceFilter, serviceTypeForFilter } from "@/components/ServicePicker";
-import { RideVehicleArtwork, type RideVehicleType } from "@/components/RideVehicleArtwork";
 import { VehicleOptionCard } from "@/components/VehicleOptionCard";
 import { RideOptionsSheet } from "@/components/RideOptionsSheet";
 import { RouteStopsSheet } from "@/components/RouteStopsSheet";
@@ -126,19 +125,6 @@ const RIDE_FILTERS = [
   "business",
 ] as const;
 
-const rideVehicleTypeForFilter = (filter: ServiceFilter): RideVehicleType => {
-  switch (filter) {
-    case "comfort":
-    case "comfort_plus":
-    case "multi_place":
-    case "business":
-      return filter;
-    case "select":
-      return "electro";
-    default:
-      return "start";
-  }
-};
 
 const rideFareClassForFilter = (filter: ServiceFilter): RideFareClass =>
   filter === "select"
@@ -179,27 +165,33 @@ export function ServiceBookingScreen({
     rideContentHeight + confirmFooterHeight + insets.bottom + 1;
   const isDeliveryBooking =
     !isRide && (requestedService === "moped" || requestedService === "cargo");
-  const defaultBookingSheetHeight = isRide
-    ? Math.max(
-        Math.round(windowHeight * 0.34),
-        Math.min(
-          maxRideSheetHeight,
-          Math.max(measuredRideSheetHeight, insets.bottom + 96),
-        ),
-      )
-    : Math.round(windowHeight * 0.58);
-  const sheetSnapHeights = [
-    isRide
-      ? Math.max(184, Math.round(windowHeight * 0.22))
-      : Math.round(windowHeight * 0.34),
-    defaultBookingSheetHeight,
-    Math.round(windowHeight * 0.82),
-  ] as const;
-  const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1 | 2>(
-    isRide ? 1 : 2,
+  // COLLAPSED is order-only on every vertical: address box + horizontal tariff
+  // strip + sticky CTA. Ride, Cargo and Delivery all start here — never an open
+  // parcel/loader form on load. Index 1 is the canonical COLLAPSED height for
+  // all three; index 2 is EXPANDED. The height is sized to the ACTUAL order-only
+  // content plus the sticky CTA, clamped so it never exceeds ~55% of the screen.
+  const measuredCollapsedHeight =
+    rideContentHeight + confirmFooterHeight + insets.bottom + 1;
+  const collapsedSheetHeight = Math.max(
+    Math.round(windowHeight * 0.3),
+    Math.min(
+      Math.round(windowHeight * 0.55),
+      Math.max(measuredCollapsedHeight, insets.bottom + 232),
+    ),
   );
+  const expandedSheetHeight = Math.round(windowHeight * 0.82);
+  const sheetSnapHeights = [
+    collapsedSheetHeight,
+    collapsedSheetHeight,
+    expandedSheetHeight,
+  ] as const;
+  // Every vertical starts in the minimized, order-only COLLAPSED state.
+  const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1 | 2>(1);
   const isRidePeek = isRide && bookingSheetSnap === 0;
   const deliverySheetExpanded = bookingSheetSnap === 2;
+  // Collapsed (snap 0/1) is order-only on every vertical: the hero, parcel form,
+  // loader card and prohibited-goods copy render ONLY in the EXPANDED state.
+  const sheetDetailVisible = bookingSheetSnap === 2;
   const sheetHeight = sheetSnapHeights[bookingSheetSnap];
   const [sheetHeightAnimated] = useState(() => new Animated.Value(sheetHeight));
   const sheetHeightRef = useRef(sheetHeight);
@@ -264,6 +256,9 @@ export function ServiceBookingScreen({
   const sheetDragStartHeight = useRef(sheetHeight);
   const [sheetHandlePanHandlers] = useState(() =>
     PanResponder.create({
+      // The handle/pill always claims vertical drags (it is the grab affordance).
+      // It drives the same height animation; the body responder below adds the
+      // same behaviour for drags started over the card content.
       onMoveShouldSetPanResponder: (_event, gestureState) =>
         Math.abs(gestureState.dy) > 5 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
@@ -298,6 +293,66 @@ export function ServiceBookingScreen({
         );
         setBookingSheetSnap(target as 0 | 1 | 2);
       },
+    }).panHandlers,
+  );
+  // Body-scoped swipe-down: lets the user collapse the sheet by dragging down
+  // from ANYWHERE on the card (address box, tariff strip, options). It only
+  // claims the gesture when the inner ScrollView is at the top (scrollY<=0) and
+  // the finger moves downward, so normal inner scrolling is never hijacked.
+  const bodyScrollY = useRef(0);
+  const [bodyScrollLocked, setBodyScrollLocked] = useState(false);
+  const [sheetBodyPanHandlers] = useState(() =>
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, gestureState) =>
+        gestureState.dy > 6 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
+        bodyScrollY.current <= 0,
+      onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+        gestureState.dy > 6 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
+        bodyScrollY.current <= 0,
+      onPanResponderGrant: () => {
+        sheetDragStartHeight.current = sheetHeightRef.current;
+        setBodyScrollLocked(true);
+      },
+      onPanResponderMove: (_event, gestureState) => {
+        // 1:1 downward drag from the current height, clamped to the collapsed
+        // floor so it never shrinks past the order-only state.
+        const [collapsedHeight] = sheetSnapHeightsRef.current;
+        const nextHeight = Math.max(
+          collapsedHeight,
+          Math.min(
+            sheetDragStartHeight.current,
+            sheetDragStartHeight.current - gestureState.dy,
+          ),
+        );
+        sheetHeightRef.current = nextHeight;
+        sheetHeightAnimated.setValue(nextHeight);
+      },
+      onPanResponderRelease: (_event, gestureState) => {
+        setBodyScrollLocked(false);
+        const heights = sheetSnapHeightsRef.current;
+        // Downward flick or short drag -> COLLAPSED (index 1); otherwise snap to
+        // the nearest of the current range.
+        const collapsedHeight = heights[1];
+        const projectedHeight = sheetHeightRef.current - gestureState.vy * 140;
+        const shouldCollapse =
+          gestureState.dy > 60 || gestureState.vy > 0.6 || projectedHeight < collapsedHeight + 40;
+        if (shouldCollapse) {
+          setBookingSheetSnap(1);
+          return;
+        }
+        const target = heights.reduce(
+          (nearest, height, index) =>
+            Math.abs(height - projectedHeight) <
+            Math.abs(heights[nearest] - projectedHeight)
+              ? index
+              : nearest,
+          1,
+        );
+        setBookingSheetSnap(target as 0 | 1 | 2);
+      },
+      onPanResponderTerminate: () => setBodyScrollLocked(false),
     }).panHandlers,
   );
   const [rideOptions, setRideOptions] = useState<RideOptions>({
@@ -1269,6 +1324,7 @@ export function ServiceBookingScreen({
         ) : null}
         {!searchFocused && !pinpoint.active && !isRidePeek ? (
           <ScrollView
+            {...sheetBodyPanHandlers}
             style={[
               styles.bookingScroll,
               uiDark && styles.darkBookingScroll,
@@ -1278,8 +1334,14 @@ export function ServiceBookingScreen({
               isRide && styles.compactRideContent,
             ]}
             scrollEnabled={
-              !isRide || measuredRideSheetHeight > maxRideSheetHeight
+              !sheetDetailVisible || bodyScrollLocked
+                ? false
+                : !isRide || measuredRideSheetHeight > maxRideSheetHeight
             }
+            scrollEventThrottle={16}
+            onScroll={(event) => {
+              bodyScrollY.current = event.nativeEvent.contentOffset.y;
+            }}
             keyboardShouldPersistTaps="always"
             keyboardDismissMode="on-drag"
             onScrollBeginDrag={() => Keyboard.dismiss()}
@@ -1388,50 +1450,54 @@ export function ServiceBookingScreen({
             </Text>
           </View>
         ) : null}
-        {hero}
-        {deliveryOptionsContent}
-        {requestedService === "moped" ? (
-          <TouchableOpacity
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: prohibitedGoodsConfirmed }}
-            onPress={() =>
-              setParcelAcknowledgementKey(
-                prohibitedGoodsConfirmed ? "" : parcelConsentKey,
-              )
-            }
-            style={[styles.prohibitedGoodsCard, uiDark && styles.prohibitedGoodsCardDark]}
-          >
-            <Ionicons
-              name={prohibitedGoodsConfirmed ? "checkbox" : "square-outline"}
-              size={22}
-              color={prohibitedGoodsConfirmed ? tokens.colors.blue : tokens.colors.muted}
-            />
-            <View style={styles.prohibitedGoodsCopy}>
-              <Text style={[styles.prohibitedGoodsTitle, uiDark && styles.prohibitedGoodsTextDark]}>
-                {t("booking.prohibitedGoodsTitle")}
-              </Text>
-              <Text style={[styles.prohibitedGoodsDescription, uiDark && styles.prohibitedGoodsTextDark]}>
-                {t("booking.prohibitedGoodsDescription")}
-              </Text>
-            </View>
-          </TouchableOpacity>
-        ) : null}
-        {!isRide && !deliveryOptionsContent ? (
-          <View style={[styles.cargoType, uiDark && { borderColor: "transparent" }]}>
-            <Ionicons name="cube-outline" size={19} color={tokens.colors.blue} />
-            <View style={styles.cargoCopy}>
-              <Text style={styles.cargoTitle}>
-                {requestedService === "moped"
-                  ? "Moped courier dispatch"
-                  : "Cargo vehicle dispatch"}
-              </Text>
-              <Text style={styles.cargoSubtitle}>
-                {requestedService === "moped"
-                  ? "Your route will be matched with an available courier."
-                  : "Your route will be matched with an available cargo operator."}
-              </Text>
-            </View>
-          </View>
+        {sheetDetailVisible ? (
+          <>
+            {hero}
+            {deliveryOptionsContent}
+            {requestedService === "moped" ? (
+              <TouchableOpacity
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: prohibitedGoodsConfirmed }}
+                onPress={() =>
+                  setParcelAcknowledgementKey(
+                    prohibitedGoodsConfirmed ? "" : parcelConsentKey,
+                  )
+                }
+                style={[styles.prohibitedGoodsCard, uiDark && styles.prohibitedGoodsCardDark]}
+              >
+                <Ionicons
+                  name={prohibitedGoodsConfirmed ? "checkbox" : "square-outline"}
+                  size={22}
+                  color={prohibitedGoodsConfirmed ? tokens.colors.blue : tokens.colors.muted}
+                />
+                <View style={styles.prohibitedGoodsCopy}>
+                  <Text style={[styles.prohibitedGoodsTitle, uiDark && styles.prohibitedGoodsTextDark]}>
+                    {t("booking.prohibitedGoodsTitle")}
+                  </Text>
+                  <Text style={[styles.prohibitedGoodsDescription, uiDark && styles.prohibitedGoodsTextDark]}>
+                    {t("booking.prohibitedGoodsDescription")}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ) : null}
+            {!isRide && !deliveryOptionsContent ? (
+              <View style={[styles.cargoType, uiDark && { borderColor: "transparent" }]}>
+                <Ionicons name="cube-outline" size={19} color={tokens.colors.blue} />
+                <View style={styles.cargoCopy}>
+                  <Text style={styles.cargoTitle}>
+                    {requestedService === "moped"
+                      ? "Moped courier dispatch"
+                      : "Cargo vehicle dispatch"}
+                  </Text>
+                  <Text style={styles.cargoSubtitle}>
+                    {requestedService === "moped"
+                      ? "Your route will be matched with an available courier."
+                      : "Your route will be matched with an available cargo operator."}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+          </>
         ) : null}
         {quoteStatus === "loading" && connectionState !== "offline" ? (
           <ServiceLoadingState compact />
@@ -1488,11 +1554,13 @@ export function ServiceBookingScreen({
                 selected={offer.id === selectedOfferId}
                 disabled={booking.isSubmitting}
                 forceDark={uiDark}
-                onSelect={() =>
-                  quoteId
-                    ? setSelectedOffer({ quoteId, id: offer.id })
-                    : null
-                }
+                refreshing={quoteStatus === "loading" && Boolean(quoteId)}
+                onSelect={() => {
+                  if (quoteId) setSelectedOffer({ quoteId, id: offer.id });
+                  // Tapping a tariff in the collapsed strip opens the EXPANDED
+                  // hero/options view for every vertical.
+                  setBookingSheetSnap(2);
+                }}
               />
             ))}
           </ScrollView>
@@ -1554,102 +1622,6 @@ export function ServiceBookingScreen({
               )}
               etaMinutes={estimatedEtaMinutes}
             />
-          </View>
-        ) : null}
-        {isRide && bookingSheetSnap === 2 ? (
-          <View style={styles.expandedRideDetails}>
-            <View style={styles.expandedRideHeader}>
-              <RideVehicleArtwork
-                type={rideVehicleTypeForFilter(selectedFilter)}
-                photorealistic
-                transparent
-                style={styles.expandedRideArtwork}
-              />
-              <Text style={styles.expandedRideTitle} numberOfLines={1}>
-                {selectedCategoryLabel}
-              </Text>
-            </View>
-            <View style={styles.expandedRideMeta}>
-              {deliveryFareAmd !== undefined ? (
-                <Text style={styles.expandedRidePrice} tabular>
-                  {formatAmd(deliveryFareAmd)}
-                </Text>
-              ) : null}
-              {estimatedEtaMinutes !== undefined ? (
-                <Text style={styles.expandedRideEta} tabular>
-                  {`${estimatedEtaMinutes} ${t("vehicle.minutesAway")}`}
-                </Text>
-              ) : null}
-            </View>
-            <View style={styles.rideAmenityRow}>
-              <TouchableOpacity
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: rideOptions.childSeat }}
-                onPress={() =>
-                  setRideOptions((current) => ({
-                    ...current,
-                    childSeat: !current.childSeat,
-                  }))
-                }
-                style={[
-                  styles.rideAmenityChip,
-                  rideOptions.childSeat && styles.rideAmenityChipSelected,
-                ]}
-              >
-                <Text style={styles.rideAmenityText}>
-                  {rideOptions.childSeat ? "✓ " : "+ "}
-                  {t("rideOptions.childSeat")}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: rideOptions.petTransport }}
-                onPress={() =>
-                  setRideOptions((current) => ({
-                    ...current,
-                    petTransport: !current.petTransport,
-                  }))
-                }
-                style={[
-                  styles.rideAmenityChip,
-                  rideOptions.petTransport && styles.rideAmenityChipSelected,
-                ]}
-              >
-                <Text style={styles.rideAmenityText}>
-                  {rideOptions.petTransport ? "✓ " : "+ "}
-                  {t("rideOptions.pet")}
-                </Text>
-              </TouchableOpacity>
-            </View>
-            <View style={styles.expandedRideActions}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                onPress={() => setRideOptionsVisible(true)}
-                style={styles.expandedRideAction}
-              >
-                <Text style={styles.expandedRideActionText}>
-                  {t("rideOptions.instructions")} ›
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                onPress={() => {
-                  if (!rideOptions.bookForSomeoneElse) {
-                    setRideOptions((current) => ({
-                      ...current,
-                      bookForSomeoneElse: true,
-                      passengerPhone: current.passengerPhone || "+374",
-                    }));
-                  }
-                  setRideOptionsVisible(true);
-                }}
-                style={styles.expandedRideAction}
-              >
-                <Text style={styles.expandedRideActionText}>
-                  {t("rideOptions.bookForSomeone")} ›
-                </Text>
-              </TouchableOpacity>
-            </View>
           </View>
         ) : null}
           </ScrollView>

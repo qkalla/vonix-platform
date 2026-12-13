@@ -9,6 +9,7 @@ import { effectiveSeasonalTheme, effectiveAmbientEffect } from "./adminRemoteCon
 import { listActiveCampaignBanners } from "./campaigns.js";
 import { resolveActiveCelebration } from "../celebrations.js";
 import { listPublicPromos } from "../promoPricing.js";
+import { resolvePromoRule, redeemPromoRule } from "../promoRule.js";
 import { smsDeliveryEnabled } from "../smsProvider.js";
 import { deliveryZoneContainsPoint } from "../merchantDeliveryPricing.js";
 
@@ -549,6 +550,163 @@ export const promotionRoutes: FastifyPluginAsync = async (app) => {
     ]);
     reply.header("Cache-Control", "public, max-age=60");
     return { promotions: promos, promos, campaigns };
+  });
+
+  /**
+   * Validate a promo code for the current customer context. Returns the
+   * computed discount and rule details without mutating state. The actual
+   * redemption happens atomically at order creation.
+   */
+  app.post("/validate", { preHandler: app.authenticate }, async (request) => {
+    const input = z
+      .object({
+        code: z.string().trim().min(1).max(64),
+        subtotalAmd: z.coerce.number().int().min(0),
+        category: z.enum([
+          "CUSTOMER",
+          "CAR_RIDE",
+          "RESTAURANT",
+          "MARKET",
+          "SHOP",
+          "MOPED",
+          "CARGO",
+          "MERCHANT",
+          "FLEET",
+        ]),
+      })
+      .strict()
+      .parse(request.body ?? {});
+
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { id: true, phone: true },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+
+    const outcome = await resolvePromoRule(prisma, {
+      code: input.code,
+      ctx: {
+        userId: request.user.sub,
+        phone: user.phone ?? null,
+        subtotalAmd: input.subtotalAmd,
+        category: input.category,
+        newAccountsOnly: true,
+      },
+    });
+
+    return {
+      code: outcome.rule.code,
+      discountType: outcome.rule.discountType,
+      discountValue: outcome.rule.discountValue,
+      maxDiscountAmd: outcome.rule.maxDiscountAmd,
+      discountAmd: outcome.discountAmd,
+      minOrderPriceAmd: outcome.rule.minOrderPriceAmd,
+      validFrom: outcome.rule.validFrom,
+      validUntil: outcome.rule.validUntil,
+      isPartnerOverride: outcome.isPartnerOverride,
+      commissionOverrideRate: outcome.commissionOverrideRate,
+      commissionOverrideExpiresAt: outcome.commissionOverrideExpiresAt,
+    };
+  });
+
+  /**
+   * Get the currently active promo for the signed-in user (rider discount
+   * or partner commission override). Returns the rule details and remaining
+   * validity window.
+   */
+  app.get("/active", { preHandler: app.authenticate }, async (request) => {
+    const userId = request.user.sub;
+    const now = new Date();
+
+    const redemption = await prisma.promoRedemption.findFirst({
+      where: { userId },
+      include: {
+        promoCode: { include: { rule: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!redemption || !redemption.promoCode?.rule) {
+      return { active: null };
+    }
+
+    const rule = redemption.promoCode.rule;
+    const isPartnerOverride = rule.discountType === "PARTNER_COMMISSION_OVERRIDE";
+    const expiresAt = rule.durationDays
+      ? new Date(redemption.createdAt.getTime() + rule.durationDays * 24 * 60 * 60 * 1000)
+      : rule.validUntil;
+    const active = expiresAt ? now < expiresAt : true;
+
+    return {
+      active: active ? {
+        code: redemption.promoCode.code,
+        discountType: rule.discountType,
+        discountValue: rule.discountValue,
+        maxDiscountAmd: rule.maxDiscountAmd,
+        minOrderPriceAmd: rule.minOrderPriceAmd,
+        validFrom: rule.validFrom,
+        validUntil: rule.validUntil,
+        isPartnerOverride,
+        commissionOverrideRate: isPartnerOverride ? 0 : 0,
+        commissionOverrideExpiresAt: expiresAt,
+        daysLeft: expiresAt ? Math.max(0, Math.ceil((expiresAt.getTime() - now.getTime()) / (24 * 60 * 60 * 1000))) : null,
+      } : null,
+    };
+  });
+
+  /**
+   * Redeem (bind) a promo code to the signed-in user without creating an
+   * order. Enforces one-time-per-user and all eligibility rules.
+   */
+  app.post("/redeem", { preHandler: app.authenticate }, async (request) => {
+    const input = z
+      .object({
+        code: z.string().trim().min(1).max(64),
+      })
+      .strict()
+      .parse(request.body ?? {});
+
+    const user = await prisma.user.findUnique({
+      where: { id: request.user.sub },
+      select: { id: true, phone: true },
+    });
+    if (!user) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
+
+    const outcome = await resolvePromoRule(prisma, {
+      code: input.code,
+      ctx: {
+        userId: request.user.sub,
+        phone: user.phone ?? null,
+        subtotalAmd: 0,
+        category: "CUSTOMER",
+        newAccountsOnly: true,
+      },
+    });
+
+    await prisma.$transaction(async (tx) => {
+      await redeemPromoRule(tx, {
+        ruleId: outcome.rule.id,
+        promoCodeId: outcome.rule.promoCodeId,
+        userId: request.user.sub,
+        orderId: null,
+        ctx: {
+          userId: request.user.sub,
+          phone: user.phone ?? null,
+          subtotalAmd: 0,
+          category: "CUSTOMER",
+          newAccountsOnly: true,
+        },
+        discountAmd: outcome.discountAmd,
+        subtotalAmd: 0,
+      });
+    });
+
+    return {
+      code: outcome.rule.code,
+      discountAmd: outcome.discountAmd,
+      isPartnerOverride: outcome.isPartnerOverride,
+      commissionOverrideExpiresAt: outcome.commissionOverrideExpiresAt,
+    };
   });
 };
 

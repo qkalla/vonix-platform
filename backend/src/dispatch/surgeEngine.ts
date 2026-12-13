@@ -1,5 +1,6 @@
 import { OrderStatus } from "@prisma/client";
 import { prisma } from "../db.js";
+import { clampStrictSurge } from "../pricing.js";
 
 /**
  * Dynamic zone demand/supply surge & driver heatmap.
@@ -113,10 +114,13 @@ export async function evaluateSurgeZones(now = new Date()): Promise<ZoneSurge[]>
   const result: ZoneSurge[] = [];
   for (const [cell, c] of next) {
     const ratio = c.demand / Math.max(1, c.drivers);
-    const multiplier =
+    const rawMultiplier =
       ratio <= 1
         ? 1
         : Math.min(bounds.max, Math.max(bounds.min, 1 + (ratio - 1) * 0.4));
+    // Balanced, capped dynamic pricing: never exceed the strict 1.45x ceiling
+    // even if OPS configured a higher surgeMaxMultiplier.
+    const multiplier = clampStrictSurge(rawMultiplier);
     const center = cellCenter(cell);
     result.push({
       cell,

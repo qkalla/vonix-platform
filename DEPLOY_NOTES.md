@@ -1,5 +1,41 @@
 # DEPLOY_NOTES — Part A
 
+## 2026-12-20 — Persistent sessions, strict surge cap, OPS map fallback
+
+### 1. Migration (additive, idempotent — safe to re-run)
+- `20261220000000_refresh_session_device_metadata` adds nullable device columns to
+  `RefreshSession` (`deviceName`, `deviceModel`, `platform`, `osVersion`,
+  `appVersion`, `ipAddress`, `locationLabel`) plus `lastActiveAt TIMESTAMP NOT NULL
+  DEFAULT now()` and index `RefreshSession_userId_revokedAt_lastActiveAt_idx`.
+  Old code ignores the new columns, so migration and code deploy are independent.
+
+### 2. New/changed endpoints
+- `GET /v1/auth/sessions` — active sessions for the caller (`isCurrent` flag).
+- `DELETE /v1/auth/sessions/:sessionId` — revoke one device (Postgres + Redis
+  `revoked_session:<id>`).
+- `DELETE /v1/auth/sessions` — revoke all other sessions.
+- `POST /v1/auth/refresh` now also accepts `{ refreshToken }` in the JSON body
+  (native apps have no persistent cookie jar) and returns a rotated
+  `refreshToken`. The access guard returns `401 code:SESSION_REVOKED` for a
+  revoked session.
+- Login/refresh responses now include `refreshToken` so the mobile client can
+  persist it and refresh without a cookie.
+
+### 3. Behaviour changes
+- `REFRESH_TOKEN_TTL_SECONDS` default raised to 365 days (sliding window renewed
+  on every refresh).
+- Strict surge ceiling `STRICT_SURGE_CEILING = 1.45` in `backend/src/pricing.ts`;
+  `fare.ts` `MAX_SURGE_MULTIPLIER` and the zone surge engine are clamped to it.
+
+### 4. New optional env var
+- `GEMINI_API_KEY` / `GEMINI_OCR_MODEL` — optional document-OCR provider; the OCR
+  endpoint falls back to tesseract.js when unset. No effect until configured.
+
+### 5. OPS
+- Fleet/pricing map basemap now renders a Carto Voyager (OSM) raster beneath the
+  TomTom night tiles and resizes on tab open (`ResizeObserver` + rAF), so a
+  missing/expired TomTom key never yields a black map.
+
 ## Backend changes (deploy order)
 1. **Migration** — `prisma migrate deploy` applies
    `20261203000000_apple_refresh_token` (`User.appleRefreshToken TEXT`, nullable,

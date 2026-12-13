@@ -1,5 +1,5 @@
 import Constants from "expo-constants";
-import { api, bumpSessionEpoch, setApiAccessToken } from "@/services/api";
+import { api, bumpSessionEpoch, setApiAccessToken, setApiRefreshToken } from "@/services/api";
 import { markSignedIn, refreshAuthState } from "@/services/authState";
 
 /* Social sign-in relies on optional native modules (expo-apple-authentication,
@@ -81,6 +81,11 @@ export async function postSocialCredential(
     isNewUser: response.isNewUser === true,
   };
   await setApiAccessToken(session.accessToken);
+  await setApiRefreshToken(
+    typeof response.refreshToken === "string" && response.refreshToken.length >= 16
+      ? response.refreshToken
+      : null,
+  );
   bumpSessionEpoch();
   markSignedIn();
   await refreshAuthState().catch(() => undefined);

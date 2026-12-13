@@ -257,6 +257,10 @@ export type FiscalReceiptSummary = {
   stateDutyBaseAmd: number;
   stateDutyFeeAmd: number;
   notice: string;
+  /** e-HDM fiscal receipt data (SRC-issued). */
+  ehdmIssued?: boolean;
+  ehdmReceiptNumber?: string;
+  qrData?: string;
 };
 
 export type FoodOrder = {
@@ -1200,6 +1204,9 @@ function parseFiscalReceipt(value: unknown): FiscalReceiptSummary {
     stateDutyBaseAmd: receipt.stateDutyBaseAmd,
     stateDutyFeeAmd: receipt.stateDutyFeeAmd,
     notice: payload.notice,
+    ehdmIssued: receipt.ehdmIssued === true,
+    ehdmReceiptNumber: typeof receipt.ehdmReceiptNumber === "string" ? receipt.ehdmReceiptNumber : undefined,
+    qrData: typeof receipt.qrData === "string" ? receipt.qrData : undefined,
   };
 }
 

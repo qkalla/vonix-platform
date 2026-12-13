@@ -3,6 +3,7 @@ import {
   DEFAULT_PLATFORM_COMMISSION_RATE,
   MOPED_PLATFORM_COMMISSION_RATE,
   RIDE_PLATFORM_COMMISSION_RATE,
+  STRICT_SURGE_CEILING,
 } from "./pricing.js";
 
 export type FareService = "taxi" | "moped" | "cargo";
@@ -126,7 +127,8 @@ export function cargoAddOnFareAmd(input: {
   );
 }
 
-export const MAX_SURGE_MULTIPLIER = 1.5;
+// Strict, shared surge ceiling: no ride fare may exceed 1.45x (see pricing.ts).
+export const MAX_SURGE_MULTIPLIER = STRICT_SURGE_CEILING;
 const PEAK_SURGE_MULTIPLIER = 1.25;
 export const HIGH_DEMAND_OFFSET_AMD = 400;
 

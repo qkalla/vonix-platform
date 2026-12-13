@@ -5,6 +5,7 @@ import { prisma } from "./db.js";
 import { ApiError, accountDeactivatedError, unauthorized } from "./errors.js";
 import { userIdSchema } from "./entityIds.js";
 import type { AccessClaims } from "./types.js";
+import { isSessionRevokedInRedis } from "./sessions.js";
 
 const accessClaimsSchema = z.object({
   sub: userIdSchema,
@@ -57,6 +58,11 @@ export async function validateAccessClaims(
     session.expiresAt <= new Date()
   ) {
     throw unauthorized();
+  }
+  // Explicit device revocation marker — reject immediately so a token from a
+  // revoked session can never be reused, regardless of JWT expiry.
+  if (await isSessionRevokedInRedis(parsed.data.sid)) {
+    throw new ApiError(401, "SESSION_REVOKED", "This device was signed out. Sign in again.");
   }
 
   if (!rolesMatchCurrentAccount(parsed.data.roles, user.roles)) {

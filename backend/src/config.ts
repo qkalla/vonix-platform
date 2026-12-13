@@ -62,6 +62,10 @@ const envSchema = z.object({
   NOMINATIM_SEARCH_URL: z.string().url().default("https://nominatim.openstreetmap.org/search"),
   OVERPASS_API_URL: z.string().url().default("https://overpass-api.de/api/interpreter"),
   GOOGLE_MAPS_API_KEY: optionalNonEmptyString,
+  /** Optional Gemini API key for document OCR (Gemini Flash). When unset the
+   *  OCR endpoint falls back to a lazy-loaded tesseract.js worker. */
+  GEMINI_API_KEY: optionalNonEmptyString,
+  GEMINI_OCR_MODEL: z.string().trim().min(1).default("gemini-2.0-flash"),
   NOMINATIM_USER_AGENT: z
     .string()
     .min(3)
@@ -99,7 +103,9 @@ const envSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32),
   PROMO_IDENTITY_HMAC_KEY: z.string().min(32).optional(),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(900),
-  REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(3600).default(2592000),
+  /** Refresh-token lifetime in seconds. Default = 365 days so users stay signed
+   *  in across cold starts; it is a sliding window renewed on every refresh. */
+  REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(3600).default(31536000),
   REFRESH_COOKIE_NAME: z.string().default("vonix_refresh"),
   COOKIE_SECURE: z.stringbool().default(false),
   USE_REAL_OTP: z.stringbool().default(false),
@@ -215,6 +221,11 @@ const envSchema = z.object({
   OTP_HASH_MEMORY_KIB: z.coerce.number().int().min(19456).default(19456),
   OTP_HASH_TIME_COST: z.coerce.number().int().min(2).max(5).default(2),
   OTP_HASH_PARALLELISM: z.coerce.number().int().min(1).max(4).default(1),
+  /** e-HDM fiscal receipt (SRC) integration. All optional; fail-closed when
+   *  unset (auto-issue disabled, receipts still generated locally). */
+  EHDM_TIN: optionalNonEmptyString,
+  EHDM_CRN: optionalNonEmptyString,
+  EHDM_SIGNING_SECRET: optionalNonEmptyString,
 }).superRefine((value, context) => {
   if (value.NODE_ENV === "production" && !value.PROMO_IDENTITY_HMAC_KEY) {
     context.addIssue({

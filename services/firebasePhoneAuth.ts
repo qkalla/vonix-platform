@@ -1,7 +1,7 @@
 import { getAuth, signInWithPhoneNumber, PhoneAuthProvider, signInWithCredential } from "@react-native-firebase/auth";
 import { api, ApiError } from "@/services/api";
 import { markSignedIn, refreshAuthState } from "@/services/authState";
-import { bumpSessionEpoch, setApiAccessToken } from "@/services/api";
+import { bumpSessionEpoch, setApiAccessToken, setApiRefreshToken } from "@/services/api";
 import { initializeFirebaseSafely } from "@/services/firebase";
 
 export type FirebasePhoneAppSource = "business" | "vonix";
@@ -190,6 +190,11 @@ export async function confirmFirebasePhoneOtp(
     ...(response.isNewUser === true ? { isNewUser: true } : {}),
   };
   await setApiAccessToken(session.accessToken);
+  await setApiRefreshToken(
+    typeof response.refreshToken === "string" && response.refreshToken.length >= 16
+      ? response.refreshToken
+      : null,
+  );
   bumpSessionEpoch();
   markSignedIn();
   await refreshAuthState().catch(() => undefined);

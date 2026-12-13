@@ -1,4 +1,5 @@
 import { AppText as Text } from "@/components/ui";
+import { Skeleton } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState, type ReactNode } from "react";
 import { Image, StyleSheet, TouchableOpacity, View } from "react-native";
@@ -61,6 +62,7 @@ export function VehicleOptionCard({
   forceDark = false,
   compact = false,
   cachedEstimate = false,
+  refreshing = false,
 }: {
   option: AvailableVehicleOption;
   service: ServiceType;
@@ -72,6 +74,8 @@ export function VehicleOptionCard({
   compact?: boolean;
   /** True when the fare/ETA came from a cached quote while offline. */
   cachedEstimate?: boolean;
+  /** True while a fresh quote is loading (resume refresh) — shimmer the price. */
+  refreshing?: boolean;
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
@@ -154,16 +158,13 @@ export function VehicleOptionCard({
               </View>
             </View>
             <View style={styles.compactFareWrap}>
-              <Text style={[styles.compactFare, { color: foreground }]}>
-                {formatAmd(option.fareAmd)}
-              </Text>
-              {selected ? (
-                <Ionicons
-                  name="checkmark-circle"
-                  size={14}
-                  color={tokens.colors.blue}
-                />
-              ) : null}
+              {refreshing ? (
+                <Skeleton width={64} height={14} />
+              ) : (
+                <Text style={[styles.compactFare, { color: foreground }]}>
+                  {formatAmd(option.fareAmd)}
+                </Text>
+              )}
             </View>
           </View>
         </View>
@@ -336,6 +337,9 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     justifyContent: "center",
+    // Flat Uber-style card: border + surface only, no shadow.
+    shadowOpacity: 0,
+    elevation: 0,
   },
   compactCardSelected: {
     borderColor: tokens.colors.blue,
@@ -368,8 +372,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     height: 42,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: tokens.radii.inner,
-    backgroundColor: tokens.colors.soft,
+    // Bare icon/artwork on a neutral surface — never a tinted tile.
+    backgroundColor: "transparent",
   },
   compactVehicleImage: { width: 40, height: 38 },
   compactDetails: { flex: 1, minWidth: 0, gap: 1 },
@@ -384,7 +388,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: tokens.radii.small,
     backgroundColor: tokens.colors.blueSoft,
   },
-  compactEta: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "500" },
+  compactEta: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "500" },
   compactFare: {
     color: tokens.colors.text,
     fontSize: tokens.typography.caption.fontSize,

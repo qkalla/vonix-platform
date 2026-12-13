@@ -98,7 +98,10 @@ export function RideMap({
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const topMapPadding = insets.top + (showMetrics ? 170 : 130);
-  const bottomMapPadding = bottomPadding + 36;
+  // Keep the route polyline, A/B pins and vehicle markers ringed ABOVE the
+  // booking sheet: edgePadding bottom = sheet height + 24 (recomputed whenever
+  // bottomPadding changes on a snap or vertical switch).
+  const bottomMapPadding = bottomPadding + 24;
   const { location, locate } = useMapLocation();
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);

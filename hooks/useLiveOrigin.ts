@@ -2,7 +2,12 @@ import { useCallback } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useLanguage } from "@/services/language";
 import type { AppDispatch } from "@/store/store";
-import { selectOrigin, setOrigin } from "@/store/vonixSlices";
+import {
+  selectDestination,
+  selectOrigin,
+  selectRouteStops,
+  setOrigin,
+} from "@/store/vonixSlices";
 import type { VonixPlace } from "@/type";
 import { useAutoOrigin, type AutoOriginStatus } from "@/components/autoOrigin";
 
@@ -21,6 +26,8 @@ export function useLiveOrigin(): {
   const dispatch = useDispatch<AppDispatch>();
   const { language, t } = useLanguage();
   const origin = useSelector(selectOrigin);
+  const destination = useSelector(selectDestination);
+  const stops = useSelector(selectRouteStops);
 
   const onResolved = useCallback(
     (place: VonixPlace) => {
@@ -29,7 +36,19 @@ export function useLiveOrigin(): {
     [dispatch],
   );
 
-  const { status, resolveNow } = useAutoOrigin({ language, onResolved });
+  // Preserve a chosen pickup / active route on resume: only let a fresh GPS
+  // fix overwrite the origin when there is no destination and no stop — i.e.
+  // no route the user is actively building.
+  const shouldOverwriteOnResume = useCallback(
+    () => !destination && stops.every((stop) => stop == null),
+    [destination, stops],
+  );
+
+  const { status, resolveNow } = useAutoOrigin({
+    language,
+    onResolved,
+    shouldOverwriteOnResume,
+  });
 
   const label = origin?.description?.trim()
     ? origin.description.trim()

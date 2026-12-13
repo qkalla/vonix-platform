@@ -1,5 +1,6 @@
-import { api, bumpSessionEpoch, setApiAccessToken } from "@/services/api";
+import { api, bumpSessionEpoch, setApiAccessToken, setApiRefreshToken } from "@/services/api";
 import { markSignedIn, refreshAuthState } from "@/services/authState";
+import { getDeviceHeaders } from "@/services/deviceHeaders";
 
 export type EmailAuthSession = {
   accessToken: string;
@@ -29,7 +30,11 @@ export async function loginWithPassword(
   const value = await api.post<unknown>(
     "/auth/login",
     { identifier: identifier.trim(), password },
-    { authenticated: false, retryOnUnauthorized: false },
+    {
+      authenticated: false,
+      retryOnUnauthorized: false,
+      headers: getDeviceHeaders(),
+    },
   );
   const response = asRecord(value);
   if (
@@ -45,6 +50,11 @@ export async function loginWithPassword(
     expiresIn: typeof response.expiresIn === "number" ? response.expiresIn : 900,
   };
   await setApiAccessToken(session.accessToken);
+  await setApiRefreshToken(
+    typeof response.refreshToken === "string" && response.refreshToken.length >= 16
+      ? response.refreshToken
+      : null,
+  );
   // New session: drop stale guest-scoped in-flight work, flip auth state
   // immediately, then confirm/hydrate via /auth/me (deduped with the
   // SIGNED_IN event listener).
@@ -58,10 +68,11 @@ export type PendingRegistration = {
   registrationToken: string;
   challengeId?: string;
   developmentCode?: string;
+  promoCode?: string;
 };
 
 export async function registerEmailAccount(
-  input: RegisterInput,
+  input: RegisterInput & { promoCode?: string },
 ): Promise<PendingRegistration> {
   const value = await api.post<unknown>(
     "/auth/register",
@@ -71,6 +82,7 @@ export async function registerEmailAccount(
       firstName: input.firstName.trim(),
       lastName: input.lastName.trim(),
       ...(input.phone ? { phone: input.phone } : {}),
+      ...(input.promoCode ? { promoCode: input.promoCode } : {}),
       role: "CLIENT",
     },
     { authenticated: false, retryOnUnauthorized: false },
@@ -94,6 +106,8 @@ export async function registerEmailAccount(
       challengeRecord && typeof challengeRecord.developmentCode === "string"
         ? challengeRecord.developmentCode
         : undefined,
+    promoCode:
+      typeof response.promoCode === "string" ? response.promoCode : undefined,
   };
 }
 
