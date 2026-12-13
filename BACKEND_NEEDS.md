@@ -39,6 +39,7 @@ No API keys, secrets, credentials, database URLs, or environment values belong i
 
 ## Mobility (Ride, Moped, Cargo)
 
+- **Base-fare / tariff endpoint**: No public endpoint returns a per-service base fare (e.g. `GET /tariffs` or `GET /services/:id/tariff` returning `{ baseFareAmd: number, currency: "AMD" }`). The client cannot show a "from <base fare>" price before a destination is entered, so the pre-destination price row stays hidden. Add a base-fare endpoint so the client can display `from {baseFareAmd}` AMD without computing fares client-side.
 - **Real per-vehicle-class pickup ETA**: Booking/vehicle-availability response should include `etaMinutes: number | null` per vehicle class (`start`, `comfort`, `comfort_plus`, `multi_place`, `electro`, `business`, `moped`, `cargo_*`) rather than a single shared or omitted value.
 - **Ride options pricing & support**: Explicit server support/pricing fields for `childSeat`, `pet`, `luggage`, `passengerCount`, `splitFare`, `scheduledPickupAt`, and `surgeMultiplier` + `surgeReason`.
 - **Raise fare / priority boost during search**: `POST /rides/:id/raise-fare` (`{ deltaAmd: number }`) if passenger price adjustment is supported.

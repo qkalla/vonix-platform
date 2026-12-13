@@ -365,6 +365,9 @@ export function ServiceBookingScreen({
     accessibilityOptions: [],
   });
   const [quoteRetryCount, setQuoteRetryCount] = useState(0);
+  const [quoteLoadingStartedAt, setQuoteLoadingStartedAt] = useState<
+    number | null
+  >(null);
   const previousConnectionState = useRef(connectionState);
   useEffect(() => {
     const restored =
@@ -373,6 +376,13 @@ export function ServiceBookingScreen({
     previousConnectionState.current = connectionState;
     if (restored) setQuoteRetryCount((count) => count + 1);
   }, [connectionState]);
+  useEffect(() => {
+    if (quoteStatus === "loading") {
+      setQuoteLoadingStartedAt(Date.now());
+    } else if (quoteStatus === "ready" || quoteStatus === "failed") {
+      setQuoteLoadingStartedAt(null);
+    }
+  }, [quoteStatus]);
   const [selectedFilter, setSelectedFilter] = useState<ServiceFilter>(
     requestedService === "moped"
       ? "moped"
@@ -1510,7 +1520,9 @@ export function ServiceBookingScreen({
         ) : null}
         {quoteStatus === "failed" &&
         quoteError &&
-        connectionState !== "offline" ? (
+        connectionState !== "offline" &&
+        quoteLoadingStartedAt !== null &&
+        Date.now() - quoteLoadingStartedAt >= 6000 ? (
           <View accessibilityRole="alert" style={[styles.routeError, uiDark && { borderColor: "transparent" }]}>
             <Text style={styles.errorText}>
               {!API_BASE_URL
