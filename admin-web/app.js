@@ -4,13 +4,13 @@
 const API = "/v1";
 
 const STAFF_ROLES = {
-  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "fleets", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
-  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "fleet", "fleets", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
-  OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "fleet", "auditlog", "orders"],
-  OPERATIONS_MANAGER: ["verification", "partners", "operations", "maps", "system", "support", "pricing", "promos", "fleet", "fleets", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
+  SUPER_ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "promo-codes", "ehdm", "fleet", "fleets", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
+  ADMIN: ["verification", "partners", "operations", "maps", "system", "finance", "support", "pricing", "promos", "promo-codes", "ehdm", "fleet", "fleets", "staff", "remoteconfig", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
+  OPERATIONS_AGENT: ["partners", "operations", "maps", "support", "pricing", "promos", "promo-codes", "fleet", "auditlog", "orders"],
+  OPERATIONS_MANAGER: ["verification", "partners", "operations", "maps", "system", "support", "pricing", "promos", "promo-codes", "fleet", "fleets", "auditlog", "celebrations", "offices", "workers", "announcements", "legal", "compliance", "orders"],
   SUPERVISOR: ["partners", "operations", "maps", "pricing", "auditlog", "orders"],
   IN_OFFICE_VERIFIER: ["verification", "partners", "compliance"],
-  FINANCE_MANAGER: ["finance", "promos", "auditlog", "legal", "fleets"],
+  FINANCE_MANAGER: ["finance", "promos", "promo-codes", "ehdm", "auditlog", "legal", "fleets"],
   FINANCE_ACCOUNTANT: ["finance", "orders", "fleets", "auditlog"],
   FINANCE_OPS: ["finance", "orders", "fleets", "auditlog"],
   SUPPORT_AGENT: ["support", "operations", "orders", "auditlog"],
@@ -18,9 +18,9 @@ const STAFF_ROLES = {
   OPS_DISPATCHER: ["operations", "maps", "fleet", "auditlog", "orders"],
   KYC_OFFICER: ["verification", "legal", "auditlog", "compliance"],
   KYC_VERIFIER: ["verification", "legal", "auditlog", "compliance"],
-  MARKETING_MANAGER: ["promos", "announcements", "celebrations", "auditlog"],
+  MARKETING_MANAGER: ["promos", "promo-codes", "announcements", "celebrations", "auditlog"],
   LIVE_OPS_LEAD: ["operations", "maps", "system", "fleet", "auditlog", "orders", "offices", "workers", "announcements"],
-  GROWTH_PRICING: ["pricing", "promos", "celebrations", "announcements", "auditlog"],
+  GROWTH_PRICING: ["pricing", "promos", "promo-codes", "celebrations", "announcements", "auditlog"],
   SYSTEM_SRE: ["system", "remoteconfig", "maps", "auditlog"],
 };
 
@@ -33,6 +33,8 @@ const NAV = [
   { id: "support", label: "Support & disputes", icon: "✉" },
   { id: "pricing", label: "Geofence & surge", icon: "▲" },
   { id: "promos", label: "Promotions", icon: "✦" },
+  { id: "promo-codes", label: "Promo Codes", icon: "✦" },
+  { id: "ehdm", label: "e-HDM Fiscal", icon: "🧾" },
   { id: "fleet", label: "Sub-fleets", icon: "⛟" },
   { id: "finance", label: "Finance ledger", icon: "₴" },
   { id: "staff", label: "Staff", icon: "♟" },
@@ -5386,6 +5388,259 @@ async function renderPromos(root) {
   await Promise.all([loadCampaigns(), loadPromoCodes()]);
 }
 
+/* ---------- Promo Codes (rule-based one-time engine) ---------- */
+
+async function renderPromoCodes(root) {
+  root.innerHTML = `<div class="card"><h2 style="margin-bottom:6px">Promo Codes</h2>
+    <p class="muted" style="margin:0 0 12px">Rule-based one-time promo codes. Each code can be redeemed once per user (per phone/TIN). Changes are enforced server-side.</p>
+    <div id="promocodes-results" class="empty">Loading…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px">Create promo code</h3>
+      <div class="drawer-form">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px">
+          <label>Code<input id="pc-code" class="drawer-input" placeholder="WELCOME25" style="text-transform:uppercase" /></label>
+          <label>Type<select id="pc-type" class="drawer-input">
+            <option value="PERCENTAGE">Percentage off</option>
+            <option value="FIXED_AMD">Fixed AMD off</option>
+            <option value="PARTNER_COMMISSION_OVERRIDE">Partner 0% commission</option>
+          </select></label>
+          <label>Value<input id="pc-value" class="drawer-input" placeholder="e.g. 25 or 1000" inputmode="numeric" /></label>
+          <label>Max discount AMD<input id="pc-max-disc" class="drawer-input" placeholder="optional cap" inputmode="numeric" /></label>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px">
+          <label>Valid from<input id="pc-start" class="drawer-input" type="datetime-local" /></label>
+          <label>Valid until<input id="pc-end" class="drawer-input" type="datetime-local" /></label>
+          <label>Min order AMD<input id="pc-min-order" class="drawer-input" placeholder="0" inputmode="numeric" /></label>
+          <label>Max redemptions<input id="pc-max-redemptions" class="drawer-input" placeholder="optional cap" inputmode="numeric" /></label>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px">
+          <label>Days of week<input id="pc-days" class="drawer-input" placeholder="e.g. 1,2,3,4,5" inputmode="numeric" /><span class="muted" style="font-size:11px">1=Mon…7=Sun, blank=all</span></label>
+          <label>Time start<input id="pc-time-start" class="drawer-input" type="time" /><span class="muted" style="font-size:11px">Asia/Yerevan</span></label>
+          <label>Time end<input id="pc-time-end" class="drawer-input" type="time" /><span class="muted" style="font-size:11px">Asia/Yerevan</span></label>
+          <label>Duration days<input id="pc-duration" class="drawer-input" placeholder="e.g. 15" inputmode="numeric" /><span class="muted" style="font-size:11px">partner override window</span></label>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px">
+          <label>Categories<input id="pc-categories" class="drawer-input" placeholder="e.g. RESTAURANT,MARKET" /><span class="muted" style="font-size:11px">blank=all categories</span></label>
+          <label class="checkbox-label"><input type="checkbox" id="pc-new-accounts" /> New accounts only</label>
+          <label class="checkbox-label"><input type="checkbox" id="pc-active" checked /> Active</label>
+        </div>
+        <p id="pc-form-error" class="error" role="alert"></p>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn primary" id="pc-add">Create promo code</button>
+          <button class="btn ghost" id="pc-reset" type="button">Clear</button>
+        </div>
+      </div></div>`;
+  const results = root.querySelector("#promocodes-results");
+  let promos = [];
+
+  const fmtDateTime = (v) => {
+    if (!v) return "—";
+    return new Date(v).toLocaleString("en-US", { timeZone: "Asia/Yerevan", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
+  const load = async () => {
+    try {
+      const data = await api("/admin/promos");
+      promos = data.promos || [];
+      results.className = "";
+      if (promos.length === 0) {
+        results.innerHTML = `<div class="empty">No promo codes yet.</div>`;
+        return;
+      }
+      results.innerHTML = `<table>
+        <thead><tr><th>Code</th><th>Type</th><th>Value</th><th>Min order</th><th>Max disc.</th><th>Validity</th><th>Uses</th><th>Per user</th><th>Categories</th><th>Status</th><th></th></tr></thead>
+        <tbody>${promos.map((p) => {
+          const rule = p.rule || {};
+          const days = rule.allowedDaysOfWeek && rule.allowedDaysOfWeek.length ? rule.allowedDaysOfWeek.join(",") : "all";
+          const cats = rule.applicableCategories && rule.applicableCategories.length ? rule.applicableCategories.join(",") : "all";
+          return `<tr>
+            <td><strong>${esc(p.code)}</strong><br/><span class="muted">${esc(p.description || "")}</span></td>
+            <td>${esc(rule.discountType || p.discountType)}</td>
+            <td>${esc(String(rule.discountValue ?? p.discountValue))}</td>
+            <td>${fmtAmd(rule.minOrderPriceAmd ?? p.minOrderAmd ?? 0)}</td>
+            <td>${rule.maxDiscountAmd != null ? fmtAmd(rule.maxDiscountAmd) : "—"}</td>
+            <td>${fmtDateTime(rule.validFrom ?? p.startsAt)} → ${fmtDateTime(rule.validUntil ?? p.endsAt)}</td>
+            <td>${p.usedCount}${rule.maxRedemptions != null ? ` / ${rule.maxRedemptions}` : ""}</td>
+            <td>${rule.perUserLimit != null ? rule.perUserLimit : "—"}</td>
+            <td>${esc(cats)}</td>
+            <td><span class="pill ${p.isActive ? "ok" : ""}">${p.isActive ? "active" : "off"}</span></td>
+            <td><button class="btn small ghost" data-pc-toggle="${esc(p.id)}|${p.isActive ? 0 : 1}">${p.isActive ? "Disable" : "Enable"}</button></td>
+          </tr>`;
+        }).join("")}
+        </tbody></table>`;
+      results.querySelectorAll("[data-pc-toggle]").forEach((b) => {
+        b.onclick = async () => {
+          const [id, active] = b.dataset.pcToggle.split("|");
+          await api(`/admin/promos/${id}`, { method: "PATCH", body: JSON.stringify({ isActive: active === "1" }) });
+          load();
+        };
+      });
+    } catch (err) { results.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  };
+
+  const reset = () => {
+    document.querySelector("#pc-code").value = "";
+    document.querySelector("#pc-type").value = "PERCENTAGE";
+    document.querySelector("#pc-value").value = "";
+    document.querySelector("#pc-max-disc").value = "";
+    document.querySelector("#pc-start").value = "";
+    document.querySelector("#pc-end").value = "";
+    document.querySelector("#pc-min-order").value = "";
+    document.querySelector("#pc-max-redemptions").value = "";
+    document.querySelector("#pc-days").value = "";
+    document.querySelector("#pc-time-start").value = "";
+    document.querySelector("#pc-time-end").value = "";
+    document.querySelector("#pc-duration").value = "";
+    document.querySelector("#pc-categories").value = "";
+    document.querySelector("#pc-new-accounts").checked = false;
+    document.querySelector("#pc-active").checked = true;
+    document.querySelector("#pc-form-error").textContent = "";
+  };
+
+  const nowLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  document.querySelector("#pc-start").value = nowLocal();
+
+  document.querySelector("#pc-add").onclick = async () => {
+    const val = (id) => document.querySelector(id).value.trim();
+    document.querySelector("#pc-form-error").textContent = "";
+    try {
+      const code = val("#pc-code");
+      if (!code) throw new Error("Code is required.");
+      const type = val("#pc-type");
+      const value = parseInt(val("#pc-value"), 10);
+      if (!Number.isFinite(value) || value < 0) throw new Error("Enter a valid value.");
+      const start = val("#pc-start");
+      const end = val("#pc-end");
+      if (!start || !end) throw new Error("Start and end dates are required.");
+      if (Date.parse(end) <= Date.parse(start)) throw new Error("End must be after start.");
+      const minOrder = val("#pc-min-order") ? parseInt(val("#pc-min-order"), 10) : 0;
+      const maxRed = val("#pc-max-redemptions") ? parseInt(val("#pc-max-redemptions"), 10) : null;
+      const maxDisc = val("#pc-max-disc") ? parseInt(val("#pc-max-disc"), 10) : null;
+      const daysRaw = val("#pc-days");
+      const days = daysRaw ? daysRaw.split(",").map((d) => parseInt(d.trim(), 10)).filter((d) => d >= 1 && d <= 7) : [];
+      const timeStart = val("#pc-time-start") || null;
+      const timeEnd = val("#pc-time-end") || null;
+      const duration = val("#pc-duration") ? parseInt(val("#pc-duration"), 10) : null;
+      const catsRaw = val("#pc-categories");
+      const categories = catsRaw ? catsRaw.split(",").map((c) => c.trim()).filter(Boolean) : [];
+      const newAccounts = document.querySelector("#pc-new-accounts").checked;
+      const isActive = document.querySelector("#pc-active").checked;
+
+      const body = {
+        code,
+        discountType: type,
+        discountValue: value,
+        minOrderAmd: minOrder,
+        maxUses: maxRed,
+        maxUsesPerUser: 1,
+        segment: categories.length ? categories.join(",") : "ALL",
+        startsAt: new Date(start).toISOString(),
+        endsAt: new Date(end).toISOString(),
+        isActive,
+        rule: {
+          discountType: type,
+          discountValue: value,
+          maxDiscountAmd: maxDisc,
+          validFrom: new Date(start).toISOString(),
+          validUntil: new Date(end).toISOString(),
+          allowedDaysOfWeek: days,
+          allowedTimeStart: timeStart,
+          allowedTimeEnd: timeEnd,
+          minOrderPriceAmd: minOrder,
+          maxRedemptions: maxRed,
+          perUserLimit: 1,
+          newAccountsOnly: newAccounts,
+          durationDays: type === "PARTNER_COMMISSION_OVERRIDE" ? duration : null,
+          applicableCategories: categories,
+          isActive,
+        },
+      };
+      await api("/admin/promos", { method: "POST", body: JSON.stringify(body) });
+      reset();
+      load();
+    } catch (err) {
+      document.querySelector("#pc-form-error").textContent = err.message || "Could not create promo code.";
+    }
+  };
+  document.querySelector("#pc-reset").onclick = reset;
+  load();
+}
+
+/* ---------- e-HDM fiscal receipt config ---------- */
+
+async function renderEhdmConfig(root) {
+  root.innerHTML = `<div class="card"><h2 style="margin-bottom:6px">e-HDM Fiscal Receipts</h2>
+    <p class="muted" style="margin:0 0 12px">Electronic fiscal receipt configuration for Armenia SRC integration. Receipts are auto-generated on order completion with 4% (card) / 5% (cash) state duty.</p>
+    <div id="ehdm-results" class="empty">Loading…</div></div>
+    <div class="card"><h3 style="margin-bottom:10px">e-HDM Configuration</h3>
+      <div class="drawer-form">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px">
+          <label>TIN (ՀՎՀՀ)<input id="ehdm-tin" class="drawer-input" placeholder="e.g. 12345678" /></label>
+          <label>CRN<input id="ehdm-crn" class="drawer-input" placeholder="Civic registration number" /></label>
+          <label>SRC endpoint<input id="ehdm-endpoint" class="drawer-input" placeholder="https://src.gov.am/api/receipts" /></label>
+          <label>SRC username<input id="ehdm-username" class="drawer-input" placeholder="API username" /></label>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:8px">
+          <label>SRC password<input id="ehdm-password" class="drawer-input" placeholder="API password" type="password" /></label>
+          <label class="checkbox-label"><input type="checkbox" id="ehdm-auto-issue" /> Auto-issue on completion</label>
+        </div>
+        <p id="ehdm-form-error" class="error" role="alert"></p>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn primary" id="ehdm-save">Save configuration</button>
+        </div>
+      </div></div>`;
+  const results = root.querySelector("#ehdm-results");
+
+  const load = async () => {
+    try {
+      const data = await api("/admin/ehdm-config");
+      const c = data.config || {};
+      document.querySelector("#ehdm-tin").value = c.tin || "";
+      document.querySelector("#ehdm-crn").value = c.crn || "";
+      document.querySelector("#ehdm-endpoint").value = c.srcEndpoint || "";
+      document.querySelector("#ehdm-username").value = c.srcUsername || "";
+      document.querySelector("#ehdm-password").value = "";
+      document.querySelector("#ehdm-auto-issue").checked = c.autoIssue === true;
+      results.className = "";
+      results.innerHTML = `<table>
+        <thead><tr><th>TIN</th><th>CRN</th><th>Endpoint</th><th>Auto-issue</th><th>Updated</th></tr></thead>
+        <tbody><tr>
+          <td>${esc(c.tin || "—")}</td>
+          <td>${esc(c.crn || "—")}</td>
+          <td>${esc(c.srcEndpoint || "—")}</td>
+          <td><span class="pill ${c.autoIssue ? "ok" : ""}">${c.autoIssue ? "on" : "off"}</span></td>
+          <td>${c.updatedAt ? fmtDateTime(c.updatedAt) : "—"}</td>
+        </tr></tbody></table>`;
+    } catch (err) { results.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  };
+
+  document.querySelector("#ehdm-save").onclick = async () => {
+    const val = (id) => document.querySelector(id).value.trim();
+    document.querySelector("#ehdm-form-error").textContent = "";
+    try {
+      await api("/admin/ehdm-config", {
+        method: "POST",
+        body: JSON.stringify({
+          tin: val("#ehdm-tin") || null,
+          crn: val("#ehdm-crn") || null,
+          srcEndpoint: val("#ehdm-endpoint") || null,
+          srcUsername: val("#ehdm-username") || null,
+          srcPassword: val("#ehdm-password") || null,
+          autoIssue: document.querySelector("#ehdm-auto-issue").checked,
+        }),
+      });
+      load();
+    } catch (err) {
+      document.querySelector("#ehdm-form-error").textContent = err.message || "Could not save configuration.";
+    }
+  };
+
+  const fmtDateTime = (v) => {
+    if (!v) return "—";
+    return new Date(v).toLocaleString("en-US", { timeZone: "Asia/Yerevan", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
+
+  load();
+}
+
 /* ---------- Sub-fleets ---------- */
 
 async function renderFleet(root) {
@@ -6707,6 +6962,8 @@ const VIEWS = {
   support: renderSupport,
   pricing: renderPricing,
   promos: renderPromos,
+  "promo-codes": renderPromoCodes,
+  ehdm: renderEhdmConfig,
   fleet: renderFleet,
   operations: renderOperations,
   maps: renderMaps,

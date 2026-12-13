@@ -68,10 +68,11 @@ export type PendingRegistration = {
   registrationToken: string;
   challengeId?: string;
   developmentCode?: string;
+  promoCode?: string;
 };
 
 export async function registerEmailAccount(
-  input: RegisterInput,
+  input: RegisterInput & { promoCode?: string },
 ): Promise<PendingRegistration> {
   const value = await api.post<unknown>(
     "/auth/register",
@@ -81,6 +82,7 @@ export async function registerEmailAccount(
       firstName: input.firstName.trim(),
       lastName: input.lastName.trim(),
       ...(input.phone ? { phone: input.phone } : {}),
+      ...(input.promoCode ? { promoCode: input.promoCode } : {}),
       role: "CLIENT",
     },
     { authenticated: false, retryOnUnauthorized: false },
@@ -104,6 +106,8 @@ export async function registerEmailAccount(
       challengeRecord && typeof challengeRecord.developmentCode === "string"
         ? challengeRecord.developmentCode
         : undefined,
+    promoCode:
+      typeof response.promoCode === "string" ? response.promoCode : undefined,
   };
 }
 

@@ -62,6 +62,7 @@ export default function EmailAuthScreen() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [promoCode, setPromoCode] = useState("");
 
   const [emailError, setEmailError] = useState("");
   const [passwordError, setPasswordError] = useState("");
@@ -69,11 +70,12 @@ export default function EmailAuthScreen() {
   const [codeError, setCodeError] = useState("");
   const [nameError, setNameError] = useState("");
   const [phoneError, setPhoneError] = useState("");
+  const [promoCodeError, setPromoCodeError] = useState("");
 
   const [cancelDialogVisible, setCancelDialogVisible] = useState(false);
 
   const verifyTargetRef = useRef<{ email: string; action: "signIn" | "register" | "reset" } | null>(null);
-  const pendingRegistrationRef = useRef<{ token: string; challengeId?: string } | null>(null);
+  const pendingRegistrationRef = useRef<{ token: string; challengeId?: string; promoCode?: string } | null>(null);
 
   const hasRegistrationData =
     step === "register"
@@ -150,6 +152,13 @@ export default function EmailAuthScreen() {
     return valid;
   };
 
+  const validatePromoCode = (value: string) => {
+    const trimmed = value.trim().toUpperCase().replaceAll(" ", "");
+    const valid = trimmed.length === 0 || /^[A-Z0-9]{4,20}$/.test(trimmed);
+    setPromoCodeError(valid ? "" : t("auth.promoCodeInvalid"));
+    return valid;
+  };
+
   const validateCode = (value: string) => {
     const valid = /^\d{6}$/.test(value);
     setCodeError(valid ? "" : t("auth.codeInvalid"));
@@ -219,7 +228,15 @@ export default function EmailAuthScreen() {
   };
 
   const handleRegister = async () => {
-    if (!validateName(name) || !validateEmail(email) || !validatePhone(phone) || !validatePassword(password) || !validateConfirmPassword(confirmPassword)) return;
+    if (
+      !validateName(name) ||
+      !validateEmail(email) ||
+      !validatePhone(phone) ||
+      !validatePassword(password) ||
+      !validateConfirmPassword(confirmPassword) ||
+      !validatePromoCode(promoCode)
+    )
+      return;
     setLoading(true);
     try {
       const { firstName, lastName } = splitName();
@@ -229,10 +246,12 @@ export default function EmailAuthScreen() {
         firstName,
         lastName,
         phone: normalizePhoneInput(phone),
+        promoCode: promoCode.trim().toUpperCase() || undefined,
       });
       pendingRegistrationRef.current = {
         token: pending.registrationToken,
         challengeId: pending.challengeId,
+        promoCode: promoCode.trim().toUpperCase() || undefined,
       };
       verifyTargetRef.current = { email, action: "register" };
       setStep("verifyCode");
@@ -521,6 +540,18 @@ export default function EmailAuthScreen() {
                 showPasswordToggle
                 autoComplete="new-password"
                 placeholder={t("auth.confirmPasswordPlaceholder")}
+              />
+              <TextField
+                label={t("auth.promoCode")}
+                value={promoCode}
+                onChangeText={(value) => {
+                  setPromoCode(value.toUpperCase().replaceAll(" ", ""));
+                  validatePromoCode(value);
+                }}
+                error={promoCodeError}
+                autoComplete="off"
+                autoCapitalize="characters"
+                placeholder={t("auth.promoCodePlaceholder")}
               />
               <Pressable
                 accessibilityRole="button"

@@ -43,6 +43,7 @@ import {
   touchSession,
   type SessionMetadata,
 } from "./sessions.js";
+import { resolvePromoRule, redeemPromoRule } from "./promoRule.js";
 
 const passwordResetSchema = z.object({
   email: z.email(),
@@ -326,6 +327,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     passwordHash: string;
     emailChallenge?: { id: string; hash: string };
     emailVerified: boolean;
+    promoCode?: string;
   };
   const pendingRegKey = (token: string) => `pending_reg:${token}`;
   const pendingRegTtlSeconds = 15 * 60;
@@ -392,6 +394,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       ...(input.birthDate ? { birthDate: input.birthDate } : {}),
       ...(email ? { email } : {}),
       ...(phone ? { phone } : {}),
+      ...(input.promoCode ? { promoCode: input.promoCode } : {}),
       passwordHash: await hashSecret(input.password),
       emailVerified: !email,
     };
@@ -589,6 +592,45 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         if (!user) throw error;
       }
       await redis.del(pendingRegKey(registrationToken));
+
+      // Bind the promo code supplied at sign-up to the new account. The rule
+      // engine validates eligibility (new-accounts-only, one-time, etc.) and
+      // persists the redemption atomically. Never blocks account creation.
+      if (user && pending.promoCode) {
+        const userId = user.id;
+        const promoCode = pending.promoCode;
+        try {
+          await prisma.$transaction(async (tx) => {
+            const outcome = await resolvePromoRule(tx, {
+              code: promoCode,
+              ctx: {
+                userId,
+                phone: identity.phone,
+                subtotalAmd: 0,
+                category: "CUSTOMER",
+                newAccountsOnly: true,
+              },
+            });
+            await redeemPromoRule(tx, {
+              ruleId: outcome.rule.id,
+              promoCodeId: outcome.rule.promoCodeId,
+              userId,
+              orderId: null,
+              ctx: {
+                userId,
+                phone: identity.phone,
+                subtotalAmd: 0,
+                category: "CUSTOMER",
+                newAccountsOnly: true,
+              },
+              discountAmd: outcome.discountAmd,
+              subtotalAmd: 0,
+            });
+          });
+        } catch {
+          // Promo binding failures must never block account creation.
+        }
+      }
     } else {
       if (!user && intent === "signin") {
         throw new ApiError(

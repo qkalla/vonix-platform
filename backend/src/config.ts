@@ -221,6 +221,11 @@ const envSchema = z.object({
   OTP_HASH_MEMORY_KIB: z.coerce.number().int().min(19456).default(19456),
   OTP_HASH_TIME_COST: z.coerce.number().int().min(2).max(5).default(2),
   OTP_HASH_PARALLELISM: z.coerce.number().int().min(1).max(4).default(1),
+  /** e-HDM fiscal receipt (SRC) integration. All optional; fail-closed when
+   *  unset (auto-issue disabled, receipts still generated locally). */
+  EHDM_TIN: optionalNonEmptyString,
+  EHDM_CRN: optionalNonEmptyString,
+  EHDM_SIGNING_SECRET: optionalNonEmptyString,
 }).superRefine((value, context) => {
   if (value.NODE_ENV === "production" && !value.PROMO_IDENTITY_HMAC_KEY) {
     context.addIssue({

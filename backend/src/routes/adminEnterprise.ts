@@ -7,6 +7,7 @@ import {
   PromoDiscountType,
   Role,
   SupportTicketStatus,
+  EhdmConfig,
 } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -16,6 +17,10 @@ import { getZoneConditions } from "../geoConditions.js";
 import { publishSupportEvent } from "../redis.js";
 import { assertStaffAccess } from "../staffAccess.js";
 import { assertRefundAllowed } from "../staffRbac.js";
+import {
+  generateEhdmReceipt,
+  persistEhdmReceipt,
+} from "../ehdm.js";
 
 const ALL_STAFF = [
   Role.ADMIN,
@@ -1112,5 +1117,52 @@ export async function adminEventsRoutes(app: FastifyInstance): Promise<void> {
     const timer = setInterval(push, 5_000);
     request.raw.on("close", () => clearInterval(timer));
     return reply;
+  });
+
+  /* ---------- e-HDM fiscal receipt configuration ---------- */
+  const ehdmConfigSchema = z
+    .object({
+      tin: z.string().trim().min(1).max(64).optional().nullable(),
+      crn: z.string().trim().min(1).max(64).optional().nullable(),
+      srcEndpoint: z.string().url().optional().nullable(),
+      srcUsername: z.string().trim().min(1).max(128).optional().nullable(),
+      srcPassword: z.string().trim().min(1).max(256).optional().nullable(),
+      autoIssue: z.boolean().optional(),
+    })
+    .strict();
+
+  app.get("/ehdm-config", async (request) => {
+    requireStaff(request, ALL_STAFF);
+    const config = await prisma.ehdmConfig.findUnique({ where: { id: "global" } });
+    return { config: config ?? null };
+  });
+
+  app.post("/ehdm-config", async (request) => {
+    requireStaff(request, ALL_STAFF);
+    const input = ehdmConfigSchema.parse(request.body ?? {});
+    const config = await prisma.ehdmConfig.upsert({
+      where: { id: "global" },
+      create: {
+        id: "global",
+        ...(input.tin !== undefined ? { tin: input.tin } : {}),
+        ...(input.crn !== undefined ? { crn: input.crn } : {}),
+        ...(input.srcEndpoint !== undefined ? { srcEndpoint: input.srcEndpoint } : {}),
+        ...(input.srcUsername !== undefined ? { srcUsername: input.srcUsername } : {}),
+        ...(input.srcPassword !== undefined ? { srcPassword: input.srcPassword } : {}),
+        ...(input.autoIssue !== undefined ? { autoIssue: input.autoIssue } : {}),
+      },
+      update: {
+        ...(input.tin !== undefined ? { tin: input.tin } : {}),
+        ...(input.crn !== undefined ? { crn: input.crn } : {}),
+        ...(input.srcEndpoint !== undefined ? { srcEndpoint: input.srcEndpoint } : {}),
+        ...(input.srcUsername !== undefined ? { srcUsername: input.srcUsername } : {}),
+        ...(input.srcPassword !== undefined ? { srcPassword: input.srcPassword } : {}),
+        ...(input.autoIssue !== undefined ? { autoIssue: input.autoIssue } : {}),
+      },
+    });
+    await audit(request.user.sub, "EHDM_CONFIG_UPDATED", "EHDM_CONFIG", config.id, {
+      autoIssue: config.autoIssue,
+    });
+    return { config };
   });
 }
