@@ -337,7 +337,29 @@ function sessionExpired() {
 function apiErrorMessage(body, status) {
   const err = body && body.error;
   if (err && typeof err === "object") {
-    return err.message || err.code || `HTTP ${status}`;
+    const base = err.message || err.code || `HTTP ${status}`;
+    // Surface the specific Zod field errors (path: message) so a 400 shows
+    // exactly what failed instead of a generic "Request validation failed."
+    const issues = Array.isArray(err.issues) ? err.issues : [];
+    if (issues.length) {
+      const detail = issues
+        .map((issue) => {
+          const path = Array.isArray(issue?.path)
+            ? issue.path.filter(Boolean).join(".")
+            : typeof issue?.path === "string"
+              ? issue.path
+              : "";
+          const message = issue?.message || issue?.code || "invalid";
+          return path ? `${path}: ${message}` : message;
+        })
+        .filter(Boolean)
+        .slice(0, 4)
+        .join("; ");
+      if (detail) return `${base} — ${detail}`;
+    }
+    const fields = Array.isArray(err.fields) ? err.fields.filter(Boolean) : [];
+    if (fields.length) return `${base} — ${fields.slice(0, 4).join(", ")}`;
+    return base;
   }
   return err || (body && body.message) || `HTTP ${status}`;
 }
@@ -578,6 +600,114 @@ function openDocumentViewer(docId, caseId) {
     .catch((err) => { img.alt = `Failed to load: ${err.message}`; });
 }
 
+/** Open an already-signed image/PDF URL in the shared document lightbox. */
+function openUrlViewer(url, contentType) {
+  if (!url) return;
+  let overlay = document.getElementById("doc-viewer-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "doc-viewer-overlay";
+    overlay.style.cssText =
+      "position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out";
+    overlay.innerHTML = `<img alt="Document" style="max-width:92vw;max-height:92vh;border-radius:8px;background:#fff" /><iframe title="KYC document" style="display:none;width:92vw;height:92vh;border:0;border-radius:8px;background:#fff"></iframe>`;
+    overlay.addEventListener("click", () => overlay.remove());
+    document.body.appendChild(overlay);
+  }
+  const img = overlay.querySelector("img");
+  const frame = overlay.querySelector("iframe");
+  if (contentType === "application/pdf") {
+    img.style.display = "none";
+    frame.src = url;
+    frame.style.display = "block";
+  } else {
+    frame.style.display = "none";
+    frame.src = "about:blank";
+    img.style.display = "block";
+    img.src = url;
+    img.alt = "KYC document";
+  }
+}
+
+function kvRows(rows) {
+  return rows
+    .filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "")
+    .map(([label, value]) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid var(--line, #e5e7eb)"><span class="muted">${esc(label)}</span><strong style="text-align:right;overflow-wrap:anywhere;font-weight:600">${esc(String(value))}</strong></div>`)
+    .join("");
+}
+
+/**
+ * Structured, two-column detail cards for the KYC Inspect drawer. Replaces the
+ * raw JSON dump with readable Applicant / Vehicle-or-Business / Source cards.
+ * The Raw JSON remains available in a collapsed <details>.
+ */
+function renderKycProfileCards(host, data, queueItem) {
+  if (!host) return;
+  const applicant = data?.applicant || {};
+  const details = data?.registrationDetails || {};
+  const driver = applicant.driver || null;
+  const merchant = applicant.merchant || null;
+  const fleet = applicant.fleet || null;
+  const roles = Array.isArray(applicant.roles) ? applicant.roles.join(", ") : applicant.roles;
+
+  const applicantCard = `
+    <div class="card" style="margin:0">
+      <strong>Applicant Info</strong>
+      <div style="margin-top:8px">${kvRows([
+        ["Name", [applicant.firstName, applicant.lastName].filter(Boolean).join(" ")],
+        ["Account ID", applicant.accountId],
+        ["Email", applicant.email],
+        ["Phone", applicant.phone],
+        ["Roles", roles],
+        ["Owner name", details.ownerName],
+      ])}</div>
+    </div>`;
+
+  const businessRows = merchant
+    ? [
+        ["Business name", merchant.businessName || details.businessName],
+        ["Category", merchant.category || details.category],
+        ["Address", merchant.address || details.businessAddress],
+        ["Tax ID (TIN)", details.taxId],
+        ["Owner ID", details.ownerIdNumber],
+        ["Shop activity", details.shopActivity],
+      ]
+    : fleet
+      ? [
+          ["Fleet name", fleet.name || details.businessName],
+          ["Fleet capacity", fleet.fleetCapacity ?? details.fleetCapacity],
+          ["Tax ID (TIN)", details.taxId],
+        ]
+      : [
+          ["Vehicle type", details.vehicleType || driver?.vehicleType],
+          ["Make / model", details.vehicleMakeModel || [driver?.vehicleMake, driver?.vehicleModel].filter(Boolean).join(" ")],
+          ["Plate", details.plateNumber || driver?.vehicleRegistration],
+          ["Color", details.vehicleColor || driver?.vehicleColor],
+        ];
+  const businessCard = `
+    <div class="card" style="margin:0">
+      <strong>${merchant ? "Business Info" : fleet ? "Fleet Info" : "Vehicle Info"}</strong>
+      <div style="margin-top:8px">${kvRows(businessRows)}</div>
+    </div>`;
+
+  const sourceCard = `
+    <div class="card" style="margin:0;grid-column:1/-1">
+      <strong>Registration Source &amp; Status</strong>
+      <div style="margin-top:8px">${kvRows([
+        ["Source", queueItem?.source],
+        ["Applicant role", queueItem?.applicantRole || queueItem?.kind],
+        ["Sector", queueItem?.sector],
+        ["Verification status", applicant.verificationStatus],
+        ["Review status", queueItem?.status],
+        ["Submitted", queueItem?.submittedAt ? fmtDate(queueItem.submittedAt) : ""],
+        ["Hold items", Array.isArray(queueItem?.holdChecklist) ? queueItem.holdChecklist.join(", ") : ""],
+        ["Applicant message", queueItem?.applicantMessage],
+        ["Rejection reason", queueItem?.rejectionReason],
+      ])}</div>
+    </div>`;
+
+  host.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">${applicantCard}${businessCard}${sourceCard}</div>`;
+}
+
 async function openKycRegistrationDetails(accountId, queueItem) {
   let overlay = document.getElementById("kyc-registration-overlay");
   if (!overlay) {
@@ -604,7 +734,11 @@ async function openKycRegistrationDetails(accountId, queueItem) {
       <div class="drawer-body">
         <div class="card">
           <h3>Applicant profile &amp; submitted form</h3>
-          <pre id="kyc-registration-json" class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+          <div id="kyc-registration-cards"></div>
+          <details style="margin-top:12px">
+            <summary class="muted" style="cursor:pointer;font-size:12px">Raw JSON</summary>
+            <pre id="kyc-registration-json" class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px"></pre>
+          </details>
         </div>
         <div class="card" style="margin-top:12px">
           <h3>Documents &amp; live selfie</h3>
@@ -615,6 +749,7 @@ async function openKycRegistrationDetails(accountId, queueItem) {
           <pre id="kyc-advisory" class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0"></pre>
         </div>
       </div>`;
+    renderKycProfileCards(drawer.querySelector("#kyc-registration-cards"), data, queueItem);
     drawer.querySelector("#kyc-registration-json").textContent =
       JSON.stringify(
         {
@@ -3525,11 +3660,18 @@ function renderDrawer(overlay, kind, id, p, root) {
   const partnerDocuments = Array.isArray(p.partnerDocuments) ? p.partnerDocuments : [];
   const partnerUserId = p.user?.id || (kind === "user" && p.isPartner ? p.id : null);
   const partnerRoles = p.user?.roles || p.roles || [];
-  const partnerDocumentRows = partnerDocuments.map((doc) => `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px">
-      <span class="muted">${esc(doc.originalName || doc.kind)} · ${esc(doc.status)}</span>
-      <button class="btn btn-sm" data-partner-document="${esc(doc.id)}">View</button>
-    </div>`).join("") || '<span class="muted">No phone scans attached yet.</span>';
+  const partnerDocumentRows = partnerDocuments.length
+    ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:8px">${partnerDocuments.map((doc, index) => `
+        <figure data-partner-doc-card="${esc(doc.id)}" style="margin:0;display:flex;flex-direction:column;gap:6px">
+          <img data-partner-doc-thumb="${index}" alt="${esc(doc.kind)}" style="display:none;width:100%;height:110px;object-fit:cover;background:#f1f5f9;border-radius:8px;cursor:zoom-in" />
+          <div class="muted" data-partner-doc-state="${index}" style="font-size:12px">Loading preview…</div>
+          <figcaption>
+            <strong style="font-size:12px">${esc((doc.kind || "DOCUMENT").replaceAll("_", " "))}</strong>
+            <div class="muted" style="font-size:11px">${esc(doc.status || "—")}${doc.createdAt ? ` · ${esc(fmtDate(doc.createdAt))}` : ""}</div>
+          </figcaption>
+          <button class="btn btn-sm ghost" data-partner-document="${esc(doc.id)}">Enlarge</button>
+        </figure>`).join("")}</div>`
+    : '<span class="muted">No phone scans attached yet.</span>';
   const canRunPartnerKycScan = staffRoles.some((role) =>
     ["SUPER_ADMIN", "ADMIN", "KYC_OFFICER", "KYC_VERIFIER", "KYC_ONBOARDING_OFFICER", "IN_OFFICE_VERIFIER", "OPERATIONS_MANAGER"].includes(role));
 
@@ -3594,7 +3736,7 @@ function renderDrawer(overlay, kind, id, p, root) {
           <button class="btn primary" id="merchant-zone-edit" style="margin-top:10px">Edit delivery zone</button></div>` : ""}
       <div class="card" style="margin-top:12px"><h3 style="margin-bottom:8px">Verification documents</h3><div>${docs}</div>
         <div style="margin-top:10px"><strong>Phone-scanned partner documents</strong>${partnerDocumentRows}</div>
-        ${canRunPartnerKycScan && partnerUserId ? '<button class="btn primary" id="partner-detail-scan" style="margin-top:10px">📱 Scan with Phone</button>' : ""}
+        ${canRunPartnerKycScan && partnerUserId ? '<button class="btn primary" id="partner-detail-scan" style="margin-top:10px">Scan with Phone</button>' : ""}
         ${p.verificationReason ? `<p class="muted" style="margin-top:8px">Reason: ${esc(p.verificationReason)}</p>` : ""}</div>
       ${editFields ? `<div class="card" style="margin-top:12px"><h3 style="margin-bottom:10px">Manage</h3><div class="drawer-form">${editFields}</div>
         <button class="btn primary" id="drawer-save" style="margin-top:12px">Save changes</button></div>` : ""}
@@ -3631,12 +3773,31 @@ function renderDrawer(overlay, kind, id, p, root) {
       onSubmitted: () => openPartnerDrawer(kind, id),
     });
   });
+  const partnerDocUrl = async (docId) =>
+    api(`/admin/verification/documents/${encodeURIComponent(docId)}/url`);
+  overlay.querySelectorAll("[data-partner-doc-thumb]").forEach((image) => {
+    const docId = image.closest("[data-partner-doc-card]")?.dataset.partnerDocCard;
+    const stateEl = overlay.querySelector(`[data-partner-doc-state="${image.dataset.partnerDocThumb}"]`);
+    if (!docId) return;
+    partnerDocUrl(docId)
+      .then(({ url, contentType }) => {
+        if (contentType && contentType.startsWith("image/")) {
+          image.src = url;
+          image.style.display = "block";
+          if (stateEl) stateEl.textContent = "";
+          image.onclick = () => openUrlViewer(url, contentType);
+        } else if (stateEl) {
+          stateEl.textContent = contentType === "application/pdf" ? "PDF — use Enlarge." : "Preview available.";
+        }
+      })
+      .catch((error) => { if (stateEl) stateEl.textContent = error.message || "Preview unavailable."; });
+  });
   overlay.querySelectorAll("[data-partner-document]").forEach((button) => {
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        const { url } = await api(`/admin/verification/documents/${encodeURIComponent(button.dataset.partnerDocument)}/url`);
-        window.open(url, "_blank", "noopener");
+        const { url, contentType } = await partnerDocUrl(button.dataset.partnerDocument);
+        openUrlViewer(url, contentType);
       } catch (error) {
         alert(error.message || "Could not open the document.");
       } finally {

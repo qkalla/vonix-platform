@@ -452,18 +452,27 @@ export async function verificationRoutes(app: FastifyInstance): Promise<void> {
   });
 }
 
+// Accept a public Account ID (`VNX-…`) OR an internal prefixed id
+// (`usr_…`, `drv_…`, `mrc_…`, `flt_…`) OR any trimmed identifier. The resolver
+// below maps whatever it receives to the real User row.
+const accountIdentifier = z.string().trim().min(1).max(64);
+
 const manualApprovalSchema = z
   .object({
-    accountId: z.string().regex(/^VNX-(?:(?:BIZ|OPS)-)?[A-Z0-9]{5}$/),
-    verifiedByWorkerId: z.string().trim().min(1).max(64),
+    accountId: accountIdentifier,
+    // Optional: when omitted, the authenticated reviewer is used.
+    verifiedByWorkerId: z.string().trim().max(64).optional(),
+    notes: z.string().trim().max(1000).optional(),
   })
   .strict();
 
 const manualRejectionSchema = z
   .object({
-    accountId: z.string().regex(/^VNX-(?:(?:BIZ|OPS)-)?[A-Z0-9]{5}$/),
-    verifiedByWorkerId: z.string().trim().min(1).max(64),
-    reason: z.string().trim().min(3).max(500),
+    accountId: accountIdentifier,
+    verifiedByWorkerId: z.string().trim().max(64).optional(),
+    // Optional with a sensible default so an empty body never 400s.
+    reason: z.string().trim().max(500).optional(),
+    notes: z.string().trim().max(1000).optional(),
   })
   .strict();
 
@@ -511,10 +520,11 @@ const reviewCaseQuerySchema = z
 
 const holdReviewSchema = z
   .object({
-    accountId: z.string().trim().min(1).max(64),
-    checklist: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
-    message: z.string().trim().min(3).max(1000),
-    reviewerNote: z.string().trim().min(3).max(1000),
+    accountId: accountIdentifier,
+    checklist: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+    message: z.string().trim().max(1000).optional(),
+    reviewerNote: z.string().trim().max(1000).optional(),
+    notes: z.string().trim().max(1000).optional(),
   })
   .strict();
 
@@ -633,6 +643,31 @@ async function findPartnerTarget(accountId: string) {
   });
 }
 
+/**
+ * Resolve whatever identifier OPS sends (`VNX-…`, `drv_…`, `mrc_…`, `flt_…`,
+ * `usr_…`, or a raw user id) to the canonical `User.accountId`. This keeps the
+ * approve / reject / hold / inspect routes tolerant of the many id shapes the
+ * UI and review-cases queue expose. Returns the input unchanged when nothing
+ * matches so callers' existing 404 handling still applies.
+ */
+async function resolveAccountId(identifier: string): Promise<string> {
+  const value = identifier.trim();
+  if (!value) return value;
+  const direct = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { accountId: value },
+        { id: value },
+        { driverProfile: { id: value } },
+        { merchantProfile: { id: value } },
+        { fleetPartnerId: value },
+      ],
+    },
+    select: { accountId: true },
+  });
+  return direct?.accountId ?? value;
+}
+
 export async function adminVerificationRoutes(
   app: FastifyInstance
 ): Promise<void> {
@@ -643,9 +678,10 @@ export async function adminVerificationRoutes(
 
   app.post("/verification/manual-approve", async (request) => {
     const reviewer = await requireAdmin(request);
-    const input = manualApprovalSchema.parse(request.body);
+    const input = manualApprovalSchema.parse(request.body ?? {});
+    const accountId = await resolveAccountId(input.accountId);
     const target = await prisma.user.findUnique({
-      where: { accountId: input.accountId },
+      where: { accountId },
       select: {
         id: true,
         accountId: true,
@@ -657,7 +693,10 @@ export async function adminVerificationRoutes(
         clientProfile: { select: { id: true } },
       },
     });
+    // `verifiedByWorkerId` is optional; default to the authenticated reviewer
+    // and only enforce a mismatch when an explicit id was supplied.
     if (
+      input.verifiedByWorkerId &&
       input.verifiedByWorkerId !== reviewer.id &&
       input.verifiedByWorkerId !== reviewer.accountId
     ) {
@@ -836,6 +875,17 @@ export async function adminVerificationRoutes(
           },
         });
       }
+    });
+
+    await recordAdminAudit(request, {
+      action: "verification.manual_approve",
+      entityType: "User",
+      entityId: target.id,
+      metadata: {
+        accountId: target.accountId,
+        notes: input.notes ?? null,
+        verificationStatus: "VERIFIED",
+      },
     });
 
     void sendUserPush(
@@ -1108,9 +1158,18 @@ export async function adminVerificationRoutes(
 
   app.post("/verification/hold", async (request) => {
     const reviewer = await requireAdmin(request);
-    const input = holdReviewSchema.parse(request.body);
+    const input = holdReviewSchema.parse(request.body ?? {});
+    const accountId = await resolveAccountId(input.accountId);
+    const checklist =
+      input.checklist && input.checklist.length > 0
+        ? input.checklist
+        : ["DOCUMENT_REUPLOAD"];
+    const message =
+      (input.message || input.notes || "Please re-upload the requested documents.").trim();
+    const reviewerNote =
+      (input.reviewerNote || input.notes || "Put on hold by KYC review").trim();
     const target = await prisma.user.findUnique({
-      where: { accountId: input.accountId },
+      where: { accountId },
       select: {
         id: true,
         accountId: true,
@@ -1139,9 +1198,9 @@ export async function adminVerificationRoutes(
         where: { id: activeCase.id },
         data: {
           status: "ON_HOLD",
-          holdChecklist: input.checklist,
-          applicantMessage: input.message,
-          reviewerNote: input.reviewerNote,
+          holdChecklist: checklist,
+          applicantMessage: message,
+          reviewerNote,
           reviewerUserId: reviewer.id,
           reviewedAt,
         },
@@ -1150,8 +1209,8 @@ export async function adminVerificationRoutes(
         where: { id: target.id },
         data: {
           verificationStatus: VerificationStatus.ON_HOLD,
-          kycHoldChecklist: input.checklist,
-          kycHoldMessage: input.message,
+          kycHoldChecklist: checklist,
+          kycHoldMessage: message,
         },
       });
       if (target.driverProfile) {
@@ -1183,14 +1242,15 @@ export async function adminVerificationRoutes(
     void sendUserPush(
       target.id,
       "Action required for verification",
-      input.message,
+      message,
       { kind: "kyc_status", status: "ON_HOLD" },
     );
     return {
       accountId: target.accountId,
       verificationStatus: VerificationStatus.ON_HOLD,
-      holdChecklist: input.checklist,
-      holdMessage: input.message,
+      holdChecklist: checklist,
+      holdMessage: message,
+      applicantMessage: message,
     };
   });
 
@@ -1566,8 +1626,10 @@ export async function adminVerificationRoutes(
 
   app.post("/verification/reject", async (request) => {
     const reviewer = await requireAdmin(request);
-    const input = manualRejectionSchema.parse(request.body);
+    const input = manualRejectionSchema.parse(request.body ?? {});
+    const reason = (input.reason || input.notes || "Declined by KYC review").trim();
     if (
+      input.verifiedByWorkerId &&
       input.verifiedByWorkerId !== reviewer.id &&
       input.verifiedByWorkerId !== reviewer.accountId
     ) {
@@ -1577,7 +1639,8 @@ export async function adminVerificationRoutes(
         "The reviewer ID must match the authenticated administrator."
       );
     }
-    const target = await findPartnerTarget(input.accountId);
+    const accountId = await resolveAccountId(input.accountId);
+    const target = await findPartnerTarget(accountId);
     if (
       !target ||
       (!target.driverProfile && !target.merchantProfile && !target.fleetPartnerId && !target.clientProfile)
@@ -1593,8 +1656,8 @@ export async function adminVerificationRoutes(
         where: { id: target.id },
         data: {
           verificationStatus: VerificationStatus.REJECTED,
-          verificationReason: input.reason,
-          kycDeclineReason: input.reason,
+          verificationReason: reason,
+          kycDeclineReason: reason,
           kycDeclinedByStaffId: reviewer.id,
           kycDeclinedAt: new Date(),
           kycHoldChecklist: Prisma.DbNull,
@@ -1607,7 +1670,7 @@ export async function adminVerificationRoutes(
           data: {
             isVerified: false,
             verificationStatus: VerificationStatus.REJECTED,
-            verificationReason: input.reason,
+            verificationReason: reason,
           },
         });
       }
@@ -1617,7 +1680,7 @@ export async function adminVerificationRoutes(
           data: {
             isVerified: false,
             verificationStatus: VerificationStatus.REJECTED,
-            verificationReason: input.reason,
+            verificationReason: reason,
           },
         });
       }
@@ -1628,7 +1691,7 @@ export async function adminVerificationRoutes(
             isVerified: false,
             isActive: false,
             verificationStatus: VerificationStatus.REJECTED,
-            verificationReason: input.reason,
+            verificationReason: reason,
           },
         });
       }
@@ -1654,9 +1717,9 @@ export async function adminVerificationRoutes(
         },
         data: {
           status: "DECLINED",
-          rejectionReason: input.reason,
+          rejectionReason: reason,
           reviewerUserId: reviewer.id,
-          reviewerNote: input.reason,
+          reviewerNote: reason,
           holdChecklist: Prisma.DbNull,
           applicantMessage: null,
           reviewedAt: new Date(),
@@ -1673,7 +1736,7 @@ export async function adminVerificationRoutes(
       accountId: target.accountId,
       verificationStatus: VerificationStatus.REJECTED,
       isVerified: false,
-      reason: input.reason,
+      reason: reason,
     };
   });
 
@@ -1819,7 +1882,7 @@ export async function adminVerificationRoutes(
     const { id } = request.params as { id: string };
     const doc = await prisma.partnerDocument.findUnique({
       where: { id },
-      select: { id: true, r2Key: true },
+      select: { id: true, r2Key: true, contentType: true },
     });
     if (!doc) {
       throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.");
@@ -1833,7 +1896,17 @@ export async function adminVerificationRoutes(
         "Document storage is not configured.",
       );
     }
-    return { url };
+    const lowerKey = doc.r2Key.toLowerCase();
+    const contentType =
+      doc.contentType ??
+      (lowerKey.endsWith(".pdf")
+        ? "application/pdf"
+        : lowerKey.endsWith(".png")
+          ? "image/png"
+          : lowerKey.endsWith(".webp")
+            ? "image/webp"
+            : "image/jpeg");
+    return { url, contentType };
   });
 
   app.post("/verification/status", async (request) => {

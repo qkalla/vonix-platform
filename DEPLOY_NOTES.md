@@ -1,5 +1,24 @@
 # DEPLOY_NOTES — Part A
 
+## 2026-12-21 — KYC manual approve/reject/hold validation + Inspect UI
+
+- `verification.ts` `manual-approve` / `reject` / `hold` schemas are now tolerant:
+  `accountId` accepts `VNX-…` OR internal ids (`usr_…`, `drv_…`, `mrc_…`, `flt_…`)
+  resolved via `resolveAccountId`; `verifiedByWorkerId`, `reason`, `notes`,
+  `checklist`, `message`, `reviewerNote` are optional with sensible defaults, so
+  an empty/partial body no longer returns 400 `Request validation failed`.
+- Approve writes an `AuditLog` row (`verification.manual_approve`) in addition to
+  `verificationAudit`, sets `verificationStatus=VERIFIED` + `KycReviewCase.status=APPROVED`.
+- `GET /verification/documents/:id/url` now also returns `contentType` so OPS can
+  render image thumbnails.
+- OPS `admin-web`: `apiErrorMessage` surfaces the specific Zod field errors on a
+  400; Inspect drawer replaces the raw JSON dump with structured Applicant /
+  Vehicle-or-Business / Source cards (Raw JSON kept in a collapsed <details>);
+  `Partners & users` shows KYC scan thumbnails with label + timestamp and a
+  click-to-enlarge lightbox (shared `openUrlViewer`).
+
+No migration. No new env vars. No route path changes.
+
 ## 2026-12-21 — OFFICE_WALK_IN KYC registration-details fix
 
 - `routes/kycBridge.ts` (submit / Auto-Fill OCR) and `routes/verification.ts`
