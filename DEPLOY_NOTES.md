@@ -1,5 +1,21 @@
 # DEPLOY_NOTES — Part A
 
+## 2026-12-21 — OFFICE_WALK_IN KYC registration-details fix
+
+- `routes/kycBridge.ts` (submit / Auto-Fill OCR) and `routes/verification.ts`
+  (`GET /admin/verification/accounts/:accountId/registration-details`, Inspect)
+  no longer throw `REGISTRATION_DETAILS_INVALID` / 500 when an `OFFICE_WALK_IN`
+  partner's `opsRegistrationDetailsEncrypted` is null, legacy, or differently
+  shaped. They degrade to `{}` via `parseRegistrationDetails` and synthesize a
+  usable object from partner/user columns via `synthesizeRegistrationDetails`
+  (new `backend/src/registrationDetails.ts`).
+- `POST /admin/partners/create-account` now encrypts a complete details object
+  (business name, address, geo, owner, phone/email, tax, fleet capacity).
+- OPS Verification already maps `type: document.kind`, so uploaded scan photos
+  render in "DOCS & SELFIE" (no client change needed).
+
+No migration. No new env vars. No route path changes.
+
 ## 2026-12-20 — Persistent sessions, strict surge cap, OPS map fallback
 
 ### 1. Migration (additive, idempotent — safe to re-run)

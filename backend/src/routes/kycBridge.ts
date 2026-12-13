@@ -11,10 +11,10 @@ import { recordAdminAudit } from "../audit.js";
 import { inspectUpload } from "../uploadGuard.js";
 import {
   decryptBytes,
-  decryptPII,
   encryptBytes,
   encryptPII,
 } from "../fieldCrypto.js";
+import { parseRegistrationDetails } from "../registrationDetails.js";
 import {
   createKycSignedDownload,
   KYC_VAULT_PREFIX,
@@ -816,36 +816,12 @@ export async function kycScanAdminRoutes(app: FastifyInstance): Promise<void> {
 
     let registrationDetails: Record<string, unknown> = {};
     if (target.opsRegistrationDetailsEncrypted) {
-      const plaintext = decryptPII(target.opsRegistrationDetailsEncrypted);
-      if (!plaintext) {
-        throw new ApiError(
-          500,
-          "REGISTRATION_DETAILS_UNAVAILABLE",
-          "The partner registration details could not be decrypted.",
-        );
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(plaintext);
-      } catch {
-        throw new ApiError(
-          500,
-          "REGISTRATION_DETAILS_INVALID",
-          "The stored partner registration details are invalid.",
-        );
-      }
-      if (
-        typeof parsed !== "object" ||
-        parsed === null ||
-        Array.isArray(parsed)
-      ) {
-        throw new ApiError(
-          500,
-          "REGISTRATION_DETAILS_INVALID",
-          "The stored partner registration details are invalid.",
-        );
-      }
-      registrationDetails = parsed as Record<string, unknown>;
+      // Never throw on a null/legacy/differently-shaped payload: OPS-created
+      // (OFFICE_WALK_IN) partners may not carry the app-registered shape. An
+      // unreadable blob degrades to `{}` so KYC submit is never blocked.
+      registrationDetails = parseRegistrationDetails(
+        target.opsRegistrationDetailsEncrypted,
+      ).details;
     }
 
     const extractedFields = Object.fromEntries(

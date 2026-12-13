@@ -13,7 +13,10 @@ import { z } from "zod";
 import { env } from "../config.js";
 import { prisma } from "../db.js";
 import { ApiError } from "../errors.js";
-import { decryptPII } from "../fieldCrypto.js";
+import {
+  parseRegistrationDetails,
+  synthesizeRegistrationDetails,
+} from "../registrationDetails.js";
 import { recordAdminAudit } from "../audit.js";
 import { isBallerineConfigured } from "../ballerine.js";
 import { assertStaffAccess } from "../staffAccess.js";
@@ -1491,32 +1494,43 @@ export async function adminVerificationRoutes(
     }
     let registrationDetails: Record<string, unknown> | null = null;
     if (user.opsRegistrationDetailsEncrypted) {
-      const plaintext = decryptPII(user.opsRegistrationDetailsEncrypted);
-      if (!plaintext) {
-        throw new ApiError(
-          500,
-          "REGISTRATION_DETAILS_UNAVAILABLE",
-          "The partner registration details could not be decrypted.",
-        );
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(plaintext);
-      } catch {
-        throw new ApiError(
-          500,
-          "REGISTRATION_DETAILS_INVALID",
-          "The partner registration details are invalid.",
-        );
-      }
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-        throw new ApiError(
-          500,
-          "REGISTRATION_DETAILS_INVALID",
-          "The partner registration details are invalid.",
-        );
-      }
-      registrationDetails = parsed as Record<string, unknown>;
+      // OPS-created (OFFICE_WALK_IN) partners may carry a null/legacy/differently
+      // shaped payload. Never 500 — degrade to {} and synthesize from columns.
+      registrationDetails = parseRegistrationDetails(
+        user.opsRegistrationDetailsEncrypted,
+      ).details;
+    }
+    if (!registrationDetails || Object.keys(registrationDetails).length === 0) {
+      registrationDetails = synthesizeRegistrationDetails({
+        roles: user.roles,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        phone: user.phone,
+        email: user.email,
+        merchant: user.merchantProfile
+          ? {
+              id: user.id,
+              businessName: user.merchantProfile.businessName,
+              category: user.merchantProfile.category,
+              address: user.merchantProfile.address,
+              latitude: user.merchantProfile.latitude,
+              longitude: user.merchantProfile.longitude,
+            }
+          : null,
+        driver: user.driverProfile
+          ? {
+              id: user.id,
+              vehicleType: user.driverProfile.vehicleType,
+              vehicleMake: user.driverProfile.vehicleMake,
+              vehicleModel: user.driverProfile.vehicleModel,
+              vehicleColor: user.driverProfile.vehicleColor,
+              vehicleRegistration: user.driverProfile.vehicleRegistration,
+            }
+          : null,
+        fleet: user.fleetPartner
+          ? { name: user.fleetPartner.name, fleetCapacity: user.fleetPartner.fleetCapacity }
+          : null,
+      });
     }
     await recordAdminAudit(request, {
       action: "partner_kyc.registration_details.view",

@@ -1119,6 +1119,16 @@ export async function adminPartnerRoutes(app: FastifyInstance): Promise<void> {
       ...(input.fleetCapacity !== undefined
         ? { fleetCapacity: input.fleetCapacity }
         : {}),
+      // Mirror the first-class columns that KYC submit / Auto-Fill OCR / Inspect
+      // read, so an OPS-created partner's encrypted details are always a complete
+      // object (never missing business/address/geo fields).
+      ...(input.businessName ? { businessName: input.businessName } : {}),
+      ...(input.address ? { businessAddress: input.address } : {}),
+      ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
+      ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),
+      ownerName: `${input.firstName} ${input.lastName}`.trim(),
+      email,
+      ...(input.phone ? { phone: input.phone } : {}),
     };
     const registrationDetailsEncrypted = encryptPII(
       JSON.stringify(registrationDetails),
