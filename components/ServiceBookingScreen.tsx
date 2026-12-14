@@ -260,6 +260,7 @@ export function ServiceBookingScreen({
     accessibilityOptions: [],
   });
   const [quoteRetryCount, setQuoteRetryCount] = useState(0);
+  const [offersRetryCount, setOffersRetryCount] = useState(0);
   const [quoteLoadingStartedAt, setQuoteLoadingStartedAt] = useState<
     number | null
   >(null);
@@ -609,6 +610,7 @@ export function ServiceBookingScreen({
     scheduledPickupAt,
     requiresCargoUpgrade,
     isRide,
+    offersRetryCount,
   ]);
 
   const focusCameraOnPlace = (place: VonixPlace | null | undefined, scope: string) => {
@@ -1630,12 +1632,26 @@ export function ServiceBookingScreen({
             ))}
           </ScrollView>
         ) : null}
+        {!isRide && offersStatus === "ready" && offers.length === 0 ? (
+          <Text style={styles.infoText}>{t("booking.noVehicles")}</Text>
+        ) : null}
         {!isRide && offersStatus === "failed" ? (
-          <Text accessibilityRole="alert" style={styles.infoText}>
-            {t(API_BASE_URL
-              ? "booking.loadingOffers"
-              : "booking.dispatchUnavailable")}
-          </Text>
+          <View style={styles.offersErrorRow}>
+            <Text accessibilityRole="alert" style={[styles.infoText, { flex: 1 }]}>
+              {t(API_BASE_URL
+                ? "booking.loadingOffers"
+                : "booking.dispatchUnavailable")}
+            </Text>
+            {API_BASE_URL ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t("booking.retry")}
+                onPress={() => setOffersRetryCount((count) => count + 1)}
+              >
+                <Text style={styles.retryText}>{t("booking.retry")}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
         ) : null}
         {bookingState.bookingError ? (
           <Text accessibilityRole="alert" style={styles.errorText}>
@@ -2406,6 +2422,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   statusText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
   offerRow: { gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xs },
   infoText: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
+  offersErrorRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.md },
   scheduledNotice: {
     minHeight: tokens.sizes.touchTarget,
     flexDirection: "row",
