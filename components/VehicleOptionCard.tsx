@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import type { AvailableVehicleOption } from "@/services/vonixApi";
+import { formatAmd } from "@/services/orderTotals";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import type { ServiceType } from "@/type";
 import { MobilityArtwork } from "@/components/MobilityArtwork";
@@ -15,13 +16,6 @@ import type { ServiceFilter } from "@/components/ServicePicker";
 import { useLanguage } from "@/services/language";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { useAppTheme } from "@/services/theme";
-
-const formatAmd = (amount: number) =>
-  new Intl.NumberFormat("hy-AM", {
-    style: "currency",
-    currency: "AMD",
-    maximumFractionDigits: 0,
-  }).format(amount);
 
 export function VehicleOptionCard({
   option,
