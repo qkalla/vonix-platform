@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 import { ActivityIndicator, Animated, Keyboard, Dimensions, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
-import BottomSheet, { BottomSheetScrollView } from "@gorhom/bottom-sheet";
+import BottomSheet, { BottomSheetFooter, BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { DriverStatusCard } from "@/components/DriverStatusCard";
@@ -1246,12 +1246,18 @@ export function ServiceBookingScreen({
         <BottomSheet
           ref={bottomSheetRef}
           snapPoints={sheetSnapPoints}
-          handleComponent={() => (
-            <View style={styles.sheetHandle}>
-              <View style={styles.sheetHandlePill} />
-            </View>
+          backgroundStyle={{ backgroundColor: tokens.colors.surface }}
+          handleIndicatorStyle={{
+            width: 36,
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: tokens.colors.border,
+          }}
+          footerComponent={(footerProps) => (
+            <BottomSheetFooter {...footerProps}>
+              {confirmFooterElement}
+            </BottomSheetFooter>
           )}
-          footerComponent={() => confirmFooterElement}
         >
           <KeyboardAvoidingView
             pointerEvents="box-none"
@@ -1404,7 +1410,7 @@ export function ServiceBookingScreen({
             contentContainerStyle={[
               styles.content,
               isRide && styles.compactRideContent,
-              { paddingBottom: confirmFooterHeight },
+              { paddingBottom: confirmFooterHeight + insets.bottom },
             ]}
             scrollEnabled={
               !isRide || measuredRideSheetHeight > maxRideSheetHeight
@@ -1914,11 +1920,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderColor: "transparent",
   },
   sheet: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 10,
+    flex: 1,
     minHeight: 0,
     overflow: "hidden",
     borderTopLeftRadius: tokens.radii.sheet,
@@ -2233,17 +2235,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.text,
     fontSize: 15,
     fontWeight: "700",
-  },
-  sheetHandle: {
-    alignItems: "center",
-    paddingTop: tokens.spacing.xs,
-    paddingBottom: tokens.spacing.xs,
-  },
-  sheetHandlePill: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: tokens.colors.border,
   },
   sheetGrabberArea: {
     alignItems: "center",
