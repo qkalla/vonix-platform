@@ -1,4 +1,4 @@
-NEXT: R6
+NEXT: R7
 
 - [x] H1 Crash hotfix: "undefined is not a function" in ServiceBookingScreen — commit: a748ff03
 - [x] H2 Production-safe error screen (no stack, no file paths) — commit: 0b6e6742
@@ -15,7 +15,7 @@ NEXT: R6
 - [x] R3 Price states and instant server quote — commit: 24e4b021
 - [x] R4 CTA states and action row — commit: 2f694d15
 - [x] R5 Address state machine — commit: 9bdbac83
-- [ ] R6 Bottom sheet physics (library) — commit:
+- [x] R6 Bottom sheet physics (library) — commit: e6a4ca22
 - [ ] R7 Map camera, pins, pin picker — commit:
 - [ ] R8 Moped and Cargo screens — commit:
 - [ ] R9 Home and Recent addresses — commit:
