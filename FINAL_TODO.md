@@ -1,4 +1,4 @@
-NEXT: R3
+NEXT: R4
 
 - [x] H1 Crash hotfix: "undefined is not a function" in ServiceBookingScreen — commit: a748ff03
 - [x] H2 Production-safe error screen (no stack, no file paths) — commit: 0b6e6742
@@ -12,7 +12,7 @@ NEXT: R3
 - [x] L3 Markets category correctness — commit: 8ac31977
 - [x] R1 Booking sheet layout bug (clipped vehicles) — commit: 2b77815a
 - [x] R2 Vehicle rows — commit: 108687e3
-- [ ] R3 Price states and instant server quote — commit:
+- [x] R3 Price states and instant server quote — commit: 24e4b021
 - [ ] R4 CTA states and action row — commit:
 - [ ] R5 Address state machine — commit:
 - [ ] R6 Bottom sheet physics (library) — commit:
