@@ -31,6 +31,7 @@ import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useMapPinpoint } from "@/hooks/useMapPinpoint";
 import { useOrderLiveActivity } from "@/hooks/useOrderLiveActivity";
 import { useRouteEstimate } from "@/hooks/useRouteEstimate";
+import { formatAmd } from "@/services/orderTotals";
 import { isValidBookingPlace } from "@/services/bookingValidation";
 import {
   requestAvailableVehicles,
@@ -109,13 +110,6 @@ const paymentMethodIcons: Record<
   card: "card-outline",
   business: "business-outline",
 };
-
-const formatAmd = (amount: number) =>
-  new Intl.NumberFormat("hy-AM", {
-    style: "currency",
-    currency: "AMD",
-    maximumFractionDigits: 0,
-  }).format(amount);
 
 const RIDE_FILTERS = [
   "start",
