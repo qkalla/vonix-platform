@@ -272,6 +272,7 @@ export function ServiceBookingScreen({
   const [quoteLoadingStartedAt, setQuoteLoadingStartedAt] = useState<
     number | null
   >(null);
+  const [quoteErrorVisible, setQuoteErrorVisible] = useState(false);
   const previousConnectionState = useRef(connectionState);
   useEffect(() => {
     const restored =
@@ -283,10 +284,22 @@ export function ServiceBookingScreen({
   useEffect(() => {
     if (quoteStatus === "loading") {
       setQuoteLoadingStartedAt(Date.now());
-    } else if (quoteStatus === "ready" || quoteStatus === "failed") {
+      setQuoteErrorVisible(false);
+    } else if (quoteStatus === "ready") {
       setQuoteLoadingStartedAt(null);
+      setQuoteErrorVisible(false);
     }
   }, [quoteStatus]);
+  useEffect(() => {
+    if (quoteStatus !== "failed" || quoteLoadingStartedAt === null) return;
+    const remaining = quoteLoadingStartedAt + 6000 - Date.now();
+    if (remaining <= 0) {
+      setQuoteErrorVisible(true);
+      return;
+    }
+    const timer = setTimeout(() => setQuoteErrorVisible(true), remaining);
+    return () => clearTimeout(timer);
+  }, [quoteStatus, quoteLoadingStartedAt]);
   const [selectedFilter, setSelectedFilter] = useState<ServiceFilter>(
     requestedService === "moped"
       ? "moped"
@@ -1597,14 +1610,13 @@ export function ServiceBookingScreen({
         ) : null}
         {connectionState === "offline" ? (
           <Text style={styles.offlineNote} numberOfLines={1}>
-            {t("connectivity.offline")} · cached estimates
+            {t("connectivity.offline")}
           </Text>
         ) : null}
         {quoteStatus === "failed" &&
         quoteError &&
-        connectionState !== "offline" &&
-        quoteLoadingStartedAt !== null &&
-        Date.now() - quoteLoadingStartedAt >= 6000 ? (
+        quoteErrorVisible &&
+        connectionState !== "offline" ? (
           <View accessibilityRole="alert" style={[styles.routeError, uiDark && { borderColor: "transparent" }]}>
             <Text style={styles.errorText}>
               {!API_BASE_URL
