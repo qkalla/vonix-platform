@@ -415,13 +415,27 @@ async function api(path, options = {}, attempt = 0) {
       return api(path, { ...options, _retried: true }, attempt);
     }
   }
-  if (res.status === 401 || res.status === 403) {
+  if (res.status === 401) {
+    // Only a 401 ends the OPS session (token expired / not authenticated).
+    if (sessionActive) sessionExpired();
     const body = await res.json().catch(() => ({}));
-    // Login endpoint 401/403 is a credential error, not an expired session.
-    if (path !== "/auth/login" && sessionActive) sessionExpired();
+    const code = apiErrorCode(body);
     const error = new Error(apiErrorMessage(body, res.status));
     error.status = res.status;
-    error.code = apiErrorCode(body);
+    error.code = code;
+    error.fields = body?.error?.fields ?? [];
+    error.issues = body?.error?.issues ?? [];
+    throw error;
+  }
+  if (res.status === 403) {
+    // 403 is a permission / business-rule rejection (e.g. "no KYC docs",
+    // "another officer must review this"). Show the error and KEEP the admin
+    // signed in — never log out on 403.
+    const body = await res.json().catch(() => ({}));
+    const code = apiErrorCode(body);
+    const error = new Error(apiErrorMessage(body, res.status));
+    error.status = res.status;
+    error.code = code;
     error.fields = body?.error?.fields ?? [];
     error.issues = body?.error?.issues ?? [];
     throw error;
@@ -529,6 +543,7 @@ function verificationRow(item, reviewerId) {
     d.openable
       ? `<button type="button" class="doc-chip doc-link" data-doc="${esc(d.id || "")}" data-case="${esc(item.caseId || "")}" title="Open document">${esc(d.type)} · ${esc(d.status)}</button>`
       : `<span class="doc-chip">${esc(d.type)} · ${esc(d.status)}</span>`).join("");
+  const noKycDocs = !(item.documents && item.documents.length > 0);
   const advisory = item.aiAdvisory && typeof item.aiAdvisory === "object"
     ? `Available · ${esc(item.aiAdvisory.status || "review required")}`
     : "Not provided";
@@ -546,7 +561,7 @@ function verificationRow(item, reviewerId) {
       <td><div class="row-actions">
         <button class="btn small ghost" data-act="registration">Inspect</button>
         ${item.status === "PENDING_REVIEW" || item.status === "ON_HOLD" ? `
-          <button class="btn small approve" data-act="approve">Approve &amp; Activate</button>
+          <button class="btn small approve" data-act="approve"${noKycDocs ? ' disabled title="No KYC docs uploaded — use Put on Hold or Decline instead"' : ''}>Approve &amp; Activate</button>
           <button class="btn small ghost" data-act="hold-toggle">Put on Hold</button>
           <button class="btn small reject" data-act="reject-toggle">Decline</button>` : ""}
       </div>
@@ -562,7 +577,8 @@ function verificationRow(item, reviewerId) {
         <select data-reason>
           ${["Invalid or expired ID document","Selfie does not match ID photo","Suspected altered or fraudulent document","Ineligible vehicle or missing license","Duplicate or previously suspended account","Incomplete or invalid business registration","Other"].map((reason) => `<option>${esc(reason)}</option>`).join("")}
         </select>
-        <textarea data-audit-note class="drawer-input" placeholder="Required audit note"></textarea>
+        <textarea data-decline-reason class="drawer-input" placeholder="Custom decline reason (shown to applicant)"></textarea>
+        <textarea data-audit-note class="drawer-input" placeholder="Required internal audit note"></textarea>
         <button class="btn small reject" data-act="reject">Decline with reason</button>
       </div></td>
     </tr>`;
@@ -748,6 +764,16 @@ async function openKycRegistrationDetails(accountId, queueItem) {
           <strong>AI Advisory Check — Human OPS Decision Required</strong>
           <pre id="kyc-advisory" class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0"></pre>
         </div>
+        ${queueItem?.status === "PENDING_REVIEW" || queueItem?.status === "ON_HOLD" ? `
+        <div class="card" style="margin-top:12px">
+          <h3>Decline Application</h3>
+          <select id="kyc-drawer-reason" class="drawer-input" style="width:100%;margin-bottom:8px">
+            ${["Invalid or expired ID document","Selfie does not match ID photo","Suspected altered or fraudulent document","Ineligible vehicle or missing license","Duplicate or previously suspended account","Incomplete or invalid business registration","Other"].map((reason) => `<option>${esc(reason)}</option>`).join("")}
+          </select>
+          <textarea id="kyc-drawer-custom-reason" class="drawer-input" placeholder="Custom decline reason (shown to applicant)" style="width:100%;margin-bottom:8px"></textarea>
+          <textarea id="kyc-drawer-audit-note" class="drawer-input" placeholder="Required internal audit note" style="width:100%;margin-bottom:8px"></textarea>
+          <button class="btn small reject" id="kyc-drawer-decline">Decline with reason</button>
+        </div>` : ""}
       </div>`;
     renderKycProfileCards(drawer.querySelector("#kyc-registration-cards"), data, queueItem);
     drawer.querySelector("#kyc-registration-json").textContent =
@@ -769,6 +795,28 @@ async function openKycRegistrationDetails(accountId, queueItem) {
       : "Advisory analysis is not available for this application. No automated approval or decline has been applied.";
     drawer.querySelector("#kyc-registration-close").onclick = () =>
       overlay.classList.add("hidden");
+    const drawerDecline = drawer.querySelector("#kyc-drawer-decline");
+    if (drawerDecline) {
+      drawerDecline.onclick = async () => {
+        const presetReason = drawer.querySelector("#kyc-drawer-reason").value.trim();
+        const customReason = drawer.querySelector("#kyc-drawer-custom-reason").value.trim();
+        const auditNote = drawer.querySelector("#kyc-drawer-audit-note").value.trim();
+        if (!auditNote) return alert("An audit note is required.");
+        const declineReason = customReason || presetReason || "Declined by KYC review";
+        drawerDecline.disabled = true;
+        try {
+          await api("/admin/verification/reject", {
+            method: "POST",
+            body: JSON.stringify({ accountId, verifiedByWorkerId: staffSub, reason: `${declineReason}: ${auditNote}` }),
+          });
+          overlay.classList.add("hidden");
+          await refreshQueue(document.getElementById("verification-root") || document);
+        } catch (err) {
+          alert(`Reject failed: ${err.message}`);
+          drawerDecline.disabled = false;
+        }
+      };
+    }
     const documentGrid = drawer.querySelector("#kyc-document-grid");
     const documents = queueItem?.documents || [];
     if (!documents.length) {
@@ -830,8 +878,10 @@ function bindVerificationRows(root, reviewerId) {
       void openKycRegistrationDetails(accountId, queueItem);
     });
     row.querySelector('[data-act="approve"]')?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
       if (!window.confirm(`Confirm KYC and activate ${accountId} in Vonix Business?`)) return;
-      e.target.disabled = true;
+      btn.disabled = true;
       try {
         await api("/admin/verification/manual-approve", {
           method: "POST",
@@ -839,8 +889,12 @@ function bindVerificationRows(root, reviewerId) {
         });
         await refreshQueue(root);
       } catch (err) {
-        alert(`Approve failed: ${err.message}`);
-        e.target.disabled = false;
+        if (err.code === "KYC_DOCUMENTS_REQUIRED") {
+          alert("No KYC documents have been uploaded. Put the application on Hold or Decline it instead of approving.");
+        } else {
+          alert(`Approve failed: ${err.message}`);
+        }
+        btn.disabled = false;
       }
     });
     row.querySelector('[data-act="reject-toggle"]')?.addEventListener("click", () => {
@@ -870,14 +924,16 @@ function bindVerificationRows(root, reviewerId) {
       }
     });
     row.querySelector('[data-act="reject"]')?.addEventListener("click", async (e) => {
-      const reason = row.querySelector("[data-reason]").value.trim();
+      const presetReason = row.querySelector("[data-reason]").value.trim();
+      const customReason = row.querySelector("[data-decline-reason]").value.trim();
       const auditNote = row.querySelector("[data-audit-note]").value.trim();
       if (!auditNote) return alert("An audit note is required.");
+      const declineReason = customReason || presetReason || "Declined by KYC review";
       e.target.disabled = true;
       try {
         await api("/admin/verification/reject", {
           method: "POST",
-          body: JSON.stringify({ accountId, verifiedByWorkerId: reviewerId, reason: `${reason}: ${auditNote}` }),
+          body: JSON.stringify({ accountId, verifiedByWorkerId: reviewerId, reason: `${declineReason}: ${auditNote}` }),
         });
         await refreshQueue(root);
       } catch (err) {
@@ -7192,7 +7248,9 @@ async function showView(viewId) {
     pendingVisibleRefresh = false;
     markLiveUpdated();
   } catch (err) {
-    if (err.status === 401 || err.status === 403) return; // sessionExpired already reset UI
+    // A dead session already reset the UI; a permission/business 403 must be
+    // shown, not silently swallowed.
+    if (err.status === 401) return;
     root.innerHTML = `<div class="card empty">Failed to load: ${esc(err.message)}</div>`;
   }
 }

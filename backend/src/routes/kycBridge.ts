@@ -1206,6 +1206,23 @@ export async function kycScanPublicRoutes(app: FastifyInstance): Promise<void> {
       where: { id: session.id },
       data: { files: [...existing, ...added] as never },
     });
+    // Persist uploaded KYC scans immediately to PartnerDocument so the OPS
+    // review queue sees them without waiting for scan-session finish.
+      if (session.targetUserId && added.length > 0) {
+        const targetUserId = session.targetUserId;
+        await prisma.partnerDocument.createMany({
+          data: added.map((file) => ({
+            userId: targetUserId,
+            kind:
+              typeof file.kind === "string" ? file.kind : "OPS_ONBOARDING_SCAN",
+            r2Key: file.objectKey as string,
+            originalName: (file.name as string) ?? undefined,
+            contentType: (file.mime as string) ?? undefined,
+            sizeBytes: typeof file.size === "number" ? file.size : null,
+            status: "PENDING_REVIEW",
+          })),
+        });
+      }
     return { received: added.length, total: existing.length + added.length };
   });
 

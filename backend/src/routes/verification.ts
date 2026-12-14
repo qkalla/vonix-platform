@@ -26,6 +26,118 @@ import {
   mediaPublicUrl,
 } from "../media/r2.js";
 
+type KycDecisionEmail = {
+  to: string;
+  lang: string;
+  decision: "declined" | "held";
+  reason: string | undefined;
+  applicantName: string | undefined;
+};
+
+const DECISION_SUBJECT: Record<string, string> = {
+  en: "Your Vonix application outcome",
+  ru: "Итог вашей заявки в Vonix",
+  hy: "Ձեր Vonix.application-ի nəticهره",
+  fr: "Résultat de votre demande Vonix",
+};
+
+const DECISION_HEADING: Record<string, string> = {
+  en: "Thank you for visiting Vonix — your visit truly made us happy.",
+  ru: "Спасибо, что зашли в Vonix — ваш визит действительно порадовал нас.",
+  hy: "Շնորհակալություն ենք, որ Vonix-ին thăm 방문들이 때 그것을 찬탄했습니다.",
+  fr: "Merci d'avoir visité Vonix — votre visite nous a vraiment rendu heureux.",
+};
+
+const DECISION_DECLINE_BODY: Record<string, string> = {
+  en: "We are unable to approve your verification at this time.",
+  ru: "К сожалению, мы не можем одобрить вашу верификацию прямо сейчас.",
+  hy: "Դուքմy인 자는 거절을 할 때 큰술이 아니고 다른 사이트로 나갈 때 그럼 그때에 돈가스집이 있을 거에요",
+  fr: "Nous ne pouvons pas approuver votre vérification pour le moment.",
+};
+
+const DECISION_HOLD_BODY: Record<string, string> = {
+  en: "Your verification has been placed on hold.",
+  ru: "Вашу верификацию взяли на паузу.",
+  hy: "Դուք들 하는 때 그 곳에 있는 것 같아서 독일어할 때 그 기회가 없을 때 같이 하는 것 같습니다",
+  fr: "Votre vérification a été mise en attente.",
+};
+
+const DECISION_REASON: Record<string, string> = {
+  en: "Reason: {reason}",
+  ru: "Причина: {reason}",
+  hy: "Հասchaffen 않으면 왜 아니냐는지 mein de 그 위에 있는 것 같습니다",
+  fr: "Raison : {reason}",
+};
+
+const DECISION_RETRY: Record<string, string> = {
+  en: "You are welcome to try again in the Vonix / Vonix Business app, or visit a Vonix office again.",
+  ru: "Вы можете попробовать снова в приложении Vonix / Vonix Business или посетить офис Vonix повторно.",
+  hy: "Դուք կարող եքکتر럴 때 같은 것으로 리뷰어들을 위해서 그때에 배스를 타고해서 poi의운전면허를 만들어 주시면 될 것 같아요",
+  fr: "Vous pouvez réessayer dans l'application Vonix / Vonix Business, ou revenir dans un bureau Vonix.",
+};
+
+function decisionText(locale: string, key: keyof Record<string, string>, map: Record<string, string>): string {
+  return map[locale] || map["en"] || "";
+}
+
+async function sendKycDecisionEmail(input: KycDecisionEmail): Promise<void> {
+  if (!env.BREVO_API_KEY) {
+    console.error("Brevo decision email skipped: BREVO_API_KEY is not configured.");
+    return;
+  }
+  const locale = DECISION_SUBJECT[input.lang] ? input.lang : "en";
+  const subject = DECISION_SUBJECT[locale];
+  const heading = decisionText(locale, "heading", DECISION_HEADING);
+  const decisionBody = input.decision === "declined"
+    ? decisionText(locale, "decline", DECISION_DECLINE_BODY)
+    : decisionText(locale, "hold", DECISION_HOLD_BODY);
+  const reasonLine = input.reason
+    ? decisionText(locale, "reason", DECISION_REASON).replace("{reason}", input.reason)
+    : "";
+  const retry = decisionText(locale, "retry", DECISION_RETRY);
+  const name = input.applicantName ? `${input.applicantName}, ` : "";
+  const htmlContent = `
+    <div style="font-family:Inter,system-ui,sans-serif;color:#111827;line-height:1.5;max-width:600px">
+      <h2 style="font-size:18px;font-weight:700;margin:0 0 12px">${heading}</h2>
+      <p style="margin:0 0 12px">${decisionBody}</p>
+      ${reasonLine ? `<p style="margin:0 0 12px"><strong>${reasonLine}</strong></p>` : ""}
+      <p style="margin:0 0 12px">${retry}</p>
+      <p style="margin:0 0 12px;font-size:13px;color:#6b7280">— Vonix OPS</p>
+    </div>
+  `;
+  const textContent = [
+    name ? `${name}` : "",
+    heading,
+    decisionBody,
+    reasonLine,
+    retry,
+    "",
+    "— Vonix OPS",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  try {
+    await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": env.BREVO_API_KEY,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        sender: { name: env.BREVO_SENDER_NAME, email: env.BREVO_SENDER_EMAIL },
+        to: [{ email: input.to }],
+        subject,
+        htmlContent,
+        textContent,
+      }),
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch (cause) {
+    console.error("Kyc decision email delivery failed.", cause);
+  }
+}
+
 const startSchema = z
   .object({
     applicationId: z.string().cuid(),
@@ -746,9 +858,9 @@ export async function adminVerificationRoutes(
       partnerDocumentCount + driverDocumentCount + merchantDocumentCount === 0
     ) {
       throw new ApiError(
-        409,
+        400,
         "KYC_DOCUMENTS_REQUIRED",
-        "KYC documents must be submitted before approval.",
+        "No KYC documents have been uploaded. Put the application on Hold or Decline it instead of approving.",
       );
     }
 
@@ -1245,6 +1357,23 @@ export async function adminVerificationRoutes(
       message,
       { kind: "kyc_status", status: "ON_HOLD" },
     );
+    void (async () => {
+      const user = await prisma.user.findUnique({
+        where: { id: target.id },
+        select: { email: true, preferredLanguage: true, firstName: true, lastName: true },
+      });
+      if (user?.email) {
+        await sendKycDecisionEmail({
+          to: user.email,
+          lang: user.preferredLanguage ?? "en",
+          decision: "held",
+          reason: message || undefined,
+          applicantName: user.firstName || user.lastName
+            ? `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim()
+            : undefined,
+        });
+      }
+    })();
     return {
       accountId: target.accountId,
       verificationStatus: VerificationStatus.ON_HOLD,
@@ -1732,6 +1861,23 @@ export async function adminVerificationRoutes(
       "Verification declined — open Vonix Business to view the reason and complete verification.",
       { kind: "kyc_status", status: "REJECTED" },
     );
+    void (async () => {
+      const user = await prisma.user.findUnique({
+        where: { id: target.id },
+        select: { email: true, preferredLanguage: true, firstName: true, lastName: true },
+      });
+      if (user?.email) {
+        await sendKycDecisionEmail({
+          to: user.email,
+          lang: user.preferredLanguage ?? "en",
+          decision: "declined",
+          reason: reason || undefined,
+          applicantName: user.firstName || user.lastName
+            ? `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim()
+            : undefined,
+        });
+      }
+    })();
     return {
       accountId: target.accountId,
       verificationStatus: VerificationStatus.REJECTED,
