@@ -1352,7 +1352,7 @@ export default function StoreScreen() {
         description={t("food.startNewOrderBody")}
         onClose={() => setPendingSwitch(null)}
         secondaryAction={{
-          label: t("nav.close"),
+          label: t("common.cancel"),
           onPress: () => setPendingSwitch(null),
         }}
         primaryAction={{
