@@ -195,7 +195,7 @@ export function ServiceBookingScreen({
   const sheetHeightRef = useRef(sheetHeight);
   const setBookingSheetSnap = (snap: 0 | 1) => {
     setBookingSheetSnapState(snap);
-    bottomSheetRef.current?.snapTo(snap);
+    bottomSheetRef.current?.snapToIndex(snap);
   };
   useEffect(() => {
     const target = sheetSnapPoints[bookingSheetSnap];
@@ -322,9 +322,9 @@ export function ServiceBookingScreen({
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
   useEffect(() => {
     if (pinpoint.active) {
-      bottomSheetRef.current?.snapTo(0);
+      bottomSheetRef.current?.snapToIndex(0);
     } else {
-      bottomSheetRef.current?.snapTo(bookingSheetSnap);
+      bottomSheetRef.current?.snapToIndex(bookingSheetSnap);
     }
   }, [pinpoint.active, bookingSheetSnap, bottomSheetRef]);
   const [cameraFocus, setCameraFocus] = useState<{
