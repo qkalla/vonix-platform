@@ -613,8 +613,6 @@ export default function StoreScreen() {
                 height={coverHeight}
                 radius={0}
                 isOpen={isOpen}
-                opensAt={store.opensAt}
-                opensAtLabel={closedLabel}
               />
             </Animated.View>
             <SafeAreaView edges={["top"]} style={styles.floatingBar}>
@@ -622,9 +620,9 @@ export default function StoreScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t("common.back")}
                 onPress={() => router.back()}
-                style={styles.floatingCircle}
+                style={[styles.floatingCircle, { backgroundColor: tokens.colors.surface }]}
               >
-                <Ionicons name="arrow-back" size={20} color={tokens.colors.textMuted} />
+                <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
               </TouchableOpacity>
               <View style={styles.floatingRight}>
                 <TouchableOpacity
@@ -634,12 +632,12 @@ export default function StoreScreen() {
                     selectionHaptic();
                     setIsFavorite((p) => !p);
                   }}
-                  style={styles.floatingCircle}
+                  style={[styles.floatingCircle, { backgroundColor: tokens.colors.surface }]}
                 >
                   <Ionicons
                     name={isFavorite ? "heart" : "heart-outline"}
                     size={20}
-                    color={isFavorite ? "#EF4444" : "#0F172A"}
+                    color={isFavorite ? tokens.colors.danger : tokens.colors.text}
                   />
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -649,9 +647,9 @@ export default function StoreScreen() {
                     selectionHaptic();
                     void Share.share({ message: `${store.name} on Vonix` });
                   }}
-                  style={styles.floatingCircle}
+                  style={[styles.floatingCircle, { backgroundColor: tokens.colors.surface }]}
                 >
-                  <Ionicons name="share-outline" size={20} color={tokens.colors.textMuted} />
+                  <Ionicons name="share-outline" size={20} color={tokens.colors.text} />
                 </TouchableOpacity>
               </View>
             </SafeAreaView>
@@ -662,7 +660,7 @@ export default function StoreScreen() {
                 name={store.name}
                 photoUrl={store.photoUrl}
                 photoAsset={store.photoAsset}
-                size={56}
+                size={64}
               />
             </View>
           </View>
@@ -739,7 +737,11 @@ export default function StoreScreen() {
             <View style={styles.titleRow}>
               <Text
                 variant="screenTitle"
-                style={{ color: tokens.colors.text, flex: 1 }}
+                numberOfLines={2}
+                style={[
+                  { color: tokens.colors.text, flex: 1 },
+                  tokens.typography.storeName,
+                ]}
               >
                 {store.name}
               </Text>
@@ -758,28 +760,6 @@ export default function StoreScreen() {
               ) : null}
             </View>
 
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={() => {
-                setOrganizationInfoVisible(true);
-                void loadOrganizationInfo();
-              }}
-              style={styles.aboutButton}
-            >
-              <Ionicons
-                name="information-circle-outline"
-                size={18}
-                color={tokens.colors.primary}
-              />
-              <Text
-                variant="label"
-                weight="semibold"
-                style={{ color: tokens.colors.primary }}
-              >
-                Organization & legal info
-              </Text>
-            </TouchableOpacity>
-
             <Text
               variant="caption"
               style={{ color: tokens.colors.textMuted, marginTop: 4 }}
@@ -791,6 +771,23 @@ export default function StoreScreen() {
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
+
+            {hasAvailability ? (
+              <Text
+                variant="caption"
+                weight="semibold"
+                style={{
+                  color: isOpen ? tokens.colors.success : tokens.colors.danger,
+                  marginTop: 4,
+                }}
+              >
+                {isOpen
+                  ? store.closesAt
+                    ? t("food.openUntil").replace("{time}", store.closesAt)
+                    : t("food.openNow")
+                  : closedLabel}
+              </Text>
+            ) : null}
 
             {/* Store facts stay flat and read as one line. */}
             <View style={styles.infoPillsRow}>
@@ -839,32 +836,19 @@ export default function StoreScreen() {
                 ))}
             </View>
 
-            {hasAvailability ? (
-              <View
-                style={[
-                  styles.statusPill,
-                  {
-                    backgroundColor: isOpen
-                      ? tokens.colors.successSoft
-                      : tokens.colors.dangerSoft,
-                  },
-                ]}
-              >
-                <Text
-                  variant="captionSmall"
-                  weight="semibold"
-                  style={{
-                    color: isOpen ? tokens.colors.success : tokens.colors.danger,
-                  }}
-                >
-                  {isOpen
-                    ? store.closesAt
-                      ? t("food.openUntil").replace("{time}", store.closesAt)
-                      : t("food.openNow")
-                    : closedLabel}
-                </Text>
-              </View>
-            ) : null}
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                setOrganizationInfoVisible(true);
+                void loadOrganizationInfo();
+              }}
+              style={styles.aboutButton}
+            >
+              <Ionicons name="information-circle-outline" size={16} color={tokens.colors.textMuted} />
+              <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
+                Organization & legal info
+              </Text>
+            </TouchableOpacity>
 
             {/* In-store free-delivery progress bar when applicable */}
             {showFreeDeliveryBar ? (
@@ -1311,7 +1295,7 @@ export default function StoreScreen() {
             <Ionicons
               name={isFavorite ? "heart" : "heart-outline"}
               size={20}
-              color={isFavorite ? "#EF4444" : tokens.colors.text}
+              color={isFavorite ? tokens.colors.danger : tokens.colors.text}
             />
           </TouchableOpacity>
           <TouchableOpacity
@@ -1560,7 +1544,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
     alignItems: "center",
     justifyContent: "center",
   },

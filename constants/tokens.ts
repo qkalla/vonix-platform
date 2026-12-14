@@ -159,6 +159,13 @@ export const TypographyTokens = {
     lineHeight: 34,
     letterSpacing: -0.5,
   },
+  storeName: {
+    fontFamily: FontFamilies.bold,
+    fontWeight: "700",
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.3,
+  },
   sectionTitle: {
     fontFamily: FontFamilies.semibold,
     fontWeight: "600",
