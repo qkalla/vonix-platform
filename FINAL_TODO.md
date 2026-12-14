@@ -1,4 +1,4 @@
-NEXT: L1
+NEXT: L2
 
 - [x] H1 Crash hotfix: "undefined is not a function" in ServiceBookingScreen — commit: a748ff03
 - [x] H2 Production-safe error screen (no stack, no file paths) — commit: 0b6e6742
@@ -7,7 +7,7 @@ NEXT: L1
 - [x] S2 Store page availability logic (closed or out of area) — commit: b72b1f66
 - [x] S3 Menu rows, stepper alignment, tabs — commit: fb4b3d44
 - [x] S4 Item bottom sheet — commit: c27f8f64
-- [ ] L1 Store card (Food and Markets listing) — commit:
+- [x] L1 Store card (Food and Markets listing) — commit: 36ac461a
 - [ ] L2 Listing screen structure, filters, "Popular", empty and error states — commit:
 - [ ] L3 Markets category correctness — commit:
 - [ ] R1 Booking sheet layout bug (clipped vehicles) — commit:
