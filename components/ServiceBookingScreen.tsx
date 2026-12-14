@@ -170,13 +170,13 @@ export function ServiceBookingScreen({
   // strip + sticky CTA. Ride, Cargo and Delivery all start here — never an open
   // parcel/loader form on load. Index 1 is the canonical COLLAPSED height for
   // all three; index 2 is EXPANDED. The height is sized to the ACTUAL order-only
-  // content plus the sticky CTA, clamped so it never exceeds ~55% of the screen.
+  // content plus the sticky CTA, clamped so it never exceeds the expanded snap.
   const measuredCollapsedHeight =
     rideContentHeight + confirmFooterHeight + insets.bottom + 1;
   const collapsedSheetHeight = Math.max(
     Math.round(windowHeight * 0.3),
     Math.min(
-      Math.round(windowHeight * 0.55),
+      Math.round(windowHeight * 0.88),
       Math.max(measuredCollapsedHeight, insets.bottom + 232),
     ),
   );
