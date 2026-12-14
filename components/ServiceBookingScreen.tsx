@@ -30,6 +30,10 @@ import { useMapPinpoint } from "@/hooks/useMapPinpoint";
 import { useOrderLiveActivity } from "@/hooks/useOrderLiveActivity";
 import { useRouteEstimate } from "@/hooks/useRouteEstimate";
 import { formatAmd } from "@/services/orderTotals";
+import {
+  RideVehicleArtwork,
+  type RideVehicleType,
+} from "@/components/RideVehicleArtwork";
 import { isValidBookingPlace } from "@/services/bookingValidation";
 import {
   requestAvailableVehicles,
@@ -856,6 +860,16 @@ export function ServiceBookingScreen({
           ? `delivery.package.${deliveryDetails.packageType}`
           : `service.${requestedService}`,
   );
+  const detailVehicleType: RideVehicleType | undefined =
+    selectedFilter === "select"
+      ? "electro"
+      : selectedFilter === "start" ||
+          selectedFilter === "comfort" ||
+          selectedFilter === "comfort_plus" ||
+          selectedFilter === "multi_place" ||
+          selectedFilter === "business"
+        ? selectedFilter
+        : undefined;
   const canBook =
     deliveryValid &&
     prohibitedGoodsConfirmed &&
@@ -888,9 +902,7 @@ export function ServiceBookingScreen({
       ? null
       : stops.some((stop) => !isValidBookingPlace(stop))
           ? t("booking.reasonStops")
-          : !quote || quoteStatus !== "ready"
-            ? t("booking.reasonQuote")
-            : requestedService === "moped" && !prohibitedGoodsConfirmed
+          : requestedService === "moped" && !prohibitedGoodsConfirmed
               ? t("booking.reasonProhibited")
               : null;
   const beginBooking = () => {
@@ -1410,7 +1422,7 @@ export function ServiceBookingScreen({
             contentContainerStyle={[
               styles.content,
               isRide && styles.compactRideContent,
-              { paddingBottom: confirmFooterHeight + insets.bottom },
+              { paddingBottom: confirmFooterHeight + insets.bottom + tokens.spacing.md },
             ]}
             scrollEnabled={
               !isRide || measuredRideSheetHeight > maxRideSheetHeight
@@ -1443,7 +1455,6 @@ export function ServiceBookingScreen({
                 {origin?.description ?? t("booking.chooseStop")}
               </Text>
             </View>
-            <Ionicons name="search-outline" size={17} color={tokens.colors.muted} />
           </TouchableOpacity>
           <View style={styles.routePointRow}>
             <TouchableOpacity
@@ -1524,6 +1535,108 @@ export function ServiceBookingScreen({
         ) : null}
         {sheetDetailVisible ? (
           <>
+            {isRide ? (
+              <View style={styles.tariffDetail}>
+                <View style={styles.tariffDetailArt}>
+                  {detailVehicleType ? (
+                    <RideVehicleArtwork
+                      type={detailVehicleType}
+                      transparent
+                      style={styles.tariffDetailVehicle}
+                    />
+                  ) : null}
+                </View>
+                <Text variant="cardTitle" style={{ color: tokens.colors.text }}>
+                  {selectedCategoryLabel}
+                </Text>
+                {ctaFareAmd !== undefined || estimatedEtaMinutes !== undefined ? (
+                  <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
+                    {[
+                      ctaFareAmd !== undefined ? formatAmd(ctaFareAmd) : null,
+                      estimatedEtaMinutes !== undefined
+                        ? `${estimatedEtaMinutes} ${t("vehicle.minutesAway")}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                ) : null}
+                <View style={styles.tariffTiles}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={t("checkout.promoCode")}
+                    onPress={() => {
+                      selectionHaptic();
+                      setPromoExpanded(true);
+                    }}
+                    style={[
+                      styles.tariffTile,
+                      {
+                        backgroundColor: tokens.colors.surfaceMuted,
+                        borderColor: tokens.colors.border,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="pricetag-outline" size={18} color={tokens.colors.blue} />
+                    <Text variant="captionSmall" weight="semibold" numberOfLines={1} style={{ color: tokens.colors.text }}>
+                      {t("checkout.promoCode")}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={t("rideOptions.driverNote")}
+                    onPress={() => {
+                      selectionHaptic();
+                      setRideOptionsVisible(true);
+                    }}
+                    style={[
+                      styles.tariffTile,
+                      {
+                        backgroundColor: tokens.colors.surfaceMuted,
+                        borderColor: tokens.colors.border,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="document-text-outline" size={18} color={tokens.colors.blue} />
+                    <Text variant="captionSmall" weight="semibold" numberOfLines={1} style={{ color: tokens.colors.text }}>
+                      {t("rideOptions.driverNote")}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={t("rideOptions.someoneElse")}
+                    accessibilityState={{ selected: rideOptions.bookForSomeoneElse }}
+                    onPress={() => {
+                      selectionHaptic();
+                      setRideOptions((prev) => ({
+                        ...prev,
+                        bookForSomeoneElse: !prev.bookForSomeoneElse,
+                      }));
+                    }}
+                    style={[
+                      styles.tariffTile,
+                      {
+                        backgroundColor: rideOptions.bookForSomeoneElse
+                          ? tokens.colors.primarySoft
+                          : tokens.colors.surfaceMuted,
+                        borderColor: rideOptions.bookForSomeoneElse
+                          ? tokens.colors.primary
+                          : tokens.colors.border,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="person-outline"
+                      size={18}
+                      color={rideOptions.bookForSomeoneElse ? tokens.colors.primary : tokens.colors.blue}
+                    />
+                    <Text variant="captionSmall" weight="semibold" numberOfLines={1} style={{ color: tokens.colors.text }}>
+                      {t("rideOptions.someoneElse")}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : null}
             {hero}
             {deliveryOptionsContent}
             {requestedService === "moped" ? (
@@ -1960,14 +2073,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingBottom: tokens.spacing.sm,
     borderBottomLeftRadius: tokens.radii.sheet,
     borderBottomRightRadius: tokens.radii.sheet,
-    borderWidth: 1,
-    borderTopWidth: 0,
-    borderColor: tokens.colors.border,
-    backgroundColor: "transparent",
-  },
-  darkConfirmFooter: {
-    borderWidth: 0,
-    borderColor: "transparent",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
   },
   bottomSheetBackground: {
     flex: 1,
@@ -2241,6 +2349,27 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     justifyContent: "center",
     minHeight: 18,
   },
+  tariffDetail: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.sm,
+    gap: tokens.spacing.xs,
+  },
+  tariffDetailArt: { alignItems: "center" },
+  tariffDetailVehicle: { width: 168, height: 84 },
+  tariffTiles: {
+    flexDirection: "row",
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.xs,
+  },
+  tariffTile: {
+    flex: 1,
+    alignItems: "center",
+    gap: tokens.spacing.xxs,
+    paddingVertical: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: tokens.radii.card,
+  },
   ridePeekSummary: {
     minHeight: 54,
     flexDirection: "row",
@@ -2286,7 +2415,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   swapButton: {
     position: "absolute",
     right: -13,
-    top: tokens.sizes.touchTarget - 15,
+    top: tokens.sizes.touchTarget - 12,
     width: 28,
     height: 28,
     borderRadius: 14,
