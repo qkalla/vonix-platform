@@ -7,7 +7,8 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, Animated, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Animated, Keyboard, Dimensions, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import BottomSheet, { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { DriverStatusCard } from "@/components/DriverStatusCard";
@@ -179,27 +180,32 @@ export function ServiceBookingScreen({
       Math.max(measuredCollapsedHeight, insets.bottom + 232),
     ),
   );
-  const expandedSheetHeight = Math.round(windowHeight * 0.82);
-  const sheetSnapHeights = [
-    collapsedSheetHeight,
-    collapsedSheetHeight,
-    expandedSheetHeight,
-  ] as const;
+  const expandedSheetHeight = Math.round(windowHeight * 0.88);
+  const sheetSnapPoints = [collapsedSheetHeight, expandedSheetHeight];
   // Every vertical starts in the minimized, order-only COLLAPSED state.
-  const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1 | 2>(1);
+  const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1>(1);
   const isRidePeek = isRide && bookingSheetSnap === 0;
-  const deliverySheetExpanded = bookingSheetSnap === 2;
-  // Collapsed (snap 0/1) is order-only on every vertical: the hero, parcel form,
-  // loader card and prohibited-goods copy render ONLY in the EXPANDED state.
-  const sheetDetailVisible = bookingSheetSnap === 2;
-  const sheetHeight = sheetSnapHeights[bookingSheetSnap];
+  const deliverySheetExpanded = bookingSheetSnap === 1;
+  // Collapsed is order-only: hero, parcel form, loader card and prohibited-goods
+  // copy render ONLY in the EXPANDED state.
+  const sheetDetailVisible = bookingSheetSnap === 1;
+  const sheetHeight = sheetSnapPoints[bookingSheetSnap];
+  const bottomSheetRef = useRef<any>(null);
   const [sheetHeightAnimated] = useState(() => new Animated.Value(sheetHeight));
   const sheetHeightRef = useRef(sheetHeight);
-  const sheetSnapHeightsRef = useRef(sheetSnapHeights);
-  sheetSnapHeightsRef.current = sheetSnapHeights;
-  const setBookingSheetSnap = (snap: 0 | 1 | 2) => {
+  const setBookingSheetSnap = (snap: 0 | 1) => {
     setBookingSheetSnapState(snap);
+    bottomSheetRef.current?.snapTo(snap);
   };
+  useEffect(() => {
+    const target = sheetSnapPoints[bookingSheetSnap];
+    sheetHeightRef.current = target;
+    Animated.timing(sheetHeightAnimated, {
+      toValue: target,
+      duration: 250,
+      useNativeDriver: false,
+    }).start();
+  }, [bookingSheetSnap, sheetHeightAnimated, sheetSnapPoints]);
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
   const stops = useSelector(selectRouteStops);
@@ -252,109 +258,7 @@ export function ServiceBookingScreen({
     void setStoredPaymentMethod(method);
   };
   const setDeliverySheetSnap = (expanded: boolean) =>
-    setBookingSheetSnap(expanded ? 2 : 1);
-  const sheetDragStartHeight = useRef(sheetHeight);
-  const [sheetHandlePanHandlers] = useState(() =>
-    PanResponder.create({
-      // The handle/pill always claims vertical drags (it is the grab affordance).
-      // It drives the same height animation; the body responder below adds the
-      // same behaviour for drags started over the card content.
-      onMoveShouldSetPanResponder: (_event, gestureState) =>
-        Math.abs(gestureState.dy) > 5 &&
-        Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
-      onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
-        Math.abs(gestureState.dy) > 5 &&
-        Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
-      onPanResponderGrant: () => {
-        sheetDragStartHeight.current = sheetHeightRef.current;
-      },
-      onPanResponderMove: (_event, gestureState) => {
-        const [collapsedHeight, , expandedHeight] = sheetSnapHeightsRef.current;
-        const nextHeight = Math.max(
-          collapsedHeight,
-          Math.min(expandedHeight, sheetDragStartHeight.current - gestureState.dy),
-        );
-        sheetHeightRef.current = nextHeight;
-        sheetHeightAnimated.setValue(nextHeight);
-      },
-      onPanResponderRelease: (_event, gestureState) => {
-        const heights = sheetSnapHeightsRef.current;
-        const projectedHeight = Math.max(
-          heights[0],
-          Math.min(heights[2], sheetHeightRef.current - gestureState.vy * 110),
-        );
-        const target = heights.reduce(
-          (nearest, height, index) =>
-            Math.abs(height - projectedHeight) <
-            Math.abs(heights[nearest] - projectedHeight)
-              ? index
-              : nearest,
-          0,
-        );
-        setBookingSheetSnap(target as 0 | 1 | 2);
-      },
-    }).panHandlers,
-  );
-  // Body-scoped swipe-down: lets the user collapse the sheet by dragging down
-  // from ANYWHERE on the card (address box, tariff strip, options). It only
-  // claims the gesture when the inner ScrollView is at the top (scrollY<=0) and
-  // the finger moves downward, so normal inner scrolling is never hijacked.
-  const bodyScrollY = useRef(0);
-  const [bodyScrollLocked, setBodyScrollLocked] = useState(false);
-  const [sheetBodyPanHandlers] = useState(() =>
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_event, gestureState) =>
-        gestureState.dy > 6 &&
-        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
-        bodyScrollY.current <= 0,
-      onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
-        gestureState.dy > 6 &&
-        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
-        bodyScrollY.current <= 0,
-      onPanResponderGrant: () => {
-        sheetDragStartHeight.current = sheetHeightRef.current;
-        setBodyScrollLocked(true);
-      },
-      onPanResponderMove: (_event, gestureState) => {
-        // 1:1 downward drag from the current height, clamped to the collapsed
-        // floor so it never shrinks past the order-only state.
-        const [collapsedHeight] = sheetSnapHeightsRef.current;
-        const nextHeight = Math.max(
-          collapsedHeight,
-          Math.min(
-            sheetDragStartHeight.current,
-            sheetDragStartHeight.current - gestureState.dy,
-          ),
-        );
-        sheetHeightRef.current = nextHeight;
-        sheetHeightAnimated.setValue(nextHeight);
-      },
-      onPanResponderRelease: (_event, gestureState) => {
-        setBodyScrollLocked(false);
-        const heights = sheetSnapHeightsRef.current;
-        // Downward flick or short drag -> COLLAPSED (index 1); otherwise snap to
-        // the nearest of the current range.
-        const collapsedHeight = heights[1];
-        const projectedHeight = sheetHeightRef.current - gestureState.vy * 140;
-        const shouldCollapse =
-          gestureState.dy > 60 || gestureState.vy > 0.6 || projectedHeight < collapsedHeight + 40;
-        if (shouldCollapse) {
-          setBookingSheetSnap(1);
-          return;
-        }
-        const target = heights.reduce(
-          (nearest, height, index) =>
-            Math.abs(height - projectedHeight) <
-            Math.abs(heights[nearest] - projectedHeight)
-              ? index
-              : nearest,
-          1,
-        );
-        setBookingSheetSnap(target as 0 | 1 | 2);
-      },
-      onPanResponderTerminate: () => setBodyScrollLocked(false),
-    }).panHandlers,
-  );
+    setBookingSheetSnap(expanded ? 1 : 0);
   const [rideOptions, setRideOptions] = useState<RideOptions>({
     childSeat: false,
     petTransport: false,
@@ -417,15 +321,12 @@ export function ServiceBookingScreen({
   const pinpointSheetHeight = Math.round(windowHeight * 0.34);
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
   useEffect(() => {
-    sheetHeightRef.current = activeSheetHeight;
-    Animated.spring(sheetHeightAnimated, {
-      toValue: activeSheetHeight,
-      damping: 24,
-      stiffness: 220,
-      mass: 0.85,
-      useNativeDriver: false,
-    }).start();
-  }, [activeSheetHeight, sheetHeightAnimated]);
+    if (pinpoint.active) {
+      bottomSheetRef.current?.snapTo(0);
+    } else {
+      bottomSheetRef.current?.snapTo(bookingSheetSnap);
+    }
+  }, [pinpoint.active, bookingSheetSnap, bottomSheetRef]);
   const [cameraFocus, setCameraFocus] = useState<{
     location: Coordinate;
     key: string;
@@ -1035,27 +936,214 @@ export function ServiceBookingScreen({
           size={20}
           color={uiDark ? tokens.colors.text : tokens.colors.blue}
         />
-      </TouchableOpacity>
-      {isDeliveryBooking ? (
-        <TouchableOpacity
-          accessibilityLabel={
-            deliverySheetExpanded
-              ? t("booking.collapseDeliveryOptions")
-              : t("booking.expandDeliveryOptions")
-          }
+          </TouchableOpacity>
+    </View>
+  );
+
+  const confirmFooterElement = (
+    <View
+      style={[styles.confirmFooter]}
+      onLayout={(event) => {
+        setConfirmFooterHeight(event.nativeEvent.layout.height);
+      }}
+    >
+      {actionDisabled && disabledReason && !booking.isSubmitting ? (
+        <Text
+          accessibilityRole="text"
+          style={[styles.disabledReason, uiDark && styles.disabledReasonDark]}
+        >
+          {disabledReason}
+        </Text>
+      ) : null}
+      <View style={styles.ctaRow}>
+        <TapScale
+          accessibilityLabel={ctaLabel}
           accessibilityRole="button"
-          accessibilityState={{ expanded: deliverySheetExpanded }}
-          hitSlop={8}
-          onPress={() => setDeliverySheetSnap(!deliverySheetExpanded)}
-          style={[styles.sheetSnapButton, uiDark && styles.sheetSnapButtonDark]}
+          disabled={ctaDisabled}
+          onPress={() => {
+            if (ctaDisabled) return;
+            selectionHaptic();
+            if (!hasDestination) {
+              focusRouteTarget("destination");
+              return;
+            }
+            beginBooking();
+          }}
+          style={styles.ctaTouch}
+        >
+          <View
+            style={[
+              styles.cta,
+              ctaDisabled && styles.ctaDisabled,
+            ]}
+          >
+            <View style={styles.ctaCopy}>
+              <Text
+                style={[
+                  styles.ctaText,
+                  ctaDisabled && styles.ctaTextDisabled,
+                ]}
+                numberOfLines={1}
+              >
+                {ctaLabel}
+              </Text>
+              {ctaFareAmd !== undefined ? (
+                <Text
+                  style={[
+                    styles.ctaFare,
+                    ctaDisabled && styles.ctaTextDisabled,
+                  ]}
+                >
+                  · {formatAmd(ctaFareAmd)}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        </TapScale>
+      </View>
+      <View style={styles.footerRow}>
+        <TouchableOpacity
+          accessibilityLabel={t("payment.selectMethod")}
+          accessibilityRole="button"
+          onPress={() => setPaymentSheetVisible(true)}
+          style={[
+            styles.paymentButton,
+            uiDark && styles.paymentButtonDark,
+          ]}
         >
           <Ionicons
-            name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
+            name={paymentMethodIcons[paymentMethod]}
             size={18}
             color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
           />
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.paymentButtonText,
+              uiDark && { color: tokens.colors.onPrimary },
+            ]}
+          >
+            {t(`payment.${paymentMethod}`)}
+          </Text>
+          <Ionicons
+            name="chevron-forward-outline"
+            size={16}
+            color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+          />
         </TouchableOpacity>
-      ) : null}
+        {!promoExpanded ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t("checkout.promoCode")}
+            onPress={() => {
+              selectionHaptic();
+              setPromoExpanded(true);
+            }}
+            style={[
+              styles.promoChip,
+              {
+                backgroundColor:
+                  quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                    ? tokens.colors.successSoft
+                    : tokens.colors.surfaceMuted,
+              },
+            ]}
+          >
+            <Ionicons
+              name={
+                quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                  ? "checkmark-circle"
+                  : "pricetag-outline"
+              }
+              size={14}
+              color={
+                quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                  ? tokens.colors.success
+                  : tokens.colors.blue
+              }
+            />
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: "600",
+                color:
+                  quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                    ? tokens.colors.success
+                    : tokens.colors.text,
+              }}
+            >
+              {appliedPromoCode && quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
+                ? `${appliedPromoCode} · -${formatAmd(quote.promoDiscountAmd)}`
+                : appliedPromoCode
+                  ? `${t("checkout.promoCode")}: ${appliedPromoCode}`
+                  : "Add promo code"}
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.promoInputRow}>
+            <TextInput
+              value={promoInput}
+              onChangeText={setPromoInput}
+              placeholder={t("checkout.promoCode")}
+              placeholderTextColor={tokens.colors.textMuted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              style={[
+                styles.promoTextInput,
+                {
+                  color: tokens.colors.text,
+                  backgroundColor: tokens.colors.surfaceMuted,
+                  borderColor: tokens.colors.border,
+                },
+              ]}
+            />
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                selectionHaptic();
+                setAppliedPromoCode(promoInput.trim().toUpperCase());
+                setPromoExpanded(false);
+              }}
+              style={[styles.promoApplyBtn, { backgroundColor: tokens.colors.blue }]}
+            >
+              <Text style={{ color: tokens.colors.onPrimary, fontSize: 12, fontWeight: "700" }}>
+                Apply
+              </Text>
+            </TouchableOpacity>
+            {appliedPromoCode ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => {
+                  selectionHaptic();
+                  setPromoInput("");
+                  setAppliedPromoCode("");
+                  setPromoExpanded(false);
+                }}
+                style={styles.promoClearBtn}
+              >
+                <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        )}
+        {isRide ? (
+          <TouchableOpacity
+            accessibilityLabel={t("rideOptions.title")}
+            accessibilityRole="button"
+            onPress={() => setRideOptionsVisible(true)}
+            style={[
+              styles.rideOptionsButton,
+              uiDark && styles.paymentButtonDark,
+            ]}
+          >
+            <Ionicons
+              name="options-outline"
+              size={19}
+              color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+            />
+          </TouchableOpacity>
+        ) : null}
+      </View>
     </View>
   );
 
@@ -1144,24 +1232,7 @@ export function ServiceBookingScreen({
             )}
           </Text>
           {isDeliveryBooking ? (
-            <TouchableOpacity
-              accessibilityLabel={
-                deliverySheetExpanded
-                  ? t("booking.collapseDeliveryOptions")
-                  : t("booking.expandDeliveryOptions")
-              }
-              accessibilityRole="button"
-              accessibilityState={{ expanded: deliverySheetExpanded }}
-              hitSlop={8}
-              onPress={() => setDeliverySheetSnap(!deliverySheetExpanded)}
-              style={[styles.sheetSnapButton, uiDark && styles.sheetSnapButtonDark]}
-            >
-              <Ionicons
-                name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
-                size={18}
-                color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-              />
-            </TouchableOpacity>
+            <View style={styles.topHeaderSpacer} />
           ) : (
             <View style={styles.topHeaderSpacer} />
           )}
@@ -1170,25 +1241,30 @@ export function ServiceBookingScreen({
       {pinpoint.active ? (
         <CenterPin top={Math.round(windowHeight / 2)} />
       ) : null}
-      <KeyboardAvoidingView
-        pointerEvents="box-none"
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.keyboardContainer}
-      >
-        <Animated.View
-          pointerEvents="auto"
-          style={[
-            styles.sheet,
-            searchFocused && styles.expandedSearchSheet,
-            {
-              height: searchFocused ? undefined : sheetHeightAnimated,
-              paddingTop: searchFocused ? insets.top + 6 : 0,
-              paddingBottom: Math.max(insets.bottom, 16) + 12,
-              backgroundColor: tokens.colors.surface,
-            },
-            uiDark && styles.darkSheet,
-          ]}
+        <BottomSheet
+          ref={bottomSheetRef}
+          snapPoints={sheetSnapPoints}
+          handleComponent={null}
+          footerComponent={() => confirmFooterElement}
         >
+          <KeyboardAvoidingView
+            pointerEvents="box-none"
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.keyboardContainer}
+          >
+            <View
+              pointerEvents="auto"
+              style={[
+                styles.sheet,
+                searchFocused && styles.expandedSearchSheet,
+                {
+                  paddingTop: searchFocused ? insets.top + 6 : 0,
+                  paddingBottom: Math.max(insets.bottom, 16) + 12,
+                  backgroundColor: tokens.colors.surface,
+                },
+                uiDark && styles.darkSheet,
+              ]}
+            >
           {!searchFocused && !pinpoint.active ? (
             <View
               accessibilityLabel={t("booking.deliveryOptionsHandle")}
@@ -1203,32 +1279,20 @@ export function ServiceBookingScreen({
                 },
               ]}
               accessibilityRole="adjustable"
-              {...sheetHandlePanHandlers}
               onAccessibilityAction={(event) => {
                 if (event.nativeEvent.actionName === "increment") {
-                  setBookingSheetSnap(Math.min(2, bookingSheetSnap + 1) as 0 | 1 | 2);
+                  setBookingSheetSnap(1);
                 } else if (event.nativeEvent.actionName === "decrement") {
-                  setBookingSheetSnap(Math.max(0, bookingSheetSnap - 1) as 0 | 1 | 2);
+                  setBookingSheetSnap(0);
                 }
               }}
               accessibilityValue={{
                 min: 0,
-                max: 2,
+                max: 1,
                 now: bookingSheetSnap,
               }}
               style={styles.sheetGrabberArea}
-            >
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityState={{ expanded: bookingSheetSnap === 2 }}
-                onPress={() =>
-                  setBookingSheetSnap(bookingSheetSnap === 2 ? 1 : 2)
-                }
-                style={styles.sheetGrabberButton}
-              >
-                <View style={[styles.sheetGrabber, uiDark && styles.sheetGrabberDark]} />
-              </TouchableOpacity>
-            </View>
+            />
           ) : null}
           {!searchFocused && !pinpoint.active ? (
             <LiveAnnouncementPlacement
@@ -1257,10 +1321,7 @@ export function ServiceBookingScreen({
             />
           ) : null}
           {!searchFocused && isRidePeek && !pinpoint.active ? (
-            <View
-              {...sheetHandlePanHandlers}
-              style={styles.ridePeekSummary}
-            >
+            <View style={styles.ridePeekSummary}>
               <View style={styles.ridePeekCopy}>
                 <Text numberOfLines={1} style={styles.ridePeekPickup}>
                   {origin?.description ?? t("booking.pickup")}
@@ -1345,26 +1406,15 @@ export function ServiceBookingScreen({
           />
         ) : null}
         {!searchFocused && !pinpoint.active && !isRidePeek ? (
-          <ScrollView
-            {...sheetBodyPanHandlers}
-            style={[
-              styles.bookingScroll,
-              uiDark && styles.darkBookingScroll,
-            ]}
+          <BottomSheetScrollView
             contentContainerStyle={[
               styles.content,
               isRide && styles.compactRideContent,
               { paddingBottom: confirmFooterHeight },
             ]}
             scrollEnabled={
-              !sheetDetailVisible || bodyScrollLocked
-                ? false
-                : !isRide || measuredRideSheetHeight > maxRideSheetHeight
+              !isRide || measuredRideSheetHeight > maxRideSheetHeight
             }
-            scrollEventThrottle={16}
-            onScroll={(event) => {
-              bodyScrollY.current = event.nativeEvent.contentOffset.y;
-            }}
             keyboardShouldPersistTaps="always"
             keyboardDismissMode="on-drag"
             onScrollBeginDrag={() => Keyboard.dismiss()}
@@ -1374,7 +1424,6 @@ export function ServiceBookingScreen({
             showsVerticalScrollIndicator={false}
           >
         <View
-          {...sheetHandlePanHandlers}
           style={[styles.routeCard, uiDark && styles.darkRouteCard]}
         >
           <TouchableOpacity
@@ -1584,7 +1633,7 @@ export function ServiceBookingScreen({
                   if (quoteId) setSelectedOffer({ quoteId, id: offer.id });
                   // Tapping a tariff in the collapsed strip opens the EXPANDED
                   // hero/options view for every vertical.
-                  setBookingSheetSnap(2);
+                  setBookingSheetSnap(1);
                 }}
               />
             ))}
@@ -1612,7 +1661,7 @@ export function ServiceBookingScreen({
           />
         ) : null}
         {isRide ? (
-          <View {...sheetHandlePanHandlers} style={styles.ridePickerDragRegion}>
+          <View style={styles.ridePickerDragRegion}>
             <ServicePicker
               category="ride"
               selected={selectedFilter}
@@ -1649,228 +1698,11 @@ export function ServiceBookingScreen({
             />
           </View>
         ) : null}
-          </ScrollView>
+          </BottomSheetScrollView>
         ) : null}
-        {!searchFocused && !pinpoint.active ? (
-          <View
-            style={[
-              styles.confirmFooter,
-              {
-                position: "absolute",
-                bottom: 0,
-                left: 0,
-                right: 0,
-                backgroundColor: uiDark
-                  ? tokens.colors.background
-                  : tokens.colors.onPrimary,
-              },
-              uiDark && styles.darkConfirmFooter,
-            ]}
-            onLayout={(event) => {
-              setConfirmFooterHeight(event.nativeEvent.layout.height);
-            }}
-          >
-            {actionDisabled && disabledReason && !booking.isSubmitting ? (
-              <Text
-                accessibilityRole="text"
-                style={[styles.disabledReason, uiDark && styles.disabledReasonDark]}
-              >
-                {disabledReason}
-              </Text>
-            ) : null}
-            <View style={styles.ctaRow}>
-              <TapScale
-                accessibilityLabel={ctaLabel}
-                accessibilityRole="button"
-                disabled={ctaDisabled}
-                onPress={() => {
-                  if (ctaDisabled) return;
-                  selectionHaptic();
-                  if (!hasDestination) {
-                    focusRouteTarget("destination");
-                    return;
-                  }
-                  beginBooking();
-                }}
-                style={styles.ctaTouch}
-              >
-                <View
-                  style={[
-                    styles.cta,
-                    ctaDisabled && styles.ctaDisabled,
-                  ]}
-                >
-                  <View style={styles.ctaCopy}>
-                    <Text
-                      style={[
-                        styles.ctaText,
-                        ctaDisabled && styles.ctaTextDisabled,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {ctaLabel}
-                    </Text>
-                    {ctaFareAmd !== undefined ? (
-                      <Text
-                        style={[
-                          styles.ctaFare,
-                          ctaDisabled && styles.ctaTextDisabled,
-                        ]}
-                      >
-                        · {formatAmd(ctaFareAmd)}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              </TapScale>
-            </View>
-            <View style={styles.footerRow}>
-              <TouchableOpacity
-                accessibilityLabel={t("payment.selectMethod")}
-                accessibilityRole="button"
-                onPress={() => setPaymentSheetVisible(true)}
-                style={[
-                  styles.paymentButton,
-                  uiDark && styles.paymentButtonDark,
-                ]}
-              >
-                <Ionicons
-                  name={paymentMethodIcons[paymentMethod]}
-                  size={18}
-                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.paymentButtonText,
-                    uiDark && { color: tokens.colors.onPrimary },
-                  ]}
-                >
-                  {t(`payment.${paymentMethod}`)}
-                </Text>
-                <Ionicons
-                  name="chevron-forward-outline"
-                  size={16}
-                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-                />
-              </TouchableOpacity>
-              {!promoExpanded ? (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={t("checkout.promoCode")}
-                  onPress={() => {
-                    selectionHaptic();
-                    setPromoExpanded(true);
-                  }}
-                  style={[
-                    styles.promoChip,
-                    {
-                      backgroundColor:
-                        quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                          ? tokens.colors.successSoft
-                          : tokens.colors.surfaceMuted,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={
-                      quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                        ? "checkmark-circle"
-                        : "pricetag-outline"
-                    }
-                    size={14}
-                    color={
-                      quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                        ? tokens.colors.success
-                        : tokens.colors.blue
-                    }
-                  />
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      color:
-                        quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                          ? tokens.colors.success
-                          : tokens.colors.text,
-                    }}
-                  >
-                    {appliedPromoCode && quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                      ? `${appliedPromoCode} · -${formatAmd(quote.promoDiscountAmd)}`
-                      : appliedPromoCode
-                        ? `${t("checkout.promoCode")}: ${appliedPromoCode}`
-                        : "Add promo code"}
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.promoInputRow}>
-                  <TextInput
-                    value={promoInput}
-                    onChangeText={setPromoInput}
-                    placeholder={t("checkout.promoCode")}
-                    placeholderTextColor={tokens.colors.textMuted}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                    style={[
-                      styles.promoTextInput,
-                      {
-                        color: tokens.colors.text,
-                        backgroundColor: tokens.colors.surfaceMuted,
-                        borderColor: tokens.colors.border,
-                      },
-                    ]}
-                  />
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    onPress={() => {
-                      selectionHaptic();
-                      setAppliedPromoCode(promoInput.trim().toUpperCase());
-                      setPromoExpanded(false);
-                    }}
-                    style={[styles.promoApplyBtn, { backgroundColor: tokens.colors.blue }]}
-                  >
-                    <Text style={{ color: tokens.colors.onPrimary, fontSize: 12, fontWeight: "700" }}>
-                      Apply
-                    </Text>
-                  </TouchableOpacity>
-                  {appliedPromoCode ? (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      onPress={() => {
-                        selectionHaptic();
-                        setPromoInput("");
-                        setAppliedPromoCode("");
-                        setPromoExpanded(false);
-                      }}
-                      style={styles.promoClearBtn}
-                    >
-                      <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-              )}
-              {isRide ? (
-                <TouchableOpacity
-                  accessibilityLabel={t("rideOptions.title")}
-                  accessibilityRole="button"
-                  onPress={() => setRideOptionsVisible(true)}
-                  style={[
-                    styles.rideOptionsButton,
-                    uiDark && styles.paymentButtonDark,
-                  ]}
-                >
-                  <Ionicons
-                    name="options-outline"
-                    size={19}
-                    color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-                  />
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          </View>
-        ) : null}
-        </Animated.View>
+        </View>
       </KeyboardAvoidingView>
+    </BottomSheet>
       <PlaceCard
         allowStop={stops.length < 6}
         onClose={() => setPlaceCard(null)}
@@ -2128,6 +1960,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   darkConfirmFooter: {
     borderWidth: 0,
     borderColor: "transparent",
+  },
+  bottomSheetBackground: {
+    flex: 1,
+    backgroundColor: tokens.colors.background,
   },
   confirmRow: {
     flexDirection: "row",
