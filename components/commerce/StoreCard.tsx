@@ -96,7 +96,7 @@ export function StoreCard({
         <StoreCover
           name={store.name}
           photoUrl={store.coverImageUrl}
-          aspectRatio={16 / 9}
+          aspectRatio={isRail ? 16 / 10 : 16 / 9}
           radius={16}
           isOpen={isOpen}
           opensAt={store.opensAt}
@@ -328,7 +328,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   cardRail: {
-    width: 248,
+    width: 160,
     marginBottom: 0,
   },
   coverContainer: {

@@ -241,9 +241,7 @@ export default function MarketsScreen() {
           sortStoresByDistance(filtered, deliveryPlace?.location),
         );
       } catch (cause) {
-        setError(
-          cause instanceof Error ? cause.message : t("food.loadMarketsFailed"),
-        );
+        setError(t("food.loadErrorHint"));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -569,12 +567,17 @@ export default function MarketsScreen() {
                   label={
                     selectedCategory
                       ? t("food.showAllStores")
-                      : t("common.clearSearch")
+                      : t("checkout.changeAddress")
                   }
                   onPress={() => {
-                    setSelectedCategory(null);
-                    setActiveChips(new Set());
-                    setSearchQuery("");
+                    selectionHaptic();
+                    if (selectedCategory) {
+                      setSelectedCategory(null);
+                      setActiveChips(new Set());
+                      setSearchQuery("");
+                    } else {
+                      router.push("/location-picker" as never);
+                    }
                   }}
                 />
               }
@@ -582,7 +585,7 @@ export default function MarketsScreen() {
           ) : (
             <>
               {/* Popular stores horizontal square logo cards */}
-              {showCuratedRails && popularMarkets.length > 0 ? (
+              {showCuratedRails && popularMarkets.length >= 3 ? (
                 <View style={{ marginBottom: 16 }}>
                   <SectionHeader title={t("food.popularNearYou")} />
                   <ScrollView
@@ -591,64 +594,12 @@ export default function MarketsScreen() {
                     contentContainerStyle={styles.horizontalRail}
                   >
                     {popularMarkets.map((market) => (
-                      <TouchableOpacity
+                      <StoreCard
                         key={`pop-brand-${market.id}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={market.name}
-                        activeOpacity={0.85}
-                        onPress={() => {
-                          selectionHaptic();
-                          openMarket(market);
-                        }}
-                        style={[
-                          styles.popularBrandCard,
-                          {
-                            backgroundColor: tokens.colors.surface,
-                            borderColor: tokens.colors.border,
-                          },
-                        ]}
-                      >
-                        {market.promoBadge ? (
-                          <View
-                            style={[
-                              styles.brandPromoBadge,
-                              { backgroundColor: tokens.colors.success },
-                            ]}
-                          >
-                            <Text
-                              variant="captionSmall"
-                              weight="bold"
-                              style={{ color: "#FFFFFF", fontSize: 10 }}
-                            >
-                              {market.promoBadge}
-                            </Text>
-                          </View>
-                        ) : null}
-                        <StoreLogo
-                          name={market.name}
-                          photoUrl={market.photoUrl}
-                          photoAsset={market.photoAsset}
-                          size={52}
-                        />
-                        <Text
-                          variant="captionSmall"
-                          weight="bold"
-                          numberOfLines={1}
-                          style={{ color: tokens.colors.text, marginTop: 8, textAlign: "center" }}
-                        >
-                          {market.name}
-                        </Text>
-                        {typeof market.deliveryMinutes === "number" &&
-                        market.deliveryMinutes > 0 ? (
-                          <Text
-                            variant="captionSmall"
-                            numberOfLines={1}
-                            style={{ color: tokens.colors.textMuted, fontSize: 11 }}
-                          >
-                            {`${market.deliveryMinutes} min`}
-                          </Text>
-                        ) : null}
-                      </TouchableOpacity>
+                        variant="rail"
+                        store={market}
+                        onPress={openMarket}
+                      />
                     ))}
                   </ScrollView>
                 </View>
