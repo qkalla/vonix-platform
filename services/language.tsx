@@ -2977,6 +2977,7 @@ const messages: Record<AppLanguage, Record<string, string>> = {
     "food.closedOpens": "Փակ է · բացվում է {time}",
     "food.minOrder": "Մին. {amount}",
     "food.popularNearYou": "Հայտնի մոտակայքում",
+    "food.searchMarkets": "Որոնել մթերք և խանութներ",
     "food.timeline.placed": "Պատվերը ձևակերպված է",
     "food.timeline.driverAssigned": "Առաքիչը նշանակված է",
     "food.timeline.toPickup": "Առաքիչը գնում է վերցնելու վայր",
