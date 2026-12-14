@@ -298,6 +298,10 @@ const messages: Record<AppLanguage, Record<string, string>> = {
     "booking.confirm": "Confirm ride",
     "booking.chooseDestination": "Choose destination",
     "booking.gettingPrice": "Getting price…",
+    "error.title": "Something went wrong",
+    "error.body": "Vonix hit an unexpected problem on this screen. Try again, or return home to keep going.",
+    "error.retry": "Try again",
+    "error.home": "Return home",
     "payment.selectMethod": "Payment method",
     "payment.cash": "Cash",
     "payment.card": "Card",
@@ -1657,6 +1661,10 @@ const messages: Record<AppLanguage, Record<string, string>> = {
     "booking.confirm": "Подтвердить поездку",
     "booking.chooseDestination": "Выберите пункт назначения",
     "booking.gettingPrice": "Получение цены…",
+    "error.title": "Что-то пошло не так",
+    "error.body": "В Vonix произошла непредвиденная проблема на этом экране. Попробуйте снова или вернитесь на главный экран.",
+    "error.retry": "Попробовать снова",
+    "error.home": "На главный экран",
     "payment.selectMethod": "Способ оплаты",
     "payment.cash": "Наличные",
     "payment.card": "Карта",
@@ -2810,6 +2818,10 @@ const messages: Record<AppLanguage, Record<string, string>> = {
     "booking.confirm": "Հաստատել ուղևորությունը",
     "booking.chooseDestination": "Ընտրեք գամպի կետ",
     "booking.gettingPrice": "Գնման գինը…",
+    "error.title": "Ինչ-որ սխալ է պատահել",
+    "error.body": "Vonix-ը հանդիպեց անսպասելի խնդրի այս էկրանին։ Փորձեք նորից կամ վերադարձեք գլխավոր էկրան։",
+    "error.retry": "Փորձել նորից",
+    "error.home": "Վերադառնալ գլխավոր",
     "payment.selectMethod": "Վճարման եղանակ",
     "payment.cash": "կանխիկ",
     "payment.card": "քարտ",
@@ -3630,6 +3642,10 @@ const messages: Record<AppLanguage, Record<string, string>> = {
     "booking.confirm": "Confirmer la course",
     "booking.chooseDestination": "Choisir la destination",
     "booking.gettingPrice": "Obtention du prix…",
+    "error.title": "Quelque chose s'est mal passé",
+    "error.body": "Vonix a rencontré un problème inattendu sur cet écran. Réessayez ou retournez à l'accueil.",
+    "error.retry": "Réessayer",
+    "error.home": "Retour à l'accueil",
     "payment.selectMethod": "Moyen de paiement",
     "payment.cash": "Espèces",
     "payment.card": "Carte",
@@ -4837,7 +4853,7 @@ type LanguageContextValue = {
   t: (key: string) => string;
 };
 
-const LanguageContext = createContext<LanguageContextValue | null>(null);
+export const LanguageContext = createContext<LanguageContextValue | null>(null);
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<AppLanguage>("en");
