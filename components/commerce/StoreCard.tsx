@@ -12,11 +12,11 @@ import {
 import { useLanguage } from "@/services/language";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef } from "react";
-import { Image, StyleSheet, TouchableOpacity, View } from "react-native";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
 import {
   formatRatingDisplay,
   StoreCover,
-  getStoreInitials,
+  StoreLogo,
 } from "@/components/commerce/StoreMedia";
 
 export type StoreCardProps = {
@@ -40,12 +40,6 @@ export function StoreCard({
   const isRail = variant === "rail";
   const isCompact = isGrid || isRail;
   const isOpen = store.isOpen !== false;
-  const hasCoverImage = Boolean(store.coverImageUrl);
-  const brandLogoSource = store.photoAsset
-    ? store.photoAsset
-    : store.photoUrl
-      ? { uri: store.photoUrl }
-      : null;
   const ratingLabel = formatRatingDisplay(store.rating, store.ratingCount);
   const etaMinutes =
     typeof store.deliveryMinutes === "number" &&
@@ -99,43 +93,21 @@ export function StoreCard({
       ]}
     >
       <View style={styles.coverContainer}>
-        {hasCoverImage ? (
-          <StoreCover
-            name={store.name}
-            photoUrl={store.coverImageUrl}
-            aspectRatio={16 / 9}
-            radius={16}
-            isOpen={isOpen}
-            opensAt={store.opensAt}
-          />
-        ) : (
-          <View
-            style={[
-              styles.logoFallback,
-              {
-                aspectRatio: 16 / 9,
-                backgroundColor: tokens.colors.surfaceMuted,
-              },
-            ]}
-          >
-            {brandLogoSource ? (
-              <Image
-                accessibilityLabel={`${store.name} logo`}
-                source={brandLogoSource}
-                resizeMode="contain"
-                style={styles.brandLogo}
-              />
-            ) : (
-              <Text
-                accessibilityLabel={store.name}
-                weight="bold"
-                style={{ color: tokens.colors.textMuted, fontSize: 32 }}
-              >
-                {getStoreInitials(store.name)}
-              </Text>
-            )}
-          </View>
-        )}
+        <StoreCover
+          name={store.name}
+          photoUrl={store.coverImageUrl}
+          aspectRatio={16 / 9}
+          radius={16}
+          isOpen={isOpen}
+          opensAt={store.opensAt}
+        />
+        <StoreLogo
+          name={store.name}
+          photoUrl={store.photoUrl}
+          photoAsset={store.photoAsset}
+          size={48}
+          style={styles.logoOverlap}
+        />
 
         {/* Top-left discount badge when active */}
         {store.promoBadge ? (
@@ -162,7 +134,7 @@ export function StoreCard({
               styles.promoPill,
               {
                 backgroundColor: tokens.colors.text,
-                top: store.promoBadge ? 34 : 10,
+                top: store.promoBadge ? 76 : 52,
               },
             ]}
           >
@@ -183,11 +155,11 @@ export function StoreCard({
                 backgroundColor: tokens.colors.text,
                 top: store.promoBadge
                   ? sponsoredCampaignId
-                    ? 58
-                    : 34
+                    ? 100
+                    : 76
                   : sponsoredCampaignId
-                    ? 34
-                    : 10,
+                    ? 76
+                    : 52,
               },
             ]}
           >
@@ -273,7 +245,7 @@ export function StoreCard({
           <Text
             variant={isCompact ? "label" : "cardTitle"}
             weight="bold"
-            numberOfLines={1}
+            numberOfLines={2}
             style={{ color: tokens.colors.text, flex: 1 }}
           >
             {store.name}
@@ -330,9 +302,18 @@ export function StoreCard({
               style={{ color: tokens.colors.textMuted }}
             >
               {`${t("checkout.deliveryFee")} ${formatAmd(deliveryFee)}`}
-            </Text>
-          ) : null}
-        </View>
+              </Text>
+            ) : null}
+            {store.minimumOrderAmd > 0 ? (
+              <Text
+                variant="captionSmall"
+                tabular
+                style={{ color: tokens.colors.textMuted, marginLeft: 6 }}
+              >
+                {`${isFreeDelivery || deliveryFee ? "· " : ""}${t("food.minOrder").replace("{amount}", formatAmd(store.minimumOrderAmd))}`}
+              </Text>
+            ) : null}
+          </View>
       </View>
     </TapScale>
   );
@@ -354,21 +335,14 @@ const styles = StyleSheet.create({
     position: "relative",
     width: "100%",
   },
-  logoFallback: {
-    width: "100%",
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 28,
-    overflow: "hidden",
-  },
-  brandLogo: {
-    width: "100%",
-    height: "100%",
+  logoOverlap: {
+    position: "absolute",
+    left: 12,
+    bottom: -24,
   },
   promoPill: {
     position: "absolute",
-    top: 10,
+    top: 52,
     left: 10,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -377,7 +351,7 @@ const styles = StyleSheet.create({
   zonePill: {
     position: "absolute",
     bottom: 10,
-    left: 10,
+    right: 10,
     maxWidth: "70%",
     flexDirection: "row",
     alignItems: "center",
@@ -388,8 +362,8 @@ const styles = StyleSheet.create({
   },
   heartButton: {
     position: "absolute",
-    bottom: 10,
-    right: 10,
+    top: 10,
+    left: 10,
     width: 32,
     height: 32,
     borderRadius: 16,

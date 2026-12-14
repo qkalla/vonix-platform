@@ -263,6 +263,8 @@ const styles = StyleSheet.create({
   },
   closedBadge: {
     position: "absolute",
+    bottom: 40,
+    left: 12,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 9999,
