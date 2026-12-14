@@ -1,8 +1,8 @@
-NEXT: H3
+NEXT: S1
 
 - [x] H1 Crash hotfix: "undefined is not a function" in ServiceBookingScreen — commit: a748ff03
 - [x] H2 Production-safe error screen (no stack, no file paths) — commit: 0b6e6742
-- [ ] H3 Brand safety: remove competitor imagery (Bolt Food bag cover) — commit:
+- [x] H3 Brand safety: remove competitor imagery (Bolt Food bag cover) — commit: 9c6606b6 (cover is runtime data; see BLOCKERS.md)
 - [ ] S1 Store page header, cover, logo, status (one source of truth) — commit:
 - [ ] S2 Store page availability logic (closed or out of area) — commit:
 - [ ] S3 Menu rows, stepper alignment, tabs — commit:
