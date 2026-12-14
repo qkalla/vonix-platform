@@ -1239,7 +1239,28 @@ export function ServiceBookingScreen({
         </View>
       ) : null}
       {pinpoint.active ? (
-        <CenterPin top={Math.round(windowHeight / 2)} />
+        <View style={styles.pinpointContainer}>
+          <CenterPin top={Math.round(windowHeight / 2)} />
+          <TouchableOpacity
+            accessibilityLabel={t("locationPicker.confirm")}
+            accessibilityRole="button"
+            onPress={confirmPinpoint}
+            style={[
+              styles.useAddressButton,
+              uiDark && styles.useAddressButtonDark,
+            ]}
+          >
+            <Ionicons name="checkmark" size={18} color={tokens.colors.onPrimary} />
+            <Text
+              style={[
+                styles.useAddressText,
+                uiDark && { color: tokens.colors.onPrimary },
+              ]}
+            >
+              {t("locationPicker.confirm")}
+            </Text>
+          </TouchableOpacity>
+        </View>
       ) : null}
         <BottomSheet
           ref={bottomSheetRef}
@@ -2542,6 +2563,33 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     gap: tokens.spacing.sm,
     paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.spacing.xs,
+  },
+  pinpointContainer: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    gap: tokens.spacing.md,
+  },
+  useAddressButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.cta,
+    backgroundColor: tokens.colors.blue,
+    borderWidth: 1,
+    borderColor: "transparent",
+  },
+  useAddressButtonDark: {
+    backgroundColor: tokens.colors.surface,
+    borderColor: tokens.colors.border,
+  },
+  useAddressText: {
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.body.fontSize,
+    fontWeight: "600",
   },
   prohibitedGoodsCard: {
     flexDirection: "row",
