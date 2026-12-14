@@ -5049,7 +5049,7 @@ async function renderPromos(root) {
         </div>
         <div class="campaign-studio">
           <div class="campaign-studio-heading">
-            <div><strong>Campaign image studio</strong><span class="muted">Choose approved Vonix artwork, a real merchant image, or upload campaign photography.</span></div>
+            <div><strong>Campaign image studio</strong><span class="muted">Choose approved Vonix artwork, a real merchant image, or upload campaign photography. No third-party logos.</span></div>
           </div>
           <div id="campaign-gallery" class="campaign-gallery">${studioArtwork.map(([key, label]) => `
             <button type="button" class="campaign-gallery-item" data-studio-image="${key}" aria-label="Use ${label}">
