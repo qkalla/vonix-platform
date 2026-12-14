@@ -1,4 +1,4 @@
-NEXT: R8
+NEXT: R9
 
 - [x] H1 Crash hotfix: "undefined is not a function" in ServiceBookingScreen — commit: a748ff03
 - [x] H2 Production-safe error screen (no stack, no file paths) — commit: 0b6e6742
@@ -17,7 +17,7 @@ NEXT: R8
 - [x] R5 Address state machine — commit: 9bdbac83
 - [x] R6 Bottom sheet physics (library) — commit: e6a4ca22
 - [x] R7 Map camera, pins, pin picker — commit: 3edefd42
-- [ ] R8 Moped and Cargo screens — commit:
+- [x] R8 Moped and Cargo screens — commit: a910b784 (cargo helpers 0-3 + extra fields blocked on booking contract; see BLOCKERS.md)
 - [ ] R9 Home and Recent addresses — commit:
 - [ ] B1 Business error mapper and developer text removal — commit:
 - [ ] B2 Merchant home and order card — commit:
