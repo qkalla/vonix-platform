@@ -75,6 +75,7 @@ export function AddOrStepperPill({
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel={`Increase ${accessibilityLabel}`}
+          accessibilityState={{ disabled }}
           disabled={disabled}
           hitSlop={6}
           onPress={() => {
@@ -249,12 +250,12 @@ export function RestaurantProductRow({
             >
               {t("food.soldOut")}
             </Text>
-          ) : !storeOpen ? (
+          ) : !storeOpen && closedLabel ? (
             <Text
               variant="captionSmall"
               style={{ color: tokens.colors.textMuted }}
             >
-              {closedLabel ?? t("food.storeClosed")}
+              {closedLabel}
             </Text>
           ) : null}
         </View>
@@ -448,13 +449,13 @@ export function ProductGridCard({
           >
             {t("food.prescriptionRequired")}
           </Text>
-        ) : !storeOpen ? (
+        ) : !storeOpen && closedLabel ? (
           <Text
             variant="captionSmall"
             weight="medium"
             style={{ color: tokens.colors.textMuted, marginTop: 4 }}
           >
-            {closedLabel ?? t("food.storeClosed")}
+            {closedLabel}
           </Text>
         ) : null}
       </View>
@@ -578,7 +579,7 @@ export function EditorialProductCard({
             weight="medium"
             style={{ color: tokens.colors.textMuted, marginTop: 4 }}
           >
-            {closedLabel ?? t("food.storeClosed")}
+            {closedLabel}
           </Text>
         ) : null}
       </View>

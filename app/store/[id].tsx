@@ -668,50 +668,7 @@ export default function StoreScreen() {
           <View style={styles.headerMeta}>
             <CommerceOfflineBanner />
 
-            {outOfZone ? (
-              <View
-                style={[
-                  styles.zoneBanner,
-                  {
-                    backgroundColor: tokens.colors.dangerSoft,
-                    borderColor: tokens.colors.danger,
-                  },
-                ]}
-                accessibilityRole="alert"
-              >
-                <Ionicons name="location-outline" size={18} color={tokens.colors.danger} />
-                <Text
-                  variant="caption"
-                  weight="semibold"
-                  style={{ color: tokens.colors.danger, flex: 1 }}
-                >
-                  {tt(
-                    "food.outOfZoneBanner",
-                    "Outside your delivery area — change address to order",
-                  )}
-                </Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={tt("checkout.changeAddress", "Change address")}
-                  onPress={() => {
-                    selectionHaptic();
-                    router.push("/location-picker" as never);
-                  }}
-                  style={[
-                    styles.zoneBannerAction,
-                    { backgroundColor: tokens.colors.danger },
-                  ]}
-                >
-                  <Text
-                    variant="captionSmall"
-                    weight="semibold"
-                    style={{ color: "#FFFFFF" }}
-                  >
-                    {tt("checkout.changeAddress", "Change address")}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
+            {/* S2: out-of-zone banner renders under the facts row. */}
 
             {brandHero ? (
               <View
@@ -849,6 +806,48 @@ export default function StoreScreen() {
                 Organization & legal info
               </Text>
             </TouchableOpacity>
+
+            {outOfZone ? (
+              <View
+                style={[
+                  styles.zoneBanner,
+                  {
+                    backgroundColor: tokens.colors.dangerSoft,
+                    borderColor: tokens.colors.danger,
+                  },
+                ]}
+                accessibilityRole="alert"
+              >
+                <Ionicons name="location-outline" size={18} color={tokens.colors.danger} />
+                <Text
+                  variant="caption"
+                  weight="semibold"
+                  style={{ color: tokens.colors.danger, flex: 1 }}
+                >
+                  {tt(
+                    "food.outOfZoneBanner",
+                    "Outside your delivery area — change address to order",
+                  )}
+                </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={tt("checkout.changeAddress", "Change address")}
+                  onPress={() => {
+                    selectionHaptic();
+                    router.push("/location-picker" as never);
+                  }}
+                  style={styles.zoneBannerAction}
+                >
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    style={{ color: tokens.colors.danger }}
+                  >
+                    {tt("checkout.changeAddress", "Change address")}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
 
             {/* In-store free-delivery progress bar when applicable */}
             {showFreeDeliveryBar ? (
@@ -1008,11 +1007,13 @@ export default function StoreScreen() {
                               </Text>
                               <TouchableOpacity
                                 accessibilityRole="button"
-                                accessibilityLabel={t("common.increase").replace("{name}", item.name)}
+                                accessibilityLabel={canAddToCart ? t("common.increase").replace("{name}", item.name) : outOfZone ? tt("food.outOfZoneBanner", "Outside your delivery area — change address to order") : t("food.storeClosed")}
+                                accessibilityState={{ disabled: !canAddToCart }}
+                                disabled={!canAddToCart}
                                 onPress={() => void updateQuickQty(item, 1)}
                                 style={[
                                   styles.stepperBtn,
-                                  { borderColor: tokens.colors.border },
+                                  { borderColor: tokens.colors.border, opacity: canAddToCart ? 1 : 0.4 },
                                 ]}
                               >
                                 <Ionicons name="add" size={14} color={tokens.colors.text} />
@@ -1021,9 +1022,11 @@ export default function StoreScreen() {
                           ) : (
                             <TouchableOpacity
                               accessibilityRole="button"
-                              accessibilityLabel={t("common.add").replace("{name}", item.name)}
+                              accessibilityLabel={canAddToCart ? t("common.add").replace("{name}", item.name) : outOfZone ? tt("food.outOfZoneBanner", "Outside your delivery area — change address to order") : t("food.storeClosed")}
+                              accessibilityState={{ disabled: !canAddToCart }}
+                              disabled={!canAddToCart}
                               onPress={() => handleQuickAdd(item)}
-                              style={[styles.stepperBtn, styles.stepperAdd, { backgroundColor: brandTint }]}
+                              style={[styles.stepperBtn, styles.stepperAdd, { backgroundColor: brandTint, opacity: canAddToCart ? 1 : 0.4 }]}
                             >
                               <Ionicons name="add" size={14} color={tokens.colors.onPrimary} />
                             </TouchableOpacity>
@@ -1181,9 +1184,7 @@ export default function StoreScreen() {
                         quantity={quantityForItem(item.id)}
                         storeOpen={canAddToCart}
                         closedLabel={
-                          outOfZone
-                            ? tt("food.outOfZone", "Does not deliver to your area")
-                            : closedLabel
+                          outOfZone ? undefined : closedLabel
                         }
                         onPress={(it) => setSheetItem(it)}
                         onQuickAdd={handleQuickAdd}
@@ -1203,9 +1204,7 @@ export default function StoreScreen() {
                                 quantity={quantityForItem(item.id)}
                                 storeOpen={canAddToCart}
                                 closedLabel={
-                                  outOfZone
-                                    ? tt("food.outOfZone", "Does not deliver to your area")
-                                    : closedLabel
+                                  outOfZone ? undefined : closedLabel
                                 }
                                 onPress={(it) => setSheetItem(it)}
                                 onQuickAdd={handleQuickAdd}
@@ -1219,9 +1218,7 @@ export default function StoreScreen() {
                                 quantity={quantityForItem(item.id)}
                                 storeOpen={canAddToCart}
                                 closedLabel={
-                                  outOfZone
-                                    ? tt("food.outOfZone", "Does not deliver to your area")
-                                    : closedLabel
+                                  outOfZone ? undefined : closedLabel
                                 }
                                 onPress={(it) => setSheetItem(it)}
                                 onQuickAdd={handleQuickAdd}
@@ -1315,7 +1312,7 @@ export default function StoreScreen() {
         </View>
       </Animated.View>
 
-      {basket && basket.itemCount > 0 ? (
+      {basket && basket.itemCount > 0 && canAddToCart ? (
         <StickyCartBar
           itemCount={basket.itemCount}
           totalAmount={basket.totalAmd}
