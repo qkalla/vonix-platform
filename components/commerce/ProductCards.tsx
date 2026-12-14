@@ -236,9 +236,9 @@ export function RestaurantProductRow({
         <View style={styles.rowPriceMeta}>
           <Text
             variant="bodyCompact"
-            weight="semibold"
+            weight="bold"
             tabular
-            style={{ color: tokens.colors.text }}
+            style={[{ color: tokens.colors.text }, tokens.typography.vehiclePrice]}
           >
             {formatAmd(item.priceAmd)}
           </Text>
@@ -264,20 +264,9 @@ export function RestaurantProductRow({
       {photo ? (
         <View style={styles.rowPhotoWrap}>
           <Image source={photo} resizeMode="cover" style={styles.rowPhoto} />
-          {!soldOut ? (
-            <View style={styles.rowPhotoAction}>
-              <AddOrStepperPill
-                quantity={quantity}
-                disabled={actionDisabled}
-                onAdd={() => onQuickAdd(item)}
-                onIncrement={() => onIncrement(item)}
-                onDecrement={() => onDecrement(item)}
-                accessibilityLabel={item.name}
-              />
-            </View>
-          ) : null}
         </View>
-      ) : !soldOut ? (
+      ) : null}
+      {!soldOut ? (
         <View style={styles.rowNoPhotoAction}>
           <AddOrStepperPill
             quantity={quantity}
@@ -639,20 +628,15 @@ const styles = StyleSheet.create({
   },
   rowPhotoWrap: {
     position: "relative",
-    width: 88,
-    height: 88,
-    borderRadius: 16,
+    width: 96,
+    height: 96,
+    borderRadius: 12,
     overflow: "hidden",
   },
   rowPhoto: {
-    width: 88,
-    height: 88,
-    borderRadius: 16,
-  },
-  rowPhotoAction: {
-    position: "absolute",
-    bottom: 6,
-    right: 6,
+    width: 96,
+    height: 96,
+    borderRadius: 12,
   },
   rowNoPhotoAction: {
     justifyContent: "center",
