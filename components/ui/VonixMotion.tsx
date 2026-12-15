@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Animated,
   Easing,
@@ -9,13 +9,18 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import Reanimated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
+import { PressTokens } from "@/constants/tokens";
 import { useTokens } from "@/components/ui/useTokens";
 import { useSplashEntrance } from "@/components/ui/useSplashEntrance";
 import { impactHaptic, ImpactFeedbackStyle } from "@/services/haptics";
 
 /**
- * 60 fps tactile press feedback. The whole animation and the haptic run on the
- * native thread (`useNativeDriver: true`), so scrolling never drops frames.
+ * 60 fps tactile spring press feedback via react-native-reanimated.
  */
 export function TapScale({
   children,
@@ -24,7 +29,6 @@ export function TapScale({
   disabled = false,
   haptic = true,
   scaleTo = 0.97,
-  duration = 110,
   accessibilityLabel,
   accessibilityRole = "button",
   accessibilityState,
@@ -47,30 +51,10 @@ export function TapScale({
   /** Extra touch target padding; compact `+ / -` steppers use this. */
   hitSlop?: number | { top?: number; bottom?: number; left?: number; right?: number };
 }) {
-  const [scale] = useState(() => new Animated.Value(1));
-
-  // Reuse a single animation handle so rapid presses (steppers) never queue
-  // competing timings on the JS thread.
-  const animationRef = useRef<Animated.CompositeAnimation | null>(null);
-
-  const animateTo = (toValue: number) => {
-    animationRef.current?.stop();
-    animationRef.current = Animated.timing(scale, {
-      toValue,
-      duration,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
-    });
-    animationRef.current.start();
-  };
-
-  useEffect(
-    () => () => {
-      animationRef.current?.stop();
-      animationRef.current = null;
-    },
-    [],
-  );
+  const scale = useSharedValue(1);
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   return (
     <Pressable
@@ -81,10 +65,12 @@ export function TapScale({
       onLongPress={onLongPress}
       onPress={onPress}
       onPressIn={() => {
-        animateTo(scaleTo);
+        scale.value = withSpring(scaleTo, PressTokens.spring);
         if (haptic) impactHaptic(ImpactFeedbackStyle.Light);
       }}
-      onPressOut={() => animateTo(1)}
+      onPressOut={() => {
+        scale.value = withSpring(1, PressTokens.spring);
+      }}
       style={style}
       hitSlop={
         disabled
@@ -94,9 +80,9 @@ export function TapScale({
             : hitSlop ?? { top: 6, bottom: 6, left: 6, right: 6 }
       }
     >
-      <Animated.View style={[contentStyle, { transform: [{ scale }] }]}>
+      <Reanimated.View style={[contentStyle, animatedStyle]}>
         {children}
-      </Animated.View>
+      </Reanimated.View>
     </Pressable>
   );
 }

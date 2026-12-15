@@ -21,6 +21,7 @@ import {
 } from "@/components/commerce/Skeletons";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { StoreLogo } from "@/components/commerce/StoreMedia";
+import { DarkPalette, LightPalette } from "@/constants/tokens";
 import { useTokens } from "@/components/ui/useTokens";
 import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 import {
@@ -891,7 +892,7 @@ const styles = StyleSheet.create({
     width: 128,
     height: 124,
     borderRadius: 16,
-    backgroundColor: "#F5F6F8",
+    backgroundColor: LightPalette.surfaceMuted,
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
@@ -899,9 +900,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   categoryTileSelected: {
-    borderWidth: 2,
-    borderColor: "#16A34A",
-    backgroundColor: "#EFFDF3",
+    borderWidth: 1,
+    borderColor: LightPalette.primary,
+    backgroundColor: LightPalette.primarySoft,
   },
   categoryImage: { width: 54, height: 54 },
   categoryLabel: {
@@ -958,14 +959,14 @@ const styles = StyleSheet.create({
     height: 58,
   },
   categoryLabelSelected: {
-    color: "#16A34A",
+    color: LightPalette.primary,
   },
   categoryTileDark: {
-    backgroundColor: "#1C1E24",
+    backgroundColor: DarkPalette.surface,
   },
   categoryTileSelectedDark: {
-    backgroundColor: "#08160B",
-    borderColor: "#4ADE80",
+    backgroundColor: DarkPalette.primarySoft,
+    borderColor: DarkPalette.primary,
   },
   filterChipsRow: {
     paddingVertical: 10,

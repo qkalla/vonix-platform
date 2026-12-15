@@ -201,7 +201,7 @@ export default function MapScreen() {
             height={mapAreaHeight}
             initialSnap={0}
             visibleFractions={[0.3, 0.55]}
-            handleColor="#D1D5DB"
+            handleColor={tokens.colors.border}
             onVisibleHeightChange={setSheetVisibleHeight}
           >
             <NavigateCard compact />

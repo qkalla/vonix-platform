@@ -1,3 +1,4 @@
+import { LightPalette } from "@/constants/tokens";
 import {
   AppText as Text,
   Dialog,
@@ -1675,12 +1676,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   brandBannerInitial: {
-    color: "#FFFFFF",
+    color: LightPalette.onPrimary,
     fontSize: 16,
     fontWeight: "800",
   },
   brandBannerLabel: {
-    color: "#FFFFFF",
+    color: LightPalette.onPrimary,
     fontSize: 13,
     fontWeight: "700",
     flex: 1,

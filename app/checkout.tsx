@@ -921,7 +921,7 @@ export default function CheckoutScreen() {
               <Text
                 variant="label"
                 weight="semibold"
-                style={{ color: "#FFFFFF" }}
+                style={{ color: tokens.colors.onPrimary }}
               >
                 {t("checkout.apply")}
               </Text>
