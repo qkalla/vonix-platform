@@ -18,6 +18,8 @@ import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute, type RouteSegment } from "@/components/map/VonixRoute";
 import { formatRecentAddress } from "@/services/formatRecentAddress";
+
+const YEREVAN_FALLBACK_CENTER: Coordinate = { lat: 40.1772, lng: 44.5035 };
 import { RidePlacePin } from "@/components/map/RidePlacePin";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
 import { useOSRMRoute } from "@/hooks/useOSRMRoute";
@@ -512,6 +514,7 @@ export function RideMap({
     <View style={styles.container}>
       <VonixMap
         cameraRef={cameraRef}
+        initialCenter={origin?.location ?? location ?? YEREVAN_FALLBACK_CENTER}
         darkMode={forceDarkMap || darkMode}
         onPress={(coordinate) => {
           if (pinpointActive || !onMapPress || booking.requestId) return;

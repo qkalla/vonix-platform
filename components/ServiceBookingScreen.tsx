@@ -173,7 +173,7 @@ export function ServiceBookingScreen({
   const collapsedSheetHeight = Math.max(
     Math.round(windowHeight * 0.3),
     Math.min(
-      Math.round(windowHeight * 0.88),
+      Math.round(windowHeight * 0.92),
       Math.max(measuredCollapsedHeight, insets.bottom + 232),
     ),
   );
@@ -237,6 +237,20 @@ export function ServiceBookingScreen({
   const [searchFocused, setSearchFocused] = useState(
     Boolean(initialTarget) && !isRide,
   );
+  const previousSearchFocused = useRef(searchFocused);
+  useEffect(() => {
+    if (previousSearchFocused.current === searchFocused) return;
+    previousSearchFocused.current = searchFocused;
+    if (searchFocused) {
+      bottomSheetRef.current?.snapToIndex(0);
+    } else {
+      bottomSheetRef.current?.snapToIndex(
+        isRide ? 1 : Math.min(bookingSheetSnap, activeSnapPoints.length - 1),
+      );
+    }
+    // Runs only on searchFocused transitions (mount-safe via ref guard).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchFocused]);
   const [rideOptionsVisible, setRideOptionsVisible] = useState(false);
   const [stopsSheetVisible, setStopsSheetVisible] = useState(false);
   const [cargoUpgradeVisible, setCargoUpgradeVisible] = useState(false);
@@ -1151,7 +1165,7 @@ export function ServiceBookingScreen({
       ) : null}
         <BottomSheet
           ref={bottomSheetRef}
-          snapPoints={activeSnapPoints}
+          snapPoints={searchFocused ? ["92%"] : activeSnapPoints}
           enablePanDownToClose={false}
           enableContentPanningGesture={!isRide}
           enableHandlePanningGesture={!isRide}
@@ -1258,49 +1272,82 @@ export function ServiceBookingScreen({
             <View style={styles.searchHeading}>{bookingHeading}</View>
           ) : null}
           {searchFocused ? (
-            <SearchBar
-              target={target}
-              stopIndex={searchStopIndex ?? undefined}
-              placeholderOverride={
-                searchStopIndex === null
-                  ? undefined
-                  : `${t("booking.stop")} ${searchStopIndex + 1}`
-              }
-              disabled={booking.isSubmitting}
-              forceDark={uiDark}
-              autoFocus={searchFocused}
-              inputRef={
-                target === "destination" && searchStopIndex === null
-                  ? destinationInputRef
-                  : undefined
-              }
-              style={styles.activeSearch}
-              onFocusChange={setSearchFocused}
-              onUseCurrentLocation={() => void applyDeviceLocationToSearch()}
-              onLocationSelected={(selectedTarget, place) => {
-                focusCameraOnPlace(place, String(placeScopeKey(searchStopIndex)));
-                if (searchStopIndex !== null) {
+            searchStopIndex !== null ? (
+              <SearchBar
+                target={target}
+                stopIndex={searchStopIndex ?? undefined}
+                placeholderOverride={`${t("booking.stop")} ${searchStopIndex + 1}`}
+                disabled={booking.isSubmitting}
+                forceDark={uiDark}
+                autoFocus={searchFocused}
+                style={styles.activeSearch}
+                onFocusChange={setSearchFocused}
+                onUseCurrentLocation={() => void applyDeviceLocationToSearch()}
+                onLocationSelected={(selectedTarget, place) => {
+                  focusCameraOnPlace(place, String(placeScopeKey(searchStopIndex)));
                   setSearchStopIndex(null);
-                } else if (selectedTarget === "origin" && !destination) {
-                  focusDestinationAfterPickup.current = true;
-                  setTarget("destination");
-                }
-              }}
-              onChooseOnMap={() => {
-                const editedPlace =
-                  searchStopIndex !== null
-                    ? stops[searchStopIndex]
-                    : target === "origin"
-                      ? origin
-                      : destination;
-                pinpoint.start(
-                  searchStopIndex !== null
-                    ? { kind: "stop", index: searchStopIndex }
-                    : { kind: target },
-                  editedPlace?.location,
-                );
-              }}
-            />
+                }}
+                onChooseOnMap={() => {
+                  pinpoint.start(
+                    { kind: "stop", index: searchStopIndex },
+                    stops[searchStopIndex]?.location,
+                  );
+                }}
+              />
+            ) : (
+              <View style={styles.searchFields}>
+                <View style={target === "origin" ? styles.searchFieldActive : styles.searchField}>
+                  <SearchBar
+                    target="origin"
+                    disabled={booking.isSubmitting}
+                    forceDark={uiDark}
+                    autoFocus={target === "origin"}
+                    onFocusChange={(focused) => {
+                      if (focused) {
+                        setTarget("origin");
+                        setSearchFocused(true);
+                      }
+                    }}
+                    onUseCurrentLocation={() => void applyDeviceLocationToSearch()}
+                    onLocationSelected={(selectedTarget, place) => {
+                      focusCameraOnPlace(place, String(placeScopeKey(searchStopIndex)));
+                      if (selectedTarget === "origin" && !destination) {
+                        focusDestinationAfterPickup.current = true;
+                        setTarget("destination");
+                      }
+                    }}
+                    onChooseOnMap={() => {
+                      pinpoint.start({ kind: "origin" }, origin?.location);
+                    }}
+                  />
+                </View>
+                <View style={target === "destination" ? styles.searchFieldActive : styles.searchField}>
+                  <SearchBar
+                    target="destination"
+                    disabled={booking.isSubmitting}
+                    forceDark={uiDark}
+                    autoFocus={target === "destination"}
+                    inputRef={destinationInputRef}
+                    onFocusChange={(focused) => {
+                      if (focused) {
+                        setTarget("destination");
+                        setSearchFocused(true);
+                      }
+                    }}
+                    onUseCurrentLocation={() => void applyDeviceLocationToSearch()}
+                    onLocationSelected={(selectedTarget, place) => {
+                      focusCameraOnPlace(place, String(placeScopeKey(searchStopIndex)));
+                    }}
+                    onChooseOnMap={() => {
+                      pinpoint.start(
+                        { kind: "destination" },
+                        destination?.location,
+                      );
+                    }}
+                  />
+                </View>
+              </View>
+            )
           ) : null}
         {pinpoint.active ? (
           <PinpointPanel
@@ -2058,6 +2105,23 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingHorizontal: tokens.spacing.lg,
     paddingTop: tokens.spacing.md,
     paddingBottom: tokens.spacing.sm,
+  },
+  searchFields: {
+    flex: 1,
+    minHeight: 0,
+    paddingHorizontal: tokens.spacing.lg,
+    paddingTop: tokens.spacing.md,
+    gap: tokens.spacing.sm,
+  },
+  searchField: {
+    borderRadius: tokens.radii.input,
+    borderWidth: 1.5,
+    borderColor: "transparent",
+  },
+  searchFieldActive: {
+    borderRadius: tokens.radii.input,
+    borderWidth: 1.5,
+    borderColor: tokens.colors.primary,
   },
   content: {
     flexGrow: 1,
