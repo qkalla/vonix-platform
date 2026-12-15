@@ -15,6 +15,11 @@ import { SeasonalAmbientHost } from "@/components/home/SeasonalAmbientHost";
 import SearchBar, { type SearchTarget } from "@/components/SearchBar";
 import { ServicePicker, type ServiceFilter, serviceTypeForFilter } from "@/components/ServicePicker";
 import { VehicleOptionCard } from "@/components/VehicleOptionCard";
+import {
+  RideVehicleArtwork,
+  type RideVehicleType,
+} from "@/components/RideVehicleArtwork";
+import { BottomSheet as UiBottomSheet } from "@/components/ui/overlays";
 import { RideOptionsSheet } from "@/components/RideOptionsSheet";
 import { RouteStopsSheet } from "@/components/RouteStopsSheet";
 import { TripRatingSheet } from "@/components/TripRatingSheet";
@@ -236,6 +241,7 @@ export function ServiceBookingScreen({
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromoCode, setAppliedPromoCode] = useState("");
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(false);
+  const [actionSheetVisible, setActionSheetVisible] = useState(false);
   useEffect(() => {
     let active = true;
     void getStoredPaymentMethod().then((method) => {
@@ -962,6 +968,18 @@ export function ServiceBookingScreen({
     !booking.isSubmitting;
   const confirmDisabled = !canBook;
   const actionDisabled = confirmDisabled && !requiresCargoUpgrade;
+  const hasDestination = Boolean(destination);
+  const isQuoting = quoteStatus === "loading";
+  const isReady = quoteStatus === "ready" && Boolean(quote);
+  const ctaFareAmd = isReady
+    ? selectedOfferOption?.fareAmd ?? quote?.fareAmd
+    : undefined;
+  const ctaLabel = isQuoting
+    ? t("booking.gettingPrice")
+    : !hasDestination
+      ? t("booking.chooseDestination")
+      : `Confirm ${selectedCategoryLabel}`;
+  const ctaDisabled = isQuoting || (hasDestination && actionDisabled);
   const disabledReason = booking.isSubmitting
     ? null
     : !isValidBookingPlace(origin)
@@ -1368,7 +1386,7 @@ export function ServiceBookingScreen({
             style={styles.routePoint}
           >
             <View style={styles.routeRail}>
-              <View style={styles.pickupDot} />
+              <Ionicons name="location" size={18} color={tokens.colors.blue} />
               <View style={styles.routeLine} />
             </View>
             <View style={styles.routePointCopy}>
@@ -1377,7 +1395,6 @@ export function ServiceBookingScreen({
                 {origin?.description ?? t("booking.chooseStop")}
               </Text>
             </View>
-            <Ionicons name="search-outline" size={17} color={tokens.colors.muted} />
           </TouchableOpacity>
           <View style={styles.routePointRow}>
             <TouchableOpacity
@@ -1388,7 +1405,7 @@ export function ServiceBookingScreen({
               style={[styles.routePoint, styles.routePointFlex]}
             >
               <View style={styles.routeRail}>
-                <View style={styles.destinationDot} />
+                <Ionicons name="flag" size={18} color={tokens.colors.text} />
               </View>
               <View style={styles.routePointCopy}>
                 <Text style={styles.routePointLabel}>{t("booking.dropoff")}</Text>
@@ -1593,41 +1610,103 @@ export function ServiceBookingScreen({
           />
         ) : null}
         {isRide ? (
-          <View {...sheetHandlePanHandlers} style={styles.ridePickerDragRegion}>
-            <ServicePicker
-              category="ride"
-              selected={selectedFilter}
-              availableFilters={RIDE_FILTERS}
-              disabled={booking.isSubmitting}
-              onSelect={setRideFilter}
-              forceDark={uiDark}
-              fareByFilter={Object.fromEntries(
-                RIDE_FILTERS.map((filter) => {
-                  const categoryQuote =
-                    rideCategoryQuotes[rideFareClassForFilter(filter)];
-                  return [
-                    filter,
-                    selectedFilter === filter
-                      ? (quote?.fareAmd ?? categoryQuote?.fareAmd)
-                      : categoryQuote?.fareAmd,
-                  ];
-                }),
-              )}
-              fareDiscountByFilter={Object.fromEntries(
-                RIDE_FILTERS.map((filter) => {
-                  const categoryQuote =
-                    rideCategoryQuotes[rideFareClassForFilter(filter)];
-                  return [
-                    filter,
-                    selectedFilter === filter
-                      ? (quote?.welcomeDiscountAmd ??
-                        categoryQuote?.welcomeDiscountAmd)
-                      : categoryQuote?.welcomeDiscountAmd,
-                  ];
-                }),
-              )}
-              etaMinutes={estimatedEtaMinutes}
-            />
+          <View style={styles.ridePickerDragRegion}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.rideStripRow}
+            >
+              {RIDE_FILTERS.map((filter) => {
+                const categoryQuote =
+                  rideCategoryQuotes[rideFareClassForFilter(filter)];
+                const fareAmd =
+                  selectedFilter === filter
+                    ? quote?.fareAmd ?? categoryQuote?.fareAmd
+                    : categoryQuote?.fareAmd;
+                const etaMinutes = categoryQuote?.etaMinutes;
+                const selected = selectedFilter === filter;
+                const artType: RideVehicleType =
+                  filter === "select" ? "electro" : filter;
+                return (
+                  <TouchableOpacity
+                    key={filter}
+                    accessibilityRole="button"
+                    accessibilityLabel={t(
+                      `service.${filter === "select" ? "electro" : filter}`,
+                    )}
+                    accessibilityState={{
+                      selected,
+                      disabled: booking.isSubmitting,
+                    }}
+                    disabled={booking.isSubmitting}
+                    onPress={() => {
+                      selectionHaptic();
+                      setRideFilter(filter);
+                    }}
+                    style={[
+                      styles.rideStripCard,
+                      {
+                        backgroundColor: selected
+                          ? tokens.colors.surface
+                          : tokens.colors.surfaceMuted,
+                        borderColor: selected
+                          ? tokens.colors.primary
+                          : tokens.colors.border,
+                        borderWidth: selected ? 1.5 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={styles.rideStripArt}>
+                      <View style={{ opacity: selected ? 1 : 0.6 }}>
+                        <RideVehicleArtwork
+                          type={artType}
+                          transparent
+                          style={styles.rideStripVehicle}
+                        />
+                      </View>
+                      {etaMinutes !== undefined ? (
+                        <View
+                          style={[
+                            styles.rideStripEta,
+                            {
+                              backgroundColor: tokens.colors.surface,
+                              borderColor: tokens.colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            variant="captionSmall"
+                            weight="semibold"
+                            tabular
+                            style={{ color: tokens.colors.text }}
+                          >
+                            {`${etaMinutes} ${t("vehicle.minutesAway")}`}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text
+                      variant="caption"
+                      weight={selected ? "bold" : "semibold"}
+                      numberOfLines={2}
+                      style={{ color: tokens.colors.text }}
+                    >
+                      {t(`service.${filter === "select" ? "electro" : filter}`)}
+                    </Text>
+                    {fareAmd !== undefined ? (
+                      <Text
+                        variant="label"
+                        weight="bold"
+                        tabular
+                        style={{ color: tokens.colors.text }}
+                      >
+                        {formatAmd(fareAmd)}
+                      </Text>
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           </View>
         ) : null}
           </ScrollView>
@@ -1655,105 +1734,7 @@ export function ServiceBookingScreen({
                 {disabledReason}
               </Text>
             ) : null}
-            <View style={styles.promoRow}>
-              {!promoExpanded ? (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={t("checkout.promoCode")}
-                  onPress={() => {
-                    selectionHaptic();
-                    setPromoExpanded(true);
-                  }}
-                  style={[
-                    styles.promoChip,
-                    {
-                      backgroundColor:
-                        quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                          ? tokens.colors.successSoft
-                          : tokens.colors.surfaceMuted,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={
-                      quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                        ? "checkmark-circle"
-                        : "pricetag-outline"
-                    }
-                    size={14}
-                    color={
-                      quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                        ? tokens.colors.success
-                        : tokens.colors.blue
-                    }
-                  />
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      color:
-                        quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                          ? tokens.colors.success
-                          : tokens.colors.text,
-                    }}
-                  >
-                    {appliedPromoCode && quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                      ? `${appliedPromoCode} · -${formatAmd(quote.promoDiscountAmd)}`
-                      : appliedPromoCode
-                        ? `${t("checkout.promoCode")}: ${appliedPromoCode}`
-                        : "Add promo code"}
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.promoInputRow}>
-                  <TextInput
-                    value={promoInput}
-                    onChangeText={setPromoInput}
-                    placeholder={t("checkout.promoCode")}
-                    placeholderTextColor={tokens.colors.textMuted}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                    style={[
-                      styles.promoTextInput,
-                      {
-                        color: tokens.colors.text,
-                        backgroundColor: tokens.colors.surfaceMuted,
-                        borderColor: tokens.colors.border,
-                      },
-                    ]}
-                  />
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    onPress={() => {
-                      selectionHaptic();
-                      setAppliedPromoCode(promoInput.trim().toUpperCase());
-                      setPromoExpanded(false);
-                    }}
-                    style={[styles.promoApplyBtn, { backgroundColor: tokens.colors.blue }]}
-                  >
-                    <Text style={{ color: tokens.colors.onPrimary, fontSize: 12, fontWeight: "700" }}>
-                      Apply
-                    </Text>
-                  </TouchableOpacity>
-                  {appliedPromoCode ? (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      onPress={() => {
-                        selectionHaptic();
-                        setPromoInput("");
-                        setAppliedPromoCode("");
-                        setPromoExpanded(false);
-                      }}
-                      style={styles.promoClearBtn}
-                    >
-                      <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-              )}
-            </View>
             <View style={styles.confirmRow}>
-            {isRide ? (
             <TouchableOpacity
               accessibilityLabel={t("payment.selectMethod")}
               accessibilityRole="button"
@@ -1772,12 +1753,17 @@ export function ServiceBookingScreen({
                 color={tokens.colors.blue}
               />
             </TouchableOpacity>
-            ) : null}
             <TapScale
-              accessibilityLabel={t("booking.confirm")}
-              disabled={actionDisabled}
+              accessibilityLabel={ctaLabel}
+              accessibilityRole="button"
+              disabled={ctaDisabled}
               onPress={() => {
+                if (ctaDisabled) return;
                 selectionHaptic();
+                if (!hasDestination) {
+                  focusRouteTarget("destination");
+                  return;
+                }
                 beginBooking();
               }}
               style={styles.confirmTouch}
@@ -1786,101 +1772,50 @@ export function ServiceBookingScreen({
                 style={[
                   styles.confirm,
                   styles.confirmMain,
-                  actionDisabled && styles.confirmDisabled,
+                  ctaDisabled && styles.confirmDisabled,
                 ]}
               >
-              {booking.isSubmitting ? (
-                <ActivityIndicator color={tokens.colors.text} />
-              ) : (
-                <>
-                  <View style={styles.confirmCopy}>
+                {booking.isSubmitting ? (
+                  <ActivityIndicator color={tokens.colors.onPrimary} />
+                ) : (
+                  <View style={styles.ctaCopy}>
                     <Text
                       style={[
-                        styles.confirmText,
-                        actionDisabled && styles.confirmTextDisabled,
+                        styles.ctaText,
+                        ctaDisabled && styles.ctaTextDisabled,
                       ]}
                       numberOfLines={1}
                     >
-                      {requiresCargoUpgrade
-                          ? t("booking.upgradeToCargo")
-                        : requestedService === "cargo"
-                          ? t("booking.confirmCargo")
-                          : requestedService === "moped"
-                            ? t("booking.confirmMoped")
-                            : t("booking.confirm")}
+                      {ctaLabel}
                     </Text>
-                    {!booking.isSubmitting ? (
+                    {ctaFareAmd !== undefined ? (
                       <Text
                         style={[
-                          styles.confirmCategory,
-                          actionDisabled && styles.confirmTextDisabled,
+                          styles.ctaFare,
+                          ctaDisabled && styles.ctaTextDisabled,
                         ]}
                       >
-                        {selectedCategoryLabel}
+                        · {formatAmd(ctaFareAmd)}
                       </Text>
                     ) : null}
                   </View>
-                  <Text
-                    style={[
-                      styles.confirmFare,
-                      actionDisabled && styles.confirmTextDisabled,
-                    ]}
-                  >
-                    {quote
-                      ? formatAmd(
-                          selectedOfferOption?.fareAmd ?? quote.fareAmd,
-                        )
-                      : ""}
-                  </Text>
-                </>
-              )}
+                )}
               </View>
             </TapScale>
-            {isRide ? (
-              <TouchableOpacity
-                accessibilityLabel={t("rideOptions.title")}
-                accessibilityRole="button"
-                onPress={() => setRideOptionsVisible(true)}
-                style={[
-                  styles.actionTile,
-                  {
-                    backgroundColor: tokens.colors.surfaceMuted,
-                    borderColor: tokens.colors.border,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="options"
-                  size={20}
-                  color={tokens.colors.blue}
-                />
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                accessibilityLabel={t("payment.selectMethod")}
-                accessibilityRole="button"
-                onPress={() => setPaymentSheetVisible(true)}
-                style={[
-                  styles.paymentButton,
-                  uiDark && styles.paymentButtonDark,
-                ]}
-              >
-                <Ionicons
-                  name={paymentMethodIcons[paymentMethod]}
-                  size={18}
-                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.paymentButtonText,
-                    uiDark && { color: tokens.colors.onPrimary },
-                  ]}
-                >
-                  {t(`payment.${paymentMethod}`)}
-                </Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity
+              accessibilityLabel={t("rideOptions.title")}
+              accessibilityRole="button"
+              onPress={() => setActionSheetVisible(true)}
+              style={[
+                styles.actionTile,
+                {
+                  backgroundColor: tokens.colors.surfaceMuted,
+                  borderColor: tokens.colors.border,
+                },
+              ]}
+            >
+              <Ionicons name="options-outline" size={20} color={tokens.colors.blue} />
+            </TouchableOpacity>
             </View>
           </View>
         ) : null}
@@ -1970,6 +1905,149 @@ export function ServiceBookingScreen({
         visible={false}
         onDismiss={() => dispatch(dismissCompletedRideRating())}
       />
+      <UiBottomSheet
+        visible={actionSheetVisible}
+        title={t("rideOptions.title")}
+        onClose={() => setActionSheetVisible(false)}
+      >
+        <View style={styles.actionSheetContent}>
+          <View>
+            <Text variant="label" weight="semibold" style={{ color: tokens.colors.text, marginBottom: tokens.spacing.xs }}>
+              {t("checkout.promoCode")}
+            </Text>
+            <View style={styles.promoInputRow}>
+              <TextInput
+                value={promoInput}
+                onChangeText={setPromoInput}
+                placeholder={t("checkout.promoCode")}
+                placeholderTextColor={tokens.colors.textMuted}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                style={[
+                  styles.promoTextInput,
+                  {
+                    color: tokens.colors.text,
+                    backgroundColor: tokens.colors.surfaceMuted,
+                    borderColor: tokens.colors.border,
+                  },
+                ]}
+              />
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => {
+                  selectionHaptic();
+                  setAppliedPromoCode(promoInput.trim().toUpperCase());
+                  setActionSheetVisible(false);
+                }}
+                style={[styles.promoApplyBtn, { backgroundColor: tokens.colors.blue }]}
+              >
+                <Text style={{ color: tokens.colors.onPrimary, fontSize: 12, fontWeight: "700" }}>
+                  Apply
+                </Text>
+              </TouchableOpacity>
+              {appliedPromoCode ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => {
+                    selectionHaptic();
+                    setPromoInput("");
+                    setAppliedPromoCode("");
+                  }}
+                  style={styles.promoClearBtn}
+                >
+                  <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            {appliedPromoCode && quote?.promoDiscountAmd ? (
+              <Text variant="caption" style={{ color: tokens.colors.success, marginTop: tokens.spacing.xs }}>
+                {`${appliedPromoCode} · -${formatAmd(quote.promoDiscountAmd)}`}
+              </Text>
+            ) : null}
+          </View>
+          <View>
+            <Text variant="label" weight="semibold" style={{ color: tokens.colors.text, marginBottom: tokens.spacing.xs }}>
+              {t("rideOptions.instructions")}
+            </Text>
+            <TextInput
+              value={rideOptions.driverInstructions}
+              onChangeText={(value) =>
+                setRideOptions({ ...rideOptions, driverInstructions: value })
+              }
+              placeholder={t("rideOptions.instructionsHint")}
+              placeholderTextColor={tokens.colors.textMuted}
+              style={[
+                styles.promoTextInput,
+                {
+                  color: tokens.colors.text,
+                  backgroundColor: tokens.colors.surfaceMuted,
+                  borderColor: tokens.colors.border,
+                },
+              ]}
+            />
+          </View>
+          <View>
+            <TouchableOpacity
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: rideOptions.bookForSomeoneElse }}
+              onPress={() => {
+                selectionHaptic();
+                setRideOptions((prev) => ({
+                  ...prev,
+                  bookForSomeoneElse: !prev.bookForSomeoneElse,
+                }));
+              }}
+              style={styles.actionSheetToggleRow}
+            >
+              <Ionicons
+                name={rideOptions.bookForSomeoneElse ? "checkbox" : "square-outline"}
+                size={22}
+                color={rideOptions.bookForSomeoneElse ? tokens.colors.blue : tokens.colors.muted}
+              />
+              <Text variant="label" weight="semibold" style={{ color: tokens.colors.text }}>
+                {t("rideOptions.bookForSomeone")}
+              </Text>
+            </TouchableOpacity>
+            {rideOptions.bookForSomeoneElse ? (
+              <View style={{ gap: tokens.spacing.sm, marginTop: tokens.spacing.xs }}>
+                <TextInput
+                  value={rideOptions.passengerName}
+                  onChangeText={(value) =>
+                    setRideOptions({ ...rideOptions, passengerName: value })
+                  }
+                  placeholder={t("rideOptions.passengerName")}
+                  placeholderTextColor={tokens.colors.textMuted}
+                  style={[
+                    styles.promoTextInput,
+                    {
+                      color: tokens.colors.text,
+                      backgroundColor: tokens.colors.surfaceMuted,
+                      borderColor: tokens.colors.border,
+                    },
+                  ]}
+                />
+                <TextInput
+                  value={rideOptions.passengerPhone}
+                  onChangeText={(value) =>
+                    setRideOptions({ ...rideOptions, passengerPhone: value })
+                  }
+                  placeholder={t("rideOptions.passengerPhone")}
+                  placeholderTextColor={tokens.colors.textMuted}
+                  keyboardType="phone-pad"
+                  style={[
+                    styles.promoTextInput,
+                    {
+                      color: tokens.colors.text,
+                      backgroundColor: tokens.colors.surfaceMuted,
+                      borderColor: tokens.colors.border,
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </UiBottomSheet>
       <Modal
         animationType="slide"
         transparent
@@ -2156,6 +2234,17 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
+  },
+  actionSheetContent: {
+    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
+    paddingBottom: tokens.spacing.lg,
+  },
+  actionSheetToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    minHeight: tokens.sizes.touchTarget,
   },
   expandedRideDetails: {
     gap: tokens.spacing.sm,
@@ -2478,6 +2567,33 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     minHeight: 148,
     justifyContent: "center",
   },
+  rideStripRow: {
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.md,
+  },
+  rideStripCard: {
+    width: 92,
+    height: 86,
+    padding: tokens.spacing.xs,
+    gap: tokens.spacing.xxs,
+    borderRadius: tokens.radii.input,
+    overflow: "hidden",
+  },
+  rideStripArt: {
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rideStripVehicle: { width: 68, height: 36 },
+  rideStripEta: {
+    position: "absolute",
+    left: 0,
+    bottom: 0,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: tokens.radii.pill,
+    paddingHorizontal: tokens.spacing.xs,
+    paddingVertical: 2,
+  },
   routeCard: {
     paddingHorizontal: 9,
     paddingTop: 2,
@@ -2664,15 +2780,30 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   confirm: {
     position: "relative",
     overflow: "hidden",
-    minHeight: 56,
+    height: tokens.sizes.ctaHeight,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    justifyContent: "center",
     paddingHorizontal: tokens.spacing.md,
-    borderRadius: tokens.radii.pill,
-    borderWidth: 0,
-    borderColor: "transparent",
-    backgroundColor: tokens.colors.blue,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.primary,
+  },
+  ctaCopy: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+  },
+  ctaText: {
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "700",
+  },
+  ctaTextDisabled: { color: tokens.colors.textMuted },
+  ctaFare: {
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   confirmCopy: { flex: 1, gap: 2, minWidth: 0 },
   confirmCategory: {
