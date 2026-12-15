@@ -17,9 +17,6 @@ import { useAppTheme } from "@/services/theme";
 import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute, type RouteSegment } from "@/components/map/VonixRoute";
-import { formatRecentAddress } from "@/services/formatRecentAddress";
-
-const YEREVAN_FALLBACK_CENTER: Coordinate = { lat: 40.1772, lng: 44.5035 };
 import { RidePlacePin } from "@/components/map/RidePlacePin";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
 import { useOSRMRoute } from "@/hooks/useOSRMRoute";
@@ -320,20 +317,18 @@ export function RideMap({
       lastViewportKey.current = "";
       return;
     }
-    const routeGeometry =
-      booking.requestId ? [] : quote?.route ?? osrmRoute?.coordinates ?? [];
-    const hasRouteGeometry = routeGeometry.length > 1;
-    // Without route geometry the trip is not calculable yet: keep the camera
-    // on the pickup instead of fit-bounding both ends across the map.
-    const points: Coordinate[] =
-      hasRouteGeometry || booking.requestId
-        ? [
-            ...(origin ? [origin.location] : []),
-            ...stops.flatMap((stop) => (stop ? [stop.location] : [])),
-            ...(destination ? [destination.location] : []),
-            ...routeGeometry,
-          ]
-        : [...(origin ? [origin.location] : [])];
+    const points: Coordinate[] = [
+      ...(origin
+        ? [origin.location]
+        : []),
+        ...stops.flatMap((stop) => stop ? [stop.location] : []),
+        ...(destination
+          ? [destination.location]
+          : []),
+        ...(booking.requestId
+          ? []
+          : quote?.route ?? osrmRoute?.coordinates ?? []),
+    ];
     const viewportKey = points
       .map(({ lat, lng }) => `${lat},${lng}`)
       .join("|") +
@@ -514,7 +509,6 @@ export function RideMap({
     <View style={styles.container}>
       <VonixMap
         cameraRef={cameraRef}
-        initialCenter={origin?.location ?? location ?? YEREVAN_FALLBACK_CENTER}
         darkMode={forceDarkMap || darkMode}
         onPress={(coordinate) => {
           if (pinpointActive || !onMapPress || booking.requestId) return;
@@ -565,21 +559,6 @@ export function RideMap({
             coordinate={origin.location}
             letter="A"
             kind="origin"
-            pillText={
-              liveTrip && driverRoute
-                ? `~${Math.max(
-                    1,
-                    Math.ceil(
-                      (driverRouteProgress?.remainingDurationSeconds ??
-                        driverRoute.durationSeconds) /
-                        60,
-                    ),
-                  )} min`
-                : pickupEtaMinutes !== undefined
-                  ? `~${pickupEtaMinutes} min`
-                  : undefined
-            }
-            label={formatRecentAddress(origin.description).title}
             onPress={() => {
               selectionHaptic();
               onPinPress?.("A");
@@ -601,14 +580,6 @@ export function RideMap({
             coordinate={destination.location}
             letter="B"
             kind="destination"
-            pillText={
-              durationMinutes !== null
-                ? new Intl.DateTimeFormat(undefined, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }).format(new Date(Date.now() + durationMinutes * 60000))
-                : undefined
-            }
             onPress={() => {
               selectionHaptic();
               onPinPress?.("B");
