@@ -695,7 +695,7 @@ export function RideMap({
                 <View
                   style={[
                     styles.placeLetterTag,
-                    { backgroundColor: activeInspectedData.type === "A" ? tokens.colors.blue : tokens.colors.ink },
+                    { backgroundColor: tokens.colors.ink },
                   ]}
                 >
                   <Text style={[styles.placeLetterTagText, { color: tokens.colors.onPrimary }]}>
@@ -861,8 +861,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     shadowRadius: 5,
     elevation: 4,
   },
-  pickupPin: { backgroundColor: tokens.colors.blue },
-  destinationPin: { backgroundColor: tokens.colors.blue },
+  pickupPin: { backgroundColor: tokens.colors.ink },
+  destinationPin: { backgroundColor: tokens.colors.ink },
   callout: {
     paddingHorizontal: tokens.spacing.sm,
     paddingVertical: tokens.spacing.xs,

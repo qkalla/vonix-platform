@@ -103,15 +103,15 @@ export type ColorTokens = {
 
 export const MapPalette = {
   light: {
-    land: "#F7F9F6",
+    land: "#F5F6F8",
     road: "#FFFFFF",
-    roadOutline: "#AEBAC7",
+    roadOutline: "#E5E7EB",
     text: "#1B2735",
-    mutedText: "#516174",
-    park: "#C9E6C6",
-    landuse: "#E1E9DE",
-    building: "#CCD7E3",
-    buildingOutline: "#A7B5C4",
+    mutedText: "#6B7280",
+    park: "#E3F1E5",
+    landuse: "#EEF2F6",
+    building: "#E5E7EB",
+    buildingOutline: "#D1D5DB",
     water: "#9DCEE5",
     waterway: "#79B9D2",
     motorway: "#D6932F",
@@ -119,7 +119,7 @@ export const MapPalette = {
     secondaryRoad: "#D6DEE8",
     localRoad: "#FFFFFF",
     healthPoi: "#C9363E",
-    transitPoi: "#0066FF",
+    transitPoi: "#111827",
     poiStroke: "#FFFFFF",
   },
   dark: {
