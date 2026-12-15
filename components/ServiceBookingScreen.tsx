@@ -175,7 +175,7 @@ export function ServiceBookingScreen({
   const collapsedSheetHeight = Math.max(
     Math.round(windowHeight * 0.3),
     Math.min(
-      Math.round(windowHeight * 0.88),
+      Math.round(windowHeight * (isRide ? 0.88 : 0.55)),
       Math.max(measuredCollapsedHeight, insets.bottom + 232),
     ),
   );
@@ -1753,6 +1753,7 @@ export function ServiceBookingScreen({
               )}
             </View>
             <View style={styles.confirmRow}>
+            {isRide ? (
             <TouchableOpacity
               accessibilityLabel={t("payment.selectMethod")}
               accessibilityRole="button"
@@ -1771,6 +1772,7 @@ export function ServiceBookingScreen({
                 color={tokens.colors.blue}
               />
             </TouchableOpacity>
+            ) : null}
             <TapScale
               accessibilityLabel={t("booking.confirm")}
               disabled={actionDisabled}
@@ -1853,7 +1855,32 @@ export function ServiceBookingScreen({
                   color={tokens.colors.blue}
                 />
               </TouchableOpacity>
-            ) : null}
+            ) : (
+              <TouchableOpacity
+                accessibilityLabel={t("payment.selectMethod")}
+                accessibilityRole="button"
+                onPress={() => setPaymentSheetVisible(true)}
+                style={[
+                  styles.paymentButton,
+                  uiDark && styles.paymentButtonDark,
+                ]}
+              >
+                <Ionicons
+                  name={paymentMethodIcons[paymentMethod]}
+                  size={18}
+                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.paymentButtonText,
+                    uiDark && { color: tokens.colors.onPrimary },
+                  ]}
+                >
+                  {t(`payment.${paymentMethod}`)}
+                </Text>
+              </TouchableOpacity>
+            )}
             </View>
           </View>
         ) : null}
