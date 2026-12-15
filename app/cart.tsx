@@ -12,6 +12,7 @@ import {
 import { ProductGridCard } from "@/components/commerce/ProductCards";
 import { CommerceOfflineBanner } from "@/components/commerce/Skeletons";
 import { ScreenHeader } from "@/components/ScreenHeader";
+import { TapScale } from "@/components/ui/VonixMotion";
 import { useTokens } from "@/components/ui/useTokens";
 import {
   deleteDraftBasket,
@@ -371,6 +372,20 @@ export default function CartScreen() {
           })}
         </View>
 
+        <TapScale
+          accessibilityRole="button"
+          accessibilityLabel="See menu"
+          onPress={() => {
+            selectionHaptic();
+            router.push(`/store/${activeBasket.merchantId}` as never);
+          }}
+          style={styles.seeMenuLink}
+        >
+          <Text variant="label" weight="semibold" style={{ color: tokens.colors.text, textDecorationLine: "underline" }}>
+            See menu
+          </Text>
+        </TapScale>
+
         {/* Store note */}
         <View style={{ marginTop: 16 }}>
           <TextField
@@ -492,9 +507,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   itemPhoto: {
-    width: 64,
-    height: 64,
-    borderRadius: 12,
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+  },
+  seeMenuLink: {
+    alignSelf: "flex-start",
+    paddingVertical: 10,
   },
   itemCopy: {
     flex: 1,

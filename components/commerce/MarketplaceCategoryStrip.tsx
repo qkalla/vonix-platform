@@ -53,12 +53,27 @@ export function MarketplaceCategoryStrip({
               },
             ]}
           >
-            <Image
-              accessible={false}
-              source={item.artwork}
-              resizeMode="contain"
-              style={styles.artwork}
-            />
+            <View
+              style={[
+                styles.circleWrap,
+                {
+                  backgroundColor: selected
+                    ? tokens.colors.surface
+                    : tokens.colors.surfaceMuted,
+                  borderColor: selected
+                    ? tokens.colors.ink
+                    : tokens.colors.border,
+                  borderWidth: selected ? 1.5 : 1,
+                },
+              ]}
+            >
+              <Image
+                accessible={false}
+                source={item.artwork}
+                resizeMode="contain"
+                style={styles.artwork}
+              />
+            </View>
             <Text
               numberOfLines={2}
               style={[
@@ -71,9 +86,6 @@ export function MarketplaceCategoryStrip({
             >
               {item.label}
             </Text>
-            {selected ? (
-              <View style={[styles.selectedUnderline, { backgroundColor: tokens.colors.ink }]} />
-            ) : null}
           </TouchableOpacity>
         );
       }}
@@ -87,16 +99,23 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   item: {
-    width: 76,
-    height: 88,
+    width: 78,
+    height: 102,
     alignItems: "center",
     justifyContent: "flex-start",
-    gap: 4,
+    gap: 6,
     marginRight: 8,
   },
+  circleWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   artwork: {
-    width: 44,
-    height: 52,
+    width: 42,
+    height: 42,
   },
   label: {
     width: "100%",

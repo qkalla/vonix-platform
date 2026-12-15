@@ -547,7 +547,7 @@ const styles = StyleSheet.create({
   },
   specSelect: {
     minHeight: 52,
-    borderRadius: 14,
+    borderRadius: 9999,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 6,

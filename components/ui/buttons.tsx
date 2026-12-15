@@ -117,7 +117,7 @@ export function Button({
         <View style={styles.content}>
           {icon}
           <AppText
-            weight="semibold"
+            weight="bold"
             numberOfLines={1}
             style={[
               size === "sm" ? styles.textSm : styles.textMd,
