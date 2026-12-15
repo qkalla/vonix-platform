@@ -69,8 +69,8 @@ export const VonixRoute = React.memo(function VonixRoute({
         type="line"
         layout={{ "line-cap": "round", "line-join": "round" }}
         paint={{
-          "line-color": tokens.colors.onPrimary,
-          "line-width": 6,
+          "line-color": tokens.colors.primaryPressed,
+          "line-width": 7,
         }}
       />
       <Layer
@@ -79,7 +79,7 @@ export const VonixRoute = React.memo(function VonixRoute({
         layout={{ "line-cap": "round", "line-join": "round" }}
         paint={{
           "line-color": colored ? ["get", "color"] : resolvedColor,
-          "line-width": 4,
+          "line-width": 4.5,
           "line-opacity": 0.98,
         }}
       />

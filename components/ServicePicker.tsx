@@ -216,7 +216,7 @@ function RideTariffCard({
               active && { color: tokens.colors.blue },
             ]}
           >
-            {fareAmd === undefined ? "—" : amd(fareAmd)}
+            {fareAmd !== undefined ? amd(fareAmd) : null}
           </Text>
           {fareDiscountAmd > 0 ? (
             <Text style={styles.tariffDiscountText} numberOfLines={1}>
@@ -477,10 +477,10 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     position: "relative",
     overflow: "visible",
     width: 112,
-    minHeight: 142,
+    minHeight: 126,
     paddingHorizontal: 8,
-    paddingTop: 8,
-    paddingBottom: 14,
+    paddingTop: 6,
+    paddingBottom: 10,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: tokens.colors.border,

@@ -8,6 +8,10 @@ import React, {
   useState,
 } from "react";
 import { ActivityIndicator, Animated, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import {
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { DriverStatusCard } from "@/components/DriverStatusCard";
@@ -179,7 +183,9 @@ export function ServiceBookingScreen({
       Math.max(measuredCollapsedHeight, insets.bottom + 232),
     ),
   );
-  const expandedSheetHeight = Math.round(windowHeight * 0.82);
+  const expandedSheetHeight = isRide
+    ? collapsedSheetHeight
+    : Math.round(windowHeight * 0.82);
   const sheetSnapHeights = [
     collapsedSheetHeight,
     collapsedSheetHeight,
@@ -187,13 +193,14 @@ export function ServiceBookingScreen({
   ] as const;
   // Every vertical starts in the minimized, order-only COLLAPSED state.
   const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1 | 2>(1);
+  const [mapInteracting, setMapInteracting] = useState(false);
   const isRidePeek = isRide && bookingSheetSnap === 0;
   const deliverySheetExpanded = bookingSheetSnap === 2;
   // Collapsed (snap 0/1) is order-only on every vertical: the hero, parcel form,
   // loader card and prohibited-goods copy render ONLY in the EXPANDED state.
   const sheetDetailVisible = bookingSheetSnap === 2;
   const sheetHeight = sheetSnapHeights[bookingSheetSnap];
-  const [sheetHeightAnimated] = useState(() => new Animated.Value(sheetHeight));
+  const sheetHeightAnimated = useSharedValue(sheetHeight);
   const sheetHeightRef = useRef(sheetHeight);
   const sheetSnapHeightsRef = useRef(sheetSnapHeights);
   sheetSnapHeightsRef.current = sheetSnapHeights;
@@ -275,7 +282,7 @@ export function ServiceBookingScreen({
           Math.min(expandedHeight, sheetDragStartHeight.current - gestureState.dy),
         );
         sheetHeightRef.current = nextHeight;
-        sheetHeightAnimated.setValue(nextHeight);
+        sheetHeightAnimated.value = nextHeight;
       },
       onPanResponderRelease: (_event, gestureState) => {
         const heights = sheetSnapHeightsRef.current;
@@ -293,66 +300,6 @@ export function ServiceBookingScreen({
         );
         setBookingSheetSnap(target as 0 | 1 | 2);
       },
-    }).panHandlers,
-  );
-  // Body-scoped swipe-down: lets the user collapse the sheet by dragging down
-  // from ANYWHERE on the card (address box, tariff strip, options). It only
-  // claims the gesture when the inner ScrollView is at the top (scrollY<=0) and
-  // the finger moves downward, so normal inner scrolling is never hijacked.
-  const bodyScrollY = useRef(0);
-  const [bodyScrollLocked, setBodyScrollLocked] = useState(false);
-  const [sheetBodyPanHandlers] = useState(() =>
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_event, gestureState) =>
-        gestureState.dy > 6 &&
-        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
-        bodyScrollY.current <= 0,
-      onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
-        gestureState.dy > 6 &&
-        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
-        bodyScrollY.current <= 0,
-      onPanResponderGrant: () => {
-        sheetDragStartHeight.current = sheetHeightRef.current;
-        setBodyScrollLocked(true);
-      },
-      onPanResponderMove: (_event, gestureState) => {
-        // 1:1 downward drag from the current height, clamped to the collapsed
-        // floor so it never shrinks past the order-only state.
-        const [collapsedHeight] = sheetSnapHeightsRef.current;
-        const nextHeight = Math.max(
-          collapsedHeight,
-          Math.min(
-            sheetDragStartHeight.current,
-            sheetDragStartHeight.current - gestureState.dy,
-          ),
-        );
-        sheetHeightRef.current = nextHeight;
-        sheetHeightAnimated.setValue(nextHeight);
-      },
-      onPanResponderRelease: (_event, gestureState) => {
-        setBodyScrollLocked(false);
-        const heights = sheetSnapHeightsRef.current;
-        // Downward flick or short drag -> COLLAPSED (index 1); otherwise snap to
-        // the nearest of the current range.
-        const collapsedHeight = heights[1];
-        const projectedHeight = sheetHeightRef.current - gestureState.vy * 140;
-        const shouldCollapse =
-          gestureState.dy > 60 || gestureState.vy > 0.6 || projectedHeight < collapsedHeight + 40;
-        if (shouldCollapse) {
-          setBookingSheetSnap(1);
-          return;
-        }
-        const target = heights.reduce(
-          (nearest, height, index) =>
-            Math.abs(height - projectedHeight) <
-            Math.abs(heights[nearest] - projectedHeight)
-              ? index
-              : nearest,
-          1,
-        );
-        setBookingSheetSnap(target as 0 | 1 | 2);
-      },
-      onPanResponderTerminate: () => setBodyScrollLocked(false),
     }).panHandlers,
   );
   const [rideOptions, setRideOptions] = useState<RideOptions>({
@@ -404,18 +351,82 @@ export function ServiceBookingScreen({
   const mapSelectionSequence = useRef(0);
   const placeCardSequence = useRef(0);
   const pinpoint = useMapPinpoint();
-  const pinpointSheetHeight = Math.round(windowHeight * 0.34);
+  const pinpointSheetHeight = Math.round(windowHeight * 0.25);
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
+  // During map pan/zoom the sheet ducks slightly (UI-thread spring) so the map
+  // opens up; it springs back to its resting height as soon as the finger lifts.
+  const DUCK_OFFSET = 80;
+  const duckSheetHeight = Math.max(collapsedSheetHeight - DUCK_OFFSET, 110);
   useEffect(() => {
-    sheetHeightRef.current = activeSheetHeight;
-    Animated.spring(sheetHeightAnimated, {
-      toValue: activeSheetHeight,
-      damping: 24,
-      stiffness: 220,
-      mass: 0.85,
-      useNativeDriver: false,
-    }).start();
-  }, [activeSheetHeight, sheetHeightAnimated]);
+    const target = mapInteracting ? duckSheetHeight : activeSheetHeight;
+    sheetHeightAnimated.value = withSpring(target, {
+      damping: 18,
+      stiffness: 210,
+      mass: 0.8,
+    });
+  }, [mapInteracting, activeSheetHeight, collapsedSheetHeight, sheetHeightAnimated]);
+
+  // Body-scoped swipe-down: lets the user collapse the sheet by dragging down
+  // from ANYWHERE on the card (address box, tariff strip, options). It only
+  // claims the gesture when the inner ScrollView is at the top (scrollY<=0) and
+  // the finger moves downward, so normal inner scrolling is never hijacked.
+  // Height is driven by the reanimated shared value so the drag is UI-thread.
+  const bodyScrollY = useRef(0);
+  const [bodyScrollLocked, setBodyScrollLocked] = useState(false);
+  const [sheetBodyPanHandlers] = useState(() =>
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, gestureState) =>
+        gestureState.dy > 6 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
+        bodyScrollY.current <= 0,
+      onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+        gestureState.dy > 6 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
+        bodyScrollY.current <= 0,
+      onPanResponderGrant: () => {
+        sheetDragStartHeight.current = sheetHeightRef.current;
+        setBodyScrollLocked(true);
+      },
+      onPanResponderMove: (_event, gestureState) => {
+        // 1:1 downward drag from the current height, clamped to the collapsed
+        // floor so it never shrinks past the order-only state.
+        const [collapsedHeight] = sheetSnapHeightsRef.current;
+        const nextHeight = Math.max(
+          collapsedHeight,
+          Math.min(
+            sheetDragStartHeight.current,
+            sheetDragStartHeight.current - gestureState.dy,
+          ),
+        );
+        sheetHeightRef.current = nextHeight;
+        sheetHeightAnimated.value = nextHeight;
+      },
+      onPanResponderRelease: (_event, gestureState) => {
+        setBodyScrollLocked(false);
+        const heights = sheetSnapHeightsRef.current;
+        // Downward flick or short drag -> COLLAPSED (index 1); otherwise snap to
+        // the nearest of the current range.
+        const collapsedHeight = heights[1];
+        const projectedHeight = sheetHeightRef.current - gestureState.vy * 140;
+        const shouldCollapse =
+          gestureState.dy > 60 || gestureState.vy > 0.6 || projectedHeight < collapsedHeight + 40;
+        if (shouldCollapse) {
+          setBookingSheetSnap(1);
+          return;
+        }
+        const target = heights.reduce(
+          (nearest, height, index) =>
+            Math.abs(height - projectedHeight) <
+            Math.abs(heights[nearest] - projectedHeight)
+              ? index
+              : nearest,
+          1,
+        );
+        setBookingSheetSnap(target as 0 | 1 | 2);
+      },
+      onPanResponderTerminate: () => setBodyScrollLocked(false),
+    }).panHandlers,
+  );
   const [cameraFocus, setCameraFocus] = useState<{
     location: Coordinate;
     key: string;
@@ -1075,6 +1086,8 @@ export function ServiceBookingScreen({
           forceDarkMap={darkMode}
           pinpoint={pinpoint.active ? { focus: pinpoint.focus } : null}
           onMapCenterChange={pinpoint.handleCenterChange}
+          onMapInteractionChange={setMapInteracting}
+          mapInteracting={mapInteracting}
           cameraFocus={cameraFocus}
         />
       </View>
@@ -1159,7 +1172,7 @@ export function ServiceBookingScreen({
             styles.sheet,
             searchFocused && styles.expandedSearchSheet,
             {
-              height: searchFocused ? undefined : sheetHeightAnimated,
+              height: searchFocused ? undefined : sheetHeightAnimated.value,
               paddingTop: searchFocused ? insets.top + 6 : 0,
               paddingBottom: Math.max(insets.bottom, 16) + 12,
               backgroundColor: tokens.colors.surface,
@@ -1649,103 +1662,6 @@ export function ServiceBookingScreen({
                 {disabledReason}
               </Text>
             ) : null}
-            <View style={styles.promoRow}>
-              {!promoExpanded ? (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={t("checkout.promoCode")}
-                  onPress={() => {
-                    selectionHaptic();
-                    setPromoExpanded(true);
-                  }}
-                  style={[
-                    styles.promoChip,
-                    {
-                      backgroundColor:
-                        quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                          ? tokens.colors.successSoft
-                          : tokens.colors.surfaceMuted,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={
-                      quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                        ? "checkmark-circle"
-                        : "pricetag-outline"
-                    }
-                    size={14}
-                    color={
-                      quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                        ? tokens.colors.success
-                        : tokens.colors.blue
-                    }
-                  />
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      color:
-                        quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                          ? tokens.colors.success
-                          : tokens.colors.text,
-                    }}
-                  >
-                    {appliedPromoCode && quote?.promoDiscountAmd && quote.promoDiscountAmd > 0
-                      ? `${appliedPromoCode} · -${formatAmd(quote.promoDiscountAmd)}`
-                      : appliedPromoCode
-                        ? `${t("checkout.promoCode")}: ${appliedPromoCode}`
-                        : "Add promo code"}
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.promoInputRow}>
-                  <TextInput
-                    value={promoInput}
-                    onChangeText={setPromoInput}
-                    placeholder={t("checkout.promoCode")}
-                    placeholderTextColor={tokens.colors.textMuted}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                    style={[
-                      styles.promoTextInput,
-                      {
-                        color: tokens.colors.text,
-                        backgroundColor: tokens.colors.surfaceMuted,
-                        borderColor: tokens.colors.border,
-                      },
-                    ]}
-                  />
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    onPress={() => {
-                      selectionHaptic();
-                      setAppliedPromoCode(promoInput.trim().toUpperCase());
-                      setPromoExpanded(false);
-                    }}
-                    style={[styles.promoApplyBtn, { backgroundColor: tokens.colors.blue }]}
-                  >
-                    <Text style={{ color: tokens.colors.onPrimary, fontSize: 12, fontWeight: "700" }}>
-                      Apply
-                    </Text>
-                  </TouchableOpacity>
-                  {appliedPromoCode ? (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      onPress={() => {
-                        selectionHaptic();
-                        setPromoInput("");
-                        setAppliedPromoCode("");
-                        setPromoExpanded(false);
-                      }}
-                      style={styles.promoClearBtn}
-                    >
-                      <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-              )}
-            </View>
             <View style={styles.confirmRow}>
             <TapScale
               accessibilityLabel={t("booking.confirm")}
@@ -1835,21 +1751,30 @@ export function ServiceBookingScreen({
               </Text>
             </TouchableOpacity>
             {isRide ? (
-              <TouchableOpacity
-                accessibilityLabel={t("rideOptions.title")}
-                accessibilityRole="button"
-                onPress={() => setRideOptionsVisible(true)}
-                style={[
-                  styles.rideOptionsButton,
-                  uiDark && styles.paymentButtonDark,
-                ]}
-              >
-                <Ionicons
-                  name="options-outline"
-                  size={19}
-                  color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-                />
-              </TouchableOpacity>
+              <View style={styles.settingsButtonWrap}>
+                <TouchableOpacity
+                  accessibilityLabel={t("rideOptions.title")}
+                  accessibilityRole="button"
+                  onPress={() => setRideOptionsVisible(true)}
+                  style={[
+                    styles.rideOptionsButton,
+                    uiDark && styles.paymentButtonDark,
+                  ]}
+                >
+                  <Ionicons
+                    name="options-outline"
+                    size={19}
+                    color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+                  />
+                </TouchableOpacity>
+                {appliedPromoCode && (quote?.promoDiscountAmd ?? 0) > 0 ? (
+                  <View style={styles.settingsBadge}>
+                    <Text style={styles.settingsBadgeText}>
+                      -{formatAmd(quote?.promoDiscountAmd ?? 0)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             ) : null}
             </View>
           </View>
@@ -1877,6 +1802,10 @@ export function ServiceBookingScreen({
         value={rideOptions}
         onChange={setRideOptions}
         onClose={() => setRideOptionsVisible(false)}
+        promoCode={appliedPromoCode || undefined}
+        promoDiscountAmd={quote?.promoDiscountAmd || 0}
+        onApplyPromo={setAppliedPromoCode}
+        onClearPromo={() => setAppliedPromoCode("")}
       />
       <Modal
         animationType="fade"
@@ -2263,6 +2192,30 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
+  },
+  settingsButtonWrap: {
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  settingsBadge: {
+    position: "absolute",
+    top: -6,
+    right: -6,
+    minWidth: 26,
+    height: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 9,
+    backgroundColor: tokens.colors.primary,
+    borderWidth: 1,
+    borderColor: tokens.colors.onPrimary,
+  },
+  settingsBadgeText: {
+    color: tokens.colors.onPrimary,
+    fontSize: 10,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   paymentOverlay: {
     flex: 1,
