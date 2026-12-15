@@ -357,8 +357,27 @@ const HomeScreen = () => {
         ) : null}
 
         <Text variant="screenTitle" weight="bold" style={[styles.greetingTitle, { color: tokens.colors.text }]}>
-          Smooth sailing ahead.
+          Where to?
         </Text>
+
+        <Animated.View style={[styles.searchRow, entrance.section(2)]}>
+          <SearchBar
+            accessibilityLabel={tt("home.searchLocations", "Where to?")}
+            editable={false}
+            onPress={() => router.push({ pathname: "/ride-selection", params: { target: "destination" } })}
+            placeholder={tt("home.whereTo", "Where to?")}
+            value={destination?.description?.trim() ? destination.description : ""}
+            style={styles.destinationSearch}
+          />
+          <TapScale
+            accessibilityLabel="Schedule ride"
+            onPress={() => router.push("/reserve")}
+            style={styles.schedulePill}
+          >
+            <Ionicons name="calendar-outline" size={15} color={tokens.colors.text} />
+            <Text style={styles.scheduleText}>Later</Text>
+          </TapScale>
+        </Animated.View>
 
         <AnnouncementBannerStrip announcements={bannerAnnouncements} />
         {bookingState.completedRequestId ? (
@@ -399,25 +418,6 @@ const HomeScreen = () => {
               }}
             />
           </View>
-        </Animated.View>
-
-        <Animated.View style={[styles.searchRow, entrance.section(2)]}>
-          <SearchBar
-            accessibilityLabel={tt("home.searchLocations", "Where to?")}
-            editable={false}
-            onPress={() => router.push({ pathname: "/ride-selection", params: { target: "destination" } })}
-            placeholder={tt("home.whereTo", "Where to?")}
-            value={destination?.description?.trim() ? destination.description : ""}
-            style={styles.destinationSearch}
-          />
-          <TapScale
-            accessibilityLabel="Schedule ride"
-            onPress={() => router.push("/reserve")}
-            style={styles.schedulePill}
-          >
-            <Ionicons name="calendar-outline" size={15} color={tokens.colors.text} />
-            <Text style={styles.scheduleText}>Later</Text>
-          </TapScale>
         </Animated.View>
 
         {quickDestinations.length > 0 ? (
@@ -547,9 +547,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     gap: 2,
   },
   greetingTitle: {
-    fontSize: 24,
-    lineHeight: 30,
-    letterSpacing: -0.4,
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.6,
   },
   headerActions: { flexDirection: "row", gap: tokens.spacing.xs },
   locationTouch: { alignSelf: "flex-start", maxWidth: "88%" },

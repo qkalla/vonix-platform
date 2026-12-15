@@ -613,12 +613,14 @@ const createStyles = (tokens: DesignTokens) =>
     },
     quickTile: {
       flex: 1,
-      minHeight: 68,
+      minHeight: 74,
       alignItems: "center",
       justifyContent: "center",
       gap: tokens.spacing.xs,
       paddingHorizontal: tokens.spacing.xs,
-      borderRadius: tokens.radii.button,
+      borderRadius: tokens.radii.inner,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
       backgroundColor: tokens.colors.surfaceMuted,
     },
     section: {

@@ -1,4 +1,4 @@
-import { AppText as Text, SecondaryButton, Toast } from "@/components/ui";
+import { AppText as Text, Dialog, PrimaryButton, Toast } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -54,6 +54,7 @@ export default function WelcomeScreen() {
   const styles = createStyles(tokens);
   const [appleBusy, setAppleBusy] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
+  const [errorDialog, setErrorDialog] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -64,6 +65,10 @@ export default function WelcomeScreen() {
   );
 
   const showToast = useCallback((message: string, tone: "success" | "danger" = "danger") => {
+    if (tone === "danger") {
+      setErrorDialog(message);
+      return;
+    }
     setToast({ message, tone });
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 3800);
@@ -229,7 +234,7 @@ export default function WelcomeScreen() {
             })}
           </View>
 
-          <SecondaryButton
+          <PrimaryButton
             fullWidth
             label={t("auth.createAccount")}
             onPress={() => {
@@ -244,6 +249,16 @@ export default function WelcomeScreen() {
           <Toast message={toast.message} tone={toast.tone} />
         </View>
       ) : null}
+      <Dialog
+        visible={Boolean(errorDialog)}
+        title={t("ui.error.title")}
+        description={errorDialog ?? ""}
+        onClose={() => setErrorDialog(null)}
+        primaryAction={{
+          label: "OK",
+          onPress: () => setErrorDialog(null),
+        }}
+      />
     </SafeAreaView>
   );
 }

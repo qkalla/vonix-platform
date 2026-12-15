@@ -16,7 +16,7 @@ import { checkPhoneExists } from "@/services/otpService";
 import { useAppTheme } from "@/services/theme";
 import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
-import { AppText as Text, BottomSheet, OTPInput, PrimaryButton, SecondaryButton, Toast } from "@/components/ui";
+import { AppText as Text, BottomSheet, Dialog, OTPInput, PrimaryButton, SecondaryButton, Toast } from "@/components/ui";
 
 const COUNTRIES = [
   { name: "Armenia", dialCode: "+374", flag: "🇦🇲" },
@@ -91,7 +91,13 @@ export default function PhoneAuthScreen() {
     return () => clearTimeout(timer);
   }, [countdown]);
 
+  const [errorDialog, setErrorDialog] = useState<string | null>(null);
+
   const showToast = (message: string, tone: "success" | "danger" = "success") => {
+    if (tone === "danger") {
+      setErrorDialog(message);
+      return;
+    }
     setToast({ message, tone });
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 3800);
@@ -252,7 +258,7 @@ export default function PhoneAuthScreen() {
                 icon={<Ionicons name="paper-plane-outline" size={18} color={tokens.colors.onPrimary} />}
               />
               {accountNotFound ? (
-                <SecondaryButton
+                <PrimaryButton
                   fullWidth
                   disabled={loading}
                   label={t("auth.createAccount")}
@@ -334,7 +340,7 @@ export default function PhoneAuthScreen() {
                   <Ionicons
                     name="checkmark"
                     size={18}
-                    color={tokens.colors.primary}
+                    color={tokens.colors.ink}
                   />
                 ) : null}
               </Pressable>
@@ -344,6 +350,16 @@ export default function PhoneAuthScreen() {
             ) : null}
         </ScrollView>
       </BottomSheet>
+      <Dialog
+        visible={Boolean(errorDialog)}
+        title={t("ui.error.title")}
+        description={errorDialog ?? ""}
+        onClose={() => setErrorDialog(null)}
+        primaryAction={{
+          label: "OK",
+          onPress: () => setErrorDialog(null),
+        }}
+      />
     </SafeAreaView>
   );
 }

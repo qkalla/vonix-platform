@@ -1115,7 +1115,7 @@ export function ServiceBookingScreen({
               }`,
             )}
           </Text>
-          {isDeliveryBooking ? (
+          {isDeliveryBooking && Boolean(bookingState.requestId) ? (
             <TouchableOpacity
               accessibilityLabel={
                 deliverySheetExpanded
@@ -1131,7 +1131,7 @@ export function ServiceBookingScreen({
               <Ionicons
                 name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
                 size={18}
-                color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+                color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
               />
             </TouchableOpacity>
           ) : (
@@ -1151,17 +1151,25 @@ export function ServiceBookingScreen({
           pointerEvents="auto"
           style={[
             styles.sheet,
-            searchFocused && styles.expandedSearchSheet,
+            (searchFocused || (!isRide && !bookingState.requestId && !pinpoint.active)) &&
+              styles.expandedSearchSheet,
             {
-              height: searchFocused ? undefined : sheetHeightAnimated.value,
-              paddingTop: searchFocused ? insets.top + 6 : 0,
+              height:
+                searchFocused || (!isRide && !bookingState.requestId && !pinpoint.active)
+                  ? undefined
+                  : sheetHeightAnimated.value,
+              paddingTop: searchFocused
+                ? insets.top + 6
+                : !isRide && !bookingState.requestId && !pinpoint.active
+                  ? insets.top + 58
+                  : 0,
               paddingBottom: Math.max(insets.bottom, 16) + 12,
-              backgroundColor: tokens.colors.surface,
+              backgroundColor: tokens.colors.background,
             },
             uiDark && styles.darkSheet,
           ]}
         >
-          {!searchFocused && !pinpoint.active ? (
+          {!searchFocused && !pinpoint.active && (isRide || Boolean(bookingState.requestId)) ? (
             <View
               accessibilityLabel={t("booking.deliveryOptionsHandle")}
               accessibilityActions={[
@@ -1809,7 +1817,7 @@ export function ServiceBookingScreen({
         <View style={styles.upgradeOverlay}>
           <ModalAtmosphere />
           <View style={styles.upgradeCard}>
-            <Ionicons name="cube" size={25} color={tokens.colors.blue} />
+            <Ionicons name="cube" size={25} color={tokens.colors.ink} />
             <Text style={[styles.upgradeTitle, uiDark && styles.prohibitedGoodsTextDark]}>
               {t("booking.cargoUpgradeTitle")}
             </Text>
