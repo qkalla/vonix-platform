@@ -205,7 +205,10 @@ export function ServiceBookingScreen({
   const sheetSnapHeightsRef = useRef(sheetSnapHeights);
   sheetSnapHeightsRef.current = sheetSnapHeights;
   const setBookingSheetSnap = (snap: 0 | 1 | 2) => {
-    setBookingSheetSnapState(snap);
+    // Ride sheet is locked at its compact height: dragging up or down does
+    // nothing. Force every snap request back to the collapsed state so the
+    // sheet never expands over the map or collapses below the order bar.
+    setBookingSheetSnapState(isRide ? 1 : snap);
   };
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
@@ -267,9 +270,11 @@ export function ServiceBookingScreen({
       // It drives the same height animation; the body responder below adds the
       // same behaviour for drags started over the card content.
       onMoveShouldSetPanResponder: (_event, gestureState) =>
+        !isRide &&
         Math.abs(gestureState.dy) > 5 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
       onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+        !isRide &&
         Math.abs(gestureState.dy) > 5 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
       onPanResponderGrant: () => {
@@ -348,7 +353,6 @@ export function ServiceBookingScreen({
     quoteId: string;
     id: string;
   } | null>(null);
-  const mapSelectionSequence = useRef(0);
   const placeCardSequence = useRef(0);
   const pinpoint = useMapPinpoint();
   const pinpointSheetHeight = Math.round(windowHeight * 0.25);
@@ -376,10 +380,12 @@ export function ServiceBookingScreen({
   const [sheetBodyPanHandlers] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_event, gestureState) =>
+        !isRide &&
         gestureState.dy > 6 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
         bodyScrollY.current <= 0,
       onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+        !isRide &&
         gestureState.dy > 6 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx) &&
         bodyScrollY.current <= 0,
@@ -719,32 +725,6 @@ export function ServiceBookingScreen({
   const placeScopeKey = (stopIndex: number | null) =>
     stopIndex === null ? target : `stop:${stopIndex}`;
 
-  const selectMapPoint = async (coordinate: Coordinate) => {
-    if (booking.isSubmitting) return;
-    const sequence = ++mapSelectionSequence.current;
-    setSearchFocused(false);
-    Keyboard.dismiss();
-    let description: string;
-    try {
-      description = (await reverseGeocode(coordinate, language)).description;
-    } catch (cause) {
-      console.warn("Could not resolve a street address for the selected map point.", cause);
-      description = t("search.mapPoint");
-    }
-    if (sequence !== mapSelectionSequence.current) return;
-    const place = {
-      location: coordinate,
-      description,
-    };
-    if (searchStopIndex !== null) {
-      dispatch(setRouteStop({ index: searchStopIndex, place }));
-    } else {
-      dispatch(target === "origin" ? setOrigin(place) : setDestination(place));
-    }
-    focusCameraOnPlace(place, String(placeScopeKey(searchStopIndex)));
-    setSearchStopIndex(null);
-  };
-
   /** Resolve a pressed pin's address, then show the real place card. */
   const openPlaceCardAt = async (target: PlaceCardTarget, coordinate: Coordinate) => {
     selectionHaptic();
@@ -1073,7 +1053,6 @@ export function ServiceBookingScreen({
       <SeasonalAmbientHost />
       <View pointerEvents={searchFocused ? "none" : "auto"} style={StyleSheet.absoluteFill}>
         <RideMap
-          onMapPress={selectMapPoint}
           onPinPress={(pin) => {
             const point = pin === "A" ? origin?.location : destination?.location;
             if (!point) return;
@@ -1379,8 +1358,18 @@ export function ServiceBookingScreen({
               <View style={styles.routeLine} />
             </View>
             <View style={styles.routePointCopy}>
-              <Text style={styles.routePointLabel}>{t("booking.pickup")}</Text>
-              <Text numberOfLines={1} style={styles.routePointValue}>
+              <Text
+                style={styles.routePointLabel}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {t("booking.pickup")}
+              </Text>
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={styles.routePointValue}
+              >
                 {origin?.description ?? t("booking.chooseStop")}
               </Text>
             </View>
@@ -1398,8 +1387,18 @@ export function ServiceBookingScreen({
                 <View style={styles.destinationDot} />
               </View>
               <View style={styles.routePointCopy}>
-                <Text style={styles.routePointLabel}>{t("booking.dropoff")}</Text>
-                <Text numberOfLines={1} style={styles.routePointValue}>
+                <Text
+                  style={styles.routePointLabel}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {t("booking.dropoff")}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={styles.routePointValue}
+                >
                   {destination?.description ?? t("booking.chooseStop")}
                 </Text>
               </View>
@@ -1578,7 +1577,7 @@ export function ServiceBookingScreen({
             ))}
           </ScrollView>
         ) : null}
-        {!isRide && offersStatus === "failed" ? (
+        {isRide && offersStatus === "failed" ? (
           <Text accessibilityRole="alert" style={styles.infoText}>
             {t(API_BASE_URL
               ? "booking.loadingOffers"
@@ -1641,20 +1640,12 @@ export function ServiceBookingScreen({
         ) : null}
         {!searchFocused && !pinpoint.active ? (
           <View
-            style={[
-              styles.confirmFooter,
-              {
-                backgroundColor: uiDark
-                  ? tokens.colors.background
-                  : tokens.colors.onPrimary,
-              },
-              uiDark && styles.darkConfirmFooter,
-            ]}
+            style={styles.confirmFooter}
             onLayout={(event) => {
               if (isRide) setConfirmFooterHeight(event.nativeEvent.layout.height);
             }}
           >
-            {actionDisabled && disabledReason && !booking.isSubmitting ? (
+            {actionDisabled && disabledReason && !booking.isSubmitting && disabledReason !== t("booking.reasonDropoff") ? (
               <Text
                 accessibilityRole="text"
                 style={[styles.disabledReason, uiDark && styles.disabledReasonDark]}
@@ -2034,10 +2025,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingBottom: tokens.spacing.sm,
     borderBottomLeftRadius: tokens.radii.sheet,
     borderBottomRightRadius: tokens.radii.sheet,
-    borderWidth: 1,
-    borderTopWidth: 0,
+    borderTopWidth: 1,
     borderColor: tokens.colors.border,
-    backgroundColor: "transparent",
+    backgroundColor: tokens.colors.surface,
   },
   darkConfirmFooter: {
     borderWidth: 0,
@@ -2488,8 +2478,14 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.muted,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
+    lineHeight: tokens.typography.captionSmall.lineHeight,
   },
-  routePointValue: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  routePointValue: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "600",
+    lineHeight: tokens.typography.label.lineHeight,
+  },
   removeStopButton: {
     width: tokens.sizes.touchTarget,
     height: tokens.sizes.touchTarget,

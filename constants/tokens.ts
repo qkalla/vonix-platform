@@ -244,6 +244,21 @@ export const TypographyTokens = {
     letterSpacing: 0,
     fontVariant: ["tabular-nums"],
   },
+  vehicleNameCompact: {
+    fontFamily: FontFamilies.semibold,
+    fontWeight: "600",
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0,
+  },
+  vehiclePriceCompact: {
+    fontFamily: FontFamilies.bold,
+    fontWeight: "700",
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0,
+    fontVariant: ["tabular-nums"],
+  },
 } satisfies Record<string, TextStyle>;
 
 export const TabularTextStyle: TextStyle = {

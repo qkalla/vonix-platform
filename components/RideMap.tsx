@@ -604,17 +604,66 @@ export function RideMap({
           />
         ) : null}
       </VonixMap>
-{fitPoints.length > 1 ? (
+      <View
+        style={[
+          styles.mapActions,
+          { bottom: Math.max(tokens.spacing.lg, bottomPadding + 16) },
+        ]}
+      >
+        {fitPoints.length > 1 ? (
+          <TouchableOpacity
+            accessibilityLabel={t("map.fitRoute")}
+            accessibilityRole="button"
+            onPress={() => {
+              selectionHaptic();
+              fitEntireRoute();
+            }}
+            style={[
+              styles.fitButton,
+              forceDarkMap && {
+                backgroundColor: tokens.colors.surface,
+                borderColor: tokens.colors.border,
+              },
+            ]}
+          >
+            <Ionicons
+              name="git-branch-outline"
+              size={19}
+              color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
+            />
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
-          accessibilityLabel={t("map.fitRoute")}
+          accessibilityLabel={t("map.recenter")}
           accessibilityRole="button"
           onPress={() => {
             selectionHaptic();
-            fitEntireRoute();
+            const tripFocus =
+              liveTracking.location ??
+              booking.driverLocation ??
+              (booking.requestStatus === "in_progress"
+                ? destination?.location
+                : origin?.location);
+            void (tripFocus ? Promise.resolve(tripFocus) : locate())
+              .then((point) => {
+                if (!point) {
+                  setLocationNoticeVisible(true);
+                  return;
+                }
+                cameraRef.current?.easeTo({
+                  center: [point.lng, point.lat],
+                  zoom: 15.5,
+                  duration: 500,
+                  easing: "ease",
+                });
+              })
+              .catch((cause: unknown) => {
+                console.error("Could not center the map on device location.", cause);
+                setLocationNoticeVisible(true);
+              });
           }}
           style={[
-            styles.fitButton,
-            { bottom: Math.max(tokens.spacing.lg, bottomPadding + 68) },
+            styles.centerButton,
             forceDarkMap && {
               backgroundColor: tokens.colors.surface,
               borderColor: tokens.colors.border,
@@ -622,56 +671,12 @@ export function RideMap({
           ]}
         >
           <Ionicons
-            name="git-branch-outline"
-            size={19}
+            name="locate-outline"
+            size={20}
             color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
           />
         </TouchableOpacity>
-      ) : null}
-      <TouchableOpacity
-        accessibilityLabel={t("map.recenter")}
-        accessibilityRole="button"
-        onPress={() => {
-          selectionHaptic();
-          const tripFocus =
-            liveTracking.location ??
-            booking.driverLocation ??
-            (booking.requestStatus === "in_progress"
-              ? destination?.location
-              : origin?.location);
-          void (tripFocus ? Promise.resolve(tripFocus) : locate())
-            .then((point) => {
-              if (!point) {
-                setLocationNoticeVisible(true);
-                return;
-              }
-              cameraRef.current?.easeTo({
-                center: [point.lng, point.lat],
-                zoom: 15.5,
-                duration: 500,
-                easing: "ease",
-              });
-            })
-            .catch((cause: unknown) => {
-              console.error("Could not center the map on device location.", cause);
-              setLocationNoticeVisible(true);
-            });
-        }}
-        style={[
-          styles.centerButton,
-          { bottom: Math.max(tokens.spacing.lg, bottomPadding + 14) },
-          forceDarkMap && {
-            backgroundColor: tokens.colors.surface,
-            borderColor: tokens.colors.border,
-          },
-        ]}
-      >
-        <Ionicons
-          name="locate-outline"
-          size={20}
-          color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
-        />
-      </TouchableOpacity>
+      </View>
       {liveTrip && liveTracking.driverLocationStale ? (
         <View style={styles.staleBadgeWrap} pointerEvents="none">
           <DriverStaleBadge dark={forceDarkMap} />
@@ -812,8 +817,7 @@ export function RideMap({
 const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   container: { flex: 1, overflow: "hidden" },
   centerButton: {
-    position: "absolute",
-    right: tokens.spacing.md,
+    position: "relative",
     bottom: tokens.spacing.lg,
     width: tokens.sizes.touchTarget,
     height: tokens.sizes.touchTarget,
@@ -825,9 +829,14 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.white,
     ...tokens.shadows.floating,
   },
-  fitButton: {
+  mapActions: {
     position: "absolute",
     right: tokens.spacing.md,
+    flexDirection: "column",
+    gap: tokens.spacing.sm,
+  },
+  fitButton: {
+    position: "relative",
     width: tokens.sizes.touchTarget,
     height: tokens.sizes.touchTarget,
     alignItems: "center",

@@ -112,62 +112,63 @@ export function VehicleOptionCard({
           onPress={onSelect}
           scaleTo={0.98}
         >
-        <View
-          style={[
-            styles.card,
-            styles.compactCard,
-            forceDark && {
-              backgroundColor: "transparent",
-              borderColor: "transparent",
-            },
-            selected && styles.compactCardSelected,
-            selected &&
+          <View
+            style={[
+              styles.compactCard,
               forceDark && {
+                backgroundColor: "transparent",
                 borderColor: "transparent",
-                backgroundColor: "rgba(37,99,235,0.08)",
               },
-            disabled && styles.disabled,
-          ]}
-        >
-          <View style={styles.compactTopRow}>
-            <View style={styles.compactArtwork}>
-              {rideVehicleType ? (
-                <RideVehicleArtwork
-                  type={rideVehicleType}
-                  style={styles.compactVehicleImage}
-                />
-              ) : (
-                <MobilityArtwork type={service} size={40} />
-              )}
-            </View>
-            <View style={styles.compactDetails}>
-              <Text
-                numberOfLines={1}
-                style={[styles.compactName, { color: foreground }]}
-              >
-                {vehicleLabel}
-              </Text>
-              <View style={styles.compactMetaRow}>
-                <Ionicons name="time-outline" size={11} color={muted} />
-                <Text style={[styles.compactEta, { color: muted }]} numberOfLines={1}>
-                  {option.etaMinutes} {t("vehicle.minutesAway")}
+              selected && styles.compactCardSelected,
+              selected &&
+                forceDark && {
+                  borderColor: "transparent",
+                  backgroundColor: "rgba(37,99,235,0.08)",
+                },
+              disabled && styles.disabled,
+            ]}
+          >
+            <View style={styles.compactTopRow}>
+              <View style={styles.compactArtwork}>
+                {rideVehicleType ? (
+                  <RideVehicleArtwork
+                    type={rideVehicleType}
+                    style={[
+                      styles.compactVehicleImage,
+                      { opacity: selected ? 1 : 0.6 },
+                    ]}
+                  />
+                ) : (
+                  <MobilityArtwork type={service} size={40} />
+                )}
+                <View
+                  style={[
+                    styles.compactEtaPill,
+                    { backgroundColor: tokens.colors.primarySoft },
+                  ]}
+                >
+                  <Text style={styles.compactEtaPillText}>
+                    {option.etaMinutes} {t("vehicle.minutesAway")}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.compactDetails}>
+                <Text
+                  style={[styles.compactName, { color: foreground }]}
+                  numberOfLines={2}
+                >
+                  {vehicleLabel}
                 </Text>
-                {cachedEstimate ? (
-                  <Text style={[styles.compactEta, { color: muted }]}>(cached)</Text>
-                ) : null}
+                <View style={styles.compactFareWrap}>
+                  {option.fareAmd !== undefined ? (
+                    <Text style={[styles.compactFare, { color: foreground }]}>
+                      {formatAmd(option.fareAmd)}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
             </View>
-            <View style={styles.compactFareWrap}>
-              {refreshing ? (
-                <Skeleton width={64} height={14} />
-              ) : (
-                <Text style={[styles.compactFare, { color: foreground }]}>
-                  {formatAmd(option.fareAmd)}
-                </Text>
-              )}
-            </View>
           </View>
-        </View>
         </TapScale>
       </SelectedScale>
     );
@@ -331,24 +332,22 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     ...tokens.shadows.floating,
   },
   compactCard: {
-    position: "relative",
-    width: 232,
-    minHeight: 72,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    justifyContent: "center",
-    // Flat Uber-style card: border + surface only, no shadow.
+    width: 102,
+    height: 98,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: tokens.radii.inner,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surfaceMuted,
+    overflow: "hidden",
     shadowOpacity: 0,
     elevation: 0,
   },
   compactCardSelected: {
-    borderColor: tokens.colors.blue,
+    borderColor: tokens.colors.primary,
     borderWidth: 1.5,
-    backgroundColor: tokens.colors.blueSoft,
-  },
-  compactSelectedGradient: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 24,
+    backgroundColor: tokens.colors.surface,
   },
   cardSelected: {
     borderColor: tokens.colors.blue,
@@ -358,42 +357,45 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     shadowRadius: 14,
     elevation: 5,
   },
-  selectedGradient: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 24,
-  },
   compactTopRow: {
-    flexDirection: "row",
+    flexDirection: "column",
     alignItems: "center",
-    gap: 5,
+    gap: tokens.spacing.xs,
   },
   compactArtwork: {
-    width: 42,
-    height: 42,
+    width: 78,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    // Bare icon/artwork on a neutral surface — never a tinted tile.
+    position: "relative",
     backgroundColor: "transparent",
   },
-  compactVehicleImage: { width: 40, height: 38 },
-  compactDetails: { flex: 1, minWidth: 0, gap: 1 },
-  compactMetaRow: { flexDirection: "row", alignItems: "center", gap: 3 },
-  compactName: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  compactFareWrap: { alignItems: "flex-end", gap: 2 },
-  compactDriver: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
-  compactEtaBadge: {
-    alignSelf: "flex-start",
-    paddingHorizontal: tokens.spacing.xs,
-    paddingVertical: 3,
-    borderRadius: tokens.radii.small,
-    backgroundColor: tokens.colors.blueSoft,
+  compactVehicleImage: { width: 78, height: 44 },
+  compactDetails: { flex: 1, minWidth: 0, alignItems: "center" },
+  compactName: {
+    color: tokens.colors.text,
+    ...tokens.typography.vehicleNameCompact,
   },
-  compactEta: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "500" },
+  compactFareWrap: { alignItems: "center", gap: 2 },
   compactFare: {
     color: tokens.colors.text,
-    fontSize: tokens.typography.caption.fontSize,
+    ...tokens.typography.vehiclePriceCompact,
+  },
+  compactEtaPill: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    paddingHorizontal: tokens.spacing.xs,
+    paddingVertical: 2,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.primarySoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.colors.border,
+  },
+  compactEtaPillText: {
+    color: tokens.colors.primary,
+    fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
-    maxWidth: 72,
   },
   compactFooter: {
     flexDirection: "row",
