@@ -288,7 +288,7 @@ export const SizeTokens = {
   vehicleRowHeight: 72,
   vehicleArtWidth: 84,
   vehicleArtHeight: 52,
-  ctaHeight: 48,
+  ctaHeight: 50,
 } as const;
 
 export function createFloatingShadow(shadowColor: string): ViewStyle {

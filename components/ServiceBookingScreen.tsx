@@ -9,6 +9,11 @@ import React, {
 } from "react";
 import { ActivityIndicator, Animated, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import ReanimatedAnimated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { StatusBar } from "expo-status-bar";
 import { DriverStatusCard } from "@/components/DriverStatusCard";
 import { SeasonalAmbientHost } from "@/components/home/SeasonalAmbientHost";
@@ -29,8 +34,6 @@ import { PinpointPanel } from "@/components/PinpointPanel";
 import { PlaceCard, type PlaceCardCandidate, type PlaceCardTarget } from "@/components/PlaceCard";
 import { rememberRecentPlace } from "@/services/recentPlaces";
 import { recordPlaceVisit } from "@/services/habits";
-import { SectionIntroTransition } from "@/components/SectionIntroTransition";
-import { sectionArtwork } from "@/constants/sectionArtwork";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import { useMapPinpoint } from "@/hooks/useMapPinpoint";
 import { useOrderLiveActivity } from "@/hooks/useOrderLiveActivity";
@@ -130,6 +133,8 @@ const RIDE_FILTERS = [
   "business",
 ] as const;
 
+const RIDE_STRIP_FILTERS = ["start", "comfort", "select"] as const;
+
 
 const rideFareClassForFilter = (filter: ServiceFilter): RideFareClass =>
   filter === "select"
@@ -198,7 +203,10 @@ export function ServiceBookingScreen({
   // loader card and prohibited-goods copy render ONLY in the EXPANDED state.
   const sheetDetailVisible = bookingSheetSnap === 2;
   const sheetHeight = sheetSnapHeights[bookingSheetSnap];
-  const [sheetHeightAnimated] = useState(() => new Animated.Value(sheetHeight));
+  const sheetHeightAnimated = useSharedValue(sheetHeight);
+  const sheetAnimatedStyle = useAnimatedStyle(() => ({
+    height: sheetHeightAnimated.value,
+  }));
   const sheetHeightRef = useRef(sheetHeight);
   const sheetSnapHeightsRef = useRef(sheetSnapHeights);
   sheetSnapHeightsRef.current = sheetSnapHeights;
@@ -227,7 +235,6 @@ export function ServiceBookingScreen({
   const destinationInputRef = useRef<TextInput>(null);
   const focusDestinationAfterPickup = useRef(false);
   const [searchStopIndex, setSearchStopIndex] = useState<number | null>(null);
-  const [rideIntroVisible, setRideIntroVisible] = useState(isRide);
   const [searchFocused, setSearchFocused] = useState(
     Boolean(initialTarget) && !isRide,
   );
@@ -287,7 +294,7 @@ export function ServiceBookingScreen({
           ),
         );
         sheetHeightRef.current = nextHeight;
-        sheetHeightAnimated.setValue(nextHeight);
+        sheetHeightAnimated.value = nextHeight;
       },
       onPanResponderRelease: (_event, gestureState) => {
         const heights = sheetSnapHeightsRef.current;
@@ -339,7 +346,7 @@ export function ServiceBookingScreen({
           ),
         );
         sheetHeightRef.current = nextHeight;
-        sheetHeightAnimated.setValue(nextHeight);
+        sheetHeightAnimated.value = nextHeight;
       },
       onPanResponderRelease: (_event, gestureState) => {
         setBodyScrollLocked(false);
@@ -420,13 +427,11 @@ export function ServiceBookingScreen({
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
   useEffect(() => {
     sheetHeightRef.current = activeSheetHeight;
-    Animated.spring(sheetHeightAnimated, {
-      toValue: activeSheetHeight,
+    sheetHeightAnimated.value = withSpring(activeSheetHeight, {
       damping: 24,
       stiffness: 220,
       mass: 0.85,
-      useNativeDriver: false,
-    }).start();
+    });
   }, [activeSheetHeight, sheetHeightAnimated]);
   const [cameraFocus, setCameraFocus] = useState<{
     location: Coordinate;
@@ -921,11 +926,6 @@ export function ServiceBookingScreen({
     requestAnimationFrame(() => destinationInputRef.current?.focus());
   }, [searchFocused, target]);
 
-  useEffect(() => {
-    if (!rideIntroVisible) return;
-    Keyboard.dismiss();
-  }, [rideIntroVisible]);
-
   const selectedOfferOption =
     offers.find((offer) => offer.id === selectedOfferId) ?? null;
   const estimatedEtaMinutes =
@@ -1036,50 +1036,10 @@ export function ServiceBookingScreen({
           color={uiDark ? tokens.colors.text : tokens.colors.blue}
         />
       </TouchableOpacity>
-      {isDeliveryBooking ? (
-        <TouchableOpacity
-          accessibilityLabel={
-            deliverySheetExpanded
-              ? t("booking.collapseDeliveryOptions")
-              : t("booking.expandDeliveryOptions")
-          }
-          accessibilityRole="button"
-          accessibilityState={{ expanded: deliverySheetExpanded }}
-          hitSlop={8}
-          onPress={() => setDeliverySheetSnap(!deliverySheetExpanded)}
-          style={[styles.sheetSnapButton, uiDark && styles.sheetSnapButtonDark]}
-        >
-          <Ionicons
-            name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
-            size={18}
-            color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-          />
-        </TouchableOpacity>
-      ) : null}
     </View>
   );
 
   return (
-    <SectionIntroTransition
-      onIntroVisibilityChange={(visible) => {
-        setRideIntroVisible(visible);
-      }}
-      section={
-        requestedService === "taxi"
-          ? "rides"
-          : requestedService === "cargo"
-            ? "cargo"
-            : "moped"
-      }
-      title={title}
-      artwork={
-        requestedService === "taxi"
-          ? sectionArtwork.rides
-          : requestedService === "cargo"
-            ? sectionArtwork.cargo
-            : sectionArtwork.moped
-      }
-    >
     <View style={styles.screen}>
       <SeasonalAmbientHost />
       <View pointerEvents={searchFocused ? "none" : "auto"} style={StyleSheet.absoluteFill}>
@@ -1143,28 +1103,7 @@ export function ServiceBookingScreen({
               }`,
             )}
           </Text>
-          {isDeliveryBooking ? (
-            <TouchableOpacity
-              accessibilityLabel={
-                deliverySheetExpanded
-                  ? t("booking.collapseDeliveryOptions")
-                  : t("booking.expandDeliveryOptions")
-              }
-              accessibilityRole="button"
-              accessibilityState={{ expanded: deliverySheetExpanded }}
-              hitSlop={8}
-              onPress={() => setDeliverySheetSnap(!deliverySheetExpanded)}
-              style={[styles.sheetSnapButton, uiDark && styles.sheetSnapButtonDark]}
-            >
-              <Ionicons
-                name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
-                size={18}
-                color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-              />
-            </TouchableOpacity>
-          ) : (
-            <View style={styles.topHeaderSpacer} />
-          )}
+          <View style={styles.topHeaderSpacer} />
         </View>
       ) : null}
       {pinpoint.active ? (
@@ -1175,18 +1114,18 @@ export function ServiceBookingScreen({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.keyboardContainer}
       >
-        <Animated.View
+        <ReanimatedAnimated.View
           pointerEvents="auto"
           style={[
             styles.sheet,
             searchFocused && styles.expandedSearchSheet,
             {
-              height: searchFocused ? undefined : sheetHeightAnimated,
               paddingTop: searchFocused ? insets.top + 6 : 0,
               paddingBottom: Math.max(insets.bottom, 16) + 12,
               backgroundColor: tokens.colors.surface,
             },
             uiDark && styles.darkSheet,
+            searchFocused ? undefined : sheetAnimatedStyle,
           ]}
         >
           {!searchFocused && !pinpoint.active ? (
@@ -1218,16 +1157,20 @@ export function ServiceBookingScreen({
               }}
               style={styles.sheetGrabberArea}
             >
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityState={{ expanded: bookingSheetSnap === 2 }}
-                onPress={() =>
-                  setBookingSheetSnap(bookingSheetSnap === 2 ? 1 : 2)
-                }
-                style={styles.sheetGrabberButton}
-              >
+              {isRide ? (
                 <View style={[styles.sheetGrabber, uiDark && styles.sheetGrabberDark]} />
-              </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: bookingSheetSnap === 2 }}
+                  onPress={() =>
+                    setBookingSheetSnap(bookingSheetSnap === 2 ? 1 : 2)
+                  }
+                  style={styles.sheetGrabberButton}
+                >
+                  <View style={[styles.sheetGrabber, uiDark && styles.sheetGrabberDark]} />
+                </TouchableOpacity>
+              )}
             </View>
           ) : null}
           {!searchFocused && !pinpoint.active ? (
@@ -1269,18 +1212,6 @@ export function ServiceBookingScreen({
                   {destination?.description ?? t("booking.dropoff")}
                 </Text>
               </View>
-              <TouchableOpacity
-                accessibilityLabel={t("booking.expandDeliveryOptions")}
-                accessibilityRole="button"
-                onPress={() => setBookingSheetSnap(1)}
-                style={styles.ridePeekExpand}
-              >
-                <Ionicons
-                  name="chevron-up"
-                  size={20}
-                  color={tokens.colors.blue}
-                />
-              </TouchableOpacity>
             </View>
           ) : null}
           {searchFocused ? (
@@ -1297,7 +1228,7 @@ export function ServiceBookingScreen({
               }
               disabled={booking.isSubmitting}
               forceDark={uiDark}
-              autoFocus={searchFocused && !rideIntroVisible}
+              autoFocus={searchFocused}
               inputRef={
                 target === "destination" && searchStopIndex === null
                   ? destinationInputRef
@@ -1614,7 +1545,7 @@ export function ServiceBookingScreen({
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.rideStripRow}
             >
-              {RIDE_FILTERS.map((filter) => {
+              {RIDE_STRIP_FILTERS.map((filter) => {
                 const categoryQuote =
                   rideCategoryQuotes[rideFareClassForFilter(filter)];
                 const fareAmd =
@@ -1817,7 +1748,7 @@ export function ServiceBookingScreen({
             </View>
           </View>
         ) : null}
-        </Animated.View>
+        </ReanimatedAnimated.View>
       </KeyboardAvoidingView>
       <PlaceCard
         allowStop={stops.length < 6}
@@ -2111,7 +2042,6 @@ export function ServiceBookingScreen({
       </Modal>
       </View>
     </View>
-    </SectionIntroTransition>
   );
 }
 
@@ -2570,8 +2500,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingHorizontal: tokens.spacing.md,
   },
   rideStripCard: {
-    width: 92,
-    height: 86,
+    width: 96,
+    height: 88,
     padding: tokens.spacing.xs,
     gap: tokens.spacing.xxs,
     borderRadius: tokens.radii.input,
@@ -2582,7 +2512,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
   },
-  rideStripVehicle: { width: 68, height: 36 },
+  rideStripVehicle: { width: 72, height: 38 },
   rideStripEta: {
     position: "absolute",
     left: 0,
@@ -2783,7 +2713,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: tokens.spacing.md,
-    borderRadius: tokens.radii.input,
+    borderRadius: tokens.radii.cta,
     backgroundColor: tokens.colors.primary,
   },
   ctaCopy: {
