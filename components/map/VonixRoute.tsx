@@ -20,7 +20,7 @@ export const VonixRoute = React.memo(function VonixRoute({
   color?: string;
 }) {
   const tokens = useTokens();
-  const resolvedColor = color ?? tokens.colors.ink;
+  const resolvedColor = color ?? tokens.colors.primary;
   const data = useMemo<GeoJSON.FeatureCollection<GeoJSON.LineString>>(() => {
     if (segments && segments.length > 0) {
       return {
@@ -69,7 +69,7 @@ export const VonixRoute = React.memo(function VonixRoute({
         type="line"
         layout={{ "line-cap": "round", "line-join": "round" }}
         paint={{
-          "line-color": tokens.colors.border,
+          "line-color": tokens.colors.primaryPressed,
           "line-width": 7,
         }}
       />

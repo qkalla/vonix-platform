@@ -326,7 +326,7 @@ export function createVonixMapStyle(
         type: "circle",
         source: "carto",
         "source-layer": "pois",
-        minzoom: 15,
+        minzoom: 18,
         filter: ["in", ["get", "kind"], POI_ALL] as unknown as FilterSpecification,
         paint: {
           "circle-radius": [
@@ -356,7 +356,7 @@ export function createVonixMapStyle(
         type: "symbol",
         source: "carto",
         "source-layer": "pois",
-        minzoom: 15,
+        minzoom: 18,
         filter: ["in", ["get", "kind"], POI_ALL] as unknown as FilterSpecification,
         layout: {
           "text-field": asExpr([

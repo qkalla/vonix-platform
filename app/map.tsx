@@ -6,7 +6,7 @@ import { InteractionManager, StyleSheet, StatusBar, TouchableOpacity, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MapContent from "@/components/MapContent";
 import NavigateCard from "@/components/NavigateCard";
-import { CenterPin } from "@/components/map/CenterPin";
+import { CenterPin, CENTER_PIN_HEIGHT } from "@/components/map/CenterPin";
 import { InteractiveSheet } from "@/components/InteractiveSheet";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -44,6 +44,14 @@ export default function MapScreen() {
   const [mapAreaHeight, setMapAreaHeight] = useState(0);
   const [sheetVisibleHeight, setSheetVisibleHeight] = useState(0);
   const [mapInteracting, setMapInteracting] = useState(false);
+  // Failsafe: if the interaction flag ever gets stuck true (touch end or
+  // region-complete missed), force-restore shortly after so the sheet can
+  // never remain hidden off-screen.
+  useEffect(() => {
+    if (!mapInteracting) return;
+    const timer = setTimeout(() => setMapInteracting(false), 3000);
+    return () => clearTimeout(timer);
+  }, [mapInteracting]);
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const rawRouteOrderId =
     typeof orderId === "string"
@@ -131,6 +139,9 @@ export default function MapScreen() {
       onLayout={({ nativeEvent }) =>
         setMapAreaHeight(nativeEvent.layout.height)
       }
+      onTouchStart={() => setMapInteracting(true)}
+      onTouchEnd={() => setMapInteracting(false)}
+      onTouchCancel={() => setMapInteracting(false)}
       style={styles.screen}
     >
       <StatusBar
@@ -194,7 +205,31 @@ export default function MapScreen() {
       )}
 
       {pinpoint.active && mapAreaHeight > 0 ? (
-        <CenterPin top={Math.round(mapAreaHeight / 2)} />
+        <>
+          <CenterPin top={Math.round(mapAreaHeight / 2)} />
+          <View
+            pointerEvents="none"
+            style={[
+              styles.pinpointPillWrap,
+              {
+                top:
+                  Math.round(mapAreaHeight / 2) - CENTER_PIN_HEIGHT - 34,
+              },
+            ]}
+          >
+            <View style={styles.pinpointPill}>
+              <Text
+                style={styles.pinpointPillText}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {pinpoint.resolving
+                  ? t("locationPicker.resolving")
+                  : pinpoint.description ?? t("locationPicker.hint")}
+              </Text>
+            </View>
+          </View>
+        </>
       ) : null}
 
       {mapAreaHeight > 0 ? (
@@ -291,5 +326,25 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     shadowOpacity: 0.16,
     shadowRadius: 24,
     elevation: 12,
+  },
+  pinpointPillWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  pinpointPill: {
+    maxWidth: "82%",
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xxs,
+    borderRadius: tokens.radii.pill,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+  },
+  pinpointPillText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
   },
 });

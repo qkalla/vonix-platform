@@ -821,7 +821,10 @@ const MapContent = ({
           onMapCenterChange?.({ lat, lng });
         }}
         onRegionDidChange={(event) => {
-          if (event.nativeEvent.userInteraction) onMapInteractionChange?.(false);
+          // Always clear interaction on region settle (not only for
+          // userInteraction events): a pan that ends with a programmatic
+          // settle must still restore the sheet, or it can get stuck hidden.
+          onMapInteractionChange?.(false);
           if (!pinpointActive) return;
           const [lng, lat] = event.nativeEvent.center;
           onMapCenterChange?.({ lat, lng });

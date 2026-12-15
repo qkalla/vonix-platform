@@ -209,14 +209,14 @@ function createStyles(tokens: DesignTokens) {
       justifyContent: "center",
     },
     largeImageWrap: {
-      width: 108,
-      height: 96,
+      width: 118,
+      height: 104,
       alignItems: "center",
       justifyContent: "center",
     },
     largeImage: {
-      width: 104,
-      height: 92,
+      width: 115,
+      height: 102,
     },
     compactCard: {
       height: 136,
@@ -229,14 +229,14 @@ function createStyles(tokens: DesignTokens) {
       overflow: "hidden",
     },
     compactImageWrap: {
-      height: 76,
+      height: 82,
       width: "100%",
       alignItems: "center",
       justifyContent: "center",
     },
     compactImage: {
-      width: 84,
-      height: 70,
+      width: 91,
+      height: 76,
     },
     compactCopy: {
       alignItems: "center",

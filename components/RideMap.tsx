@@ -18,6 +18,7 @@ import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute, type RouteSegment } from "@/components/map/VonixRoute";
 import { RidePlacePin } from "@/components/map/RidePlacePin";
+import { formatRecentAddress } from "@/services/formatRecentAddress";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
 import { useOSRMRoute } from "@/hooks/useOSRMRoute";
 import { useDriverLocation } from "@/hooks/useDriverLocation";
@@ -568,6 +569,12 @@ export function RideMap({
             coordinate={origin.location}
             letter="A"
             kind="origin"
+            pillText={
+              pickupEtaMinutes !== undefined
+                ? `~${pickupEtaMinutes} min`
+                : undefined
+            }
+            label={formatRecentAddress(origin.description).title}
             onPress={() => {
               selectionHaptic();
               onPinPress?.("A");
@@ -589,6 +596,15 @@ export function RideMap({
             coordinate={destination.location}
             letter="B"
             kind="destination"
+            pillText={
+              durationMinutes !== null
+                ? `${t("booking.arriveBy")} ${new Intl.DateTimeFormat(undefined, {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }).format(new Date(Date.now() + durationMinutes * 60000))}`
+                : undefined
+            }
+            label={formatRecentAddress(destination.description).title}
             onPress={() => {
               selectionHaptic();
               onPinPress?.("B");

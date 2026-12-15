@@ -20,6 +20,11 @@ import SearchBar, { type SearchTarget } from "@/components/SearchBar";
 import { ServicePicker, type ServiceFilter, serviceTypeForFilter } from "@/components/ServicePicker";
 import { VehicleOptionCard } from "@/components/VehicleOptionCard";
 import { RideOptionsSheet } from "@/components/RideOptionsSheet";
+import {
+  RideVehicleArtwork,
+  type RideVehicleType,
+} from "@/components/RideVehicleArtwork";
+import { BottomSheet as UiBottomSheet } from "@/components/ui/overlays";
 import { RouteStopsSheet } from "@/components/RouteStopsSheet";
 import { TripRatingSheet } from "@/components/TripRatingSheet";
 import { RideMap } from "@/components/RideMap";
@@ -237,6 +242,7 @@ export function ServiceBookingScreen({
     Boolean(initialTarget) && !isRide,
   );
   const [rideOptionsVisible, setRideOptionsVisible] = useState(false);
+  const [detailFilter, setDetailFilter] = useState<ServiceFilter | null>(null);
   const [stopsSheetVisible, setStopsSheetVisible] = useState(false);
   const [cargoUpgradeVisible, setCargoUpgradeVisible] = useState(false);
   const [parcelAcknowledgementKey, setParcelAcknowledgementKey] = useState("");
@@ -479,6 +485,20 @@ export function ServiceBookingScreen({
     rideCategoryQuoteResult.key === categoryQuoteKey
       ? rideCategoryQuoteResult.quotes
       : {};
+  const detailVehicleType: RideVehicleType | undefined =
+    detailFilter === "select"
+      ? "electro"
+      : detailFilter === "start" ||
+          detailFilter === "comfort" ||
+          detailFilter === "comfort_plus" ||
+          detailFilter === "multi_place" ||
+          detailFilter === "business"
+        ? detailFilter
+        : undefined;
+  const detailFareAmd =
+    detailFilter === null
+      ? undefined
+      : rideCategoryQuotes[rideFareClassForFilter(detailFilter)]?.fareAmd;
   const cargoQuoteDetails =
     requestedService === "cargo" && deliveryDetails?.service === "cargo"
       ? deliveryDetails
@@ -1614,6 +1634,10 @@ export function ServiceBookingScreen({
               availableFilters={RIDE_FILTERS}
               disabled={booking.isSubmitting}
               onSelect={setRideFilter}
+              onTapSelected={(filter) => {
+                selectionHaptic();
+                setDetailFilter(filter);
+              }}
               forceDark={uiDark}
               fareByFilter={Object.fromEntries(
                 RIDE_FILTERS.map((filter) => {
@@ -1806,6 +1830,187 @@ export function ServiceBookingScreen({
         onApplyPromo={setAppliedPromoCode}
         onClearPromo={() => setAppliedPromoCode("")}
       />
+      <UiBottomSheet
+        visible={detailFilter !== null}
+        title={
+          detailFilter
+            ? t(
+                `service.${
+                  detailFilter === "select" ? "electro" : detailFilter
+                }`,
+              )
+            : ""
+        }
+        onClose={() => setDetailFilter(null)}
+      >
+        {detailFilter !== null ? (
+          <View style={styles.detailSheet}>
+            <View style={styles.detailArtwork}>
+              {detailVehicleType ? (
+                <RideVehicleArtwork
+                  type={detailVehicleType}
+                  transparent
+                  style={styles.detailVehicle}
+                />
+              ) : null}
+            </View>
+            <Text variant="cardTitle" style={{ color: tokens.colors.text }}>
+              {t(
+                `service.${
+                  detailFilter === "select" ? "electro" : detailFilter
+                }`,
+              )}
+            </Text>
+            {detailFareAmd !== undefined ||
+            estimatedEtaMinutes !== undefined ? (
+              <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
+                {[
+                  detailFareAmd !== undefined
+                    ? formatAmd(detailFareAmd)
+                    : null,
+                  estimatedEtaMinutes !== undefined
+                    ? `${estimatedEtaMinutes} ${t("vehicle.minutesAway")}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+            ) : null}
+            <View style={styles.detailPills}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: rideOptions.childSeat }}
+                onPress={() => {
+                  selectionHaptic();
+                  setRideOptions({
+                    ...rideOptions,
+                    childSeat: !rideOptions.childSeat,
+                  });
+                }}
+                style={[
+                  styles.detailPill,
+                  {
+                    backgroundColor: rideOptions.childSeat
+                      ? tokens.colors.primarySoft
+                      : tokens.colors.surfaceMuted,
+                    borderColor: rideOptions.childSeat
+                      ? tokens.colors.primary
+                      : tokens.colors.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={rideOptions.childSeat ? "checkmark" : "add"}
+                  size={14}
+                  color={tokens.colors.blue}
+                />
+                <Text
+                  variant="captionSmall"
+                  weight="semibold"
+                  numberOfLines={1}
+                  style={{ color: tokens.colors.text }}
+                >
+                  {t("rideOptions.childSeat")}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: rideOptions.petTransport }}
+                onPress={() => {
+                  selectionHaptic();
+                  setRideOptions({
+                    ...rideOptions,
+                    petTransport: !rideOptions.petTransport,
+                  });
+                }}
+                style={[
+                  styles.detailPill,
+                  {
+                    backgroundColor: rideOptions.petTransport
+                      ? tokens.colors.primarySoft
+                      : tokens.colors.surfaceMuted,
+                    borderColor: rideOptions.petTransport
+                      ? tokens.colors.primary
+                      : tokens.colors.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={rideOptions.petTransport ? "checkmark" : "add"}
+                  size={14}
+                  color={tokens.colors.blue}
+                />
+                <Text
+                  variant="captionSmall"
+                  weight="semibold"
+                  numberOfLines={1}
+                  style={{ color: tokens.colors.text }}
+                >
+                  {t("rideOptions.pet")}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                selectionHaptic();
+                setDetailFilter(null);
+                setRideOptionsVisible(true);
+              }}
+              style={styles.detailRow}
+            >
+              <Text style={styles.detailRowText}>
+                {t("rideOptions.driverNote")}
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={tokens.colors.muted}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="checkbox"
+              accessibilityState={{
+                checked: rideOptions.bookForSomeoneElse,
+              }}
+              onPress={() => {
+                selectionHaptic();
+                setRideOptions({
+                  ...rideOptions,
+                  bookForSomeoneElse: !rideOptions.bookForSomeoneElse,
+                });
+              }}
+              style={styles.detailRow}
+            >
+              <Text style={styles.detailRowText}>
+                {t("rideOptions.someoneElse")}
+              </Text>
+              <Ionicons
+                name={
+                  rideOptions.bookForSomeoneElse
+                    ? "checkmark"
+                    : "chevron-forward"
+                }
+                size={16}
+                color={
+                  rideOptions.bookForSomeoneElse
+                    ? tokens.colors.blue
+                    : tokens.colors.muted
+                }
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => setDetailFilter(null)}
+              style={styles.detailCta}
+            >
+              <Text style={styles.detailCtaText}>
+                {t("rideOptions.done")}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+      </UiBottomSheet>
       <Modal
         animationType="fade"
         transparent
@@ -2214,6 +2419,54 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontSize: 10,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
+  },
+  detailSheet: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingBottom: tokens.spacing.lg,
+    gap: tokens.spacing.sm,
+  },
+  detailArtwork: { alignItems: "center" },
+  detailVehicle: { width: 200, height: 110 },
+  detailPills: {
+    flexDirection: "row",
+    gap: tokens.spacing.sm,
+  },
+  detailPill: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: tokens.spacing.xxs,
+    minHeight: tokens.sizes.touchTarget,
+    paddingHorizontal: tokens.spacing.sm,
+    borderRadius: tokens.radii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  detailRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: tokens.sizes.touchTarget,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.colors.border,
+  },
+  detailRowText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "500",
+  },
+  detailCta: {
+    height: tokens.sizes.ctaHeight,
+    borderRadius: tokens.radii.cta,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: tokens.colors.primary,
+    marginTop: tokens.spacing.xs,
+  },
+  detailCtaText: {
+    color: tokens.colors.onPrimary,
+    fontSize: tokens.typography.label.fontSize,
+    fontWeight: "700",
   },
   paymentOverlay: {
     flex: 1,

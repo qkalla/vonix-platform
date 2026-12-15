@@ -130,6 +130,7 @@ function RideTariffCard({
   fareDiscountAmd,
   etaMinutes,
   onSelect,
+  onTapSelected,
 }: {
   service: (typeof services)[number];
   active: boolean;
@@ -139,6 +140,7 @@ function RideTariffCard({
   fareDiscountAmd: number;
   etaMinutes: number | undefined;
   onSelect: () => void;
+  onTapSelected?: () => void;
 }) {
   const { t } = useLanguage();
   const tokens = useTokens();
@@ -155,7 +157,11 @@ function RideTariffCard({
         disabled={disabled}
         onPress={() => {
           selectionHaptic();
-          onSelect();
+          if (active && onTapSelected) {
+            onTapSelected();
+          } else {
+            onSelect();
+          }
         }}
         style={[
           styles.tariffCard,
@@ -231,6 +237,7 @@ function RideTariffCard({
 export function ServicePicker({
   selected,
   onSelect,
+  onTapSelected,
   disabled = false,
   category = "ride",
   forceDark = false,
@@ -241,6 +248,8 @@ export function ServicePicker({
 }: {
   selected: ServiceFilter;
   onSelect: (service: ServiceFilter) => void;
+  /** Fired when the already-selected tariff card is tapped again (detail view). */
+  onTapSelected?: (service: ServiceFilter) => void;
   disabled?: boolean;
   category?: "ride" | "express" | "cargo";
   forceDark?: boolean;
@@ -297,6 +306,9 @@ export function ServicePicker({
               fareDiscountAmd={fareDiscountAmd}
               etaMinutes={etaMinutes}
               onSelect={() => onSelect(service.id)}
+              onTapSelected={
+                onTapSelected ? () => onTapSelected(service.id) : undefined
+              }
             />
           );
         }
