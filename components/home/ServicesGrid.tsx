@@ -1,69 +1,63 @@
 import { AppText as Text } from "@/components/ui";
-import { LinearGradient } from "expo-linear-gradient";
-import { useCallback, useState } from "react";
-import { Animated, Image, StyleSheet, TouchableOpacity, View } from "react-native";
+import { TapScale } from "@/components/ui/VonixMotion";
+import { Ionicons } from "@expo/vector-icons";
+import { useCallback } from "react";
+import { Image, StyleSheet, View } from "react-native";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
-import {
-  PressTokens,
-  CadreTokens,
-  createElevatedShadow,
-  specularCadre,
-} from "@/constants/tokens";
 import { selectionHaptic } from "@/services/haptics";
 
-export type HomeServiceCategoryId = "ride" | "cargo" | "food" | "delivery" | "market";
+export type HomeServiceCategoryId = "ride" | "delivery" | "cargo" | "schedule" | "food" | "market";
 
 type HomeServiceCategory = {
   id: HomeServiceCategoryId;
   labelKey: string;
-  icon: number;
-  /** Per-tile artwork box — lets hero renders (car) breathe larger. */
-  imageSize?: number;
-  /** Uniform zoom for the compact-row artwork (asset padding differs per render). */
-  compactZoom?: number;
-  /** Optional floating offer pill (e.g. "-20%", "0 ֏"). */
-  offerPill?: string;
+  subtitle: string;
+  icon?: number;
+  ionicon?: React.ComponentProps<typeof Ionicons>["name"];
 };
 
 const CATEGORIES: readonly HomeServiceCategory[] = [
   {
     id: "ride",
     labelKey: "home.cat.ride",
+    subtitle: "Let's get moving",
     icon: require("@/assets/3d/ride_start.png"),
-    imageSize: 128,
-  },
-  {
-    id: "food",
-    labelKey: "home.cat.food",
-    icon: require("@/assets/images/resturent.png"),
-    imageSize: 112,
-    offerPill: "-20%",
-  },
-  {
-    id: "cargo",
-    labelKey: "home.cat.cargo",
-    icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
-    imageSize: 128,
-    compactZoom: 1.22,
-  },
-  {
-    id: "market",
-    labelKey: "home.cat.market",
-    icon: require("@/assets/categories/food/hub_groceries.png"),
-    imageSize: 108,
-    offerPill: "-15%",
   },
   {
     id: "delivery",
     labelKey: "home.cat.delivery",
+    subtitle: "4 min away",
     icon: require("@/assets/3d/delivery_moped.png"),
-    imageSize: 120,
+  },
+  {
+    id: "cargo",
+    labelKey: "home.cat.cargo",
+    subtitle: "Fast van delivery",
+    icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
+  },
+  {
+    id: "schedule",
+    labelKey: "home.schedule",
+    subtitle: "Book ahead",
+    ionicon: "calendar-outline",
+  },
+  {
+    id: "food",
+    labelKey: "home.cat.food",
+    subtitle: "Quick delivery",
+    icon: require("@/assets/images/resturent.png"),
+  },
+  {
+    id: "market",
+    labelKey: "home.cat.market",
+    subtitle: "Groceries & more",
+    icon: require("@/assets/categories/food/hub_groceries.png"),
   },
 ];
 
 type Props = {
-  /** Category id → navigation handler, owned by the home screen container. */
+  /** Category id -> navigation handler, owned by the home screen container. */
   onPress: (categoryId: HomeServiceCategoryId) => void;
 };
 
@@ -79,10 +73,8 @@ export function ServicesGrid({ onPress }: Props) {
     [onPress],
   );
 
-  // Row 1: Ride (left) + Food (right) — wide cards
-  const row1 = [CATEGORIES[0], CATEGORIES[1]];
-  // Row 2: Cargo (left) + Market (center) + Delivery (right) — compact cards
-  const row2 = [CATEGORIES[2], CATEGORIES[3], CATEGORIES[4]];
+  const row1 = CATEGORIES.slice(0, 3);
+  const row2 = CATEGORIES.slice(3, 6);
 
   return (
     <View style={styles.grid}>
@@ -94,7 +86,6 @@ export function ServicesGrid({ onPress }: Props) {
             tokens={tokens}
             styles={styles}
             onPress={handlePress}
-            variant="wide"
           />
         ))}
       </View>
@@ -106,7 +97,6 @@ export function ServicesGrid({ onPress }: Props) {
             tokens={tokens}
             styles={styles}
             onPress={handlePress}
-            variant="compact"
           />
         ))}
       </View>
@@ -116,7 +106,6 @@ export function ServicesGrid({ onPress }: Props) {
 
 type CategoryCardProps = {
   category: HomeServiceCategory;
-  variant: "wide" | "compact";
   tokens: DesignTokens;
   styles: ReturnType<typeof createStyles>;
   onPress: (categoryId: HomeServiceCategoryId) => void;
@@ -124,226 +113,112 @@ type CategoryCardProps = {
 
 function CategoryCard({
   category,
-  variant,
   tokens,
   styles,
   onPress,
 }: CategoryCardProps) {
   const { t } = useLanguage();
-  const [scale] = useState(() => new Animated.Value(1));
-  const darkMode = tokens.darkMode;
-
-  const pressIn = useCallback(() => {
-    Animated.spring(scale, {
-      ...PressTokens.spring,
-      toValue: 0.96,
-      useNativeDriver: true,
-    }).start();
-  }, [scale]);
-
-  const pressOut = useCallback(() => {
-    Animated.spring(scale, {
-      ...PressTokens.spring,
-      toValue: 1,
-      useNativeDriver: true,
-    }).start();
-  }, [scale]);
-
-  const border = specularCadre(darkMode);
+  const label = category.id === "schedule" ? "Schedule" : t(category.labelKey);
 
   return (
-    <TouchableOpacity
-      accessibilityLabel={t(category.labelKey)}
-      accessibilityRole="button"
+    <TapScale
+      accessibilityLabel={label}
       onPress={() => onPress(category.id)}
-      onPressIn={pressIn}
-      onPressOut={pressOut}
-      hitSlop={8}
-      style={[styles.touchWrap, variant === "wide" ? styles.touchWrapWide : styles.touchWrapCompact]}
+      scaleTo={0.97}
+      style={styles.touchWrap}
     >
-      <Animated.View
+      <View
         style={[
-          styles.cardBase,
-          { transform: [{ scale }] },
-          {
-            backgroundColor: tokens.colors.surface,
-            borderColor: tokens.colors.border,
-            ...createElevatedShadow(tokens.colors.shadow),
-            ...border,
-          },
           styles.card,
-          variant === "wide" ? styles.cardWide : styles.cardCompact,
+          {
+            backgroundColor: tokens.colors.surfaceMuted,
+            borderColor: tokens.colors.border,
+          },
         ]}
       >
-        {/* Specular top rim — only in dark mode */}
-        {darkMode && (
-          <LinearGradient
-            colors={["rgba(255,255,255,0.10)", "transparent"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-            style={styles.specularRim}
-          />
-        )}
-        <View style={[styles.imageLayer, variant === "wide" ? styles.imageLayerWide : styles.imageLayerCompact]}>
-          <Image
-            source={category.icon}
-            resizeMode="contain"
-            style={[
-              styles.categoryImage,
-              variant === "wide" ? styles.categoryImageWide : styles.categoryImageCompact,
-              variant === "compact" && category.compactZoom
-                ? { transform: [{ scale: category.compactZoom }] }
-                : null,
-            ]}
-          />
-          {category.offerPill && (
-            <View style={styles.offerPill}>
-              <Text style={styles.offerPillText}>{category.offerPill}</Text>
-            </View>
+        <View style={styles.imageLayer}>
+          {category.icon ? (
+            <Image
+              source={category.icon}
+              resizeMode="contain"
+              style={styles.categoryImage}
+            />
+          ) : (
+            <Ionicons
+              name={category.ionicon ?? "calendar-outline"}
+              size={34}
+              color={tokens.colors.primary}
+            />
           )}
         </View>
-        <View style={[styles.copy, variant === "wide" ? styles.copyWide : styles.copyCompact]}>
+        <View style={styles.copy}>
           <Text
             variant="cardTitleCompact"
             weight="semibold"
             numberOfLines={1}
-            style={[styles.title, variant === "wide" ? styles.titleWide : styles.titleCompact, { color: tokens.colors.text }]}
+            style={[styles.title, { color: tokens.colors.text }]}
           >
-            {t(category.labelKey)}
+            {label}
+          </Text>
+          <Text
+            variant="captionSmall"
+            numberOfLines={1}
+            style={[styles.subtitle, { color: tokens.colors.textMuted }]}
+          >
+            {category.subtitle}
           </Text>
         </View>
-      </Animated.View>
-    </TouchableOpacity>
+      </View>
+    </TapScale>
   );
 }
 
 function createStyles(tokens: DesignTokens) {
   return StyleSheet.create({
     grid: {
-      gap: tokens.spacing.sm,
+      gap: tokens.spacing.xs,
     },
     row: {
       flexDirection: "row",
-      gap: tokens.spacing.sm,
+      gap: tokens.spacing.xs,
     },
     touchWrap: {
       flex: 1,
     },
-    touchWrapWide: {
-      height: 180,
-    },
-    touchWrapCompact: {
-      height: 140,
-    },
-    cardBase: {
-      position: "relative",
-      overflow: "hidden",
-      flex: 1,
-    },
     card: {
-      flex: 1,
-      flexDirection: "column",
-      justifyContent: "space-between",
-    },
-    cardWide: {
-      height: 180,
-      borderRadius: 24,
-      padding: 14,
-      backgroundColor: tokens.darkMode ? "#1A1C20" : "#FFFFFF",
-      borderTopColor: tokens.darkMode ? "transparent" : "#FFFFFF",
-      borderTopWidth: 1,
-      shadowColor: tokens.colors.textMuted,
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.08,
-      shadowRadius: 14,
-      elevation: 4,
-    },
-    cardCompact: {
-      height: 140,
-      borderRadius: 20,
-      paddingTop: 10,
-      paddingBottom: 10,
-      paddingHorizontal: 8,
+      height: 118,
+      borderRadius: tokens.radii.inner,
+      borderWidth: 1,
+      paddingHorizontal: tokens.spacing.xs,
+      paddingVertical: tokens.spacing.sm,
       alignItems: "center",
-      backgroundColor: tokens.darkMode ? "#1A1C20" : "#F8F9FA",
-      borderTopColor: tokens.darkMode ? "transparent" : "#FFFFFF",
-      borderTopWidth: 1,
-      shadowColor: tokens.colors.textMuted,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.07,
-      shadowRadius: 10,
-      elevation: 3,
-    },
-    specularRim: {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: 1,
-      zIndex: 2,
+      justifyContent: "space-between",
+      overflow: "hidden",
     },
     imageLayer: {
-      position: "relative",
+      height: 54,
+      width: "100%",
       alignItems: "center",
       justifyContent: "center",
-      zIndex: 1,
-    },
-    imageLayerWide: {
-      height: 118,
-    },
-    imageLayerCompact: {
-      height: 86,
     },
     categoryImage: {
-      width: 66,
-      height: 66,
-    },
-    categoryImageWide: {
-      width: 148,
-      height: 118,
-    },
-    categoryImageCompact: {
-      width: 86,
-      height: 80,
-    },
-    offerPill: {
-      position: "absolute",
-      top: 8,
-      right: 8,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: 12,
-      backgroundColor: "#10B981",
-    },
-    offerPillText: {
-      color: "#FFFFFF",
-      fontSize: 11,
-      fontWeight: "700",
+      width: 64,
+      height: 50,
     },
     copy: {
-      justifyContent: "flex-end",
-    },
-    copyWide: {
-      minHeight: 24,
-    },
-    copyCompact: {
-      minHeight: 20,
       alignItems: "center",
+      gap: 2,
+      width: "100%",
     },
     title: {
-      fontSize: tokens.typography.cardTitleCompact.fontSize,
-      lineHeight: tokens.typography.cardTitleCompact.lineHeight,
-    },
-    titleWide: {
-      fontSize: 16,
-      fontWeight: "700",
-      letterSpacing: -0.2,
-    },
-    titleCompact: {
       fontSize: 13,
-      fontWeight: "700",
+      lineHeight: 16,
+      textAlign: "center",
+    },
+    subtitle: {
+      fontSize: 11,
+      lineHeight: 14,
+      textAlign: "center",
     },
   });
 }
-
-export { CATEGORIES };

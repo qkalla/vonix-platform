@@ -13,6 +13,7 @@ import { StatusBar } from "expo-status-bar";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import { HeaderLogo } from "@/components/HeaderLogo";
+import { RideMap } from "@/components/RideMap";
 import { FloatingLiveOrderBar } from "@/components/FloatingLiveOrderBar";
 import { AnnouncementPopupModal } from "@/components/AnnouncementPopupModal";
 import { CampaignBanner } from "@/components/CampaignBanner";
@@ -81,6 +82,7 @@ const HomeScreen = () => {
   const [bannerAnnouncements, setBannerAnnouncements] = useState<LiveAnnouncement[]>([]);
   const [bottomAnnouncements, setBottomAnnouncements] = useState<LiveAnnouncement[]>([]);
   const [activePopup, setActivePopup] = useState<LiveAnnouncement | null>(null);
+  const [discountDismissed, setDiscountDismissed] = useState(false);
 
   const loadAnnouncements = useCallback(async () => {
     const [list, topBanners, bottomBanners] = await Promise.all([
@@ -290,64 +292,78 @@ const HomeScreen = () => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Animated.View style={[styles.topRow, entrance.logo()]}>
-          <HeaderLogo />
-          <View style={styles.headerActions}>
-            {isSignedIn ? (
+        <View style={[styles.mapPreviewWrap, { borderColor: tokens.colors.border }]}>
+          <RideMap showMetrics={false} showsUserLocation bottomPadding={16} />
+          <View pointerEvents="box-none" style={styles.mapTopOverlay}>
+            <TapScale
+              accessibilityLabel={originLabel}
+              onPress={() => router.push({ pathname: "/location-picker", params: { target: "origin" } })}
+              style={styles.locationTouch}
+            >
+              <View style={[styles.locationPill, { backgroundColor: tokens.colors.surface, borderWidth: 1, borderColor: tokens.colors.border }]}>
+                <Ionicons
+                  name={originResolved ? "location" : "location-outline"}
+                  size={15}
+                  color={tokens.colors.primary}
+                />
+                <Text numberOfLines={1} style={styles.locationText}>
+                  {originLabel}
+                </Text>
+                <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
+              </View>
+            </TapScale>
+            <View style={styles.headerActions}>
+              {isSignedIn ? (
+                <IconButton
+                  accessibilityLabel={t("tabs.orders")}
+                  icon="receipt-outline"
+                  tone="surface"
+                  iconSize={20}
+                  onPress={() => router.push("/(tabs)/activity")}
+                />
+              ) : null}
               <IconButton
-                accessibilityLabel={t("tabs.orders")}
-                icon="receipt-outline"
-                tone="ghost"
-                iconSize={27}
-                onPress={() => router.push("/(tabs)/activity")}
+                accessibilityLabel={t("tabs.account")}
+                icon="person-circle-outline"
+                tone="surface"
+                iconSize={22}
+                onPress={() => router.push("/profile")}
               />
-            ) : null}
-            <IconButton
-              accessibilityLabel={t("tabs.account")}
-              icon="person-circle-outline"
-              tone="ghost"
-              iconSize={27}
-              onPress={() => router.push("/profile")}
-            />
-          </View>
-        </Animated.View>
-        <Animated.View style={entrance.section(1)}>
-          <TapScale
-            accessibilityLabel={originLabel}
-            onPress={() => router.push({ pathname: "/location-picker", params: { target: "origin" } })}
-            style={styles.locationTouch}
-          >
-            <View style={styles.locationPill}>
-              <Ionicons
-                name={originResolved ? "location" : "location-outline"}
-                size={17}
-                color={tokens.colors.blue}
-              />
-              <Text numberOfLines={1} style={styles.locationText}>
-                {originLabel}
-              </Text>
-              <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
             </View>
-          </TapScale>
-        </Animated.View>
-        <Animated.View style={[styles.searchRow, entrance.section(2)]}>
-          <SearchBar
-            accessibilityLabel={tt("home.searchLocations", "Where to?")}
-            editable={false}
-            onPress={() => router.push({ pathname: "/ride-selection", params: { target: "destination" } })}
-            placeholder={tt("home.whereTo", "Where to?")}
-            value={destination?.description?.trim() ? destination.description : ""}
-            style={styles.destinationSearch}
-          />
-          <TapScale
-            accessibilityLabel="Schedule ride"
-            onPress={() => router.push("/reserve")}
-            style={styles.schedulePill}
-          >
-            <Text style={styles.scheduleText}>Now</Text>
-            <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
-          </TapScale>
-        </Animated.View>
+          </View>
+        </View>
+
+        {!discountDismissed ? (
+          <View style={[styles.discountBanner, { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.border }]}>
+            <View style={[styles.discountIconCircle, { backgroundColor: tokens.colors.primarySoft }]}>
+              <Ionicons name="pricetag" size={18} color={tokens.colors.primary} />
+            </View>
+            <TapScale
+              accessibilityLabel="View discount details"
+              onPress={() => router.push("/account/points" as never)}
+              style={styles.discountCopy}
+            >
+              <Text variant="cardTitleCompact" weight="semibold" style={{ color: tokens.colors.text }}>
+                You have a discount!
+              </Text>
+              <Text variant="captionSmall" weight="medium" style={{ color: tokens.colors.primary }}>
+                View details
+              </Text>
+            </TapScale>
+            <TapScale
+              accessibilityLabel="Dismiss discount banner"
+              onPress={() => setDiscountDismissed(true)}
+              style={styles.ratingBannerClose}
+            >
+              <Ionicons name="close" size={18} color={tokens.colors.textMuted} />
+            </TapScale>
+          </View>
+        ) : null}
+
+        <Text variant="screenTitle" weight="bold" style={[styles.greetingTitle, { color: tokens.colors.text }]}>
+          Smooth sailing ahead.
+        </Text>
+
         <AnnouncementBannerStrip announcements={bannerAnnouncements} />
         {bookingState.completedRequestId ? (
           <View style={styles.ratingBanner}>
@@ -370,15 +386,13 @@ const HomeScreen = () => {
           </View>
         ) : null}
         <Animated.View style={entrance.section(3)}>
-          {quickDestinations.length > 0 ? (
-            <QuickDestinationStrip
-              destinations={quickDestinations}
-              onSelect={openQuickDestination}
-            />
-          ) : null}
           <View style={styles.servicesSection}>
             <ServicesGrid
               onPress={(categoryId) => {
+                if (categoryId === "schedule") {
+                  router.push("/reserve");
+                  return;
+                }
                 const mode =
                   categoryId === "ride"
                     ? "ride"
@@ -394,6 +408,32 @@ const HomeScreen = () => {
             />
           </View>
         </Animated.View>
+
+        <Animated.View style={[styles.searchRow, entrance.section(2)]}>
+          <SearchBar
+            accessibilityLabel={tt("home.searchLocations", "Where to?")}
+            editable={false}
+            onPress={() => router.push({ pathname: "/ride-selection", params: { target: "destination" } })}
+            placeholder={tt("home.whereTo", "Where to?")}
+            value={destination?.description?.trim() ? destination.description : ""}
+            style={styles.destinationSearch}
+          />
+          <TapScale
+            accessibilityLabel="Schedule ride"
+            onPress={() => router.push("/reserve")}
+            style={styles.schedulePill}
+          >
+            <Ionicons name="calendar-outline" size={15} color={tokens.colors.text} />
+            <Text style={styles.scheduleText}>Later</Text>
+          </TapScale>
+        </Animated.View>
+
+        {quickDestinations.length > 0 ? (
+          <QuickDestinationStrip
+            destinations={quickDestinations}
+            onSelect={openQuickDestination}
+          />
+        ) : null}
 
         {/* Promo and rewards cards rotate every four seconds. */}
         <Animated.View style={entrance.section(4)}>
@@ -477,6 +517,48 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingBottom: tokens.spacing.lg,
   },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  mapPreviewWrap: {
+    height: 168,
+    borderRadius: tokens.radii.inner,
+    borderWidth: 1,
+    overflow: "hidden",
+    position: "relative",
+  },
+  mapTopOverlay: {
+    position: "absolute",
+    top: tokens.spacing.xs,
+    left: tokens.spacing.xs,
+    right: tokens.spacing.xs,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacing.xs,
+  },
+  discountBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.inner,
+    borderWidth: 1,
+  },
+  discountIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  discountCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  greetingTitle: {
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.4,
+  },
   headerActions: { flexDirection: "row", gap: tokens.spacing.xs },
   locationTouch: { alignSelf: "flex-start", maxWidth: "88%" },
   locationPill: {

@@ -136,8 +136,6 @@ export default function TabLayout() {
           ),
           tabBarButtonTestID: "tab-home",
           tabBarAccessibilityLabel: t("tabs.home"),
-          tabBarStyle: { display: "none" },
-          tabBarShowLabel: false,
         }}
         listeners={{
           tabPress: () => {
