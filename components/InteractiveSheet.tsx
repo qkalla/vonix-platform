@@ -95,8 +95,14 @@ export function InteractiveSheet({
   useEffect(() => {
     if (previousMapInteracting.current === mapInteracting) return;
     previousMapInteracting.current = mapInteracting;
-    animateToSnap(mapInteracting ? 0 : snapTranslations.length - 1);
-  }, [animateToSnap, mapInteracting, snapTranslations.length]);
+    if (mapInteracting) {
+      position.current = height;
+      Animated.spring(translateY, { ...spring, toValue: height }).start();
+      onVisibleHeightChange?.(0);
+    } else {
+      animateToSnap(activeSnap.current);
+    }
+  }, [animateToSnap, height, mapInteracting, onVisibleHeightChange, translateY]);
 
   const panResponder = useMemo(
     () =>

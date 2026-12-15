@@ -300,13 +300,22 @@ export function RideMap({
     userCameraLocked.current = true;
     snapSequence.current += 1;
     mapGestureActive.current = true;
+    if (interactionTimer.current) {
+      clearTimeout(interactionTimer.current);
+      interactionTimer.current = null;
+    }
     onMapInteractionChange?.(true);
+  };
+
+  const endMapInteraction = (delayMs = 140) => {
+    mapGestureActive.current = false;
     if (interactionTimer.current) clearTimeout(interactionTimer.current);
     interactionTimer.current = setTimeout(() => {
       interactionTimer.current = null;
-      mapGestureActive.current = false;
-      onMapInteractionChange?.(false);
-    }, 900);
+      if (!mapGestureActive.current) {
+        onMapInteractionChange?.(false);
+      }
+    }, delayMs);
   };
 
   useEffect(() => {
@@ -506,7 +515,12 @@ export function RideMap({
       : Math.max(0, Math.ceil(quote.trafficDelaySeconds / 60));
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onTouchStart={() => beginMapInteraction()}
+      onTouchEnd={() => endMapInteraction()}
+      onTouchCancel={() => endMapInteraction()}
+    >
       <VonixMap
         cameraRef={cameraRef}
         darkMode={forceDarkMap || darkMode}
@@ -533,12 +547,7 @@ export function RideMap({
             onMapCenterChange?.({ lat, lng });
           }
           if (!event.nativeEvent.userInteraction && !mapGestureActive.current) return;
-          mapGestureActive.current = false;
-          if (interactionTimer.current) clearTimeout(interactionTimer.current);
-          interactionTimer.current = setTimeout(() => {
-            interactionTimer.current = null;
-            onMapInteractionChange?.(false);
-          }, 180);
+          endMapInteraction(160);
         }}
         onDidFinishRenderingMapFully={() => {
           setMapLoaded(true);

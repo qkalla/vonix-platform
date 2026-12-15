@@ -11,7 +11,8 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Href } from "expo-router";
+import { useRouter, type Href } from "expo-router";
+import { useLanguage } from "@/services/language";
 import { type DesignTokens } from "@/constants/tokens";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLockedPress } from "@/components/useLockedPress";
@@ -699,4 +700,120 @@ const createNavStyles = (tokens: DesignTokens) =>
     disabled: {
       opacity: 0.5,
     },
+    hubNav: {
+      flexDirection: "row",
+      alignItems: "center",
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: tokens.colors.divider,
+      backgroundColor: tokens.colors.background,
+      paddingTop: 6,
+    },
+    hubNavItem: {
+      flex: 1,
+      minHeight: 50,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 2,
+    },
+    hubNavLabel: {
+      fontSize: 11,
+      lineHeight: 14,
+    },
   });
+
+export function HubBottomNav({
+  active,
+}: {
+  active: "restaurants" | "markets" | "shops";
+}) {
+  const tokens = useTokens();
+  const styles = useMemo(() => createNavStyles(tokens), [tokens]);
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { t } = useLanguage();
+
+  const items: {
+    id: string;
+    label: string;
+    icon: ComponentProps<typeof Ionicons>["name"];
+    isActive: boolean;
+    onPress: () => void;
+  }[] = [
+    {
+      id: "home",
+      label: t("tabs.home"),
+      icon: "home-outline",
+      isActive: false,
+      onPress: () => router.replace("/(tabs)" as never),
+    },
+    {
+      id: "restaurants",
+      label: t("home.cat.food"),
+      icon: active === "restaurants" ? "restaurant" : "restaurant-outline",
+      isActive: active === "restaurants",
+      onPress: () => {
+        if (active !== "restaurants") router.replace("/services/restaurants" as never);
+      },
+    },
+    {
+      id: "markets",
+      label: t("home.cat.market"),
+      icon: active === "markets" || active === "shops" ? "basket" : "basket-outline",
+      isActive: active === "markets" || active === "shops",
+      onPress: () => {
+        if (active !== "markets") router.replace("/services/markets" as never);
+      },
+    },
+    {
+      id: "orders",
+      label: t("tabs.orders"),
+      icon: "receipt-outline",
+      isActive: false,
+      onPress: () => router.push("/(tabs)/activity" as never),
+    },
+    {
+      id: "account",
+      label: t("tabs.account"),
+      icon: "person-outline",
+      isActive: false,
+      onPress: () => router.push("/(tabs)/account" as never),
+    },
+  ];
+
+  return (
+    <View
+      style={[
+        styles.hubNav,
+        { paddingBottom: Math.max(insets.bottom, 8) },
+      ]}
+    >
+      {items.map((item) => (
+        <Pressable
+          key={item.id}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: item.isActive }}
+          accessibilityLabel={item.label}
+          onPress={item.onPress}
+          style={({ pressed }) => [styles.hubNavItem, pressed && styles.pressed]}
+        >
+          <Ionicons
+            name={item.icon}
+            size={22}
+            color={item.isActive ? tokens.colors.ink : tokens.colors.textMuted}
+          />
+          <AppText
+            variant="captionSmall"
+            weight={item.isActive ? "semibold" : "medium"}
+            numberOfLines={1}
+            style={[
+              styles.hubNavLabel,
+              { color: item.isActive ? tokens.colors.ink : tokens.colors.textMuted },
+            ]}
+          >
+            {item.label}
+          </AppText>
+        </Pressable>
+      ))}
+    </View>
+  );
+}

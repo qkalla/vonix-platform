@@ -3,6 +3,7 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  HubBottomNav,
   SearchBar,
   SecondaryButton,
   SectionHeader,
@@ -847,6 +848,7 @@ export default function RestaurantsScreen() {
           </>
         )}
       </ScrollView>
+      <HubBottomNav active="restaurants" />
     </SafeAreaView>
   );
 }

@@ -43,6 +43,7 @@ export default function MapScreen() {
   const { getCurrentLocation, loading: locationLoading } = useCurrentLocation();
   const [mapAreaHeight, setMapAreaHeight] = useState(0);
   const [sheetVisibleHeight, setSheetVisibleHeight] = useState(0);
+  const [mapInteracting, setMapInteracting] = useState(false);
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const rawRouteOrderId =
     typeof orderId === "string"
@@ -147,6 +148,7 @@ export default function MapScreen() {
           backendOrderId={routeOrderId}
           pinpoint={pinpoint.active ? { focus: pinpoint.focus } : null}
           onMapCenterChange={pinpoint.handleCenterChange}
+          onMapInteractionChange={setMapInteracting}
         />
       </View>
 
@@ -202,6 +204,7 @@ export default function MapScreen() {
             initialSnap={0}
             visibleFractions={[0.3, 0.55]}
             handleColor={tokens.colors.border}
+            mapInteracting={mapInteracting}
             onVisibleHeightChange={setSheetVisibleHeight}
           >
             <NavigateCard compact />
@@ -210,7 +213,7 @@ export default function MapScreen() {
           <InteractiveSheet
             height={mapAreaHeight}
             initialSnap={0}
-            mapInteracting={pinpoint.active}
+            mapInteracting={mapInteracting || pinpoint.active}
             onVisibleHeightChange={setSheetVisibleHeight}
           >
             <NavigateCard

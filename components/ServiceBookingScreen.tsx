@@ -357,18 +357,16 @@ export function ServiceBookingScreen({
   const pinpoint = useMapPinpoint();
   const pinpointSheetHeight = Math.round(windowHeight * 0.25);
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
-  // During map pan/zoom the sheet ducks slightly (UI-thread spring) so the map
-  // opens up; it springs back to its resting height as soon as the finger lifts.
-  const DUCK_OFFSET = 80;
-  const duckSheetHeight = Math.max(collapsedSheetHeight - DUCK_OFFSET, 110);
+  // During map touch/pan the bottom sheet smoothly hides down out of view so
+  // the map opens up unobstructed; on finger release it springs right back.
   useEffect(() => {
-    const target = mapInteracting ? duckSheetHeight : activeSheetHeight;
+    const target = mapInteracting ? 0 : activeSheetHeight;
     sheetHeightAnimated.value = withSpring(target, {
-      damping: 18,
-      stiffness: 210,
+      damping: 20,
+      stiffness: 230,
       mass: 0.8,
     });
-  }, [mapInteracting, activeSheetHeight, collapsedSheetHeight, sheetHeightAnimated]);
+  }, [mapInteracting, activeSheetHeight, sheetHeightAnimated]);
 
   // Body-scoped swipe-down: lets the user collapse the sheet by dragging down
   // from ANYWHERE on the card (address box, tariff strip, options). It only

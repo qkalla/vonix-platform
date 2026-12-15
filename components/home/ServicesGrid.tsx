@@ -11,7 +11,6 @@ export type HomeServiceCategoryId = "food" | "ride" | "market" | "cargo" | "deli
 type HomeServiceCategory = {
   id: HomeServiceCategoryId;
   labelKey: string;
-  subtitle: string;
   icon: number;
 };
 
@@ -19,13 +18,11 @@ const TOP_CATEGORIES: readonly HomeServiceCategory[] = [
   {
     id: "food",
     labelKey: "home.cat.food",
-    subtitle: "Quick delivery",
     icon: require("@/assets/images/resturent.png"),
   },
   {
     id: "ride",
     labelKey: "home.cat.ride",
-    subtitle: "Let's get moving",
     icon: require("@/assets/3d/ride_start.png"),
   },
 ];
@@ -34,19 +31,16 @@ const BOTTOM_CATEGORIES: readonly HomeServiceCategory[] = [
   {
     id: "market",
     labelKey: "home.cat.market",
-    subtitle: "Groceries",
     icon: require("@/assets/categories/food/hub_groceries.png"),
   },
   {
     id: "cargo",
     labelKey: "home.cat.cargo",
-    subtitle: "Van delivery",
     icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
   },
   {
     id: "delivery",
     labelKey: "home.cat.delivery",
-    subtitle: "Express",
     icon: require("@/assets/3d/delivery_moped.png"),
   },
 ];
@@ -132,13 +126,6 @@ function LargeCategoryCard({ category, tokens, styles, onPress }: CardProps) {
           >
             {label}
           </Text>
-          <Text
-            variant="captionSmall"
-            numberOfLines={1}
-            style={{ color: tokens.colors.textMuted }}
-          >
-            {category.subtitle}
-          </Text>
         </View>
         <View style={styles.largeImageWrap}>
           <Image
@@ -182,18 +169,11 @@ function CompactCategoryCard({ category, tokens, styles, onPress }: CardProps) {
         <View style={styles.compactCopy}>
           <Text
             variant="cardTitleCompact"
-            weight="semibold"
+            weight="bold"
             numberOfLines={1}
             style={[styles.compactTitle, { color: tokens.colors.text }]}
           >
             {label}
-          </Text>
-          <Text
-            variant="captionSmall"
-            numberOfLines={1}
-            style={[styles.compactSubtitle, { color: tokens.colors.textMuted }]}
-          >
-            {category.subtitle}
           </Text>
         </View>
       </View>
@@ -217,8 +197,8 @@ function createStyles(tokens: DesignTokens) {
       height: 152,
       borderRadius: 16,
       borderWidth: 1,
-      paddingHorizontal: tokens.spacing.md,
-      paddingVertical: tokens.spacing.md,
+      paddingHorizontal: tokens.spacing.sm,
+      paddingVertical: tokens.spacing.sm,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
@@ -226,21 +206,20 @@ function createStyles(tokens: DesignTokens) {
     },
     largeCopy: {
       flex: 1,
-      gap: 3,
       justifyContent: "center",
     },
     largeImageWrap: {
-      width: 86,
-      height: 86,
+      width: 108,
+      height: 96,
       alignItems: "center",
       justifyContent: "center",
     },
     largeImage: {
-      width: 82,
-      height: 82,
+      width: 104,
+      height: 92,
     },
     compactCard: {
-      height: 132,
+      height: 136,
       borderRadius: 16,
       borderWidth: 1,
       paddingHorizontal: tokens.spacing.xs,
@@ -250,28 +229,22 @@ function createStyles(tokens: DesignTokens) {
       overflow: "hidden",
     },
     compactImageWrap: {
-      height: 60,
+      height: 76,
       width: "100%",
       alignItems: "center",
       justifyContent: "center",
     },
     compactImage: {
-      width: 68,
-      height: 56,
+      width: 84,
+      height: 70,
     },
     compactCopy: {
       alignItems: "center",
-      gap: 1,
       width: "100%",
     },
     compactTitle: {
-      fontSize: 13,
-      lineHeight: 16,
-      textAlign: "center",
-    },
-    compactSubtitle: {
-      fontSize: 11,
-      lineHeight: 14,
+      fontSize: 14,
+      lineHeight: 18,
       textAlign: "center",
     },
   });

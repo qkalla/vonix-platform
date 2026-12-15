@@ -58,11 +58,13 @@ const MapContent = ({
   sheetVisibleHeight = 0,
   pinpoint = null,
   onMapCenterChange,
+  onMapInteractionChange,
 }: {
   backendOrderId?: string | null;
   sheetVisibleHeight?: number;
   pinpoint?: { focus?: Coordinate } | null;
   onMapCenterChange?: (coordinate: Coordinate) => void;
+  onMapInteractionChange?: (interacting: boolean) => void;
 }) => {
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
@@ -783,7 +785,12 @@ const MapContent = ({
   };
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onTouchStart={() => onMapInteractionChange?.(true)}
+      onTouchEnd={() => onMapInteractionChange?.(false)}
+      onTouchCancel={() => onMapInteractionChange?.(false)}
+    >
       <VonixMap
         cameraRef={cameraRef}
         darkMode={darkMode}
@@ -808,11 +815,13 @@ const MapContent = ({
           void setMapPoint(coordinate);
         }}
         onRegionIsChanging={(event) => {
+          if (event.nativeEvent.userInteraction) onMapInteractionChange?.(true);
           if (!pinpointActive || !event.nativeEvent.userInteraction) return;
           const [lng, lat] = event.nativeEvent.center;
           onMapCenterChange?.({ lat, lng });
         }}
         onRegionDidChange={(event) => {
+          if (event.nativeEvent.userInteraction) onMapInteractionChange?.(false);
           if (!pinpointActive) return;
           const [lng, lat] = event.nativeEvent.center;
           onMapCenterChange?.({ lat, lng });

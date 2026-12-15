@@ -3,6 +3,7 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  HubBottomNav,
   SearchBar,
   SecondaryButton,
   SectionHeader,
@@ -792,6 +793,7 @@ export default function MarketsScreen() {
           </View>
         </View>
       </Modal>
+      <HubBottomNav active="markets" />
     </SafeAreaView>
   );
 }
@@ -901,8 +903,8 @@ const styles = StyleSheet.create({
   },
   categoryTileSelected: {
     borderWidth: 1,
-    borderColor: LightPalette.primary,
-    backgroundColor: LightPalette.primarySoft,
+    borderColor: LightPalette.ink,
+    backgroundColor: LightPalette.surface,
   },
   categoryImage: { width: 54, height: 54 },
   categoryLabel: {
@@ -959,14 +961,14 @@ const styles = StyleSheet.create({
     height: 58,
   },
   categoryLabelSelected: {
-    color: LightPalette.primary,
+    color: LightPalette.ink,
   },
   categoryTileDark: {
     backgroundColor: DarkPalette.surface,
   },
   categoryTileSelectedDark: {
-    backgroundColor: DarkPalette.primarySoft,
-    borderColor: DarkPalette.primary,
+    backgroundColor: DarkPalette.surface,
+    borderColor: DarkPalette.ink,
   },
   filterChipsRow: {
     paddingVertical: 10,
