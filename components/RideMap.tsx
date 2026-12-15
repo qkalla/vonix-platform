@@ -572,7 +572,9 @@ export function RideMap({
                         60,
                     ),
                   )} min`
-                : undefined
+                : pickupEtaMinutes !== undefined
+                  ? `~${pickupEtaMinutes} min`
+                  : undefined
             }
             label={formatRecentAddress(origin.description).title}
             onPress={() => {

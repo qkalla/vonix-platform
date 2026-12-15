@@ -179,8 +179,12 @@ export function ServiceBookingScreen({
   );
   const expandedSheetHeight = Math.round(windowHeight * 0.88);
   const sheetSnapPoints = [collapsedSheetHeight, expandedSheetHeight];
+  const peekSheetHeight = Math.max(
+    insets.bottom + 196,
+    Math.min(Math.round(windowHeight * 0.28), collapsedSheetHeight - 1),
+  );
   const activeSnapPoints = isRide
-    ? [collapsedSheetHeight]
+    ? [peekSheetHeight, collapsedSheetHeight]
     : sheetSnapPoints;
   // Every vertical starts in the minimized, order-only COLLAPSED state.
   const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1>(1);
@@ -1065,6 +1069,10 @@ export function ServiceBookingScreen({
           pinpoint={pinpoint.active ? { focus: pinpoint.focus } : null}
           onMapCenterChange={pinpoint.handleCenterChange}
           cameraFocus={cameraFocus}
+          onMapInteractionChange={(interacting) => {
+            if (!isRide) return;
+            bottomSheetRef.current?.snapToIndex(interacting ? 0 : 1);
+          }}
         />
       </View>
       <View pointerEvents="box-none" style={styles.overlay}>
@@ -1144,7 +1152,10 @@ export function ServiceBookingScreen({
         <BottomSheet
           ref={bottomSheetRef}
           snapPoints={activeSnapPoints}
-          enablePanDownToClose={isRide}
+          enablePanDownToClose={false}
+          enableContentPanningGesture={!isRide}
+          enableHandlePanningGesture={!isRide}
+          onChange={(index) => setBookingSheetSnapState(index as 0 | 1)}
           backgroundStyle={{ backgroundColor: tokens.colors.surface }}
           handleIndicatorStyle={{
             width: 36,
@@ -1614,9 +1625,7 @@ export function ServiceBookingScreen({
                         borderColor: selected
                           ? tokens.colors.primary
                           : tokens.colors.border,
-                        borderWidth: selected
-                          ? 1.5
-                          : StyleSheet.hairlineWidth,
+                        borderWidth: selected ? 1.5 : 1,
                       },
                     ]}
                   >
@@ -1650,7 +1659,7 @@ export function ServiceBookingScreen({
                       ) : null}
                     </View>
                     <Text
-                      variant="label"
+                      variant="caption"
                       weight={selected ? "bold" : "semibold"}
                       numberOfLines={2}
                       style={{ color: tokens.colors.text }}
@@ -2371,10 +2380,11 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingHorizontal: tokens.spacing.md,
   },
   rideStripCard: {
-    width: 124,
-    padding: tokens.spacing.sm,
+    width: 88,
+    height: 92,
+    padding: tokens.spacing.xs,
     gap: tokens.spacing.xxs,
-    borderRadius: tokens.radii.card,
+    borderRadius: tokens.radii.input,
     overflow: "hidden",
   },
   rideStripArt: {
@@ -2382,7 +2392,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
   },
-  rideStripVehicle: { width: 104, height: 52 },
+  rideStripVehicle: { width: 68, height: 36 },
   rideStripEta: {
     position: "absolute",
     left: 0,
