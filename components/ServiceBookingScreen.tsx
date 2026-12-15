@@ -189,6 +189,8 @@ export function ServiceBookingScreen({
       Math.max(measuredCollapsedHeight, insets.bottom + 232),
     ),
   );
+  const peekLowerHeight = Math.round(collapsedSheetHeight * 0.6);
+
   const expandedSheetHeight = Math.round(windowHeight * 0.82);
   const sheetSnapHeights = [
     collapsedSheetHeight,
@@ -197,6 +199,7 @@ export function ServiceBookingScreen({
   ] as const;
   // Every vertical starts in the minimized, order-only COLLAPSED state.
   const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1 | 2>(1);
+  const [mapInteracting, setMapInteracting] = useState(false);
   const isRidePeek = isRide && bookingSheetSnap === 0;
   const deliverySheetExpanded = bookingSheetSnap === 2;
   // Collapsed (snap 0/1) is order-only on every vertical: the hero, parcel form,
@@ -433,6 +436,13 @@ export function ServiceBookingScreen({
       mass: 0.85,
     });
   }, [activeSheetHeight, sheetHeightAnimated]);
+  useEffect(() => {
+    if (!isRide) return;
+    sheetHeightAnimated.value = withSpring(
+      mapInteracting ? peekLowerHeight : activeSheetHeight,
+      { damping: 18, stiffness: 200 },
+    );
+  }, [mapInteracting, isRide, peekLowerHeight, activeSheetHeight]);
   const [cameraFocus, setCameraFocus] = useState<{
     location: Coordinate;
     key: string;
@@ -979,14 +989,14 @@ export function ServiceBookingScreen({
     : !hasDestination
       ? t("booking.chooseDestination")
       : `Confirm ${selectedCategoryLabel}`;
-  const ctaDisabled = isQuoting || (hasDestination && actionDisabled);
+  const ctaDisabled = isQuoting || !hasDestination || actionDisabled;
   const disabledReason = booking.isSubmitting
     ? null
     : !isValidBookingPlace(origin)
       ? t("booking.reasonPickup")
-      : !isValidBookingPlace(destination)
-        ? t("booking.reasonDropoff")
-        : stops.some((stop) => !isValidBookingPlace(stop))
+        : !isValidBookingPlace(destination)
+          ? null
+          : stops.some((stop) => !isValidBookingPlace(stop))
           ? t("booking.reasonStops")
           : requestedService === "moped" && !prohibitedGoodsConfirmed
               ? t("booking.reasonProhibited")
@@ -1058,6 +1068,7 @@ export function ServiceBookingScreen({
           pinpoint={pinpoint.active ? { focus: pinpoint.focus } : null}
           onMapCenterChange={pinpoint.handleCenterChange}
           cameraFocus={cameraFocus}
+          onMapInteractionChange={setMapInteracting}
         />
       </View>
       <View pointerEvents="box-none" style={styles.overlay}>
@@ -1689,10 +1700,6 @@ export function ServiceBookingScreen({
               onPress={() => {
                 if (ctaDisabled) return;
                 selectionHaptic();
-                if (!hasDestination) {
-                  focusRouteTarget("destination");
-                  return;
-                }
                 beginBooking();
               }}
               style={styles.confirmTouch}

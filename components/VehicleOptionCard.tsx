@@ -410,8 +410,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   compactSelectActive: { color: tokens.colors.text },
   vehiclePhoto: {
     width: "100%",
-    height: 124,
-    marginBottom: tokens.spacing.sm,
+    height: 108,
+    marginBottom: tokens.spacing.xs,
     borderRadius: tokens.radii.inner,
     backgroundColor: tokens.colors.soft,
   },
