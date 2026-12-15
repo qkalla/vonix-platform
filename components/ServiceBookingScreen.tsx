@@ -1051,25 +1051,27 @@ export function ServiceBookingScreen({
     >
     <View style={styles.screen}>
       <SeasonalAmbientHost />
-      <View pointerEvents={searchFocused ? "none" : "auto"} style={StyleSheet.absoluteFill}>
-        <RideMap
-          onPinPress={(pin) => {
-            const point = pin === "A" ? origin?.location : destination?.location;
-            if (!point) return;
-            void openPlaceCardAt(pin === "A" ? "origin" : "destination", point);
-          }}
-          pickupEtaMinutes={estimatedEtaMinutes}
-          deliveryPins={requestedService !== "taxi"}
-          showMetrics={!pinpoint.active}
-          bottomPadding={activeSheetHeight}
-          forceDarkMap={darkMode}
-          pinpoint={pinpoint.active ? { focus: pinpoint.focus } : null}
-          onMapCenterChange={pinpoint.handleCenterChange}
-          onMapInteractionChange={setMapInteracting}
-          mapInteracting={mapInteracting}
-          cameraFocus={cameraFocus}
-        />
-      </View>
+      {isRide || Boolean(bookingState.requestId) || pinpoint.active ? (
+        <View pointerEvents={searchFocused ? "none" : "auto"} style={StyleSheet.absoluteFill}>
+          <RideMap
+            onPinPress={(pin) => {
+              const point = pin === "A" ? origin?.location : destination?.location;
+              if (!point) return;
+              void openPlaceCardAt(pin === "A" ? "origin" : "destination", point);
+            }}
+            pickupEtaMinutes={estimatedEtaMinutes}
+            deliveryPins={requestedService !== "taxi"}
+            showMetrics={!pinpoint.active}
+            bottomPadding={activeSheetHeight}
+            forceDarkMap={darkMode}
+            pinpoint={pinpoint.active ? { focus: pinpoint.focus } : null}
+            onMapCenterChange={pinpoint.handleCenterChange}
+            onMapInteractionChange={setMapInteracting}
+            mapInteracting={mapInteracting}
+            cameraFocus={cameraFocus}
+          />
+        </View>
+      ) : null}
       <View pointerEvents="box-none" style={styles.overlay}>
       <StatusBar style={uiDark ? "light" : "dark"} />
       {!searchFocused ? (
@@ -1096,7 +1098,7 @@ export function ServiceBookingScreen({
             <Ionicons
               name="arrow-back"
               size={20}
-              color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+              color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
             />
           </TouchableOpacity>
           <Text

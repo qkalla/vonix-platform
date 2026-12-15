@@ -90,7 +90,7 @@ export default function CargoScreen() {
             <Text variant="cardTitle" style={{ color: tokens.colors.text }}>
               {t("delivery.cargoTitle")}
             </Text>
-            <Badge label={t("delivery.cargoBadge")} tone="primary" />
+            <Badge label={t("delivery.cargoBadge")} tone="neutral" />
           </View>
         </View>
       }
@@ -124,13 +124,11 @@ export default function CargoScreen() {
                   style={[
                     styles.vehicleTier,
                     {
-                      backgroundColor: selected
-                        ? tokens.colors.blueSoft
-                        : tokens.colors.surface,
+                      backgroundColor: tokens.colors.surface,
                       borderColor: selected
-                        ? tokens.colors.royal
+                        ? tokens.colors.ink
                         : tokens.colors.border,
-                      borderWidth: selected ? 2 : 1,
+                      borderWidth: selected ? 1.5 : 1,
                     },
                   ]}
                 >
@@ -165,7 +163,7 @@ export default function CargoScreen() {
                         variant="bodyCompact"
                         weight="bold"
                         tabular
-                        style={{ color: tokens.colors.royal }}
+                        style={{ color: tokens.colors.ink }}
                       >
                         {formatAmd(optionFareAmd)}
                       </Text>
@@ -223,10 +221,10 @@ export default function CargoScreen() {
                       styles.counterOption,
                       {
                         backgroundColor: active
-                          ? tokens.colors.royal
+                          ? tokens.colors.ink
                           : tokens.colors.surfaceMuted,
                         borderColor: active
-                          ? tokens.colors.royal
+                          ? tokens.colors.ink
                           : tokens.colors.border,
                       },
                     ]}
@@ -236,7 +234,7 @@ export default function CargoScreen() {
                       weight="semibold"
                       tabular
                       style={{
-                        color: active ? "#FFFFFF" : tokens.colors.text,
+                        color: active ? tokens.colors.onPrimary : tokens.colors.text,
                       }}
                     >
                       {count === 0 ? t("delivery.none") : `+${count}`}
@@ -268,7 +266,7 @@ export default function CargoScreen() {
               <Text
                 variant="label"
                 weight="semibold"
-                style={{ color: tokens.colors.royal }}
+                style={{ color: tokens.colors.ink }}
               >
                 {t("delivery.addOns")}
               </Text>
@@ -276,7 +274,7 @@ export default function CargoScreen() {
                 variant="bodyCompact"
                 weight="bold"
                 tabular
-                style={{ color: tokens.colors.royal }}
+                style={{ color: tokens.colors.ink }}
               >
                 {`+${formatAmd(addOnFareAmd)}`}
               </Text>

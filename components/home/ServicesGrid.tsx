@@ -214,8 +214,8 @@ function createStyles(tokens: DesignTokens) {
       flex: 1,
     },
     largeCard: {
-      height: 108,
-      borderRadius: tokens.radii.inner,
+      height: 128,
+      borderRadius: 16,
       borderWidth: 1,
       paddingHorizontal: tokens.spacing.sm,
       paddingVertical: tokens.spacing.sm,
@@ -226,18 +226,18 @@ function createStyles(tokens: DesignTokens) {
     },
     largeCopy: {
       flex: 1,
-      gap: 2,
+      gap: 3,
       justifyContent: "center",
     },
     largeImageWrap: {
-      width: 72,
-      height: 72,
+      width: 78,
+      height: 78,
       alignItems: "center",
       justifyContent: "center",
     },
     largeImage: {
-      width: 68,
-      height: 68,
+      width: 74,
+      height: 74,
     },
     compactCard: {
       height: 108,

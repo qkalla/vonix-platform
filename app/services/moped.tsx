@@ -75,7 +75,7 @@ export default function MopedScreen() {
             <Text variant="cardTitle" style={{ color: tokens.colors.text }}>
               {t("delivery.mopedTitle")}
             </Text>
-            <Badge label={t("delivery.mopedBadge")} tone="primary" />
+            <Badge label={t("delivery.mopedBadge")} tone="neutral" />
           </View>
         </View>
       }
@@ -131,20 +131,18 @@ export default function MopedScreen() {
                   style={[
                     styles.packageTier,
                     {
-                      backgroundColor: selected
-                        ? tokens.colors.blueSoft
-                        : tokens.colors.surface,
+                      backgroundColor: tokens.colors.surface,
                       borderColor: selected
-                        ? tokens.colors.royal
+                        ? tokens.colors.ink
                         : tokens.colors.border,
-                      borderWidth: selected ? 2 : 1,
+                      borderWidth: selected ? 1.5 : 1,
                     },
                   ]}
                 >
                   <Ionicons
                     name={option.icon}
                     size={22}
-                    color={selected ? tokens.colors.royal : tokens.colors.textMuted}
+                    color={selected ? tokens.colors.ink : tokens.colors.textMuted}
                   />
                   <Text
                     variant="label"
@@ -170,7 +168,7 @@ export default function MopedScreen() {
                           tabular
                           style={{
                             color: selected
-                              ? tokens.colors.royal
+                              ? tokens.colors.ink
                               : tokens.colors.text,
                           }}
                         >
@@ -253,13 +251,13 @@ export default function MopedScreen() {
                 {
                   backgroundColor:
                     paymentMethod === "cash"
-                      ? tokens.colors.blueSoft
+                      ? tokens.colors.surface
                       : tokens.colors.surfaceMuted,
                   borderColor:
                     paymentMethod === "cash"
-                      ? tokens.colors.royal
+                      ? tokens.colors.ink
                       : tokens.colors.border,
-                  borderWidth: paymentMethod === "cash" ? 2 : 1,
+                  borderWidth: paymentMethod === "cash" ? 1.5 : 1,
                 },
               ]}
             >
@@ -268,7 +266,7 @@ export default function MopedScreen() {
                 size={20}
                 color={
                   paymentMethod === "cash"
-                    ? tokens.colors.royal
+                    ? tokens.colors.ink
                     : tokens.colors.textMuted
                 }
               />
@@ -278,7 +276,7 @@ export default function MopedScreen() {
                 style={{
                   color:
                     paymentMethod === "cash"
-                      ? tokens.colors.royal
+                      ? tokens.colors.ink
                       : tokens.colors.text,
                 }}
               >
@@ -298,13 +296,13 @@ export default function MopedScreen() {
                 {
                   backgroundColor:
                     paymentMethod === "card"
-                      ? tokens.colors.blueSoft
+                      ? tokens.colors.surface
                       : tokens.colors.surfaceMuted,
                   borderColor:
                     paymentMethod === "card"
-                      ? tokens.colors.royal
+                      ? tokens.colors.ink
                       : tokens.colors.border,
-                  borderWidth: paymentMethod === "card" ? 2 : 1,
+                  borderWidth: paymentMethod === "card" ? 1.5 : 1,
                 },
               ]}
             >
@@ -313,7 +311,7 @@ export default function MopedScreen() {
                 size={20}
                 color={
                   paymentMethod === "card"
-                    ? tokens.colors.royal
+                    ? tokens.colors.ink
                     : tokens.colors.textMuted
                 }
               />
@@ -323,7 +321,7 @@ export default function MopedScreen() {
                 style={{
                   color:
                     paymentMethod === "card"
-                      ? tokens.colors.royal
+                      ? tokens.colors.ink
                       : tokens.colors.text,
                 }}
               >

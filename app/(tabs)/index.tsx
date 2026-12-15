@@ -13,7 +13,6 @@ import { StatusBar } from "expo-status-bar";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
 import { HeaderLogo } from "@/components/HeaderLogo";
-import { RideMap } from "@/components/RideMap";
 import { FloatingLiveOrderBar } from "@/components/FloatingLiveOrderBar";
 import { AnnouncementPopupModal } from "@/components/AnnouncementPopupModal";
 import { CampaignBanner } from "@/components/CampaignBanner";
@@ -292,44 +291,41 @@ const HomeScreen = () => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={[styles.mapPreviewWrap, { borderColor: tokens.colors.border }]}>
-          <RideMap showMetrics={false} showsUserLocation bottomPadding={16} />
-          <View pointerEvents="box-none" style={styles.mapTopOverlay}>
-            <TapScale
-              accessibilityLabel={originLabel}
-              onPress={() => router.push({ pathname: "/location-picker", params: { target: "origin" } })}
-              style={styles.locationTouch}
-            >
-              <View style={[styles.locationPill, { backgroundColor: tokens.colors.surface, borderWidth: 1, borderColor: tokens.colors.border }]}>
-                <Ionicons
-                  name={originResolved ? "location" : "location-outline"}
-                  size={15}
-                  color={tokens.colors.ink}
-                />
-                <Text numberOfLines={1} style={styles.locationText}>
-                  {originLabel}
-                </Text>
-                <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
-              </View>
-            </TapScale>
-            <View style={styles.headerActions}>
-              {isSignedIn ? (
-                <IconButton
-                  accessibilityLabel={t("tabs.orders")}
-                  icon="receipt-outline"
-                  tone="surface"
-                  iconSize={20}
-                  onPress={() => router.push("/(tabs)/activity")}
-                />
-              ) : null}
-              <IconButton
-                accessibilityLabel={t("tabs.account")}
-                icon="person-circle-outline"
-                tone="surface"
-                iconSize={22}
-                onPress={() => router.push("/profile")}
+        <View style={styles.topRow}>
+          <TapScale
+            accessibilityLabel={originLabel}
+            onPress={() => router.push({ pathname: "/location-picker", params: { target: "origin" } })}
+            style={styles.locationTouch}
+          >
+            <View style={[styles.locationPill, { backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border }]}>
+              <Ionicons
+                name={originResolved ? "location" : "location-outline"}
+                size={15}
+                color={tokens.colors.ink}
               />
+              <Text numberOfLines={1} style={styles.locationText}>
+                {originLabel}
+              </Text>
+              <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
             </View>
+          </TapScale>
+          <View style={styles.headerActions}>
+            {isSignedIn ? (
+              <IconButton
+                accessibilityLabel={t("tabs.orders")}
+                icon="receipt-outline"
+                tone="ghost"
+                iconSize={22}
+                onPress={() => router.push("/(tabs)/activity")}
+              />
+            ) : null}
+            <IconButton
+              accessibilityLabel={t("tabs.account")}
+              icon="person-circle-outline"
+              tone="ghost"
+              iconSize={24}
+              onPress={() => router.push("/profile")}
+            />
           </View>
         </View>
 
