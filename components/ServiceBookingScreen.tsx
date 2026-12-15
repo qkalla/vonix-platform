@@ -988,9 +988,7 @@ export function ServiceBookingScreen({
         ? t("booking.reasonDropoff")
         : stops.some((stop) => !isValidBookingPlace(stop))
           ? t("booking.reasonStops")
-          : !quote || quoteStatus !== "ready"
-            ? t("booking.reasonQuote")
-            : requestedService === "moped" && !prohibitedGoodsConfirmed
+          : requestedService === "moped" && !prohibitedGoodsConfirmed
               ? t("booking.reasonProhibited")
               : null;
   const beginBooking = () => {
