@@ -643,10 +643,10 @@ export default function MarketsScreen() {
                     <View
                       style={[
                         styles.milestoneBadge,
-                        { backgroundColor: tokens.colors.primarySoft },
+                        { backgroundColor: tokens.colors.surfaceMuted },
                       ]}
                     >
-                      <Ionicons name="sparkles" size={18} color={tokens.colors.primary} />
+                      <Ionicons name="sparkles" size={18} color={tokens.colors.ink} />
                     </View>
                   </View>
                   <View style={styles.segmentRow}>
@@ -667,7 +667,7 @@ export default function MarketsScreen() {
                             styles.segmentBar,
                             {
                               backgroundColor: filled
-                                ? tokens.colors.primary
+                                ? tokens.colors.ink
                                 : tokens.colors.surfaceMuted,
                             },
                           ]}

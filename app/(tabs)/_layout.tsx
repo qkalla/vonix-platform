@@ -109,7 +109,7 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: tokens.colors.blue,
+        tabBarActiveTintColor: tokens.colors.ink,
         tabBarInactiveTintColor: tokens.colors.textMuted,
         tabBarStyle: {
           height: 64,

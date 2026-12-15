@@ -1002,7 +1002,7 @@ export function ServiceBookingScreen({
         <Ionicons
           name="arrow-back"
           size={20}
-          color={uiDark ? tokens.colors.text : tokens.colors.blue}
+          color={uiDark ? tokens.colors.text : tokens.colors.ink}
         />
       </TouchableOpacity>
       {isDeliveryBooking ? (
@@ -1250,7 +1250,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name="chevron-up"
                   size={20}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.ink}
                 />
               </TouchableOpacity>
             </View>
@@ -1413,7 +1413,7 @@ export function ServiceBookingScreen({
               style={styles.addStopIconButton}
               hitSlop={6}
             >
-              <Ionicons name="add" size={20} color={tokens.colors.blue} />
+              <Ionicons name="add" size={20} color={tokens.colors.ink} />
             </TouchableOpacity>
           </View>
           {origin || destination ? (
@@ -1425,7 +1425,7 @@ export function ServiceBookingScreen({
               style={[styles.swapButton, uiDark && styles.swapButtonDark]}
               hitSlop={6}
             >
-              <Ionicons name="swap-vertical" size={15} color={tokens.colors.blue} />
+              <Ionicons name="swap-vertical" size={15} color={tokens.colors.ink} />
             </TouchableOpacity>
           ) : null}
           {stops.length ? (
@@ -1454,7 +1454,7 @@ export function ServiceBookingScreen({
         ) : null}
         {scheduledPickupAt ? (
           <View style={[styles.scheduledNotice, uiDark && { borderColor: "transparent" }]}>
-            <Ionicons name="calendar-outline" size={17} color={tokens.colors.blue} />
+            <Ionicons name="calendar-outline" size={17} color={tokens.colors.ink} />
             <Text style={styles.scheduledNoticeText}>
               {t("booking.scheduledFor")}{" "}
               {new Intl.DateTimeFormat(undefined, {

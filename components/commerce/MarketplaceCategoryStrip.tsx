@@ -64,14 +64,15 @@ export function MarketplaceCategoryStrip({
               style={[
                 styles.label,
                 {
-                  color: selected ? tokens.colors.primary : tokens.colors.text,
+                  color: selected ? tokens.colors.text : tokens.colors.textMuted,
+                  fontWeight: selected ? "700" : "500",
                 },
               ]}
             >
               {item.label}
             </Text>
             {selected ? (
-              <View style={[styles.selectedUnderline, { backgroundColor: tokens.colors.primary }]} />
+              <View style={[styles.selectedUnderline, { backgroundColor: tokens.colors.ink }]} />
             ) : null}
           </TouchableOpacity>
         );

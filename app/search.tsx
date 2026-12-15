@@ -231,7 +231,7 @@ export default function UnifiedSearchScreen() {
           <Text
             variant="label"
             weight="semibold"
-            style={{ color: tokens.colors.primary }}
+            style={{ color: tokens.colors.text }}
           >
             Cancel
           </Text>
@@ -421,7 +421,7 @@ export default function UnifiedSearchScreen() {
                           variant="captionSmall"
                           numberOfLines={1}
                           style={{
-                            color: tokens.colors.primary,
+                            color: tokens.colors.textMuted,
                             marginTop: 2,
                           }}
                         >

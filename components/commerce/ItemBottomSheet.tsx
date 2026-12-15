@@ -251,7 +251,7 @@ export function ItemBottomSheet({
                   <Text
                     variant="captionSmall"
                     weight="semibold"
-                    style={{ color: tokens.colors.primary }}
+                    style={{ color: tokens.colors.text }}
                   >
                     {t("food.required")}
                   </Text>
@@ -279,11 +279,12 @@ export function ItemBottomSheet({
                           styles.variantChip,
                           {
                             backgroundColor: active
-                              ? tokens.colors.primarySoft
+                              ? tokens.colors.surface
                               : tokens.colors.surfaceMuted,
                             borderColor: active
-                              ? tokens.colors.primary
+                              ? tokens.colors.ink
                               : tokens.colors.border,
+                            borderWidth: active ? 1.5 : 1,
                           },
                         ]}
                       >
@@ -291,9 +292,7 @@ export function ItemBottomSheet({
                           variant="label"
                           weight={active ? "semibold" : "medium"}
                           style={{
-                            color: active
-                              ? tokens.colors.primary
-                              : tokens.colors.text,
+                            color: tokens.colors.text,
                           }}
                         >
                           {opt.label}

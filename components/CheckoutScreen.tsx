@@ -263,7 +263,7 @@ export function CheckoutScreen({
                     <Ionicons
                       name={selected ? "checkmark-circle" : "ellipse"}
                       size={18}
-                      color={selected ? tokens.colors.blue : tokens.colors.textMuted}
+                      color={selected ? tokens.colors.ink : tokens.colors.textMuted}
                     />
                     <Text style={[styles.handoffChipLabel, selected && styles.handoffChipLabelActive]}>
                       {t(labelKey)}
@@ -293,9 +293,9 @@ export function CheckoutScreen({
             onPress={onConfirmCashPayment}
             style={styles.plainRow}
           >
-            <Ionicons name="cash-outline" size={20} color={paymentConfirmed ? tokens.colors.blue : tokens.colors.textMuted} />
+            <Ionicons name="cash-outline" size={20} color={paymentConfirmed ? tokens.colors.ink : tokens.colors.textMuted} />
             <Text style={styles.plainRowLabel}>{t("food.cashOnDelivery")}</Text>
-            {paymentConfirmed ? <Ionicons name="checkmark-circle" size={18} color={tokens.colors.blue} /> : null}
+            {paymentConfirmed ? <Ionicons name="checkmark-circle" size={18} color={tokens.colors.ink} /> : null}
           </TouchableOpacity>
         </View>
 
@@ -342,7 +342,7 @@ export function CheckoutScreen({
             <Text style={styles.sectionHint}>{t("food.quoteUnavailable")}</Text>
           ) : (
             <TouchableOpacity accessibilityRole="button" onPress={onRefreshQuote} style={styles.refreshQuote}>
-              <Ionicons name="refresh" size={17} color={tokens.colors.blue} />
+              <Ionicons name="refresh" size={17} color={tokens.colors.ink} />
               <Text style={styles.refreshText}>{t("food.refreshQuote")}</Text>
             </TouchableOpacity>
           )}
@@ -452,14 +452,14 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
   },
-  handoffChipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
+  handoffChipActive: { borderColor: tokens.colors.ink, backgroundColor: tokens.colors.surfaceMuted },
   handoffChipLabel: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
-  handoffChipLabelActive: { color: tokens.colors.blue },
+  handoffChipLabelActive: { color: tokens.colors.text, fontWeight: "600" },
   section: { gap: tokens.spacing.xs },
   sectionLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "500" },
   sectionHint: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize },
   switchTrack: { width: 42, height: 25, justifyContent: "center", padding: 3, borderRadius: 13, backgroundColor: tokens.colors.border },
-  switchTrackOn: { backgroundColor: tokens.colors.blue },
+  switchTrackOn: { backgroundColor: tokens.colors.ink },
   switchThumb: { width: 19, height: 19, borderRadius: 10, backgroundColor: tokens.colors.onPrimary },
   switchThumbOn: { alignSelf: "flex-end" },
   allergyInput: {
@@ -480,7 +480,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   receiptDivider: { height: StyleSheet.hairlineWidth, backgroundColor: tokens.colors.divider, marginVertical: tokens.spacing.xxs },
   totalText: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
   refreshQuote: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
-  refreshText: { color: tokens.colors.blue, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  refreshText: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   footer: {
     minHeight: 72,
     flexDirection: "row",

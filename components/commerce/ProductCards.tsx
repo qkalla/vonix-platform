@@ -105,14 +105,14 @@ export function AddOrStepperPill({
         {
           backgroundColor: disabled
             ? tokens.colors.disabled
-            : tokens.colors.primary,
+            : tokens.colors.ink,
         },
       ]}
     >
       <Ionicons
         name="add"
         size={20}
-        color={disabled ? tokens.colors.disabledText : "#FFFFFF"}
+        color={disabled ? tokens.colors.disabledText : tokens.colors.onPrimary}
       />
     </TouchableOpacity>
   );
@@ -154,8 +154,8 @@ export function RestaurantProductRow({
   if (item.popular) {
     badges.push({
       label: "Popular",
-      bg: tokens.colors.primarySoft,
-      color: tokens.colors.primary,
+      bg: tokens.colors.surfaceMuted,
+      color: tokens.colors.text,
     });
   }
   if (item.isNew) {

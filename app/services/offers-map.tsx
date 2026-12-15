@@ -115,20 +115,20 @@ export default function OffersMapScreen() {
             style={[
               styles.filterChip,
               {
-                borderColor: openNowOnly ? tokens.colors.primary : tokens.colors.border,
-                backgroundColor: openNowOnly ? tokens.colors.primarySoft : tokens.colors.surface,
+                borderColor: openNowOnly ? tokens.colors.ink : tokens.colors.border,
+                backgroundColor: openNowOnly ? tokens.colors.surfaceMuted : tokens.colors.surface,
               },
             ]}
           >
             <Ionicons
               name="time-outline"
               size={14}
-              color={openNowOnly ? tokens.colors.primary : tokens.colors.text}
+              color={openNowOnly ? tokens.colors.ink : tokens.colors.text}
             />
             <Text
               variant="captionSmall"
-              weight="medium"
-              style={{ color: openNowOnly ? tokens.colors.primary : tokens.colors.text }}
+              weight={openNowOnly ? "semibold" : "medium"}
+              style={{ color: tokens.colors.text }}
             >
               Open now
             </Text>

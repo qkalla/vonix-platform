@@ -872,7 +872,7 @@ export default function StoreScreen() {
                     color={
                       remainingForFree === 0
                         ? tokens.colors.success
-                        : tokens.colors.primary
+                        : tokens.colors.ink
                     }
                   />
                   <Text
@@ -908,7 +908,7 @@ export default function StoreScreen() {
                         backgroundColor:
                           remainingForFree === 0
                             ? tokens.colors.success
-                            : tokens.colors.primary,
+                            : tokens.colors.ink,
                       },
                     ]}
                   />
@@ -984,7 +984,7 @@ export default function StoreScreen() {
                             variant="caption"
                             weight="bold"
                             tabular
-                            style={{ color: tokens.colors.primary }}
+                            style={{ color: tokens.colors.text }}
                           >
                             {typeof item.priceAmd === "number"
                               ? formatAmd(item.priceAmd)
@@ -1088,7 +1088,7 @@ export default function StoreScreen() {
                     styles.tabItem,
                     {
                       borderBottomColor: active
-                        ? tokens.colors.primary
+                        ? tokens.colors.ink
                         : tokens.colors.transparent,
                     },
                   ]}
@@ -1106,7 +1106,7 @@ export default function StoreScreen() {
                     weight={active ? "semibold" : "medium"}
                     style={{
                       color: active
-                        ? tokens.colors.primary
+                        ? tokens.colors.text
                         : tokens.colors.textMuted,
                     }}
                   >
@@ -1389,7 +1389,7 @@ export default function StoreScreen() {
               onPress={() => void loadOrganizationInfo()}
               style={styles.organizationRetry}
             >
-              <Text variant="label" weight="semibold" style={{ color: tokens.colors.primary }}>
+              <Text variant="label" weight="semibold" style={{ color: tokens.colors.text, textDecorationLine: "underline" }}>
                 Retry
               </Text>
             </TouchableOpacity>

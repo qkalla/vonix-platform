@@ -21,7 +21,7 @@ export default function Services() {
       <View style={styles.map}>
         <MapContent />
         <View pointerEvents="none" style={styles.mapBadge}>
-          <Ionicons name="navigate" size={15} color={tokens.colors.blue} />
+          <Ionicons name="navigate" size={15} color={tokens.colors.ink} />
           <Text style={styles.mapBadgeText}>LIVE DISPATCH</Text>
         </View>
       </View>
@@ -71,7 +71,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   heading: { paddingHorizontal: tokens.spacing.lg, paddingTop: tokens.spacing.lg, paddingBottom: tokens.spacing.xs },
   eyebrow: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0.4,

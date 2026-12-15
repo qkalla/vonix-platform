@@ -555,11 +555,11 @@ export default function RestaurantsScreen() {
                     {
                       backgroundColor:
                         draftCuisineFilter === null
-                          ? tokens.colors.primarySoft
+                          ? tokens.colors.surface
                           : tokens.colors.surfaceMuted,
                       borderColor:
                         draftCuisineFilter === null
-                          ? tokens.colors.blue
+                          ? tokens.colors.ink
                           : tokens.colors.border,
                     },
                   ]}
@@ -592,10 +592,10 @@ export default function RestaurantsScreen() {
                         styles.cuisineGridTile,
                         {
                           backgroundColor: selected
-                            ? tokens.colors.primarySoft
+                            ? tokens.colors.surface
                             : tokens.colors.surfaceMuted,
                           borderColor: selected
-                            ? tokens.colors.blue
+                            ? tokens.colors.ink
                             : tokens.colors.border,
                         },
                       ]}
@@ -739,7 +739,7 @@ export default function RestaurantsScreen() {
                       variant="label"
                       weight="bold"
                       tabular
-                      style={{ color: tokens.colors.primary }}
+                      style={{ color: tokens.colors.text }}
                     >
                       {formatAmd(dish.priceAmd)}
                     </Text>

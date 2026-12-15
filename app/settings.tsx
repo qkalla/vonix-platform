@@ -195,7 +195,7 @@ export default function SettingsScreen() {
                     {partnerProfile ? (
                       <StatusPill
                         label={partnerProfile.verificationStatus.replaceAll("_", " ")}
-                        tone="primary"
+                        tone="neutral"
                       />
                     ) : null}
                   </View>

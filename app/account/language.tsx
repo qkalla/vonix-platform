@@ -92,7 +92,7 @@ export default function LanguageScreen() {
                     <Ionicons
                       name="checkmark"
                       size={22}
-                      color={tokens.darkMode ? tokens.colors.primaryLight : tokens.colors.primary}
+                      color={tokens.colors.ink}
                     />
                   ) : null
                 }
