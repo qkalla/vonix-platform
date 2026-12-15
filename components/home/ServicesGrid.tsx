@@ -1,47 +1,21 @@
 import { AppText as Text } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
-import { Ionicons } from "@expo/vector-icons";
 import { useCallback } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 
-export type HomeServiceCategoryId = "ride" | "delivery" | "cargo" | "schedule" | "food" | "market";
+export type HomeServiceCategoryId = "food" | "ride" | "market" | "cargo" | "delivery";
 
 type HomeServiceCategory = {
   id: HomeServiceCategoryId;
   labelKey: string;
   subtitle: string;
-  icon?: number;
-  ionicon?: React.ComponentProps<typeof Ionicons>["name"];
+  icon: number;
 };
 
-const CATEGORIES: readonly HomeServiceCategory[] = [
-  {
-    id: "ride",
-    labelKey: "home.cat.ride",
-    subtitle: "Let's get moving",
-    icon: require("@/assets/3d/ride_start.png"),
-  },
-  {
-    id: "delivery",
-    labelKey: "home.cat.delivery",
-    subtitle: "4 min away",
-    icon: require("@/assets/3d/delivery_moped.png"),
-  },
-  {
-    id: "cargo",
-    labelKey: "home.cat.cargo",
-    subtitle: "Fast van delivery",
-    icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
-  },
-  {
-    id: "schedule",
-    labelKey: "home.schedule",
-    subtitle: "Book ahead",
-    ionicon: "calendar-outline",
-  },
+const TOP_CATEGORIES: readonly HomeServiceCategory[] = [
   {
     id: "food",
     labelKey: "home.cat.food",
@@ -49,10 +23,31 @@ const CATEGORIES: readonly HomeServiceCategory[] = [
     icon: require("@/assets/images/resturent.png"),
   },
   {
+    id: "ride",
+    labelKey: "home.cat.ride",
+    subtitle: "Let's get moving",
+    icon: require("@/assets/3d/ride_start.png"),
+  },
+];
+
+const BOTTOM_CATEGORIES: readonly HomeServiceCategory[] = [
+  {
     id: "market",
     labelKey: "home.cat.market",
-    subtitle: "Groceries & more",
+    subtitle: "Groceries",
     icon: require("@/assets/categories/food/hub_groceries.png"),
+  },
+  {
+    id: "cargo",
+    labelKey: "home.cat.cargo",
+    subtitle: "Van delivery",
+    icon: require("@/assets/3d/cargo_xl_van_cutout.png"),
+  },
+  {
+    id: "delivery",
+    labelKey: "home.cat.delivery",
+    subtitle: "Express",
+    icon: require("@/assets/3d/delivery_moped.png"),
   },
 ];
 
@@ -73,14 +68,11 @@ export function ServicesGrid({ onPress }: Props) {
     [onPress],
   );
 
-  const row1 = CATEGORIES.slice(0, 3);
-  const row2 = CATEGORIES.slice(3, 6);
-
   return (
     <View style={styles.grid}>
       <View style={styles.row}>
-        {row1.map((category) => (
-          <CategoryCard
+        {TOP_CATEGORIES.map((category) => (
+          <LargeCategoryCard
             key={category.id}
             category={category}
             tokens={tokens}
@@ -90,8 +82,8 @@ export function ServicesGrid({ onPress }: Props) {
         ))}
       </View>
       <View style={styles.row}>
-        {row2.map((category) => (
-          <CategoryCard
+        {BOTTOM_CATEGORIES.map((category) => (
+          <CompactCategoryCard
             key={category.id}
             category={category}
             tokens={tokens}
@@ -104,21 +96,16 @@ export function ServicesGrid({ onPress }: Props) {
   );
 }
 
-type CategoryCardProps = {
+type CardProps = {
   category: HomeServiceCategory;
   tokens: DesignTokens;
   styles: ReturnType<typeof createStyles>;
   onPress: (categoryId: HomeServiceCategoryId) => void;
 };
 
-function CategoryCard({
-  category,
-  tokens,
-  styles,
-  onPress,
-}: CategoryCardProps) {
+function LargeCategoryCard({ category, tokens, styles, onPress }: CardProps) {
   const { t } = useLanguage();
-  const label = category.id === "schedule" ? "Schedule" : t(category.labelKey);
+  const label = t(category.labelKey);
 
   return (
     <TapScale
@@ -129,41 +116,82 @@ function CategoryCard({
     >
       <View
         style={[
-          styles.card,
+          styles.largeCard,
           {
             backgroundColor: tokens.colors.surfaceMuted,
             borderColor: tokens.colors.border,
           },
         ]}
       >
-        <View style={styles.imageLayer}>
-          {category.icon ? (
-            <Image
-              source={category.icon}
-              resizeMode="contain"
-              style={styles.categoryImage}
-            />
-          ) : (
-            <Ionicons
-              name={category.ionicon ?? "calendar-outline"}
-              size={34}
-              color={tokens.colors.primary}
-            />
-          )}
-        </View>
-        <View style={styles.copy}>
+        <View style={styles.largeCopy}>
           <Text
-            variant="cardTitleCompact"
-            weight="semibold"
+            variant="cardTitle"
+            weight="bold"
             numberOfLines={1}
-            style={[styles.title, { color: tokens.colors.text }]}
+            style={{ color: tokens.colors.text }}
           >
             {label}
           </Text>
           <Text
             variant="captionSmall"
             numberOfLines={1}
-            style={[styles.subtitle, { color: tokens.colors.textMuted }]}
+            style={{ color: tokens.colors.textMuted }}
+          >
+            {category.subtitle}
+          </Text>
+        </View>
+        <View style={styles.largeImageWrap}>
+          <Image
+            source={category.icon}
+            resizeMode="contain"
+            style={styles.largeImage}
+          />
+        </View>
+      </View>
+    </TapScale>
+  );
+}
+
+function CompactCategoryCard({ category, tokens, styles, onPress }: CardProps) {
+  const { t } = useLanguage();
+  const label = t(category.labelKey);
+
+  return (
+    <TapScale
+      accessibilityLabel={label}
+      onPress={() => onPress(category.id)}
+      scaleTo={0.97}
+      style={styles.touchWrap}
+    >
+      <View
+        style={[
+          styles.compactCard,
+          {
+            backgroundColor: tokens.colors.surfaceMuted,
+            borderColor: tokens.colors.border,
+          },
+        ]}
+      >
+        <View style={styles.compactImageWrap}>
+          <Image
+            source={category.icon}
+            resizeMode="contain"
+            style={styles.compactImage}
+          />
+        </View>
+        <View style={styles.compactCopy}>
+          <Text
+            variant="cardTitleCompact"
+            weight="semibold"
+            numberOfLines={1}
+            style={[styles.compactTitle, { color: tokens.colors.text }]}
+          >
+            {label}
+          </Text>
+          <Text
+            variant="captionSmall"
+            numberOfLines={1}
+            style={[styles.compactSubtitle, { color: tokens.colors.textMuted }]}
           >
             {category.subtitle}
           </Text>
@@ -185,8 +213,34 @@ function createStyles(tokens: DesignTokens) {
     touchWrap: {
       flex: 1,
     },
-    card: {
-      height: 118,
+    largeCard: {
+      height: 108,
+      borderRadius: tokens.radii.inner,
+      borderWidth: 1,
+      paddingHorizontal: tokens.spacing.sm,
+      paddingVertical: tokens.spacing.sm,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      overflow: "hidden",
+    },
+    largeCopy: {
+      flex: 1,
+      gap: 2,
+      justifyContent: "center",
+    },
+    largeImageWrap: {
+      width: 72,
+      height: 72,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    largeImage: {
+      width: 68,
+      height: 68,
+    },
+    compactCard: {
+      height: 108,
       borderRadius: tokens.radii.inner,
       borderWidth: 1,
       paddingHorizontal: tokens.spacing.xs,
@@ -195,27 +249,27 @@ function createStyles(tokens: DesignTokens) {
       justifyContent: "space-between",
       overflow: "hidden",
     },
-    imageLayer: {
-      height: 54,
+    compactImageWrap: {
+      height: 48,
       width: "100%",
       alignItems: "center",
       justifyContent: "center",
     },
-    categoryImage: {
-      width: 64,
-      height: 50,
+    compactImage: {
+      width: 58,
+      height: 46,
     },
-    copy: {
+    compactCopy: {
       alignItems: "center",
-      gap: 2,
+      gap: 1,
       width: "100%",
     },
-    title: {
+    compactTitle: {
       fontSize: 13,
       lineHeight: 16,
       textAlign: "center",
     },
-    subtitle: {
+    compactSubtitle: {
       fontSize: 11,
       lineHeight: 14,
       textAlign: "center",

@@ -165,8 +165,8 @@ function RideTariffCard({
           },
           active && styles.tariffCardActive,
           active && isDark && {
-            backgroundColor: tokens.colors.primarySoft,
-            borderColor: tokens.colors.blue,
+            backgroundColor: tokens.colors.surface,
+            borderColor: tokens.colors.ink,
           },
         ]}
       >
@@ -174,7 +174,7 @@ function RideTariffCard({
           <View
             style={[
               styles.tariffEtaChip,
-              active && { backgroundColor: tokens.colors.blue },
+              active && { backgroundColor: tokens.colors.ink },
             ]}
           >
             <Text
@@ -213,7 +213,6 @@ function RideTariffCard({
             style={[
               styles.tariffFare,
               isDark && { color: tokens.colors.text },
-              active && { color: tokens.colors.blue },
             ]}
           >
             {fareAmd !== undefined ? amd(fareAmd) : null}
@@ -503,14 +502,9 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   tariffCardActive: {
-    borderColor: tokens.colors.blue,
-    backgroundColor: tokens.colors.primarySoft,
-    borderWidth: 2,
-    shadowColor: tokens.colors.blue,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 6,
+    borderColor: tokens.colors.ink,
+    backgroundColor: tokens.colors.surface,
+    borderWidth: 1.5,
   },
   tariffGradient: {
     ...StyleSheet.absoluteFill,

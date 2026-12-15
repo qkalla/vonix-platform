@@ -304,7 +304,7 @@ const HomeScreen = () => {
                 <Ionicons
                   name={originResolved ? "location" : "location-outline"}
                   size={15}
-                  color={tokens.colors.primary}
+                  color={tokens.colors.ink}
                 />
                 <Text numberOfLines={1} style={styles.locationText}>
                   {originLabel}
@@ -335,8 +335,8 @@ const HomeScreen = () => {
 
         {!discountDismissed ? (
           <View style={[styles.discountBanner, { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.border }]}>
-            <View style={[styles.discountIconCircle, { backgroundColor: tokens.colors.primarySoft }]}>
-              <Ionicons name="pricetag" size={18} color={tokens.colors.primary} />
+            <View style={[styles.discountIconCircle, { backgroundColor: tokens.colors.surfaceMuted }]}>
+              <Ionicons name="pricetag-outline" size={18} color={tokens.colors.ink} />
             </View>
             <TapScale
               accessibilityLabel="View discount details"
@@ -346,7 +346,7 @@ const HomeScreen = () => {
               <Text variant="cardTitleCompact" weight="semibold" style={{ color: tokens.colors.text }}>
                 You have a discount!
               </Text>
-              <Text variant="captionSmall" weight="medium" style={{ color: tokens.colors.primary }}>
+              <Text variant="captionSmall" weight="medium" style={{ color: tokens.colors.textMuted }}>
                 View details
               </Text>
             </TapScale>
@@ -389,10 +389,6 @@ const HomeScreen = () => {
           <View style={styles.servicesSection}>
             <ServicesGrid
               onPress={(categoryId) => {
-                if (categoryId === "schedule") {
-                  router.push("/reserve");
-                  return;
-                }
                 const mode =
                   categoryId === "ride"
                     ? "ride"
