@@ -16,7 +16,7 @@ import { checkPhoneExists } from "@/services/otpService";
 import { useAppTheme } from "@/services/theme";
 import { useUiText } from "@/components/ui/i18n";
 import { selectionHaptic } from "@/services/haptics";
-import { AppText as Text, BottomSheet, Dialog, OTPInput, PrimaryButton, SecondaryButton, Toast } from "@/components/ui";
+import { AppText as Text, BottomSheet, Dialog, OTPInput, PrimaryButton, SecondaryButton, TextField, Toast } from "@/components/ui";
 
 const COUNTRIES = [
   { name: "Armenia", dialCode: "+374" },
@@ -315,13 +315,14 @@ export default function PhoneAuthScreen() {
         onClose={() => setCountryPickerOpen(false)}
       >
         <ScrollView>
-            <TextInput
+            <TextField
               accessibilityLabel={t("auth.searchCountries")}
+              label={t("auth.searchCountries")}
+              value={countryQuery}
               onChangeText={setCountryQuery}
               placeholder={t("auth.searchCountriesPlaceholder")}
               placeholderTextColor={tokens.colors.textMuted}
-              style={styles.countrySearch}
-              value={countryQuery}
+              containerStyle={styles.countrySearch}
             />
             {filteredCountries.map((option) => (
               <Pressable
@@ -449,16 +450,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   countryName: { flex: 1, color: tokens.colors.text, fontSize: 16 },
   countryDial: { color: tokens.colors.textMuted, fontSize: 14, fontWeight: "600" },
   countrySearch: {
-    minHeight: 48,
     marginBottom: 8,
     marginHorizontal: 4,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    color: tokens.colors.text,
-    backgroundColor: tokens.colors.surface,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    fontSize: 16,
   },
   countryEmpty: {
     paddingVertical: 16,

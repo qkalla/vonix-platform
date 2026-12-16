@@ -128,7 +128,7 @@ function LargeCategoryCard({ category, tokens, styles, onPress }: CardProps) {
           <Text
             variant="cardTitle"
             weight="bold"
-            numberOfLines={1}
+            numberOfLines={2}
             style={[styles.largeTitle, { color: tokens.colors.text }]}
           >
             {label}
@@ -174,7 +174,7 @@ function CompactCategoryCard({ category, tokens, styles, onPress }: CardProps) {
           <Text
             variant="cardTitleCompact"
             weight="bold"
-            numberOfLines={1}
+            numberOfLines={2}
             style={[styles.compactTitle, { color: tokens.colors.text }]}
           >
             {label}

@@ -71,7 +71,7 @@ export function MapPin({
 
   if (kind === "pickup" || kind === "destination") {
     const isA = kind === "pickup";
-    const pinColor = isA ? tokens.colors.blue : "#10B981";
+    const pinColor = isA ? tokens.colors.mapPickup : tokens.colors.mapDestination;
     const label = isA ? "A" : "B";
 
     return (
