@@ -566,7 +566,7 @@ export function RideMap({
         style={StyleSheet.absoluteFill}
       >
         {showsUserLocation && location ? <UserLocation /> : null}
-        {origin ? (
+        {!pinpointActive && origin ? (
           <RidePlacePin
             coordinate={origin.location}
             letter="A"
@@ -593,7 +593,7 @@ export function RideMap({
             deadReckoning={false}
           />
         ) : null)}
-        {destination ? (
+        {!pinpointActive && destination ? (
           <RidePlacePin
             coordinate={destination.location}
             letter="B"
@@ -777,7 +777,7 @@ export function RideMap({
           </View>
         </View>
       ) : null}
-      {showMetrics &&
+      {!pinpointActive && showMetrics &&
       (liveTrip ? Boolean(driverRoute) : Boolean(quote)) &&
       (liveTrip ? Boolean(driverRoute) : durationMinutes !== null) ? (
         <View

@@ -396,7 +396,12 @@ export function ServiceBookingScreen({
   } | null>(null);
   const placeCardSequence = useRef(0);
   const pinpoint = useMapPinpoint();
-  const pinpointSheetHeight = Math.round(windowHeight * 0.25);
+  // PinpointPanel: target 44–52px + drag hint, address row, actions 52px,
+  // card gaps/padding/margins, and safe-area bottom clearance. 16px is added
+  // above as a visual buffer; the sheet is never clamped to the Ride tariff size.
+  const pinpointSheetHeight = Math.round(
+    52 + 40 + 52 + 16 * 2 + 16 * 2 + 16 + insets.bottom + 16,
+  );
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
   // The bottom sheet height is driven ONLY by its snap points. Map touches,
   // pans, and zooms NEVER move, shrink, or hide the sheet (zero auto-hide).
@@ -1293,13 +1298,16 @@ export function ServiceBookingScreen({
                 searchFocused || (!isRide && !bookingState.requestId && !pinpoint.active)
                   ? undefined
                   : sheetHeightState,
-              paddingTop: searchFocused
-                ? insets.top + 6
-                : !isRide && !bookingState.requestId && !pinpoint.active
-                  ? insets.top + 58
-                  : 0,
+              paddingTop: pinpoint.active
+                ? 16
+                : searchFocused
+                  ? insets.top + 6
+                  : !isRide && !bookingState.requestId
+                    ? insets.top + 58
+                    : 0,
               paddingBottom: Math.max(insets.bottom, 16) + 4,
               backgroundColor: tokens.colors.background,
+              ...(pinpoint.active ? { overflow: "visible" } : null),
             },
             uiDark && styles.darkSheet,
           ]}

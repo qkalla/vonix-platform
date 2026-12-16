@@ -30,7 +30,6 @@ export function PinpointPanel({
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
-  const confirmDisabled = resolving || !address;
 
   return (
     <View style={[styles.wrap, style]}>
@@ -111,13 +110,12 @@ export function PinpointPanel({
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityState={{ disabled: confirmDisabled }}
-            disabled={confirmDisabled}
+            accessibilityLabel={t("locationPicker.confirm")}
             onPress={() => {
               selectionHaptic();
               onConfirm();
             }}
-            style={[styles.confirmButton, confirmDisabled && styles.disabled]}
+            style={styles.confirmButton}
           >
             <Text style={styles.confirmText}>{t("locationPicker.confirm")}</Text>
             <Ionicons name="arrow-forward" size={17} color={tokens.colors.onPrimary} />
