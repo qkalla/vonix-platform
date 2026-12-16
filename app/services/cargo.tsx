@@ -183,6 +183,52 @@ export default function CargoScreen() {
             })}
           </ScrollView>
 
+          <Text variant="sectionTitle" style={{ color: tokens.colors.text }}>
+            {t("delivery.weightCheck")}
+          </Text>
+          <View style={styles.counter}>
+            {CARGO_SIZE_ORDER.map((optionId) => {
+              const active = vehicleClass === optionId;
+              const weightLabel =
+                optionId === "small_van"
+                  ? "≤ 700 kg"
+                  : optionId === "medium_truck"
+                    ? "≤ 1.5 t"
+                    : "≤ 3.5 t";
+              return (
+                <TapScale
+                  key={optionId}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => chooseVehicleClass(optionId)}
+                  style={[
+                    styles.counterOption,
+                    {
+                      backgroundColor: active
+                        ? tokens.colors.ink
+                        : tokens.colors.surfaceMuted,
+                      borderColor: active
+                        ? tokens.colors.ink
+                        : tokens.colors.border,
+                      borderRadius: tokens.radii.input,
+                    },
+                  ]}
+                >
+                  <Text
+                    variant="label"
+                    weight="semibold"
+                    tabular
+                    style={{
+                      color: active ? tokens.colors.onPrimary : tokens.colors.text,
+                    }}
+                  >
+                    {weightLabel}
+                  </Text>
+                </TapScale>
+              );
+            })}
+          </View>
+
           <Divider />
 
           <Text variant="sectionTitle" style={{ color: tokens.colors.text }}>
@@ -256,30 +302,86 @@ export default function CargoScreen() {
             }}
           />
 
-          {addOnFareAmd > 0 ? (
-            <View
-              style={[
-                styles.addOnSummary,
-                { borderTopColor: tokens.colors.border },
-              ]}
-            >
-              <Text
-                variant="label"
-                weight="semibold"
-                style={{ color: tokens.colors.ink }}
-              >
-                {t("delivery.addOns")}
-              </Text>
-              <Text
-                variant="bodyCompact"
-                weight="bold"
-                tabular
-                style={{ color: tokens.colors.ink }}
-              >
-                {`+${formatAmd(addOnFareAmd)}`}
-              </Text>
-            </View>
-          ) : null}
+          {(() => {
+            const selectedFareAmd =
+              cargoFares?.[vehicleClass]?.fareAmd ?? fareAmd;
+            if (selectedFareAmd === undefined) return null;
+            return (
+              <View style={{ gap: 2 }}>
+                <Text variant="sectionTitle" style={{ color: tokens.colors.text }}>
+                  {t("booking.fareBreakdown")}
+                </Text>
+                <View
+                  style={[
+                    styles.addOnSummary,
+                    { borderTopColor: tokens.colors.border },
+                  ]}
+                >
+                  <Text
+                    variant="label"
+                    weight="semibold"
+                    style={{ color: tokens.colors.textMuted }}
+                  >
+                    {t("delivery.vehicleFare")}
+                  </Text>
+                  <Text
+                    variant="bodyCompact"
+                    weight="semibold"
+                    tabular
+                    style={{ color: tokens.colors.text }}
+                  >
+                    {formatAmd(selectedFareAmd)}
+                  </Text>
+                </View>
+                {addOnFareAmd > 0 ? (
+                  <View
+                    style={[
+                      styles.addOnSummary,
+                      { borderTopColor: tokens.colors.border },
+                    ]}
+                  >
+                    <Text
+                      variant="label"
+                      weight="semibold"
+                      style={{ color: tokens.colors.textMuted }}
+                    >
+                      {t("delivery.addOns")}
+                    </Text>
+                    <Text
+                      variant="bodyCompact"
+                      weight="semibold"
+                      tabular
+                      style={{ color: tokens.colors.text }}
+                    >
+                      {`+${formatAmd(addOnFareAmd)}`}
+                    </Text>
+                  </View>
+                ) : null}
+                <View
+                  style={[
+                    styles.addOnSummary,
+                    { borderTopColor: tokens.colors.border },
+                  ]}
+                >
+                  <Text
+                    variant="label"
+                    weight="bold"
+                    style={{ color: tokens.colors.ink }}
+                  >
+                    {t("delivery.fareTotal")}
+                  </Text>
+                  <Text
+                    variant="bodyCompact"
+                    weight="bold"
+                    tabular
+                    style={{ color: tokens.colors.ink }}
+                  >
+                    {formatAmd(selectedFareAmd + addOnFareAmd)}
+                  </Text>
+                </View>
+              </View>
+            );
+          })()}
         </View>
       )}
     />
@@ -400,7 +502,10 @@ function CargoSpecSheet({
                 }}
                 style={[
                   styles.specSelect,
-                  { backgroundColor: tokens.colors.royal },
+                  {
+                    backgroundColor: tokens.colors.primary,
+                    borderRadius: tokens.radii.button,
+                  },
                 ]}
               >
                 <Text
@@ -547,7 +652,6 @@ const styles = StyleSheet.create({
   },
   specSelect: {
     minHeight: 52,
-    borderRadius: 9999,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 6,

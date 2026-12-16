@@ -340,14 +340,14 @@ const HomeScreen = () => {
               style={styles.discountCopy}
             >
               <Text variant="cardTitleCompact" weight="semibold" style={{ color: tokens.colors.text }}>
-                You have a discount!
+                {t("home.discountTitle")}
               </Text>
               <Text variant="captionSmall" weight="medium" style={{ color: tokens.colors.textMuted }}>
-                View details
+                {t("home.discountDetails")}
               </Text>
             </TapScale>
             <TapScale
-              accessibilityLabel="Dismiss discount banner"
+              accessibilityLabel={t("home.dismissDiscount")}
               onPress={() => setDiscountDismissed(true)}
               style={styles.ratingBannerClose}
             >
@@ -357,7 +357,7 @@ const HomeScreen = () => {
         ) : null}
 
         <Text variant="screenTitle" weight="bold" style={[styles.greetingTitle, { color: tokens.colors.text }]}>
-          Where to?
+          {t("home.whereTo")}
         </Text>
 
         <Animated.View style={[styles.searchRow, entrance.section(2)]}>
@@ -370,12 +370,12 @@ const HomeScreen = () => {
             style={styles.destinationSearch}
           />
           <TapScale
-            accessibilityLabel="Schedule ride"
+            accessibilityLabel={t("home.scheduleRide")}
             onPress={() => router.push("/reserve")}
             style={styles.schedulePill}
           >
             <Ionicons name="calendar-outline" size={15} color={tokens.colors.text} />
-            <Text style={styles.scheduleText}>Later</Text>
+            <Text style={styles.scheduleText}>{t("home.later")}</Text>
           </TapScale>
         </Animated.View>
 
@@ -454,7 +454,7 @@ const HomeScreen = () => {
         </Animated.View>
         {recentVisible.length > 0 ? (
           <View style={styles.recentSection}>
-            <Text style={styles.sectionTitle}>Recent</Text>
+            <Text style={styles.sectionTitle}>{t("home.recent")}</Text>
             {recentVisible.map((place, index) => (
               <View key={place.id}>
                 <View style={styles.recentRow}>
@@ -509,23 +509,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingBottom: tokens.spacing.lg,
   },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  mapPreviewWrap: {
-    height: 168,
-    borderRadius: tokens.radii.inner,
-    borderWidth: 1,
-    overflow: "hidden",
-    position: "relative",
-  },
-  mapTopOverlay: {
-    position: "absolute",
-    top: tokens.spacing.xs,
-    left: tokens.spacing.xs,
-    right: tokens.spacing.xs,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: tokens.spacing.xs,
-  },
   discountBanner: {
     flexDirection: "row",
     alignItems: "center",

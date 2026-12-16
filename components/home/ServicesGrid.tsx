@@ -195,7 +195,7 @@ function createStyles(tokens: DesignTokens) {
     },
     largeCard: {
       height: 152,
-      borderRadius: 16,
+      borderRadius: tokens.radii.card,
       borderWidth: 1,
       paddingHorizontal: tokens.spacing.sm,
       paddingVertical: tokens.spacing.sm,
@@ -220,7 +220,7 @@ function createStyles(tokens: DesignTokens) {
     },
     compactCard: {
       height: 136,
-      borderRadius: 16,
+      borderRadius: tokens.radii.card,
       borderWidth: 1,
       paddingHorizontal: tokens.spacing.xs,
       paddingVertical: tokens.spacing.sm,

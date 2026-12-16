@@ -422,7 +422,7 @@ export default function MarketsScreen() {
                 : "location-outline"
             }
             size={16}
-            color={tokens.colors.primary}
+            color={tokens.colors.ink}
           />
           <View style={{ flex: 1 }}>
             <Text
@@ -460,7 +460,7 @@ export default function MarketsScreen() {
               setRefreshing(true);
               void loadMarkets(true);
             }}
-            tintColor={tokens.colors.primary}
+            tintColor={tokens.colors.ink}
           />
         }
         contentContainerStyle={styles.scrollContent}
@@ -621,7 +621,7 @@ export default function MarketsScreen() {
                     styles.milestoneCard,
                     {
                       backgroundColor: tokens.colors.surface,
-                      borderColor: tokens.colors.primary,
+                      borderColor: tokens.colors.border,
                     },
                   ]}
                 >

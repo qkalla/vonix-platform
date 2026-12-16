@@ -5,21 +5,21 @@ const BRAND_BLUE_LIGHT = "#3385FF";
 const BRAND_BLUE_PRESSED = "#0052CC";
 const PURE_WHITE = "#FFFFFF";
 const DARK_CANVAS = "#0F1012";
-const LIGHT_INK = "#0F172A";
+const LIGHT_INK = "#111827";
 
 export const LightPalette = {
   background: PURE_WHITE,
   surface: PURE_WHITE,
-  surfaceMuted: "#F3F6FA",
+  surfaceMuted: "#F3F4F6",
   white: PURE_WHITE,
-  soft: "#F3F6FA",
+  soft: "#F3F4F6",
   text: LIGHT_INK,
-  textMuted: "#4E5D73",
-  textSubtle: "#59687D",
-  muted: "#4E5D73",
-  subtle: "#59687D",
-  border: "#E3E7EF",
-  divider: "#E8ECF2",
+    textMuted: "#6B7280",
+    textSubtle: "#6B7280",
+    muted: "#6B7280",
+    subtle: "#6B7280",
+    border: "#E5E7EB",
+    divider: "#E5E7EB",
   primary: BRAND_BLUE,
   primaryLight: BRAND_BLUE_LIGHT,
   primaryPressed: BRAND_BLUE_PRESSED,
@@ -157,7 +157,7 @@ export const TypographyTokens = {
     fontWeight: "700",
     fontSize: 28,
     lineHeight: 34,
-    letterSpacing: -0.6,
+    letterSpacing: -0.4,
   },
   storeName: {
     fontFamily: FontFamilies.bold,
@@ -278,24 +278,24 @@ export const SpacingTokens = {
 
 export const RadiiTokens = {
   small: 8,
-  button: 9999,
+  button: 14,
   search: 12,
-  input: 14,
-  photo: 14,
-  inner: 14,
-  card: 20,
-  dialog: 20,
+  input: 12,
+  photo: 12,
+  inner: 12,
+  card: 16,
+  dialog: 16,
   sheet: 24,
   pill: 9999,
   vehicleRow: 12,
-  cta: 16,
+  cta: 14,
 } as const;
 
 export const SizeTokens = {
   touchTarget: 44,
   smallButtonHeight: 44,
   buttonHeight: 52,
-  inputHeight: 48,
+  inputHeight: 50,
   searchHeight: 52,
   listRowHeight: 56,
   bottomNavHeight: 64,
@@ -328,7 +328,7 @@ export const BrandTokens = {
 /** Tactile press animation config — shared scale + spring for every pressable
  * surface across the app (cards, buttons, chips, category tiles). */
 export const PressTokens = {
-  scale: 0.95,
+  scale: 0.97,
   duration: 120,
   spring: { damping: 18, stiffness: 240, mass: 0.9 },
 } as const;

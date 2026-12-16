@@ -94,7 +94,7 @@ export function QuickDestinationStrip({
           style={styles.chip}
         >
           <View style={styles.iconWrap}>
-            <Ionicons name={destination.icon} size={16} color={tokens.colors.blue} />
+            <Ionicons name={destination.icon} size={16} color={tokens.colors.textMuted} />
           </View>
           <Text numberOfLines={1} style={styles.label}>
             {destination.label}
@@ -129,7 +129,7 @@ const createStyles = (tokens: DesignTokens) =>
       borderRadius: 13,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: tokens.colors.blueSoft,
+      backgroundColor: tokens.colors.surfaceMuted,
     },
     label: {
       flexShrink: 1,

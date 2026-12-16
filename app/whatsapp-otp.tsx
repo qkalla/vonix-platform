@@ -19,13 +19,13 @@ import { selectionHaptic } from "@/services/haptics";
 import { AppText as Text, BottomSheet, Dialog, OTPInput, PrimaryButton, SecondaryButton, Toast } from "@/components/ui";
 
 const COUNTRIES = [
-  { name: "Armenia", dialCode: "+374", flag: "🇦🇲" },
-  { name: "United States", dialCode: "+1", flag: "🇺🇸" },
-  { name: "Russia", dialCode: "+7", flag: "🇷🇺" },
-  { name: "Georgia", dialCode: "+995", flag: "🇬🇪" },
-  { name: "United Arab Emirates", dialCode: "+971", flag: "🇦🇪" },
-  { name: "United Kingdom", dialCode: "+44", flag: "🇬🇧" },
-  { name: "France", dialCode: "+33", flag: "🇫🇷" },
+  { name: "Armenia", dialCode: "+374" },
+  { name: "United States", dialCode: "+1" },
+  { name: "Russia", dialCode: "+7" },
+  { name: "Georgia", dialCode: "+995" },
+  { name: "United Arab Emirates", dialCode: "+971" },
+  { name: "United Kingdom", dialCode: "+44" },
+  { name: "France", dialCode: "+33" },
 ] as const;
 
 const appSource = APP_VARIANT === "business" ? "business" : "vonix";
@@ -229,7 +229,7 @@ export default function PhoneAuthScreen() {
                   }}
                   style={styles.countryButton}
                 >
-                  <Text style={styles.flag}>{country.flag}</Text>
+                  <Text style={styles.flag}>{country.dialCode}</Text>
                   <Text style={styles.dialCode}>{country.dialCode}</Text>
                   <Ionicons
                     name="chevron-down"
@@ -333,7 +333,7 @@ export default function PhoneAuthScreen() {
                 }}
                 style={styles.countryOption}
               >
-                <Text style={styles.flag}>{option.flag}</Text>
+                <Text style={styles.flag}>{option.dialCode}</Text>
                 <Text style={styles.countryName}>{option.name}</Text>
                 <Text style={styles.countryDial}>{option.dialCode}</Text>
                 {country.dialCode === option.dialCode ? (

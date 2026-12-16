@@ -1,4 +1,4 @@
-import { Redirect, Tabs, useFocusEffect, useRouter } from "expo-router";
+import { Redirect, Tabs, useFocusEffect, usePathname, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -39,7 +39,7 @@ function OrdersTabIcon({ color, size }: { color: import("react-native").ColorVal
     <View style={styles.iconWrap}>
       <Ionicons name="receipt-outline" size={size} color={color} />
       {count > 0 ? (
-        <View style={[styles.badge, { backgroundColor: tokens.colors.blue }]}>
+        <View style={[styles.badge, { backgroundColor: tokens.colors.ink }]}>
           <View style={styles.badgeInner} />
         </View>
       ) : null}
@@ -79,7 +79,7 @@ function BasketTabIcon({ color, size }: { color: import("react-native").ColorVal
     <View style={styles.iconWrap}>
       <Ionicons name="basket-outline" size={size} color={color} />
       {count > 0 && auth.status === "signedIn" ? (
-        <View style={[styles.badge, { backgroundColor: tokens.colors.blue }]}>
+        <View style={[styles.badge, { backgroundColor: tokens.colors.ink }]}>
           <View style={styles.badgeInner} />
         </View>
       ) : null}
@@ -93,6 +93,13 @@ export default function TabLayout() {
   const router = useRouter();
   const auth = useAuthState();
   const signedIn = auth.status === "signedIn";
+  const pathname = usePathname();
+  // Tab bar shows only on Personal/Account (food/market hubs are non-tab
+  // routes); hidden on Home and the remaining tab screens.
+  const showTabBar =
+    pathname === "/account" ||
+    pathname.includes("/services/food") ||
+    pathname.includes("/services/markets");
 
   useEffect(() => {
     void purgeExpiredDraftBaskets().catch(() => undefined);
@@ -112,6 +119,7 @@ export default function TabLayout() {
         tabBarActiveTintColor: tokens.colors.ink,
         tabBarInactiveTintColor: tokens.colors.textMuted,
         tabBarStyle: {
+          display: showTabBar ? "flex" : "none",
           height: 64,
           paddingTop: 6,
           paddingBottom: 8,

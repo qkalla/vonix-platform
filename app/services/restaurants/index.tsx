@@ -390,7 +390,7 @@ export default function RestaurantsScreen() {
                 : "location-outline"
             }
             size={16}
-            color={tokens.colors.primary}
+            color={tokens.colors.ink}
           />
           <View style={{ flex: 1 }}>
             <Text
@@ -428,7 +428,7 @@ export default function RestaurantsScreen() {
               setRefreshing(true);
               void loadCatalog(true);
             }}
-            tintColor={tokens.colors.primary}
+            tintColor={tokens.colors.ink}
           />
         }
         contentContainerStyle={styles.scrollContent}
@@ -629,7 +629,7 @@ export default function RestaurantsScreen() {
                 }}
                 style={[
                   styles.cuisineApplyButton,
-                  { backgroundColor: tokens.colors.blue },
+                  { backgroundColor: tokens.colors.primary },
                 ]}
               >
                 <Text
@@ -677,7 +677,7 @@ export default function RestaurantsScreen() {
             <View style={styles.searchHeaderRow}>
               <SectionHeader title={t("food.instantDishes")} />
               {searchingDishes ? (
-                <ActivityIndicator size="small" color={tokens.colors.primary} />
+                <ActivityIndicator size="small" color={tokens.colors.ink} />
               ) : null}
             </View>
             {dishResults.length > 0 ? (

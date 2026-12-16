@@ -374,6 +374,15 @@ export function ServiceBookingScreen({
     });
   }, [mapInteracting, activeSheetHeight, sheetHeightAnimated]);
 
+  // Failsafe: if the interaction flag ever gets stuck true (touch end or
+  // region-complete missed), force-restore shortly after so the sheet can
+  // never remain hidden off-screen.
+  useEffect(() => {
+    if (!mapInteracting) return;
+    const timer = setTimeout(() => setMapInteracting(false), 3000);
+    return () => clearTimeout(timer);
+  }, [mapInteracting]);
+
   // Body-scoped swipe-down: lets the user collapse the sheet by dragging down
   // from ANYWHERE on the card (address box, tariff strip, options). It only
   // claims the gesture when the inner ScrollView is at the top (scrollY<=0) and
@@ -1787,7 +1796,7 @@ export function ServiceBookingScreen({
                   <Ionicons
                     name="options-outline"
                     size={19}
-                    color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+            color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
                   />
                 </TouchableOpacity>
                 {appliedPromoCode && (quote?.promoDiscountAmd ?? 0) > 0 ? (

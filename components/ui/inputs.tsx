@@ -56,11 +56,11 @@ export function TextField({
         style={[
           styles.inputWrap,
           {
-            backgroundColor: tokens.colors.surface,
+            backgroundColor: tokens.colors.surfaceMuted,
             borderColor: error
               ? tokens.colors.danger
               : focused
-                ? tokens.colors.primary
+                ? tokens.colors.text
                 : tokens.colors.border,
           },
           focused && !error && styles.inputFocused,
@@ -537,7 +537,7 @@ const createInputStyles = (tokens: DesignTokens) =>
       fontSize: tokens.typography.body.fontSize,
     },
     inputFocused: {
-      borderColor: tokens.colors.primary,
+      borderColor: tokens.colors.text,
       borderWidth: 1.5,
     },
     searchBar: {
@@ -549,7 +549,7 @@ const createInputStyles = (tokens: DesignTokens) =>
       borderWidth: 1,
       borderColor: tokens.colors.border,
       borderRadius: tokens.radii.search,
-      backgroundColor: tokens.colors.surface,
+      backgroundColor: tokens.colors.surfaceMuted,
     },
     searchInput: {
       flex: 1,
@@ -578,10 +578,10 @@ const createInputStyles = (tokens: DesignTokens) =>
       borderWidth: 1,
       borderColor: tokens.colors.border,
       borderRadius: tokens.radii.input,
-      backgroundColor: tokens.colors.surface,
+      backgroundColor: tokens.colors.surfaceMuted,
     },
     otpCellActive: {
-      borderColor: tokens.colors.primary,
+      borderColor: tokens.colors.text,
       borderWidth: 1.5,
     },
     otpCellError: {

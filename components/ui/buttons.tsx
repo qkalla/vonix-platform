@@ -69,7 +69,7 @@ export function Button({
     variant === "primary"
       ? { backgroundColor: tokens.colors.primary, borderColor: tokens.colors.primary }
       : variant === "secondary"
-        ? { backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.transparent }
+        ? { backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border }
         : variant === "danger"
           ? { backgroundColor: tokens.colors.dangerSurface, borderColor: tokens.colors.dangerSurface }
           : { backgroundColor: tokens.colors.transparent, borderColor: tokens.colors.transparent };
@@ -81,9 +81,7 @@ export function Button({
         ? tokens.colors.onDanger
         : variant === "secondary"
           ? tokens.colors.text
-          : tokens.darkMode
-            ? tokens.colors.primaryLight
-            : tokens.colors.primary;
+          : tokens.colors.text;
 
   return (
     <Animated.View style={[{ transform: [{ scale }] }, fullWidth && styles.fullWidth]}>
@@ -281,7 +279,7 @@ const createButtonStyles = (tokens: DesignTokens) =>
     },
     focused: {
       borderWidth: 2,
-      borderColor: tokens.colors.primary,
+      borderColor: tokens.colors.text,
     },
     disabled: {
       opacity: 0.5,
