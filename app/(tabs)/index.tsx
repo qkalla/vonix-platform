@@ -517,6 +517,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingVertical: tokens.spacing.sm,
     borderRadius: tokens.radii.inner,
     borderWidth: 1,
+    borderColor: tokens.colors.border,
   },
   discountIconCircle: {
     width: 36,
@@ -528,6 +529,23 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   discountCopy: {
     flex: 1,
     gap: 2,
+  },
+  ratingBanner: {
+    width: "100%",
+    maxWidth: 280,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.surfaceMuted,
+  },
+  ratingBannerText: {
+    flex: 1,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
   },
   greetingTitle: {
     fontSize: 30,
@@ -570,21 +588,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surfaceMuted,
   },
   scheduleText: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "500",
-  },
-  ratingBanner: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.xs,
-    paddingHorizontal: tokens.spacing.sm,
-    borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.surfaceMuted,
-  },
-  ratingBannerText: {
-    flex: 1,
     color: tokens.colors.text,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
