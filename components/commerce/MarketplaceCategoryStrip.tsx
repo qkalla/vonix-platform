@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { AppText as Text } from "@/components/ui";
 import { useTokens } from "@/components/ui/useTokens";
 import React from "react";
@@ -20,10 +21,15 @@ export function MarketplaceCategoryStrip({
   items,
   selectedId,
   onSelect,
+  onFiltersPress,
+  filtersLabel,
 }: {
   items: readonly MarketplaceCategoryItem[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** When set, a leading 48×48 Filters tile opens the caller's filter sheet. */
+  onFiltersPress?: () => void;
+  filtersLabel?: string;
 }) {
   const tokens = useTokens();
 
@@ -33,9 +39,43 @@ export function MarketplaceCategoryStrip({
       data={items}
       keyExtractor={(item) => item.id}
       showsHorizontalScrollIndicator={false}
-      snapToInterval={84}
+      snapToInterval={80}
       decelerationRate="fast"
       contentContainerStyle={styles.rail}
+      ListHeaderComponent={
+        onFiltersPress ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={filtersLabel}
+            activeOpacity={0.8}
+            onPress={onFiltersPress}
+            style={styles.item}
+          >
+            <View
+              style={[
+                styles.filtersTile,
+                {
+                  backgroundColor: tokens.darkMode
+                    ? tokens.colors.soft
+                    : tokens.colors.surfaceMuted,
+                },
+              ]}
+            >
+              <Ionicons
+                name="options-outline"
+                size={22}
+                color={tokens.colors.text}
+              />
+            </View>
+            <Text
+              numberOfLines={1}
+              style={[styles.label, { color: tokens.colors.text }]}
+            >
+              {filtersLabel}
+            </Text>
+          </TouchableOpacity>
+        ) : null
+      }
       renderItem={({ item }) => {
         const selected = selectedId === item.id;
         return (
@@ -55,15 +95,11 @@ export function MarketplaceCategoryStrip({
           >
             <View
               style={[
-                styles.circleWrap,
+                styles.visualWrap,
                 {
                   backgroundColor: selected
-                    ? tokens.colors.surface
-                    : tokens.colors.surfaceMuted,
-                  borderColor: selected
-                    ? tokens.colors.ink
-                    : tokens.colors.border,
-                  borderWidth: selected ? 1.5 : 1,
+                    ? tokens.colors.surfaceMuted
+                    : "transparent",
                 },
               ]}
             >
@@ -75,7 +111,7 @@ export function MarketplaceCategoryStrip({
               />
             </View>
             <Text
-              numberOfLines={2}
+              numberOfLines={1}
               style={[
                 styles.label,
                 {
@@ -99,35 +135,35 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   item: {
-    width: 78,
-    height: 102,
+    width: 72,
     alignItems: "center",
     justifyContent: "flex-start",
     gap: 6,
     marginRight: 8,
   },
-  circleWrap: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+  filtersTile: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  visualWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
   artwork: {
-    width: 42,
-    height: 42,
+    width: 46,
+    height: 46,
   },
   label: {
     width: "100%",
-    height: 32,
     fontSize: 12,
     lineHeight: 16,
     fontWeight: "600",
     textAlign: "center",
-  },
-  selectedUnderline: {
-    width: 32,
-    height: 2,
-    borderRadius: 1,
   },
 });

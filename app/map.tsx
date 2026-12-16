@@ -248,7 +248,9 @@ export default function MapScreen() {
           <InteractiveSheet
             height={mapAreaHeight}
             initialSnap={0}
-            mapInteracting={mapInteracting || pinpoint.active}
+            mapInteracting={
+              !destination && (mapInteracting || pinpoint.active)
+            }
             onVisibleHeightChange={setSheetVisibleHeight}
           >
             <NavigateCard

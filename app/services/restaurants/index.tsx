@@ -460,6 +460,8 @@ export default function RestaurantsScreen() {
 
         <MarketplaceCategoryStrip
           selectedId={cuisineFilter ?? ""}
+          onFiltersPress={() => setCuisineSheetVisible(true)}
+          filtersLabel={t("food.filters")}
           onSelect={(id) => {
             selectionHaptic();
             setCuisineFilter(id || null);
@@ -886,9 +888,6 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
   },
   heroHeading: {
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.6,
     marginTop: 12,
   },
   horizontalRail: {

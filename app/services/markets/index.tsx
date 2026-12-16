@@ -831,9 +831,6 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
   },
   heroHeading: {
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.6,
     marginTop: 12,
   },
   horizontalRail: {

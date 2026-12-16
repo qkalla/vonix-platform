@@ -83,7 +83,7 @@ export function createVonixMapStyle(
   const palette = darkMode ? MapPalette.dark : MapPalette.light;
   const { land, roadOutline, text, mutedText, park, building } = palette;
 
-  return {
+  const style: StyleSpecification = {
     version: 8,
     name: "Vonix",
     glyphs: `https://tiles.basemaps.cartocdn.com/v/${CARTO_TILESET_VERSION}/fonts/{fontstack}/{range}.pbf?key=${CARTO_API_KEY}`,
@@ -417,4 +417,11 @@ export function createVonixMapStyle(
       },
     ],
   };
+
+  // Clean map: POI symbols/labels hidden (showsPointsOfInterest={false}
+  // equivalent for the custom style specification).
+  style.layers = style.layers.filter(
+    (layer) => !layer.id.startsWith("poi-"),
+  );
+  return style;
 }

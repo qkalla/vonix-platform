@@ -81,7 +81,7 @@ export function MarketplacePromos({
   }, [vertical]);
 
   const scrollToIndex = useCallback((index: number) => {
-    scrollRef.current?.scrollTo({ x: index * 158, animated: true });
+    scrollRef.current?.scrollTo({ x: index * 310, animated: true });
     setCurrentIndex(index);
   }, []);
 
@@ -134,14 +134,14 @@ export function MarketplacePromos({
         onScrollEndDrag={resumeRotation}
         onMomentumScrollEnd={resumeRotation}
         onScroll={(event) => {
-          const index = Math.round(event.nativeEvent.contentOffset.x / 158);
+          const index = Math.round(event.nativeEvent.contentOffset.x / 310);
           if (index >= 0 && index < deals.length && index !== currentIndex) {
             setCurrentIndex(index);
           }
         }}
         scrollEventThrottle={32}
         decelerationRate="fast"
-        snapToInterval={158}
+        snapToInterval={310}
         snapToAlignment="start"
       >
         {deals.map(({ promo, imageUrl }) => {
@@ -195,7 +195,9 @@ export function MarketplacePromos({
                     variant="captionSmall"
                     weight="bold"
                     style={{
-                      color: isClaimed ? "#FFFFFF" : "#0F172A",
+                      color: isClaimed
+                        ? tokens.colors.onPrimary
+                        : tokens.colors.ink,
                       fontSize: 10,
                     }}
                   >
@@ -238,7 +240,7 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   storyCard: {
-    width: 148,
+    width: 300,
     height: 148,
     borderRadius: 16,
     overflow: "hidden",

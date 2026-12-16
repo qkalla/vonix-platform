@@ -28,7 +28,7 @@ import { BottomSheet as UiBottomSheet } from "@/components/ui/overlays";
 import { RouteStopsSheet } from "@/components/RouteStopsSheet";
 import { TripRatingSheet } from "@/components/TripRatingSheet";
 import { RideMap } from "@/components/RideMap";
-import { CenterPin } from "@/components/map/CenterPin";
+import { CenterPin, CENTER_PIN_HEIGHT } from "@/components/map/CenterPin";
 import { PinpointPanel } from "@/components/PinpointPanel";
 import { PlaceCard, type PlaceCardCandidate, type PlaceCardTarget } from "@/components/PlaceCard";
 import { rememberRecentPlace } from "@/services/recentPlaces";
@@ -363,13 +363,16 @@ export function ServiceBookingScreen({
   const pinpoint = useMapPinpoint();
   const pinpointSheetHeight = Math.round(windowHeight * 0.25);
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
-  // During map touch/pan/zoom the bottom sheet slides down a little (partial
-  // hide, ~45% tucked away) so the map opens up; on finger release it always
-  // springs back to its exact normal height.
+  // Conditional hide: ONLY while no destination is chosen yet (initial
+  // "Where to?" state) does map touch/pan tuck the sheet down a little so the
+  // pickup pin can be adjusted; on finger release it always springs back to
+  // its exact normal height. Once a destination exists (route & tariffs),
+  // the sheet stays locked in place during map inspection (translateY = 0).
   useEffect(() => {
-    const target = mapInteracting
-      ? Math.max(96, Math.round(activeSheetHeight * 0.55))
-      : activeSheetHeight;
+    const target =
+      mapInteracting && !destination
+        ? Math.max(96, Math.round(activeSheetHeight * 0.55))
+        : activeSheetHeight;
     sheetHeightAnimated.value = withSpring(target, {
       damping: 20,
       stiffness: 230,
@@ -1170,7 +1173,59 @@ export function ServiceBookingScreen({
         </View>
       ) : null}
       {pinpoint.active ? (
-        <CenterPin top={Math.round(windowHeight / 2)} />
+        <>
+          <CenterPin
+            top={Math.round(windowHeight / 2)}
+            lifted={mapInteracting}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              alignItems: "center",
+              top: Math.round(windowHeight / 2) - CENTER_PIN_HEIGHT - 44,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                maxWidth: "82%",
+                paddingHorizontal: tokens.spacing.sm,
+                paddingVertical: tokens.spacing.xxs + 2,
+                borderRadius: tokens.radii.pill,
+                borderWidth: 1,
+                borderColor: tokens.colors.border,
+                backgroundColor: tokens.colors.surface,
+              }}
+            >
+              {pinpoint.resolving && !mapInteracting ? (
+                <ActivityIndicator size="small" color={tokens.colors.ink} />
+              ) : null}
+              <Text
+                numberOfLines={1}
+                tabular
+                style={{
+                  color: tokens.colors.text,
+                  fontSize: tokens.typography.caption.fontSize,
+                  fontWeight: "600",
+                }}
+              >
+                {mapInteracting
+                  ? t("locationPicker.swipeToMove")
+                  : pinpoint.resolving
+                    ? t("locationPicker.resolving")
+                    : quote?.fareAmd !== undefined &&
+                        estimatedEtaMinutes !== undefined
+                      ? `${estimatedEtaMinutes} min · ${formatAmd(quote.fareAmd)}`
+                      : (pinpoint.description ?? t("locationPicker.hint"))}
+              </Text>
+            </View>
+          </View>
+        </>
       ) : null}
       <KeyboardAvoidingView
         pointerEvents="box-none"

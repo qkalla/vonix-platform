@@ -2,6 +2,7 @@ import { Redirect, Tabs, useFocusEffect, usePathname, useRouter } from "expo-rou
 import React, { useCallback, useEffect, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -93,11 +94,14 @@ export default function TabLayout() {
   const router = useRouter();
   const auth = useAuthState();
   const signedIn = auth.status === "signedIn";
+  const insets = useSafeAreaInsets();
   const pathname = usePathname();
-  // Tab bar shows only on Personal/Account (food/market hubs are non-tab
-  // routes); hidden on Home and the remaining tab screens.
+  // Context tab bar: visible on Food hub, Market hub, and Personal/Account.
+  // On Food screens the Market tab is removed (and vice versa) via href below.
   const showTabBar =
     pathname === "/account" ||
+    pathname === "/food" ||
+    pathname === "/market" ||
     pathname.includes("/services/food") ||
     pathname.includes("/services/markets");
 
@@ -120,9 +124,9 @@ export default function TabLayout() {
         tabBarInactiveTintColor: tokens.colors.textMuted,
         tabBarStyle: {
           display: showTabBar ? "flex" : "none",
-          height: 64,
+          height: 64 + insets.bottom,
           paddingTop: 6,
-          paddingBottom: 8,
+          paddingBottom: insets.bottom + 8,
           backgroundColor: tokens.colors.background,
           borderTopWidth: StyleSheet.hairlineWidth,
           borderTopColor: tokens.colors.divider,
@@ -151,6 +155,30 @@ export default function TabLayout() {
           tabPress: () => {
             router.navigate("/(tabs)");
           },
+        }}
+      />
+      <Tabs.Screen
+        name="food"
+        options={{
+          href: pathname === "/market" ? null : undefined,
+          title: t("tabs.food"),
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="restaurant-outline" size={size} color={color} />
+          ),
+          tabBarButtonTestID: "tab-food",
+          tabBarAccessibilityLabel: t("tabs.food"),
+        }}
+      />
+      <Tabs.Screen
+        name="market"
+        options={{
+          href: pathname === "/food" ? null : undefined,
+          title: t("tabs.market"),
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="storefront-outline" size={size} color={color} />
+          ),
+          tabBarButtonTestID: "tab-market",
+          tabBarAccessibilityLabel: t("tabs.market"),
         }}
       />
       <Tabs.Screen
