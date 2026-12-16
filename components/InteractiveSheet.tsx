@@ -26,7 +26,6 @@ type Props = {
   bottomInset?: number;
   onSnapChange?: (snap: SheetSnap) => void;
   onVisibleHeightChange?: (visibleHeight: number) => void;
-  mapInteracting?: boolean;
   /** Visible fraction of `height` at each snap, from compact to expanded. */
   visibleFractions?: SnapFractions;
   handleColor?: string;
@@ -42,7 +41,6 @@ export function InteractiveSheet({
   bottomInset = 0,
   onSnapChange,
   onVisibleHeightChange,
-  mapInteracting = false,
   visibleFractions,
   handleColor,
   children,
@@ -60,7 +58,6 @@ export function InteractiveSheet({
   const position = useRef(snapTranslations[safeInitialSnap]);
   const activeSnap = useRef(safeInitialSnap);
   const previousHeight = useRef(height);
-  const previousMapInteracting = useRef(mapInteracting);
   const visibleHeightReportCount = useRef(0);
 
   const animateToSnap = useCallback((index: number) => {
@@ -92,20 +89,6 @@ export function InteractiveSheet({
     onVisibleHeightChange?.(height - nextPosition);
   }, [height, onVisibleHeightChange, snapTranslations, translateY]);
 
-  useEffect(() => {
-    if (previousMapInteracting.current === mapInteracting) return;
-    previousMapInteracting.current = mapInteracting;
-    if (mapInteracting) {
-      // Partial hide: tuck the sheet down a little (handle stays visible) so
-      // the map opens up without the card fully disappearing.
-      const peekPosition = height * 0.82;
-      position.current = peekPosition;
-      Animated.spring(translateY, { ...spring, toValue: peekPosition }).start();
-      onVisibleHeightChange?.(height - peekPosition);
-    } else {
-      animateToSnap(activeSnap.current);
-    }
-  }, [animateToSnap, height, mapInteracting, onVisibleHeightChange, translateY]);
 
   const panResponder = useMemo(
     () =>

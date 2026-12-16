@@ -1,8 +1,12 @@
 import {
   AppText as Text,
   Badge,
+  BottomSheet,
+  Button,
   Divider,
   SegmentedControl,
+  ShimmerBar,
+  Switch,
   TextField,
 } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
@@ -23,7 +27,7 @@ import {
 import type { DeliveryBookingDetails } from "@/services/vonixApi";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 
 type DeliveryMode = "send" | "receive";
 
@@ -36,16 +40,20 @@ export default function MopedScreen() {
   const [recipientPhone, setRecipientPhone] = useState("+374");
   const [note, setNote] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card">("cash");
+  const [doorToDoor, setDoorToDoor] = useState(true);
+  const [optionsVisible, setOptionsVisible] = useState(false);
 
   const deliveryDetails = useMemo<DeliveryBookingDetails>(
-    () =>
-      buildMopedDeliveryDetails({
+    () => ({
+      ...buildMopedDeliveryDetails({
         packageType,
         recipientName: recipientName.trim(),
         recipientPhone: normalizePhoneInput(recipientPhone),
         note,
       }),
-    [note, packageType, recipientName, recipientPhone],
+      doorToDoor,
+    }),
+    [doorToDoor, note, packageType, recipientName, recipientPhone],
   );
 
   const deliveryValid =
@@ -76,6 +84,9 @@ export default function MopedScreen() {
               {t("delivery.mopedTitle")}
             </Text>
             <Badge label={t("delivery.mopedBadge")} tone="neutral" />
+            <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
+              {t("delivery.expressCapacity")}
+            </Text>
           </View>
         </View>
       }
@@ -185,6 +196,10 @@ export default function MopedScreen() {
                         </Text>
                       ) : null}
                     </View>
+                  ) : selected ? (
+                    <View style={styles.tierFooter}>
+                      <ShimmerBar width={64} height={14} />
+                    </View>
                   ) : null}
                 </TapScale>
               );
@@ -232,6 +247,84 @@ export default function MopedScreen() {
               {t("delivery.receiveHint")}
             </Text>
           )}
+
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t("delivery.optionsTitle")}
+            onPress={() => {
+              selectionHaptic();
+              setOptionsVisible(true);
+            }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              minHeight: 48,
+              borderTopWidth: 1,
+              borderBottomWidth: 1,
+              borderTopColor: tokens.colors.border,
+              borderBottomColor: tokens.colors.border,
+              paddingVertical: 6,
+            }}
+          >
+            <Ionicons
+              name="options-outline"
+              size={20}
+              color={tokens.colors.text}
+            />
+            <Text
+              variant="label"
+              weight="semibold"
+              style={{ color: tokens.colors.text, flex: 1 }}
+            >
+              {t("delivery.optionsTitle")}
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={16}
+              color={tokens.colors.muted}
+            />
+          </TouchableOpacity>
+          <BottomSheet
+            visible={optionsVisible}
+            title={t("delivery.optionsTitle")}
+            onClose={() => setOptionsVisible(false)}
+          >
+            <View
+              style={{
+                gap: 14,
+                paddingHorizontal: tokens.spacing.md,
+                paddingBottom: tokens.spacing.xs,
+              }}
+            >
+              <Switch
+                label={t("delivery.thermalBagOption")}
+                value={packageType === "thermal_bag"}
+                onValueChange={(v) => {
+                  selectionHaptic();
+                  setPackageType(v ? "thermal_bag" : "envelope");
+                }}
+              />
+              <Switch
+                label={t("delivery.doorToDoorOption")}
+                value={doorToDoor}
+                onValueChange={(v) => {
+                  selectionHaptic();
+                  setDoorToDoor(v);
+                }}
+              />
+              <TextField
+                label={t("delivery.noteLabel")}
+                value={note}
+                onChangeText={setNote}
+                placeholder={t("delivery.notePlaceholder")}
+              />
+              <Button
+                label={t("checkout.apply")}
+                onPress={() => setOptionsVisible(false)}
+              />
+            </View>
+          </BottomSheet>
 
           <Divider />
 

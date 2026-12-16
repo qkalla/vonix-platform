@@ -1,4 +1,4 @@
-import { AppText as Text } from "@/components/ui";
+import { AppText as Text, ShimmerBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, type ReactNode } from "react";
 import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
@@ -129,6 +129,7 @@ function RideTariffCard({
   fareAmd,
   fareDiscountAmd,
   etaMinutes,
+  fareLoading = false,
   onSelect,
   onTapSelected,
 }: {
@@ -139,6 +140,7 @@ function RideTariffCard({
   fareAmd: number | undefined;
   fareDiscountAmd: number;
   etaMinutes: number | undefined;
+  fareLoading?: boolean;
   onSelect: () => void;
   onTapSelected?: () => void;
 }) {
@@ -210,18 +212,22 @@ function RideTariffCard({
           {t(`service.${service.id === "select" ? "electro" : service.id}`)}
         </Text>
         <View style={styles.tariffPriceRow}>
-          <Text
-            numberOfLines={1}
-            tabular
-            adjustsFontSizeToFit
-            minimumFontScale={0.82}
-            style={[
-              styles.tariffFare,
-              isDark && { color: tokens.colors.text },
-            ]}
-          >
-            {fareAmd !== undefined ? amd(fareAmd) : null}
-          </Text>
+          {fareAmd !== undefined ? (
+            <Text
+              numberOfLines={1}
+              tabular
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              style={[
+                styles.tariffFare,
+                isDark && { color: tokens.colors.text },
+              ]}
+            >
+              {amd(fareAmd)}
+            </Text>
+          ) : fareLoading ? (
+            <ShimmerBar width={46} height={12} />
+          ) : null}
           {fareDiscountAmd > 0 ? (
             <Text style={styles.tariffDiscountText} numberOfLines={1}>
               −{amd(fareDiscountAmd)}
@@ -244,6 +250,7 @@ export function ServicePicker({
   fareByFilter,
   fareDiscountByFilter,
   etaMinutes,
+  fareLoading = false,
 }: {
   selected: ServiceFilter;
   onSelect: (service: ServiceFilter) => void;
@@ -256,6 +263,7 @@ export function ServicePicker({
   fareByFilter?: Partial<Record<ServiceFilter, number>>;
   fareDiscountByFilter?: Partial<Record<ServiceFilter, number>>;
   etaMinutes?: number;
+  fareLoading?: boolean;
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
@@ -304,6 +312,7 @@ export function ServicePicker({
               fareAmd={fareAmd}
               fareDiscountAmd={fareDiscountAmd}
               etaMinutes={etaMinutes}
+              fareLoading={fareLoading}
               onSelect={() => onSelect(service.id)}
               onTapSelected={
                 onTapSelected ? () => onTapSelected(service.id) : undefined

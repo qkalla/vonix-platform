@@ -1,4 +1,4 @@
-import { AppText as Text, Badge, Divider, Switch } from "@/components/ui";
+import { AppText as Text, Badge, Divider, ShimmerBar, Switch } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { DeliveryVehicleArtwork } from "@/components/DeliveryVehicleArtwork";
 import { ServiceBookingScreen } from "@/components/ServiceBookingScreen";
@@ -10,6 +10,7 @@ import type { DeliveryBookingDetails } from "@/services/vonixApi";
 import {
   buildCargoDeliveryDetails,
   cargoAddOnFareAmd,
+  CARGO_LOADER_SURCHARGE_AMD,
   CARGO_SIZE_ORDER,
   CARGO_VEHICLE_SPECS,
   type CargoSpecLocale,
@@ -91,6 +92,9 @@ export default function CargoScreen() {
               {t("delivery.cargoTitle")}
             </Text>
             <Badge label={t("delivery.cargoBadge")} tone="neutral" />
+            <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
+              {`${CARGO_VEHICLE_SPECS[vehicleClass][language as CargoSpecLocale].dimensions} · ${CARGO_VEHICLE_SPECS[vehicleClass][language as CargoSpecLocale].payload}`}
+            </Text>
           </View>
         </View>
       }
@@ -177,6 +181,10 @@ export default function CargoScreen() {
                         </Text>
                       ) : null}
                     </View>
+                  ) : selected ? (
+                    <View style={styles.tierFooter}>
+                      <ShimmerBar width={64} height={14} />
+                    </View>
                   ) : null}
                 </TapScale>
               );
@@ -246,9 +254,12 @@ export default function CargoScreen() {
               </Text>
               <Text
                 variant="captionSmall"
+                tabular
                 style={{ color: tokens.colors.textMuted, marginTop: 2 }}
               >
-                {t("delivery.moverFare")}
+                {movers === 0
+                  ? t("delivery.noLoadersHelp")
+                  : `+${formatAmd(CARGO_LOADER_SURCHARGE_AMD[movers])}`}
               </Text>
             </View>
             <View style={styles.counter}>

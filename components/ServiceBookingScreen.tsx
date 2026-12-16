@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { AppText as Text } from "@/components/ui";
+import { AppText as Text, ShimmerBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, {
   type ReactNode,
@@ -363,31 +363,18 @@ export function ServiceBookingScreen({
   const pinpoint = useMapPinpoint();
   const pinpointSheetHeight = Math.round(windowHeight * 0.25);
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
-  // Conditional hide: ONLY while no destination is chosen yet (initial
-  // "Where to?" state) does map touch/pan tuck the sheet down a little so the
-  // pickup pin can be adjusted; on finger release it always springs back to
-  // its exact normal height. Once a destination exists (route & tariffs),
-  // the sheet stays locked in place during map inspection (translateY = 0).
+  // The bottom sheet height is driven ONLY by its snap points. Map touches,
+  // pans, and zooms NEVER move, shrink, or hide the sheet (zero auto-hide).
+  // mapInteracting is still tracked for the pinpoint pill/pin lift and the
+  // camera lock, but it has no effect on sheet height.
   useEffect(() => {
-    const target =
-      mapInteracting && !destination
-        ? Math.max(96, Math.round(activeSheetHeight * 0.55))
-        : activeSheetHeight;
+    const target = activeSheetHeight;
     sheetHeightAnimated.value = withSpring(target, {
       damping: 20,
       stiffness: 230,
       mass: 0.8,
     });
   }, [mapInteracting, activeSheetHeight, sheetHeightAnimated]);
-
-  // Failsafe: if the interaction flag ever gets stuck true (touch end or
-  // region-complete missed), force-restore shortly after so the sheet can
-  // never remain hidden off-screen.
-  useEffect(() => {
-    if (!mapInteracting) return;
-    const timer = setTimeout(() => setMapInteracting(false), 3000);
-    return () => clearTimeout(timer);
-  }, [mapInteracting]);
 
   // Body-scoped swipe-down: lets the user collapse the sheet by dragging down
   // from ANYWHERE on the card (address box, tariff strip, options). It only
@@ -1248,7 +1235,7 @@ export function ServiceBookingScreen({
                 : !isRide && !bookingState.requestId && !pinpoint.active
                   ? insets.top + 58
                   : 0,
-              paddingBottom: Math.max(insets.bottom, 16) + 12,
+              paddingBottom: Math.max(insets.bottom, 16) + 4,
               backgroundColor: tokens.colors.background,
             },
             uiDark && styles.darkSheet,
@@ -1691,6 +1678,9 @@ export function ServiceBookingScreen({
           <DriverStatusCard
             driver={bookingState.driver}
             rematching={bookingState.rematchGeneration > 0}
+            originLabel={origin?.description ?? null}
+            destinationLabel={destination?.description ?? null}
+            onCancel={booking.cancel}
           />
         ) : null}
         {isRide ? (
@@ -1732,6 +1722,7 @@ export function ServiceBookingScreen({
                 }),
               )}
               etaMinutes={estimatedEtaMinutes}
+              fareLoading={quoteStatus === "loading"}
             />
           </View>
         ) : null}
@@ -1800,18 +1791,20 @@ export function ServiceBookingScreen({
                       </Text>
                     ) : null}
                   </View>
-                  <Text
-                    style={[
-                      styles.confirmFare,
-                      actionDisabled && styles.confirmTextDisabled,
-                    ]}
-                  >
-                    {quote
-                      ? formatAmd(
-                          selectedOfferOption?.fareAmd ?? quote.fareAmd,
-                        )
-                      : ""}
-                  </Text>
+                  {quote ? (
+                    <Text
+                      style={[
+                        styles.confirmFare,
+                        actionDisabled && styles.confirmTextDisabled,
+                      ]}
+                    >
+                      {formatAmd(
+                        selectedOfferOption?.fareAmd ?? quote.fareAmd,
+                      )}
+                    </Text>
+                  ) : quoteStatus === "loading" ? (
+                    <ShimmerBar width={56} height={14} />
+                  ) : null}
                 </>
               )}
               </View>
@@ -1828,7 +1821,7 @@ export function ServiceBookingScreen({
               <Ionicons
                 name={paymentMethodIcons[paymentMethod]}
                 size={18}
-                color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
+                color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
               />
               <Text
                 numberOfLines={1}
@@ -2311,7 +2304,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.xs,
     paddingBottom: tokens.spacing.xs,
-    gap: tokens.spacing.sm,
+    gap: tokens.spacing.xs,
     backgroundColor: "transparent",
   },
   compactRideContent: { flexGrow: 0 },
@@ -2335,9 +2328,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     gap: tokens.spacing.sm,
   },
   expandedRideDetails: {
-    gap: tokens.spacing.sm,
-    marginTop: tokens.spacing.sm,
-    paddingTop: tokens.spacing.md,
+    gap: tokens.spacing.xs,
+    marginTop: tokens.spacing.xs,
+    paddingTop: tokens.spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: tokens.colors.border,
   },
