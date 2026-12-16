@@ -26,12 +26,15 @@ import {
   type SearchMerchant,
   type UnifiedSearchResult,
 } from "@/services/search";
+import { searchLivePlaces, type GeoPlace } from "@/services/geocoding";
 import { useAppTheme } from "@/services/theme";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDispatch } from "react-redux";
+import type { AppDispatch } from "@/store/store";
 import {
   Image,
   Keyboard,
@@ -43,6 +46,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { setDestination } from "@/store/vonixSlices";
+import type { VonixPlace } from "@/type";
 
 const POPULAR_QUERIES = [
   "Khachapuri",
@@ -59,9 +64,11 @@ export default function UnifiedSearchScreen() {
   const { t, language } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
+  const dispatch = useDispatch<AppDispatch>();
 
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<UnifiedSearchResult | null>(null);
+  const [places, setPlaces] = useState<GeoPlace[]>([]);
   const [searching, setSearching] = useState(false);
   const [failed, setFailed] = useState(false);
   const [recentSearches, setRecentSearches] = useState<HabitSearch[]>([]);
@@ -118,9 +125,13 @@ export default function UnifiedSearchScreen() {
       setSearching(true);
       setFailed(false);
       try {
-        const res = await fetchUnifiedSearch(q, signal);
+        const [res, livePlaces] = await Promise.all([
+          fetchUnifiedSearch(q, signal),
+          searchLivePlaces(q, signal, language),
+        ]);
         if (!signal?.aborted) {
           setResult(res);
+          setPlaces(livePlaces);
           void recordSearch(q);
         }
       } catch {
@@ -136,6 +147,7 @@ export default function UnifiedSearchScreen() {
   useEffect(() => {
     if (normalized.length < 2) {
       setResult(null);
+      setPlaces([]);
       setFailed(false);
       setSearching(false);
       return;
@@ -143,7 +155,7 @@ export default function UnifiedSearchScreen() {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void runSearch(normalized, controller.signal);
-    }, 240);
+    }, 250);
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -160,6 +172,21 @@ export default function UnifiedSearchScreen() {
     return raw.startsWith("/")
       ? `${API_BASE_URL.replace(/\/+$/, "")}${raw}`
       : raw;
+  };
+
+  const formatDistanceKm = (lat: number, lng: number): string | null => {
+    const user = locationRef.current;
+    if (!user) return null;
+    const toRad = (degrees: number) => (degrees * Math.PI) / 180;
+    const dLat = toRad(lat - user.lat);
+    const dLng = toRad(lng - user.lng);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(user.lat)) *
+        Math.cos(toRad(lat)) *
+        Math.sin(dLng / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.sqrt(a));
+    return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
   };
 
   const merchants = useMemo(() => result?.merchants ?? [], [result]);
@@ -305,7 +332,7 @@ export default function UnifiedSearchScreen() {
               onRetry={() => void runSearch(normalized)}
             />
           </View>
-        ) : merchants.length === 0 && items.length === 0 ? (
+        ) : merchants.length === 0 && items.length === 0 && places.length === 0 ? (
           <View style={{ marginTop: 24 }}>
             <EmptyState
               icon="search-outline"
@@ -435,6 +462,69 @@ export default function UnifiedSearchScreen() {
                           style={styles.itemThumb}
                         />
                       ) : null}
+                    </TapScale>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {places.length > 0 ? (
+              <View>
+                <SectionHeader title="Places" />
+                {places.map((place) => {
+                  const distance = place.location
+                    ? formatDistanceKm(place.location.lat, place.location.lng)
+                    : null;
+                  return (
+                    <TapScale
+                      key={place.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={place.label}
+                      onPress={() => {
+                        selectionHaptic();
+                        const vonixPlace: VonixPlace = {
+                          location: place.location,
+                          description: place.label,
+                        };
+                        dispatch(setDestination(vonixPlace));
+                        router.push("/location-picker?target=destination");
+                      }}
+                      style={[
+                        styles.resultRow,
+                        { borderBottomColor: tokens.colors.divider },
+                      ]}
+                    >
+                      <Ionicons
+                        name="location-outline"
+                        size={20}
+                        color={tokens.colors.textMuted}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          variant="cardTitleCompact"
+                          numberOfLines={1}
+                          style={{ color: tokens.colors.text }}
+                        >
+                          {place.label}
+                        </Text>
+                        <Text
+                          variant="captionSmall"
+                          numberOfLines={1}
+                          style={{ color: tokens.colors.textMuted, marginTop: 2 }}
+                        >
+                          {[
+                            place.subtitle,
+                            distance,
+                          ]
+                            .filter(Boolean)
+                            .join(distance ? " · " : "")}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={18}
+                        color={tokens.colors.textSubtle}
+                      />
                     </TapScale>
                   );
                 })}

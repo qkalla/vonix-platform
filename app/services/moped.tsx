@@ -18,6 +18,7 @@ import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { formatAmd } from "@/services/orderTotals";
 import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
+import { useAppTheme } from "@/services/theme";
 import {
   buildMopedDeliveryDetails,
   isMopedDeliveryComplete,
@@ -34,6 +35,8 @@ type DeliveryMode = "send" | "receive";
 export default function MopedScreen() {
   const { t } = useLanguage();
   const tokens = useTokens();
+  const { darkMode } = useAppTheme();
+  const uiDark = darkMode;
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("send");
   const [packageType, setPackageType] = useState<MopedPackageType>("envelope");
   const [recipientName, setRecipientName] = useState("");
@@ -344,11 +347,11 @@ export default function MopedScreen() {
                 {
                   backgroundColor:
                     paymentMethod === "cash"
-                      ? tokens.colors.surface
+                      ? (uiDark ? '#FFFFFF' : '#111827')
                       : tokens.colors.surfaceMuted,
                   borderColor:
                     paymentMethod === "cash"
-                      ? tokens.colors.ink
+                      ? (uiDark ? '#111827' : tokens.colors.border)
                       : tokens.colors.border,
                   borderWidth: paymentMethod === "cash" ? 1.5 : 1,
                 },
@@ -359,7 +362,7 @@ export default function MopedScreen() {
                 size={20}
                 color={
                   paymentMethod === "cash"
-                    ? tokens.colors.ink
+                    ? (uiDark ? '#111827' : '#FFFFFF')
                     : tokens.colors.textMuted
                 }
               />
@@ -369,7 +372,7 @@ export default function MopedScreen() {
                 style={{
                   color:
                     paymentMethod === "cash"
-                      ? tokens.colors.ink
+                      ? (uiDark ? '#111827' : '#FFFFFF')
                       : tokens.colors.text,
                 }}
               >
@@ -389,11 +392,11 @@ export default function MopedScreen() {
                 {
                   backgroundColor:
                     paymentMethod === "card"
-                      ? tokens.colors.surface
+                      ? (uiDark ? '#FFFFFF' : '#111827')
                       : tokens.colors.surfaceMuted,
                   borderColor:
                     paymentMethod === "card"
-                      ? tokens.colors.ink
+                      ? (uiDark ? '#111827' : tokens.colors.border)
                       : tokens.colors.border,
                   borderWidth: paymentMethod === "card" ? 1.5 : 1,
                 },
@@ -404,7 +407,7 @@ export default function MopedScreen() {
                 size={20}
                 color={
                   paymentMethod === "card"
-                    ? tokens.colors.ink
+                    ? (uiDark ? '#111827' : '#FFFFFF')
                     : tokens.colors.textMuted
                 }
               />
@@ -414,7 +417,7 @@ export default function MopedScreen() {
                 style={{
                   color:
                     paymentMethod === "card"
-                      ? tokens.colors.ink
+                      ? (uiDark ? '#111827' : '#FFFFFF')
                       : tokens.colors.text,
                 }}
               >

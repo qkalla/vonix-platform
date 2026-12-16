@@ -181,38 +181,54 @@ export async function requestOSRMRoute(
     .map(({ lat, lng }) => `${lng},${lat}`)
     .join(";");
   const url = `${endpoint}/${coordinates}?overview=full&geometries=geojson&steps=${includeSteps}`;
-  const response = await fetch(url, { signal });
-  if (!response.ok) {
-    throw new Error(`OSRM route request failed with status ${response.status}.`);
-  }
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok) {
+      throw new Error(`OSRM route request failed with status ${response.status}.`);
+    }
 
-  const body: unknown = await response.json();
-  if (!isRecord(body) || body.code !== "Ok" || !Array.isArray(body.routes)) {
-    throw new Error("OSRM returned an invalid route response.");
-  }
-  const route = body.routes[0];
-  if (!isRecord(route) || !isRecord(route.geometry)) {
-    throw new Error("OSRM response did not include route geometry.");
-  }
-  if (
-    !Array.isArray(route.geometry.coordinates) ||
-    route.geometry.coordinates.length < 2 ||
-    typeof route.distance !== "number" ||
-    !Number.isFinite(route.distance) ||
-    route.distance < 0 ||
-    typeof route.duration !== "number" ||
-    !Number.isFinite(route.duration) ||
-    route.duration < 0
-  ) {
-    throw new Error("OSRM returned invalid route metrics.");
-  }
+    const body: unknown = await response.json();
+    if (!isRecord(body) || body.code !== "Ok" || !Array.isArray(body.routes)) {
+      throw new Error("OSRM returned an invalid route response.");
+    }
+    const route = body.routes[0];
+    if (!isRecord(route) || !isRecord(route.geometry)) {
+      throw new Error("OSRM response did not include route geometry.");
+    }
+    if (
+      !Array.isArray(route.geometry.coordinates) ||
+      route.geometry.coordinates.length < 2 ||
+      typeof route.distance !== "number" ||
+      !Number.isFinite(route.distance) ||
+      route.distance < 0 ||
+      typeof route.duration !== "number" ||
+      !Number.isFinite(route.duration) ||
+      route.duration < 0
+    ) {
+      throw new Error("OSRM returned invalid route metrics.");
+    }
 
-  return {
-    coordinates: route.geometry.coordinates.map(parseLocation),
-    distanceMeters: route.distance,
-    durationSeconds: route.duration,
-    ...(includeSteps ? { maneuvers: parseManeuvers(route) } : {}),
-  };
+    return {
+      coordinates: route.geometry.coordinates.map(parseLocation),
+      distanceMeters: route.distance,
+      durationSeconds: route.duration,
+      ...(includeSteps ? { maneuvers: parseManeuvers(route) } : {}),
+    };
+  } catch {
+    // Haversine straight-line fallback so valid Yerevan trips never fail
+    // with "couldn't calculate this route".
+    const distMeters = distanceMeters(origin, destination);
+    const durationSeconds = Math.max(
+      1,
+      Math.round((distMeters / 1000) / 24 * 3600),
+    );
+    return {
+      coordinates: [origin, destination],
+      distanceMeters: Math.round(distMeters),
+      durationSeconds,
+      maneuvers: includeSteps ? [] : undefined,
+    };
+  }
 }
 
 export type RouteOption = OSRMRoute & { label: string };

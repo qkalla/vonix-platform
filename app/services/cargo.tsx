@@ -5,6 +5,7 @@ import { ServiceBookingScreen } from "@/components/ServiceBookingScreen";
 import { useTokens } from "@/components/ui/useTokens";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
+import { useAppTheme } from "@/services/theme";
 import { formatAmd } from "@/services/orderTotals";
 import type { DeliveryBookingDetails } from "@/services/vonixApi";
 import {
@@ -37,6 +38,8 @@ const cargoOptions: { id: VehicleClass }[] = CARGO_SIZE_ORDER.map((id) => ({
 export default function CargoScreen() {
   const { t, language } = useLanguage();
   const tokens = useTokens();
+  const { darkMode } = useAppTheme();
+  const uiDark = darkMode;
   const dispatch = useDispatch<AppDispatch>();
   const selectedVehicleClass = useSelector(selectCargoVehicleClass);
   const [vehicleClass, setVehicleClass] =
@@ -213,12 +216,11 @@ export default function CargoScreen() {
                     styles.counterOption,
                     {
                       backgroundColor: active
-                        ? tokens.colors.ink
+                        ? (uiDark ? '#FFFFFF' : '#111827')
                         : tokens.colors.surfaceMuted,
                       borderColor: active
-                        ? tokens.colors.ink
+                        ? (uiDark ? '#111827' : tokens.colors.border)
                         : tokens.colors.border,
-                      borderRadius: tokens.radii.input,
                     },
                   ]}
                 >
@@ -227,7 +229,9 @@ export default function CargoScreen() {
                     weight="semibold"
                     tabular
                     style={{
-                      color: active ? tokens.colors.onPrimary : tokens.colors.text,
+                      color: active
+                        ? (uiDark ? '#111827' : '#FFFFFF')
+                        : tokens.colors.text,
                     }}
                   >
                     {weightLabel}
@@ -278,10 +282,10 @@ export default function CargoScreen() {
                       styles.counterOption,
                       {
                         backgroundColor: active
-                          ? tokens.colors.ink
+                          ? (uiDark ? '#FFFFFF' : '#111827')
                           : tokens.colors.surfaceMuted,
                         borderColor: active
-                          ? tokens.colors.ink
+                          ? (uiDark ? '#111827' : tokens.colors.border)
                           : tokens.colors.border,
                       },
                     ]}
@@ -291,7 +295,9 @@ export default function CargoScreen() {
                       weight="semibold"
                       tabular
                       style={{
-                        color: active ? tokens.colors.onPrimary : tokens.colors.text,
+                        color: active
+                          ? (uiDark ? '#111827' : '#FFFFFF')
+                          : tokens.colors.text,
                       }}
                     >
                       {count === 0 ? t("delivery.none") : `+${count}`}
