@@ -181,7 +181,15 @@ function RideTariffCard({
           <View
             style={[
               styles.tariffEtaChip,
-              active && { backgroundColor: tokens.colors.ink },
+              active && isDark
+                ? {
+                    backgroundColor: "#2C2C30",
+                    borderWidth: 1,
+                    borderColor: "rgba(255,255,255,0.14)",
+                  }
+                : active
+                  ? { backgroundColor: tokens.colors.ink }
+                  : null,
             ]}
           >
             <Text
@@ -226,7 +234,7 @@ function RideTariffCard({
               {amd(fareAmd)}
             </Text>
           ) : fareLoading ? (
-            <ShimmerBar width={46} height={12} />
+            <ShimmerBar width={46} height={20} />
           ) : null}
           {fareDiscountAmd > 0 ? (
             <Text style={styles.tariffDiscountText} numberOfLines={1}>
@@ -545,6 +553,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
+    height: 20,
   },
   tariffFare: {
     color: tokens.colors.text,

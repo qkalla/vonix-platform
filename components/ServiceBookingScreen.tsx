@@ -1,13 +1,14 @@
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { AppText as Text, ShimmerBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, {
   type ReactNode,
+  useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, Animated, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Animated, AppState, Keyboard, Dimensions, KeyboardAvoidingView, Modal, PanResponder, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
 import {
   useSharedValue,
   withSpring,
@@ -77,7 +78,6 @@ import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import { useAppTheme } from "@/services/theme";
 import { useConnectivity } from "@/services/connectivity";
-import { ServiceLoadingState } from "@/components/ServiceLoadingState";
 import { LiveAnnouncementPlacement } from "@/components/commerce/LiveAnnouncementPlacement";
 import { reverseGeocode } from "@/services/locationSearch";
 import { useCurrentLocation } from "@/hooks/useCurrentLocation";
@@ -196,8 +196,12 @@ export function ServiceBookingScreen({
     collapsedSheetHeight,
     expandedSheetHeight,
   ] as const;
-  // Every vertical starts in the minimized, order-only COLLAPSED state.
-  const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1 | 2>(1);
+  // Ride starts in its locked collapsed order bar (snap 1). Cargo/Moped are
+  // FORM-FIRST: they start EXPANDED (snap 2) so the full order form is on
+  // screen immediately — never a collapsed address-only card over a void.
+  const [bookingSheetSnap, setBookingSheetSnapState] = useState<0 | 1 | 2>(
+    isRide ? 1 : 2,
+  );
   const [mapInteracting, setMapInteracting] = useState(false);
   const isRidePeek = isRide && bookingSheetSnap === 0;
   const deliverySheetExpanded = bookingSheetSnap === 2;
@@ -331,6 +335,29 @@ export function ServiceBookingScreen({
     previousConnectionState.current = connectionState;
     if (restored) setQuoteRetryCount((count) => count + 1);
   }, [connectionState]);
+
+  // Auto-refresh stale fares on app resume / screen re-entry: when the app
+  // returns to foreground or this screen refocuses with a route already set,
+  // invalidate the quote lock and refetch a fresh server fare. The price
+  // slots shimmer in place meanwhile — no extra banner rows, no layout shift.
+  const quoteRefreshEligibleRef = useRef(false);
+  quoteRefreshEligibleRef.current =
+    Boolean(origin && destination) && !bookingState.requestId;
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active" && quoteRefreshEligibleRef.current) {
+        setQuoteRetryCount((count) => count + 1);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      if (quoteRefreshEligibleRef.current) {
+        setQuoteRetryCount((count) => count + 1);
+      }
+    }, []),
+  );
   const [selectedFilter, setSelectedFilter] = useState<ServiceFilter>(
     requestedService === "moped"
       ? "moped"
@@ -375,6 +402,14 @@ export function ServiceBookingScreen({
       mass: 0.8,
     });
   }, [mapInteracting, activeSheetHeight, sheetHeightAnimated]);
+
+  // Cargo/Moped start expanded (form-first); once the order is placed the
+  // sheet collapses to the locked tracking bar so the live map takes over.
+  useEffect(() => {
+    if (!isRide && bookingState.requestId) {
+      setBookingSheetSnapState(1);
+    }
+  }, [bookingState.requestId, isRide]);
 
   // Body-scoped swipe-down: lets the user collapse the sheet by dragging down
   // from ANYWHERE on the card (address box, tariff strip, options). It only
@@ -604,7 +639,15 @@ export function ServiceBookingScreen({
         console.warn("Ride category fare estimates could not be loaded.", cause);
       });
     return () => controller.abort();
-  }, [categoryQuoteKey, destination, isRide, origin, scheduledPickupAt, stops]);
+  }, [
+    categoryQuoteKey,
+    destination,
+    isRide,
+    origin,
+    quoteRetryCount,
+    scheduledPickupAt,
+    stops,
+  ]);
 
   useEffect(() => {
     if (
@@ -666,6 +709,7 @@ export function ServiceBookingScreen({
     cargoQuoteKey,
     destination,
     origin,
+    quoteRetryCount,
     scheduledPickupAt,
     stops,
   ]);
@@ -976,7 +1020,7 @@ export function ServiceBookingScreen({
         : stops.some((stop) => !isValidBookingPlace(stop))
           ? t("booking.reasonStops")
           : !quote || quoteStatus !== "ready"
-            ? t("booking.reasonQuote")
+            ? ""
             : requestedService === "moped" && !prohibitedGoodsConfirmed
               ? t("booking.reasonProhibited")
               : null;
@@ -1038,11 +1082,11 @@ export function ServiceBookingScreen({
           onPress={() => setDeliverySheetSnap(!deliverySheetExpanded)}
           style={[styles.sheetSnapButton, uiDark && styles.sheetSnapButtonDark]}
         >
-          <Ionicons
-            name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
-            size={18}
-            color={uiDark ? tokens.colors.onPrimary : tokens.colors.blue}
-          />
+            <Ionicons
+              name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
+              size={18}
+              color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
+            />
         </TouchableOpacity>
       ) : null}
     </View>
@@ -1593,9 +1637,6 @@ export function ServiceBookingScreen({
             ) : null}
           </>
         ) : null}
-        {quoteStatus === "loading" && connectionState !== "offline" ? (
-          <ServiceLoadingState compact />
-        ) : null}
         {connectionState === "offline" ? (
           <Text style={styles.offlineNote} numberOfLines={1}>
             {t("connectivity.offline")} · cached estimates
@@ -1627,9 +1668,6 @@ export function ServiceBookingScreen({
               </TouchableOpacity>
             ) : null}
           </View>
-        ) : null}
-        {!isRide && offersStatus === "loading" ? (
-          <ServiceLoadingState compact />
         ) : null}
         {!isRide && offersStatus === "ready" && offers.length ? (
           <ScrollView
@@ -1803,7 +1841,7 @@ export function ServiceBookingScreen({
                       )}
                     </Text>
                   ) : quoteStatus === "loading" ? (
-                    <ShimmerBar width={56} height={14} />
+                    <ShimmerBar width={56} height={20} />
                   ) : null}
                 </>
               )}
@@ -2307,7 +2345,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     gap: tokens.spacing.xs,
     backgroundColor: "transparent",
   },
-  compactRideContent: { flexGrow: 0 },
+  compactRideContent: { flexGrow: 0, paddingBottom: tokens.spacing.sm },
   confirmFooter: {
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.xs,

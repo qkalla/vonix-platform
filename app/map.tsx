@@ -223,7 +223,7 @@ export default function MapScreen() {
         isActive ? (
           <InteractiveSheet
             height={mapAreaHeight}
-            initialSnap={0}
+            locked
             visibleFractions={[0.3, 0.55]}
             handleColor={tokens.colors.border}
             onVisibleHeightChange={setSheetVisibleHeight}
@@ -234,6 +234,7 @@ export default function MapScreen() {
           <InteractiveSheet
             height={mapAreaHeight}
             initialSnap={0}
+            locked
             onVisibleHeightChange={setSheetVisibleHeight}
           >
             <NavigateCard
