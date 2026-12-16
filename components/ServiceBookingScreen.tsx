@@ -210,6 +210,7 @@ export function ServiceBookingScreen({
   const sheetDetailVisible = bookingSheetSnap === 2;
   const sheetHeight = sheetSnapHeights[bookingSheetSnap];
   const sheetHeightAnimated = useSharedValue(sheetHeight);
+  const [sheetHeightState, setSheetHeightState] = useState(sheetHeight);
   const sheetHeightRef = useRef(sheetHeight);
   const sheetSnapHeightsRef = useRef(sheetSnapHeights);
   sheetSnapHeightsRef.current = sheetSnapHeights;
@@ -401,6 +402,10 @@ export function ServiceBookingScreen({
       stiffness: 230,
       mass: 0.8,
     });
+    // Sync to React state so the Animated.View re-renders when layout
+    // measurements (rideContentHeight / confirmFooterHeight) change after
+    // initial mount — fixing the cut-off / overlapping first-render issue.
+    setSheetHeightState(target);
   }, [mapInteracting, activeSheetHeight, sheetHeightAnimated]);
 
   // Cargo/Moped start expanded (form-first); once the order is placed the
@@ -1273,7 +1278,7 @@ export function ServiceBookingScreen({
               height:
                 searchFocused || (!isRide && !bookingState.requestId && !pinpoint.active)
                   ? undefined
-                  : sheetHeightAnimated.value,
+                  : sheetHeightState,
               paddingTop: searchFocused
                 ? insets.top + 6
                 : !isRide && !bookingState.requestId && !pinpoint.active

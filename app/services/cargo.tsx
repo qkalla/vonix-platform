@@ -5,8 +5,8 @@ import { ServiceBookingScreen } from "@/components/ServiceBookingScreen";
 import { useTokens } from "@/components/ui/useTokens";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
-import { useAppTheme } from "@/services/theme";
 import { formatAmd } from "@/services/orderTotals";
+import { useAppTheme } from "@/services/theme";
 import type { DeliveryBookingDetails } from "@/services/vonixApi";
 import {
   buildCargoDeliveryDetails,
@@ -20,13 +20,7 @@ import { selectCargoVehicleClass, setCargoVehicleClass } from "@/store/vonixSlic
 import type { AppDispatch } from "@/store/store";
 import type { CargoVehicleClass } from "@/type";
 import React, { useMemo, useState } from "react";
-import {
-  Modal,
-  ScrollView,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Modal, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 
 type VehicleClass = CargoVehicleClass;
@@ -133,9 +127,9 @@ export default function CargoScreen() {
                     {
                       backgroundColor: tokens.colors.surface,
                       borderColor: selected
-                        ? tokens.colors.ink
+                        ? tokens.colors.primary
                         : tokens.colors.border,
-                      borderWidth: selected ? 1.5 : 1,
+                      borderWidth: selected ? 2 : 1,
                     },
                   ]}
                 >
@@ -149,46 +143,51 @@ export default function CargoScreen() {
                       style={styles.optionArtwork}
                     />
                   </View>
-                  <Text
-                    variant="label"
-                    weight="semibold"
-                    numberOfLines={1}
-                    style={{ color: tokens.colors.text }}
-                  >
-                    {t(`delivery.vehicle.${option.id}`)}
-                  </Text>
-                  <Text
-                    variant="captionSmall"
-                    numberOfLines={2}
-                    style={{ color: tokens.colors.textMuted }}
-                  >
-                    {t(`delivery.capacity.${option.id}`)}
-                  </Text>
-                  {optionFareAmd !== undefined ? (
-                    <View style={styles.tierFooter}>
-                      <Text
-                        variant="bodyCompact"
-                        weight="bold"
-                        tabular
-                        style={{ color: tokens.colors.ink }}
-                      >
-                        {formatAmd(optionFareAmd)}
-                      </Text>
-                      {optionEtaMinutes !== undefined ? (
+                  <View style={styles.vehicleTierCopy}>
+                    <Text
+                      variant="label"
+                      weight="semibold"
+                      numberOfLines={1}
+                      style={{ color: tokens.colors.text }}
+                    >
+                      {t(`delivery.vehicle.${option.id}`)}
+                    </Text>
+                    <Text
+                      variant="captionSmall"
+                      numberOfLines={2}
+                      style={{ color: tokens.colors.textMuted }}
+                    >
+                      {t(`delivery.capacity.${option.id}`)}
+                    </Text>
+                  </View>
+                  <View style={styles.vehicleTierFooter}>
+                    {optionFareAmd !== undefined ? (
+                      <View style={styles.tierPrice}>
                         <Text
-                          variant="captionSmall"
+                          variant="bodyCompact"
+                          weight="bold"
                           tabular
-                          style={{ color: tokens.colors.textSubtle }}
+                          style={{ color: tokens.colors.text }}
                         >
-                          {`${optionEtaMinutes} min`}
+                          {formatAmd(optionFareAmd)}
                         </Text>
-                      ) : null}
-                    </View>
-                  ) : selected ? (
-                    <View style={styles.tierFooter}>
+                        {optionEtaMinutes !== undefined ? (
+                          <Text
+                            variant="captionSmall"
+                            tabular
+                            style={{ color: tokens.colors.textMuted }}
+                          >
+                            {`${optionEtaMinutes} min`}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ) : selected ? (
                       <ShimmerBar width={64} height={14} />
-                    </View>
-                  ) : null}
+                    ) : null}
+                    {selected && (
+                      <View style={[styles.tierCheck, { backgroundColor: tokens.colors.primary }]} />
+                    )}
+                  </View>
                 </TapScale>
               );
             })}
@@ -214,6 +213,7 @@ export default function CargoScreen() {
                   onPress={() => chooseVehicleClass(optionId)}
                   style={[
                     styles.counterOption,
+                    active && styles.counterOptionActive,
                     {
                       backgroundColor: active
                         ? (uiDark ? '#FFFFFF' : '#111827')
@@ -280,6 +280,7 @@ export default function CargoScreen() {
                     }}
                     style={[
                       styles.counterOption,
+                      active && styles.counterOptionActive,
                       {
                         backgroundColor: active
                           ? (uiDark ? '#FFFFFF' : '#111827')
@@ -324,16 +325,14 @@ export default function CargoScreen() {
               cargoFares?.[vehicleClass]?.fareAmd ?? fareAmd;
             if (selectedFareAmd === undefined) return null;
             return (
-              <View style={{ gap: 2 }}>
+              <View style={styles.fareBreakdown}>
                 <Text variant="sectionTitle" style={{ color: tokens.colors.text }}>
                   {t("booking.fareBreakdown")}
                 </Text>
-                <View
-                  style={[
-                    styles.addOnSummary,
-                    { borderTopColor: tokens.colors.border },
-                  ]}
-                >
+                <View style={[
+                  styles.fareRow,
+                  { borderTopColor: tokens.colors.border },
+                ]}>
                   <Text
                     variant="label"
                     weight="semibold"
@@ -351,12 +350,10 @@ export default function CargoScreen() {
                   </Text>
                 </View>
                 {addOnFareAmd > 0 ? (
-                  <View
-                    style={[
-                      styles.addOnSummary,
-                      { borderTopColor: tokens.colors.border },
-                    ]}
-                  >
+                  <View style={[
+                  styles.fareRow,
+                  { borderTopColor: tokens.colors.border },
+                ]}>
                     <Text
                       variant="label"
                       weight="semibold"
@@ -374,12 +371,7 @@ export default function CargoScreen() {
                     </Text>
                   </View>
                 ) : null}
-                <View
-                  style={[
-                    styles.addOnSummary,
-                    { borderTopColor: tokens.colors.border },
-                  ]}
-                >
+                <View style={[styles.fareRow, styles.fareTotalRow]}>
                   <Text
                     variant="label"
                     weight="bold"
@@ -587,23 +579,39 @@ const styles = StyleSheet.create({
     width: 176,
     padding: 14,
     borderRadius: 16,
-    gap: 6,
+    gap: 8,
   },
   vehicleTierArtwork: {
     height: 64,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 4,
+    marginBottom: 6,
   },
   optionArtwork: {
     width: 120,
     height: 64,
   },
-  tierFooter: {
+  vehicleTierCopy: {
+    flex: 1,
+    gap: 4,
+  },
+  vehicleTierFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 4,
+  },
+  tierPrice: {
     flexDirection: "row",
     alignItems: "baseline",
-    justifyContent: "space-between",
-    marginTop: 6,
+    gap: 6,
+  },
+  tierCheck: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
   },
   moversRow: {
     flexDirection: "row",
@@ -623,6 +631,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 10,
+  },
+  counterOptionActive: {
+    transform: [{ scale: 1.02 }],
   },
   specBackdrop: {
     flex: 1,
@@ -675,11 +686,19 @@ const styles = StyleSheet.create({
   },
   specSelectText: { fontSize: 16, fontWeight: "700" },
   specClose: { alignItems: "center", paddingVertical: 8 },
-  addOnSummary: {
+  fareBreakdown: {
+    gap: 2,
+  },
+  fareRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingVertical: 10,
     borderTopWidth: 1,
+  },
+  fareTotalRow: {
+    borderTopWidth: 1,
+    paddingTop: 10,
+    paddingBottom: 10,
   },
 });
