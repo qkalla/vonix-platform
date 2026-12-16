@@ -379,7 +379,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   phoneInput: {
-    height: 48,
+    height: 50,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 14,

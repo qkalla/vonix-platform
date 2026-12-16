@@ -363,10 +363,13 @@ export function ServiceBookingScreen({
   const pinpoint = useMapPinpoint();
   const pinpointSheetHeight = Math.round(windowHeight * 0.25);
   const activeSheetHeight = pinpoint.active ? pinpointSheetHeight : sheetHeight;
-  // During map touch/pan the bottom sheet smoothly hides down out of view so
-  // the map opens up unobstructed; on finger release it springs right back.
+  // During map touch/pan/zoom the bottom sheet slides down a little (partial
+  // hide, ~45% tucked away) so the map opens up; on finger release it always
+  // springs back to its exact normal height.
   useEffect(() => {
-    const target = mapInteracting ? 0 : activeSheetHeight;
+    const target = mapInteracting
+      ? Math.max(96, Math.round(activeSheetHeight * 0.55))
+      : activeSheetHeight;
     sheetHeightAnimated.value = withSpring(target, {
       damping: 20,
       stiffness: 230,
@@ -1899,19 +1902,22 @@ export function ServiceBookingScreen({
                 style={[
                   styles.detailPill,
                   {
-                    backgroundColor: rideOptions.childSeat
-                      ? tokens.colors.primarySoft
-                      : tokens.colors.surfaceMuted,
+                    backgroundColor: tokens.colors.surfaceMuted,
                     borderColor: rideOptions.childSeat
-                      ? tokens.colors.primary
+                      ? tokens.colors.ink
                       : tokens.colors.border,
+                    borderWidth: rideOptions.childSeat ? 1.5 : 1,
                   },
                 ]}
               >
                 <Ionicons
-                  name={rideOptions.childSeat ? "checkmark" : "add"}
-                  size={14}
-                  color={tokens.colors.blue}
+                  name="happy-outline"
+                  size={16}
+                  color={
+                    rideOptions.childSeat
+                      ? tokens.colors.ink
+                      : tokens.colors.textMuted
+                  }
                 />
                 <Text
                   variant="captionSmall"
@@ -1935,19 +1941,22 @@ export function ServiceBookingScreen({
                 style={[
                   styles.detailPill,
                   {
-                    backgroundColor: rideOptions.petTransport
-                      ? tokens.colors.primarySoft
-                      : tokens.colors.surfaceMuted,
+                    backgroundColor: tokens.colors.surfaceMuted,
                     borderColor: rideOptions.petTransport
-                      ? tokens.colors.primary
+                      ? tokens.colors.ink
                       : tokens.colors.border,
+                    borderWidth: rideOptions.petTransport ? 1.5 : 1,
                   },
                 ]}
               >
                 <Ionicons
-                  name={rideOptions.petTransport ? "checkmark" : "add"}
-                  size={14}
-                  color={tokens.colors.blue}
+                  name="paw-outline"
+                  size={16}
+                  color={
+                    rideOptions.petTransport
+                      ? tokens.colors.ink
+                      : tokens.colors.textMuted
+                  }
                 />
                 <Text
                   variant="captionSmall"
@@ -1968,7 +1977,12 @@ export function ServiceBookingScreen({
               }}
               style={styles.detailRow}
             >
-              <Text style={styles.detailRowText}>
+              <Ionicons
+                name="chatbubble-ellipses-outline"
+                size={18}
+                color={tokens.colors.textMuted}
+              />
+              <Text style={[styles.detailRowText, { flex: 1 }]}>
                 {t("rideOptions.driverNote")}
               </Text>
               <Ionicons
@@ -1991,7 +2005,12 @@ export function ServiceBookingScreen({
               }}
               style={styles.detailRow}
             >
-              <Text style={styles.detailRowText}>
+              <Ionicons
+                name="person-add-outline"
+                size={18}
+                color={tokens.colors.textMuted}
+              />
+              <Text style={[styles.detailRowText, { flex: 1 }]}>
                 {t("rideOptions.someoneElse")}
               </Text>
               <Ionicons
@@ -2003,7 +2022,7 @@ export function ServiceBookingScreen({
                 size={16}
                 color={
                   rideOptions.bookForSomeoneElse
-                    ? tokens.colors.blue
+                    ? tokens.colors.ink
                     : tokens.colors.muted
                 }
               />
@@ -2419,7 +2438,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 9,
-    backgroundColor: tokens.colors.primary,
+    backgroundColor: tokens.colors.ink,
     borderWidth: 1,
     borderColor: tokens.colors.onPrimary,
   },

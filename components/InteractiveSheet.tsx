@@ -96,9 +96,12 @@ export function InteractiveSheet({
     if (previousMapInteracting.current === mapInteracting) return;
     previousMapInteracting.current = mapInteracting;
     if (mapInteracting) {
-      position.current = height;
-      Animated.spring(translateY, { ...spring, toValue: height }).start();
-      onVisibleHeightChange?.(0);
+      // Partial hide: tuck the sheet down a little (handle stays visible) so
+      // the map opens up without the card fully disappearing.
+      const peekPosition = height * 0.82;
+      position.current = peekPosition;
+      Animated.spring(translateY, { ...spring, toValue: peekPosition }).start();
+      onVisibleHeightChange?.(height - peekPosition);
     } else {
       animateToSnap(activeSnap.current);
     }

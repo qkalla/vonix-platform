@@ -94,13 +94,17 @@ export function RideOptionsSheet({
         styles.option,
         selected
           ? {
-              borderColor: tokens.colors.primary,
-              backgroundColor: tokens.colors.primarySoft,
+              borderColor: tokens.colors.ink,
+              backgroundColor: tokens.colors.surfaceMuted,
             }
           : undefined,
       ]}
     >
-      <Ionicons name={icon} size={20} color={tokens.colors.blue} />
+      <Ionicons
+        name={icon}
+        size={20}
+        color={selected ? tokens.colors.ink : tokens.colors.textMuted}
+      />
       <View style={styles.optionCopy}>
         <Text style={styles.optionTitle}>{title}</Text>
         <Text style={styles.optionDescription}>{description}</Text>
@@ -108,7 +112,7 @@ export function RideOptionsSheet({
       <Ionicons
         name={selected ? "checkmark-circle" : "ellipse-outline"}
         size={21}
-        color={selected ? tokens.colors.blue : tokens.colors.muted}
+        color={selected ? tokens.colors.ink : tokens.colors.muted}
       />
     </TapScale>
   );
@@ -146,7 +150,7 @@ export function RideOptionsSheet({
               t("rideOptions.childSeatDetail"),
               value.childSeat,
               () => toggle("childSeat"),
-              "body-outline",
+              "happy-outline",
             )}
             {optionRow(
               t("rideOptions.pet"),
@@ -207,7 +211,7 @@ export function RideOptionsSheet({
               t("rideOptions.bookForSomeoneDetail"),
               value.bookForSomeoneElse,
               () => toggle("bookForSomeoneElse"),
-              "people-outline",
+              "person-add-outline",
             )}
             {showPassenger ? (
               <View style={styles.passengerFields}>
@@ -335,12 +339,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   field: { gap: tokens.spacing.xs },
   fieldLabel: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   input: {
-    minHeight: 52,
+    minHeight: tokens.sizes.inputHeight,
     paddingHorizontal: tokens.spacing.md,
     borderWidth: 1,
     borderColor: tokens.colors.border,
-    borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.surface,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.surfaceMuted,
     color: tokens.colors.text,
     fontSize: tokens.typography.caption.fontSize,
   },
@@ -353,12 +357,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   promoInput: {
     flex: 1,
-    minHeight: 44,
+    minHeight: tokens.sizes.inputHeight,
     paddingHorizontal: tokens.spacing.md,
     borderWidth: 1,
     borderColor: tokens.colors.border,
-    borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.surface,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.surfaceMuted,
     color: tokens.colors.text,
     fontSize: tokens.typography.caption.fontSize,
   },
@@ -389,7 +393,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     marginHorizontal: tokens.spacing.lg,
     marginBottom: tokens.spacing.sm,
     borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.primary,
   },
   doneText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
 });

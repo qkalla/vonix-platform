@@ -117,22 +117,22 @@ function LargeCategoryCard({ category, tokens, styles, onPress }: CardProps) {
           },
         ]}
       >
-        <View style={styles.largeCopy}>
-          <Text
-            variant="cardTitle"
-            weight="bold"
-            numberOfLines={1}
-            style={{ color: tokens.colors.text }}
-          >
-            {label}
-          </Text>
-        </View>
         <View style={styles.largeImageWrap}>
           <Image
             source={category.icon}
             resizeMode="contain"
             style={styles.largeImage}
           />
+        </View>
+        <View style={styles.largeCopy}>
+          <Text
+            variant="cardTitle"
+            weight="bold"
+            numberOfLines={1}
+            style={[styles.largeTitle, { color: tokens.colors.text }]}
+          >
+            {label}
+          </Text>
         </View>
       </View>
     </TapScale>
@@ -163,7 +163,11 @@ function CompactCategoryCard({ category, tokens, styles, onPress }: CardProps) {
           <Image
             source={category.icon}
             resizeMode="contain"
-            style={styles.compactImage}
+            style={
+              category.id === "cargo"
+                ? styles.compactImageCargo
+                : styles.compactImage
+            }
           />
         </View>
         <View style={styles.compactCopy}>
@@ -197,46 +201,54 @@ function createStyles(tokens: DesignTokens) {
       height: 152,
       borderRadius: tokens.radii.card,
       borderWidth: 1,
-      paddingHorizontal: tokens.spacing.sm,
-      paddingVertical: tokens.spacing.sm,
-      flexDirection: "row",
+      paddingHorizontal: tokens.spacing.xs,
+      paddingTop: tokens.spacing.xs,
+      paddingBottom: tokens.spacing.xs,
       alignItems: "center",
-      justifyContent: "space-between",
+      justifyContent: "center",
       overflow: "hidden",
     },
     largeCopy: {
-      flex: 1,
-      justifyContent: "center",
+      width: "100%",
+      alignItems: "center",
+      marginTop: 2,
+    },
+    largeTitle: {
+      textAlign: "center",
     },
     largeImageWrap: {
-      width: 118,
-      height: 104,
+      width: "100%",
+      height: 106,
       alignItems: "center",
       justifyContent: "center",
     },
     largeImage: {
-      width: 115,
-      height: 102,
+      width: 126,
+      height: 106,
     },
     compactCard: {
       height: 136,
       borderRadius: tokens.radii.card,
       borderWidth: 1,
       paddingHorizontal: tokens.spacing.xs,
-      paddingVertical: tokens.spacing.sm,
+      paddingVertical: tokens.spacing.xs,
       alignItems: "center",
       justifyContent: "space-between",
       overflow: "hidden",
     },
     compactImageWrap: {
-      height: 82,
+      height: 88,
       width: "100%",
       alignItems: "center",
       justifyContent: "center",
     },
     compactImage: {
-      width: 91,
-      height: 76,
+      width: 98,
+      height: 80,
+    },
+    compactImageCargo: {
+      width: 106,
+      height: 86,
     },
     compactCopy: {
       alignItems: "center",

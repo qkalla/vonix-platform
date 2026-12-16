@@ -547,7 +547,9 @@ export function RideMap({
             const [lng, lat] = event.nativeEvent.center;
             onMapCenterChange?.({ lat, lng });
           }
-          if (!event.nativeEvent.userInteraction && !mapGestureActive.current) return;
+          // Always schedule restore on region settle (even when the settle
+          // event reports no userInteraction, e.g. after pinch/zoom glide):
+          // the sheet must deterministically spring back on finger release.
           endMapInteraction(160);
         }}
         onDidFinishRenderingMapFully={() => {
