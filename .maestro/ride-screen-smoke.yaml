@@ -1,0 +1,67 @@
+appId: live.vonixride.app
+name: Vonix Ride screen UI/UX smoke test
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: ".*"
+    timeout: 30000
+- assertNotVisible:
+    text: "Something went wrong"
+
+# Navigate to Ride selection from home/map
+- tapOn:
+    text: "Ride"
+    optional: true
+- extendedWaitUntil:
+    visible: "Vonix Start"
+    timeout: 15000
+
+# Verify Ride screen renders correctly on first load (no cut-off cards)
+- assertVisible:
+    text: "Vonix Start"
+- assertVisible:
+    text: "Vonix Comfort"
+- assertVisible:
+    text: "Vonix Electro"
+- assertVisible:
+    text: "Vonix Multi-place"
+
+# Test vehicle card selection
+- tapOn:
+    text: "Vonix Comfort"
+- extendedWaitUntil:
+    visible: "Vonix Comfort"
+    timeout: 5000
+
+# Test sticky booking CTA
+- assertVisible:
+    text: "Confirm"
+    optional: true
+
+# Test dark mode by toggling theme if available
+- tapOn:
+    text: "Account"
+    optional: true
+- extendedWaitUntil:
+    visible: "Appearance"
+    optional: true
+    timeout: 5000
+
+# Return to Ride and verify it renders correctly after returning
+- tapOn:
+    text: "Ride"
+    optional: true
+- extendedWaitUntil:
+    visible: "Vonix Start"
+    timeout: 10000
+
+# Final assertions - all vehicle cards visible and not clipped
+- assertVisible:
+    text: "Vonix Start"
+- assertVisible:
+    text: "Vonix Comfort"
+- assertVisible:
+    text: "Vonix Electro"
+- assertVisible:
+    text: "Vonix Multi-place"

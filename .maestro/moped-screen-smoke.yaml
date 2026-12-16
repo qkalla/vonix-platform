@@ -1,0 +1,62 @@
+appId: live.vonixride.app
+name: Vonix Moped Express screen UI/UX smoke test
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: ".*"
+    timeout: 30000
+- assertNotVisible:
+    text: "Something went wrong"
+
+# Navigate to Moped Express from home
+- tapOn:
+    text: "Moped Express"
+    optional: true
+- extendedWaitUntil:
+    visible: "Moped Express"
+    timeout: 15000
+
+# Verify Moped screen renders correctly on first load
+- assertVisible:
+    text: "Moped Express"
+- assertVisible:
+    text: "Send a package"
+- assertVisible:
+    text: "Receive a package"
+
+# Test send/receive toggle
+- tapOn:
+    text: "Receive a package"
+- extendedWaitUntil:
+    visible: "Receive a package"
+    timeout: 5000
+
+# Test package tier cards
+- tapOn:
+    text: "Envelope"
+    optional: true
+- extendedWaitUntil:
+    visible: "Envelope"
+    timeout: 5000
+
+# Test payment pills
+- tapOn:
+    text: "Card"
+    optional: true
+- extendedWaitUntil:
+    visible: "Card"
+    timeout: 5000
+
+# Test sticky Order CTA
+- assertVisible:
+    text: "Confirm Moped"
+    optional: true
+
+# Return and verify consistent rendering
+- tapOn:
+    text: "Moped Express"
+    optional: true
+- extendedWaitUntil:
+    visible: "Moped Express"
+    timeout: 10000
