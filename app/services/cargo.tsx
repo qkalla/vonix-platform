@@ -96,7 +96,7 @@ export default function CargoScreen() {
         </View>
       }
       deliveryOptions={(fareAmd, etaMinutes, cargoFares) => (
-        <View style={styles.section}>
+        <View style={[styles.section, { paddingBottom: 130 }]}>
           <Text variant="sectionTitle" style={{ color: tokens.colors.text }}>
             {t("delivery.vehicleSize")}
           </Text>

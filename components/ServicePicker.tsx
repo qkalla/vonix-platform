@@ -570,6 +570,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     gap: tokens.spacing.xs,
     paddingHorizontal: 1,
     paddingVertical: 4,
+    paddingRight: tokens.spacing.sm,
   },
   pill: {
     position: "relative",
@@ -586,16 +587,16 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.white,
   },
   ridePill: {
-    width: 200,
-    minWidth: 200,
-    maxWidth: 200,
+    width: 105,
+    minWidth: 105,
+    maxWidth: 105,
     height: 72,
     minHeight: 72,
     maxHeight: 72,
     flexGrow: 0,
     flexShrink: 0,
     gap: 6,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     borderRadius: tokens.radii.card,
   },
   pillActive: {

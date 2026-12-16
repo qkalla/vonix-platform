@@ -5,6 +5,7 @@ import React, {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -167,8 +168,14 @@ export function ServiceBookingScreen({
   const styles = createStyles(tokens);
   const insets = useSafeAreaInsets();
   const [windowHeight] = useState(() => Dimensions.get("window").height);
-  const [rideContentHeight, setRideContentHeight] = useState(0);
-  const [confirmFooterHeight, setConfirmFooterHeight] = useState(0);
+  // Initialize with content-estimated heights so the Ride sheet renders at its
+  // full unclipped height on Frame 1—no touch-triggered rerender required.
+  // These are corrected by layout events after mount (onContentSizeChange /
+  // onLayout) and synced via useLayoutEffect below.
+  const [rideContentHeight, setRideContentHeight] = useState(
+    () => Math.round(windowHeight * 0.14),
+  );
+  const [confirmFooterHeight, setConfirmFooterHeight] = useState(56);
   const maxRideSheetHeight = Math.round(windowHeight * 0.68);
   const measuredRideSheetHeight =
     rideContentHeight + confirmFooterHeight + insets.bottom + 1;
@@ -407,6 +414,13 @@ export function ServiceBookingScreen({
     // initial mount — fixing the cut-off / overlapping first-render issue.
     setSheetHeightState(target);
   }, [mapInteracting, activeSheetHeight, sheetHeightAnimated]);
+
+  // Synchronous pre-paint sync: after initial layout measurements land,
+  // force the sheet height state to match so Frame 1 never shows a clipped
+  // sheet. Runs on mount and whenever measured heights change.
+  useLayoutEffect(() => {
+    setSheetHeightState(activeSheetHeight);
+  }, [activeSheetHeight, rideContentHeight, confirmFooterHeight]);
 
   // Cargo/Moped start expanded (form-first); once the order is placed the
   // sheet collapses to the locked tracking bar so the live map takes over.
