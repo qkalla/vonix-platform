@@ -80,7 +80,7 @@ export const RidePlacePin = React.memo(function RidePlacePin({
           style={[
             styles.pinRing,
             {
-              borderColor: kind === "origin" ? tokens.colors.blue : tokens.colors.ink,
+              borderColor: tokens.colors.ink,
             },
           ]}
         >
