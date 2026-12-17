@@ -503,7 +503,8 @@ export default function CargoScreen() {
   const stops = useSelector(selectRouteStops);
   const quote = useSelector(selectQuote);
   const booking = useSelector(selectBooking);
-  const { book, isSubmitting } = useBookingFlow();
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "business">("cash");
+  const { book, isSubmitting } = useBookingFlow("cargo", paymentMethod);
 
   const [vehicleClass, setVehicleClass] = useState<VehicleClass>("small_van");
   const [movers, setMovers] = useState<0 | 1 | 2>(0);
@@ -511,7 +512,6 @@ export default function CargoScreen() {
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("+374");
   const [cargoNote, setCargoNote] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "business">("cash");
   const [scope, setScope] = useState<"inCity" | "intercity" | "pickupPoints">("inCity");
   const [expressVsScheduled, setExpressVsScheduled] = useState<"express" | "scheduled">("express");
   const [scheduledPickupAt, setScheduledPickupAt] = useState<string | undefined>(undefined);
@@ -720,6 +720,7 @@ export default function CargoScreen() {
         showMetrics={false}
         bottomPadding={sheetHeight + FOOTER_HEIGHT + insets.bottom + 24}
         forceDarkMap={darkMode}
+        hideEtaPill
         cameraFocus={{
           location: origin?.location ?? { lat: 40.1792, lng: 44.4991 },
           key: String(cameraFocusKey),
@@ -1161,7 +1162,7 @@ export default function CargoScreen() {
                     value={freightElevator}
                     onValueChange={setFreightElevator}
                     trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
-                    thumbColor={tokens.colors.text}
+                    thumbColor={tokens.colors.surface}
                   />
                 </Section>
 

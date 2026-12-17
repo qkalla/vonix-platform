@@ -413,14 +413,14 @@ export default function MopedScreen() {
   const stops = useSelector(selectRouteStops);
   const quote = useSelector(selectQuote);
   const booking = useSelector(selectBooking);
-  const { book, isSubmitting } = useBookingFlow();
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "business">("cash");
+  const { book, isSubmitting } = useBookingFlow("moped", paymentMethod);
 
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("send");
   const [packageType, setPackageType] = useState<MopedPackageType>("envelope");
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("+374");
   const [note, setNote] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "business">("cash");
   const [doorToDoor, setDoorToDoor] = useState(true);
   const [thermalBag, setThermalBag] = useState(false);
   const [expressVsScheduled, setExpressVsScheduled] = useState<"express" | "scheduled">("express");
@@ -635,6 +635,7 @@ export default function MopedScreen() {
         showMetrics={false}
         bottomPadding={sheetHeight + FOOTER_HEIGHT + insets.bottom + 24}
         forceDarkMap={darkMode}
+        hideEtaPill
         cameraFocus={{
           location: origin?.location ?? { lat: 40.1792, lng: 44.4991 },
           key: String(cameraFocusKey),
@@ -1044,14 +1045,14 @@ export default function MopedScreen() {
                     value={doorToDoor}
                     onValueChange={setDoorToDoor}
                     trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
-                    thumbColor={tokens.colors.text}
+                    thumbColor={tokens.colors.surface}
                   />
                   <Switch
                     label={t("delivery.thermalBagOption")}
                     value={packageType === "thermal_bag"}
                     onValueChange={(v) => setThermalBag(v)}
                     trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
-                    thumbColor={tokens.colors.text}
+                    thumbColor={tokens.colors.surface}
                   />
                   <Switch
                     label={t("booking.prohibitedGoodsTitle")}
@@ -1059,7 +1060,7 @@ export default function MopedScreen() {
                     value={restrictedGoodsConfirmed}
                     onValueChange={setRestrictedGoodsConfirmed}
                     trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
-                    thumbColor={tokens.colors.text}
+                    thumbColor={tokens.colors.surface}
                   />
                 </Section>
               </View>

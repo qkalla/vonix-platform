@@ -36,7 +36,7 @@ import { ApiError } from "@/services/api";
 import { getStoredPaymentMethod } from "@/services/paymentMethod";
 import { successHaptic } from "@/services/haptics";
 import { subscribeToOrderStatus } from "@/services/trackingSocket";
-import type { FareTier, RequestStatus, RootState } from "@/type";
+import type { FareTier, RequestStatus, RootState, ServiceType } from "@/type";
 import { AuthRequiredError } from "@/services/authGuard";
 import { useLanguage } from "@/services/language";
 
@@ -49,7 +49,7 @@ const requestProgression: readonly RequestStatus[] = [
 ];
 const RIDE_SEARCH_TIMEOUT_MS = 8 * 60 * 1000;
 
-export function useBookingFlow() {
+export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverride?: "cash" | "card" | "business") {
   const { t } = useLanguage();
   const router = useRouter();
   const dispatch = useDispatch<AppDispatch>();
@@ -191,6 +191,9 @@ export function useBookingFlow() {
     promoCode?: string,
     fareTier?: FareTier,
   ) => {
+    const resolvedService = serviceOverride ?? service;
+    const resolvedPaymentMethod = paymentMethodOverride ?? (await getStoredPaymentMethod());
+
     if (
       bookingRequestInFlight.current ||
       booking.bookingStatus === "submitting" ||
@@ -204,16 +207,24 @@ export function useBookingFlow() {
       );
       return;
     }
+    if (deliveryDetails && deliveryDetails.service !== resolvedService) {
+      dispatch(
+        bookingFailed(
+          `Delivery details service (${deliveryDetails.service}) does not match selected service (${resolvedService}).`
+        )
+      );
+      return;
+    }
     bookingRequestInFlight.current = true;
     dispatch(bookingStarted());
     try {
       const result = await createBooking({
-        service,
+        service: resolvedService,
         origin,
         stops: stops.filter((stop): stop is NonNullable<typeof stop> => stop !== null),
         destination,
         quoteId: quote.id,
-        paymentMethod: await getStoredPaymentMethod(),
+        paymentMethod: resolvedPaymentMethod,
         ...(vehicleOptionId ? { vehicleOptionId } : {}),
         ...(deliveryDetails ? { deliveryDetails } : {}),
         ...(scheduledPickupAt ? { scheduledPickupAt } : {}),
@@ -242,7 +253,7 @@ export function useBookingFlow() {
         const tripSnapshot = {
           requestId: result.requestId,
           status: result.status,
-          service,
+          service: resolvedService,
           origin,
           destination,
           startedAt,
@@ -272,7 +283,7 @@ export function useBookingFlow() {
         const message = isValidationOrConflict
           ? cause.status === 409
             ? `${serverMessage} Review your route and fare, then try booking again.`
-            : `${serverMessage} Check your pickup, destination, and intermediate stops.`
+            : `${serverMessage}`
           : serverMessage;
         dispatch(bookingFailed(message));
         if (isValidationOrConflict) {
@@ -286,7 +297,19 @@ export function useBookingFlow() {
     } finally {
       bookingRequestInFlight.current = false;
     }
-  }, [booking.bookingStatus, booking.requestId, destination, dispatch, origin, quote, service, stops, t]);
+  }, [
+    booking.bookingStatus,
+    booking.requestId,
+    destination,
+    dispatch,
+    origin,
+    paymentMethodOverride,
+    quote,
+    serviceOverride,
+    service,
+    stops,
+    t,
+  ]);
 
   const cancelConfirmed = useCallback(async () => {
     if (!booking.requestId || cancellationInFlight.current) return;

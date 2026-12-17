@@ -55,6 +55,8 @@ type Props = {
   cameraFocus?: { location: Coordinate; key: string } | null;
   /** Pin press: the parent resolves the real address and shows the place card. */
   onPinPress?: (pin: "A" | "B") => void;
+  /** Hide the arrival-time pill on the destination pin (parent screen shows its own header). */
+  hideEtaPill?: boolean;
 };
 
 const amd = (amount: number) =>
@@ -91,6 +93,7 @@ export function RideMap({
   onMapCenterChange,
   cameraFocus = null,
   onPinPress,
+  hideEtaPill = false,
 }: Props) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
@@ -327,17 +330,12 @@ export function RideMap({
       lastViewportKey.current = "";
       return;
     }
+    // Pre-order: fit only origin/destination/stops, never OSRM/quote route
+    // coordinates (which can span the Caucasus and zoom the map out).
     const points: Coordinate[] = [
-      ...(origin
-        ? [origin.location]
-        : []),
-        ...stops.flatMap((stop) => stop ? [stop.location] : []),
-        ...(destination
-          ? [destination.location]
-          : []),
-        ...(booking.requestId
-          ? []
-          : quote?.route ?? osrmRoute?.coordinates ?? []),
+      ...(origin ? [origin.location] : []),
+      ...stops.flatMap((stop) => stop ? [stop.location] : []),
+      ...(destination ? [destination.location] : []),
     ];
     const viewportKey = points
       .map(({ lat, lng }) => `${lat},${lng}`)
@@ -599,12 +597,14 @@ export function RideMap({
             letter="B"
             kind="destination"
             pillText={
-              durationMinutes !== null
-                ? `${t("booking.arriveBy")} ${new Intl.DateTimeFormat(undefined, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }).format(new Date(Date.now() + durationMinutes * 60000))}`
-                : undefined
+              hideEtaPill
+                ? undefined
+                : durationMinutes !== null
+                  ? `${t("booking.arriveBy")} ${new Intl.DateTimeFormat(undefined, {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    }).format(new Date(Date.now() + durationMinutes * 60000))}`
+                  : undefined
             }
             label={formatRecentAddress(destination.description).title}
             onPress={() => {
