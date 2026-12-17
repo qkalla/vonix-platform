@@ -174,6 +174,7 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
     driverCopy: {
       flex: 1,
       gap: 4,
+      minWidth: 0,
     },
     driverMeta: {
       flexDirection: "row",
@@ -669,7 +670,6 @@ export default function CargoScreen() {
         { title: t("tracking.step.pickup"), complete: true },
         { title: t("tracking.step.inTransit"), current: true },
         { title: t("tracking.step.delivered") },
-        { title: t("tracking.step.delivered") },
       ];
     }
     return [
@@ -771,7 +771,7 @@ export default function CargoScreen() {
               <View style={styles.trackingCard}>
                 <View style={styles.trackingHeader}>
                   <AppText variant="sectionTitle" weight="semibold">
-                    {isFindingDriver ? t("tracking.assigningVehicle") : t("tracking.findingCourier")}
+                    {t("tracking.assigningVehicle")}
                   </AppText>
                 </View>
                 {isFindingDriver && !driver ? (
@@ -789,7 +789,7 @@ export default function CargoScreen() {
                         </AppText>
                       </View>
                       <View style={styles.driverCopy}>
-                        <AppText variant="bodyCompact" weight="semibold" style={{ color: tokens.colors.text }}>
+                        <AppText variant="bodyCompact" weight="semibold" numberOfLines={1} ellipsizeMode="tail" style={{ color: tokens.colors.text }}>
                           {driver.name}
                         </AppText>
                         <View style={styles.driverMeta}>

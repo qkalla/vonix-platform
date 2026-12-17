@@ -659,7 +659,7 @@ export function RideMap({
             ]}
           >
             <Ionicons
-              name="git-branch-outline"
+              name="locate-outline"
               size={19}
               color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
             />

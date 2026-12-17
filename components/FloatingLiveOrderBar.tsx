@@ -28,10 +28,29 @@ function statusLabelForOrder(status: string, t: (key: string) => string): string
 }
 
 function iconForService(type: string): keyof typeof Ionicons.glyphMap {
-  if (type === "taxi") return "car-outline";
-  if (type === "cargo") return "cube-outline";
-  if (type === "moped") return "bicycle-outline";
-  return "restaurant-outline";
+  const normalized = String(type ?? "").toLowerCase().replace(/_/g, " ");
+  if (normalized.includes("cargo") || normalized.includes("truck") || normalized.includes("van")) {
+    return "cube-outline";
+  }
+  if (normalized.includes("moped") || normalized.includes("scooter") || normalized.includes("express")) {
+    return "bicycle-outline";
+  }
+  if (normalized.includes("taxi") || normalized.includes("ride") || normalized.includes("car")) {
+    return "car-outline";
+  }
+  if (normalized.includes("food") || normalized.includes("restaurant")) {
+    return "restaurant-outline";
+  }
+  if (normalized.includes("market") || normalized.includes("shop")) {
+    return "basket-outline";
+  }
+  if (normalized.includes("pharma") || normalized.includes("pharmacy")) {
+    return "medkit-outline";
+  }
+  if (normalized.includes("beauty")) {
+    return "sparkles-outline";
+  }
+  return "locate-outline";
 }
 
 export function FloatingLiveOrderBar({
@@ -91,20 +110,20 @@ export function FloatingLiveOrderBar({
           styles.pill,
           {
             backgroundColor: tokens.colors.surface,
-            borderColor: tokens.colors.primary,
+            borderColor: tokens.colors.border,
           },
         ]}
       >
         <View
           style={[
             styles.iconCircle,
-            { backgroundColor: tokens.colors.primarySoft },
+            { backgroundColor: tokens.colors.surfaceMuted },
           ]}
         >
           <Ionicons
             name={iconForService(order.type)}
             size={18}
-            color={tokens.colors.primary}
+            color={tokens.colors.textMuted}
           />
         </View>
         <View style={styles.copy}>
@@ -155,8 +174,9 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 9999,
+    borderRadius: 16,
     borderWidth: 1,
+    marginHorizontal: 16,
     shadowColor: "#0F172A",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.14,
