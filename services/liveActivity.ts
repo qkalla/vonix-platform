@@ -221,11 +221,11 @@ export function foodOrderLiveActivityState(
   const etaMinutes = liveActivityEtaMinutes(order.etaAt);
 
   const mappedService: OrderServiceType =
-    order.serviceType === "taxi"
+    (order.serviceType ?? "").toLowerCase() === "taxi"
       ? "ride"
-      : order.serviceType === "moped"
+      : (order.serviceType ?? "").toLowerCase() === "moped"
         ? "moped"
-        : order.serviceType === "cargo"
+        : (order.serviceType ?? "").toLowerCase() === "cargo"
           ? "cargo"
           : order.storeCategory === "pharmacy"
             ? "pharmacy"
@@ -262,11 +262,11 @@ export function foodOrderLiveActivityState(
   const visual = resolveOrderProgressVisual(mappedService, mappedStatus, mappedVehicle);
 
   const serviceKind: LiveActivityContent["serviceKind"] =
-    order.serviceType === "taxi"
+    (order.serviceType ?? "").toLowerCase() === "taxi"
       ? "ride"
-      : order.serviceType === "moped"
+      : (order.serviceType ?? "").toLowerCase() === "moped"
         ? "moped"
-        : order.serviceType === "cargo"
+        : (order.serviceType ?? "").toLowerCase() === "cargo"
           ? "cargo"
           : order.storeCategory === "pharmacy"
             ? "pharmacy"

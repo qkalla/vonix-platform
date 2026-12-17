@@ -618,6 +618,7 @@ export const selectBooking = createSelector(
     (state: RootState) => state.vonix.lockedQuoteId,
     (state: RootState) => state.vonix.lockedFareAmd,
     (state: RootState) => state.vonix.lockedFareTier,
+    (state: RootState) => state.vonix.service,
   ],
   (
     requestId,
@@ -635,7 +636,8 @@ export const selectBooking = createSelector(
     rematchGeneration,
     lockedQuoteId,
     lockedFareAmd,
-    lockedFareTier
+    lockedFareTier,
+    service,
   ) => ({
     requestId,
     terminalRequestId,
@@ -653,6 +655,7 @@ export const selectBooking = createSelector(
     lockedQuoteId,
     lockedFareAmd,
     lockedFareTier,
+    service,
   })
 );
 

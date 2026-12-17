@@ -181,7 +181,15 @@ export default function TripChatScreen() {
         <View style={styles.center}>
           <ActivityIndicator color={tokens.colors.blue} />
         </View>
-      ) : error && messages.length === 0 ? (
+      ) : messages.length === 0 ? (
+        <View style={styles.center}>
+          {error ? (
+            <AppText style={styles.errorText}>{error}</AppText>
+          ) : (
+            <AppText style={styles.emptyText}>{t("tripChat.empty")}</AppText>
+          )}
+        </View>
+      ) : error ? (
         <View style={styles.center}>
           <AppText style={styles.errorText}>{error}</AppText>
         </View>

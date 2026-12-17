@@ -158,15 +158,16 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       marginTop: 4,
     },
     driverCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      paddingVertical: 8,
+      flexDirection: "column",
+      alignItems: "flex-start",
+      gap: 8,
+      paddingVertical: 10,
+      width: "100%",
     },
     driverAvatar: {
-      width: 48,
-      height: 48,
-      borderRadius: 24,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
       backgroundColor: colors.surfaceMuted,
       alignItems: "center",
       justifyContent: "center",
@@ -174,15 +175,28 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
     driverCopy: {
       flex: 1,
       gap: 4,
+      minWidth: 0,
     },
     driverMeta: {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
+      flexWrap: "wrap",
     },
-    driverActions: {
+    driverActionsRow: {
       flexDirection: "row",
-      gap: 10,
+      gap: 8,
+      marginTop: 4,
+    },
+    contactPill: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
     },
     textButton: {
       flex: 1,
@@ -629,15 +643,17 @@ export default function CargoScreen() {
   const handleBook = useCallback(() => {
     if (!canBook || !origin || !destination || !quote) return;
     setQuoteError(null);
-    void book(
-      undefined,
+    void createBooking({
+      service: "cargo",
+      origin: origin!,
+      destination: destination!,
+      stops: stops.filter((stop): stop is NonNullable<typeof stop> => stop !== null),
+      quoteId: quote!.id,
+      paymentMethod,
       deliveryDetails,
-      expressVsScheduled === "scheduled" ? scheduledPickupAt : undefined,
-      undefined,
-      { pickupNote: cargoNote },
-      undefined,
-      undefined,
-    );
+      scheduledPickupAt: expressVsScheduled === "scheduled" ? scheduledPickupAt : undefined,
+      pickupNote: cargoNote?.trim() || undefined,
+    });
   }, [
     canBook,
     origin,
@@ -650,7 +666,7 @@ export default function CargoScreen() {
     book,
   ]);
 
-  const isTracking = Boolean(booking.requestId);
+  const isTracking = Boolean(booking.requestId && booking.service === "cargo");
   const isFindingDriver =
     isTracking && booking.requestStatus === "matching" && !booking.driver;
   const driver = booking.driver;
@@ -668,7 +684,6 @@ export default function CargoScreen() {
       return [
         { title: t("tracking.step.pickup"), complete: true },
         { title: t("tracking.step.inTransit"), current: true },
-        { title: t("tracking.step.delivered") },
         { title: t("tracking.step.delivered") },
       ];
     }
@@ -771,7 +786,7 @@ export default function CargoScreen() {
               <View style={styles.trackingCard}>
                 <View style={styles.trackingHeader}>
                   <AppText variant="sectionTitle" weight="semibold">
-                    {isFindingDriver ? t("tracking.assigningVehicle") : t("tracking.findingCourier")}
+                    {t("tracking.assigningVehicle")}
                   </AppText>
                 </View>
                 {isFindingDriver && !driver ? (
@@ -789,31 +804,35 @@ export default function CargoScreen() {
                         </AppText>
                       </View>
                       <View style={styles.driverCopy}>
-                        <AppText variant="bodyCompact" weight="semibold" style={{ color: tokens.colors.text }}>
+                        <AppText variant="bodyCompact" weight="semibold" numberOfLines={1} ellipsizeMode="tail" style={{ color: tokens.colors.text }}>
                           {driver.name}
                         </AppText>
                         <View style={styles.driverMeta}>
-                          <AppText variant="captionSmall" tone="muted">
+                          <AppText variant="captionSmall" tone="muted" numberOfLines={1} ellipsizeMode="tail" style={{ color: tokens.colors.textMuted }}>
                             {driver.rating != null ? `${driver.rating.toFixed(1)} · ${driver.vehicle}` : driver.vehicle}
                           </AppText>
                           <PlateBadge plateNumber={driver.plateNumber ?? driver.vehicleRegistration ?? "—"} />
                         </View>
                       </View>
-                      <View style={styles.driverActions}>
-                        <Button
-                          variant="text"
-                          label={t("booking.callDriver")}
+                      <View style={styles.driverActionsRow}>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={t("booking.callDriver")}
                           onPress={() => {}}
-                          icon={<Ionicons name="call-outline" size={18} color={tokens.colors.text} />}
-                          style={styles.textButton}
-                        />
-                        <Button
-                          variant="text"
-                          label={t("booking.chat")}
+                          style={styles.contactPill}
+                          hitSlop={8}
+                        >
+                          <Ionicons name="call-outline" size={18} color={tokens.colors.text} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={t("booking.chat")}
                           onPress={() => {}}
-                          icon={<Ionicons name="chatbubble-outline" size={18} color={tokens.colors.text} />}
-                          style={styles.textButton}
-                        />
+                          style={styles.contactPill}
+                          hitSlop={8}
+                        >
+                          <Ionicons name="chatbubble-outline" size={18} color={tokens.colors.text} />
+                        </TouchableOpacity>
                       </View>
                     </View>
                     <Timeline items={trackingSteps} />

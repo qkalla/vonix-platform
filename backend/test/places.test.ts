@@ -403,9 +403,10 @@ test("reverse geocoding never crashes and returns a safe fallback when every pro
     assert.equal(response.statusCode, 200);
     const description = response.json().description as string;
     assert.equal(typeof description, "string");
-    // Coordinate-derived label, never an empty string or thrown error.
+    // Never raw coordinates: a meaningful district/settlement label, never empty.
     assert.ok(description.length > 0, "description must not be empty");
-    assert.match(description, /40\.1792,\s*44\.5151/);
+    assert.ok(!/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?/.test(description), "fallback must not be raw coordinates");
+    assert.ok(/Yerevan|Kentron|Armenia/i.test(description), "fallback should name a Yerevan district or Armenia");
   } finally {
     globalThis.fetch = originalFetch;
     await app.close();

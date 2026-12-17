@@ -675,7 +675,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   cargoCopy: { flex: 1, gap: tokens.spacing.xxs },
   cargoImage: { width: 128, height: 96 },
-  recentSection: { gap: tokens.spacing.xs },
+  recentSection: { gap: tokens.spacing.xs, paddingBottom: 110 },
   recentRow: {
     minHeight: 64,
     flexDirection: "row",
