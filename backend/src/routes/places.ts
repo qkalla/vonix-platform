@@ -554,15 +554,13 @@ function localArmeniaFallbackDescription(
           ? "Arménie"
           : "Armenia";
   if (district) {
-    // Yerevan: primary line is the street/coordinate, subtitle is district.
-    return [`${streetCoord}`, `${district}, Yerevan`].join(", ");
+    // Yerevan: return district name only, never raw coordinates.
+    return `${district}, Yerevan`;
   }
   if (settlement) {
-    return [`${streetCoord}`, settlement.name || armeniaName].join(", ");
+    return settlement.name || armeniaName;
   }
-  return [`${streetCoord}`, inArmenia ? armeniaName : ""]
-    .filter(Boolean)
-    .join(", ");
+  return inArmenia ? armeniaName : "";
 }
 
 async function fetchGeocoder(url: URL): Promise<unknown> {
@@ -1076,6 +1074,9 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
         }
       }
 
+      // Prefer street-level Nominatim results; keep district-only as backup
+      // but keep trying lower zoom levels for street names.
+      let districtBackup: string | null = null;
       for (const zoom of [18, 16, 14, 10]) {
         if (description) break;
         const url = new URL(env.NOMINATIM_BASE_URL);
@@ -1094,7 +1095,14 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
             text(nominatimResult.address?.province) ??
             text(nominatimResult.address?.region) ??
             regionContext;
-          description = formatNominatimResult(nominatimResult);
+          const desc = formatNominatimResult(nominatimResult);
+          if (!desc) continue;
+          // Accept street-level results immediately; keep district-only as backup.
+          if (nominatimResult.address?.road) {
+            description = desc;
+            break;
+          }
+          if (!districtBackup) districtBackup = desc;
         } catch (cause) {
           providerUnavailable = true;
           request.log.warn(
@@ -1104,6 +1112,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           break;
         }
       }
+      if (!description && districtBackup) description = districtBackup;
 
       if (!description) {
         const query = [

@@ -812,15 +812,42 @@ export function buildServer() {
         code: issue.code,
         message: issue.message,
       }));
+      // For union rejections (e.g. deliveryDetails matching neither moped nor cargo),
+      // prefer the branch with the fewest inner errors so the client sees
+      // "deliveryDetails.vehicleClass" instead of just "deliveryDetails".
+      let bestBranchIssues: typeof validationIssues | null = null;
+      if (error.unionErrors?.length) {
+        const branchWithFewest = error.unionErrors.reduce(
+          (best, ue) => (ue.issues.length < best.issues.length ? ue : best),
+          error.unionErrors[0],
+        );
+        bestBranchIssues = branchWithFewest.issues.map((issue) => ({
+          path: issue.path.map(String).join("."),
+          code: issue.code,
+          message: issue.message,
+        }));
+      }
+      const finalIssues = bestBranchIssues ?? validationIssues;
+      // Deduplicate paths so "deliveryDetails, deliveryDetails" becomes just
+      // "deliveryDetails". Preserve nested paths like "deliveryDetails.vehicleClass".
+      const seen = new Set<string>();
+      const uniqueFields = finalIssues
+        .map((issue) => issue.path)
+        .filter((path) => {
+          const key = path;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
       request.log.info(
-        { validationIssues },
+        { validationIssues: finalIssues },
         "Request rejected by input validation.",
       );
       return reply.code(400).send({
         error: {
           code: "VALIDATION_ERROR",
           message: "Request validation failed.",
-          fields: validationIssues.map((issue) => issue.path),
+          fields: uniqueFields,
           issues: validationIssues,
         },
       });

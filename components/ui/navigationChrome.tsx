@@ -706,7 +706,8 @@ const createNavStyles = (tokens: DesignTokens) =>
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: tokens.colors.divider,
       backgroundColor: tokens.colors.background,
-      paddingTop: 6,
+      height: 56,
+      paddingTop: 8,
     },
     hubNavItem: {
       flex: 1,
@@ -729,6 +730,7 @@ export function HubBottomNav({
   const tokens = useTokens();
   const styles = useMemo(() => createNavStyles(tokens), [tokens]);
   const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
   const router = useRouter();
   const { t } = useLanguage();
 
@@ -737,6 +739,7 @@ export function HubBottomNav({
     label: string;
     icon: ComponentProps<typeof Ionicons>["name"];
     isActive: boolean;
+    hidden: boolean;
     onPress: () => void;
   }[] = [
     {
@@ -744,6 +747,7 @@ export function HubBottomNav({
       label: t("tabs.home"),
       icon: "home-outline",
       isActive: false,
+      hidden: false,
       onPress: () => router.replace("/(tabs)" as never),
     },
     {
@@ -751,6 +755,7 @@ export function HubBottomNav({
       label: t("home.cat.food"),
       icon: active === "restaurants" ? "restaurant" : "restaurant-outline",
       isActive: active === "restaurants",
+      hidden: active === "restaurants" ? false : active === "markets" || active === "shops",
       onPress: () => {
         if (active !== "restaurants") router.replace("/services/restaurants" as never);
       },
@@ -760,6 +765,7 @@ export function HubBottomNav({
       label: t("home.cat.market"),
       icon: active === "markets" || active === "shops" ? "basket" : "basket-outline",
       isActive: active === "markets" || active === "shops",
+      hidden: active === "restaurants",
       onPress: () => {
         if (active !== "markets") router.replace("/services/markets" as never);
       },
@@ -769,6 +775,7 @@ export function HubBottomNav({
       label: t("tabs.orders"),
       icon: "receipt-outline",
       isActive: false,
+      hidden: false,
       onPress: () => router.push("/(tabs)/activity" as never),
     },
     {
@@ -776,6 +783,7 @@ export function HubBottomNav({
       label: t("tabs.account"),
       icon: "person-outline",
       isActive: false,
+      hidden: false,
       onPress: () => router.push("/(tabs)/account" as never),
     },
   ];
@@ -784,10 +792,10 @@ export function HubBottomNav({
     <View
       style={[
         styles.hubNav,
-        { paddingBottom: Math.max(insets.bottom, 8) },
+        { paddingBottom: bottomPad },
       ]}
     >
-      {items.map((item) => (
+      {items.filter((item) => !item.hidden).map((item) => (
         <Pressable
           key={item.id}
           accessibilityRole="tab"

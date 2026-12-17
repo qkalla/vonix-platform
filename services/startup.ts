@@ -20,7 +20,7 @@ import { fetchActiveAnnouncements } from "@/services/announcements";
 import { getCuratedRestaurants } from "@/services/foodOrders";
 import { loadCachedOrigin } from "@/components/autoOrigin";
 import * as Location from "expo-location";
-import { reverseGeocode } from "@/services/locationSearch";
+import { reverseGeocodeClientFirst, cleanDescription } from "@/services/locationSearch";
 import { setOrigin } from "@/store/vonixSlices";
 import type { VonixPlace } from "@/type";
 import { Asset } from "expo-asset";
@@ -90,14 +90,17 @@ async function resolveStartupLocation(): Promise<void> {
   if (!fix) return;
 
   const location = { lat: fix.coords.latitude, lng: fix.coords.longitude };
-  const address = await withTimeout(reverseGeocode(location, "en"), LOCATION_TIMEOUT_MS);
-  const place: VonixPlace = {
-    location,
-    description:
-      address && typeof address.description === "string" && address.description.trim()
-        ? address.description.trim()
-        : "Your area",
-  };
+    const address = await withTimeout(
+      reverseGeocodeClientFirst(location, "en"),
+      LOCATION_TIMEOUT_MS,
+    );
+    const place: VonixPlace = {
+      location,
+      description:
+        address && typeof address.description === "string"
+          ? cleanDescription(address.description.trim())
+          : "Your area",
+    };
   store.dispatch(setOrigin(place));
 }
 

@@ -634,7 +634,12 @@ export function RideMap({
       <View
         style={[
           styles.mapActions,
-          { bottom: Math.max(tokens.spacing.lg, bottomPadding + 16) },
+          {
+            bottom: Math.min(
+              Math.max(bottomPadding + 8, tokens.spacing.lg),
+              windowHeight - insets.top - 90,
+            ),
+          },
         ]}
       >
         {fitPoints.length > 1 ? (

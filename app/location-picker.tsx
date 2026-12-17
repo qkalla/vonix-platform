@@ -14,7 +14,7 @@ import { useTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 import { useLanguage } from "@/services/language";
 import { useUiText } from "@/components/ui/i18n";
-import { reverseGeocode } from "@/services/locationSearch";
+import { reverseGeocode, reverseGeocodeClientFirst, cleanDescription } from "@/services/locationSearch";
 import { getSavedPlaces, type SavedPlace } from "@/services/savedPlaces";
 import {
   getRecentPlaces,
@@ -83,13 +83,16 @@ export default function LocationPickerScreen() {
     setResolving(true);
     let description: string;
     try {
-      description = (await reverseGeocode(coordinate, language)).description;
+      description = (await reverseGeocodeClientFirst(coordinate, language)).description;
     } catch (cause) {
       console.warn("Could not resolve the selected delivery location.", cause);
       description = t("search.mapPoint");
     }
     if (currentSequence !== sequence.current) return;
-    setPin({ coordinate, place: { location: coordinate, description } });
+    setPin({
+      coordinate,
+      place: { location: coordinate, description: cleanDescription(description) },
+    });
     setResolving(false);
   };
 
@@ -110,12 +113,12 @@ export default function LocationPickerScreen() {
       if (dragAbort.current) dragAbort.current.abort();
       const controller = new AbortController();
       dragAbort.current = controller;
-      void reverseGeocode(coordinate, language, controller.signal)
+      void reverseGeocodeClientFirst(coordinate, language, controller.signal)
         .then((address) => {
           if (currentSequence !== dragSequence.current || controller.signal.aborted) return;
           setPin({
             coordinate,
-            place: { location: coordinate, description: address.description },
+            place: { location: coordinate, description: cleanDescription(address.description) },
           });
           setResolving(false);
           setDragging(false);
@@ -155,15 +158,21 @@ export default function LocationPickerScreen() {
         place: { location: point, description: t("locationPicker.resolving") },
       });
       setResolving(true);
-      void reverseGeocode(point, language)
+      void reverseGeocodeClientFirst(point, language)
         .then((address) => {
-          setPin({ coordinate: point, place: address });
+          setPin({
+            coordinate: point,
+            place: { location: point, description: cleanDescription(address.description) },
+          });
           setResolving(false);
         })
         .catch(() => {
           setPin({
             coordinate: point,
-            place: { location: point, description: t("search.mapPoint") },
+            place: {
+              location: point,
+              description: cleanDescription(t("search.mapPoint")),
+            },
           });
           setResolving(false);
         });
@@ -199,20 +208,26 @@ export default function LocationPickerScreen() {
     if (!pin || !resolving) return;
     let active = true;
     let currentSequence = ++sequence.current;
-    void reverseGeocode(pin.coordinate, language)
-      .then((address) => {
-        if (!active || currentSequence !== sequence.current) return;
-        setPin({ coordinate: pin.coordinate, place: address });
-        setResolving(false);
-      })
-      .catch(() => {
-        if (!active || currentSequence !== sequence.current) return;
-        setPin({
-          coordinate: pin.coordinate,
-          place: { location: pin.coordinate, description: t("search.mapPoint") },
+    void reverseGeocodeClientFirst(pin.coordinate, language)
+        .then((address) => {
+          if (!active || currentSequence !== sequence.current) return;
+          setPin({
+            coordinate: pin.coordinate,
+            place: { location: pin.coordinate, description: cleanDescription(address.description) },
+          });
+          setResolving(false);
+        })
+        .catch(() => {
+          if (!active || currentSequence !== sequence.current) return;
+          setPin({
+            coordinate: pin.coordinate,
+            place: {
+              location: pin.coordinate,
+              description: cleanDescription(t("search.mapPoint")),
+            },
+          });
+          setResolving(false);
         });
-        setResolving(false);
-      });
     return () => {
       active = false;
     };
@@ -230,11 +245,14 @@ export default function LocationPickerScreen() {
     if (!coordinate) return;
     let description = t("home.currentLocationLabel");
     try {
-      description = (await reverseGeocode(coordinate, language)).description;
+      description = (await reverseGeocodeClientFirst(coordinate, language)).description;
     } catch {
       // Keep the coordinate even if reverse geocoding is unavailable.
     }
-    const place = { location: coordinate, description };
+    const place = {
+      location: coordinate,
+      description: cleanDescription(description),
+    };
     sequence.current += 1;
     dragSequence.current += 1;
     if (dragTimer.current) clearTimeout(dragTimer.current);
@@ -404,7 +422,7 @@ export default function LocationPickerScreen() {
                       {entry.label}
                     </Text>
                     <Text numberOfLines={1} style={styles.savedChipAddress}>
-                      {entry.place.description}
+                      {cleanDescription(entry.place.description)}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -426,7 +444,7 @@ export default function LocationPickerScreen() {
                       {entry.label}
                     </Text>
                     <Text numberOfLines={1} style={styles.savedChipAddress}>
-                      {entry.place.description}
+                      {cleanDescription(entry.place.description)}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -446,10 +464,12 @@ export default function LocationPickerScreen() {
               : dragPin && dragging
                 ? tt("pinpoint.moveMap", "Move map to adjust pin")
                 : dragPin && pin?.place.description
-                  ? pin.place.description
-                  : pin?.place.description ??
-                    selectedPlace?.description ??
-                    t("locationPicker.tapMap")}
+                  ? cleanDescription(pin.place.description)
+                  : pin?.place.description
+                    ? cleanDescription(pin.place.description ?? "")
+                    : selectedPlace?.description
+                      ? cleanDescription(selectedPlace.description)
+                      : t("locationPicker.tapMap")}
           </Text>
           {pin ? (
             <TouchableOpacity
@@ -500,6 +520,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     gap: tokens.spacing.sm,
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.xs,
+    backgroundColor: tokens.colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   backButton: {
     width: tokens.sizes.touchTarget,

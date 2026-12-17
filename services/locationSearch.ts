@@ -18,6 +18,17 @@ export type PlaceCategory =
   | "saved"
   | "other";
 
+/** Strip a leading "lat, lng" coordinate pair from a reverse-geocoded
+ * description so UI never shows raw coordinates. Client-side safeguard for
+ * when the backend still returns coordinate-derived fallback labels. */
+export function cleanDescription(description?: string | null): string {
+  if (!description) return "";
+  const cleaned = description
+    .replace(/^[-+]?\d{1,2}(?:\.\d+)?\s*,\s*[-+]?\d{1,3}(?:\.\d+)?\s*,?\s*/, "")
+    .trim();
+  return cleaned || description.trim();
+}
+
 export type PlaceEntrance = { lat: number; lng: number; label?: string };
 
 export type PlaceSearchResult = {

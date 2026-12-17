@@ -431,12 +431,16 @@ export function Switch({
   value,
   onValueChange,
   disabled = false,
+  trackColor,
+  thumbColor,
 }: {
   label: string;
   subtitle?: string;
   value: boolean;
   onValueChange: (value: boolean) => void;
   disabled?: boolean;
+  trackColor?: { false: string; true: string };
+  thumbColor?: string;
 }) {
   const tokens = useTokens();
   const styles = useMemo(() => createInputStyles(tokens), [tokens]);
@@ -456,8 +460,8 @@ export function Switch({
         disabled={disabled}
         value={value}
         onValueChange={onValueChange}
-        trackColor={{ false: tokens.colors.disabled, true: tokens.colors.primary }}
-        thumbColor={tokens.colors.onPrimary}
+        trackColor={trackColor ?? { false: tokens.colors.disabled, true: tokens.colors.primary }}
+        thumbColor={thumbColor ?? tokens.colors.onPrimary}
       />
     </View>
   );

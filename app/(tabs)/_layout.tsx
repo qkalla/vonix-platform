@@ -115,6 +115,8 @@ export default function TabLayout() {
     return () => subscription.remove();
   }, []);
 
+  const bottomPad = Math.max(insets.bottom, 8);
+
   if (IS_BUSINESS_APP) return <Redirect href="/driver" />;
   return (
     <Tabs
@@ -124,9 +126,9 @@ export default function TabLayout() {
         tabBarInactiveTintColor: tokens.colors.textMuted,
         tabBarStyle: {
           display: showTabBar ? "flex" : "none",
-          height: 64 + insets.bottom,
-          paddingTop: 6,
-          paddingBottom: insets.bottom + 8,
+          height: 56 + bottomPad,
+          paddingTop: 8,
+          paddingBottom: bottomPad,
           backgroundColor: tokens.colors.background,
           borderTopWidth: StyleSheet.hairlineWidth,
           borderTopColor: tokens.colors.divider,

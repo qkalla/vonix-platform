@@ -10,6 +10,7 @@ import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import {
   requestRouteQuote,
@@ -34,6 +35,10 @@ import {
   selectRouteStops,
   selectBooking,
   selectQuote,
+  addRouteStop,
+  removeRouteStop,
+  quoteSucceeded,
+  quoteFailed,
 } from "@/store/vonixSlices";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "@/store/store";
@@ -67,12 +72,429 @@ function formatDistanceMeters(meters: number): string {
     : `${Math.round(meters)} m`;
 }
 
+/** Strip a leading "lat, lng" coordinate pair (and surrounding whitespace) from a
+ * reverse-geocoded description so address cards never show raw coordinates. */
+function cleanDescription(description?: string | null): string {
+  if (!description) return "";
+  const cleaned = description
+    .replace(/^[-+]?\d{1,2}(?:\.\d+)?\s*,\s*[-+]?\d{1,3}(?:\.\d+)?\s*,?\s*/, "")
+    .trim();
+  return cleaned || description.trim();
+}
+
+function createStyles(tokens: ReturnType<typeof useTokens>) {
+  const { colors, radii, spacing } = tokens;
+  const isDark = colors.background === "#111113";
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    floatingHeader: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      paddingHorizontal: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingTop: Math.max(spacing.xs, 8),
+      zIndex: 20,
+    },
+    routeEtaPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 20,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    backButton: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    headerTitle: {
+      fontSize: 20,
+      fontWeight: "600",
+      color: colors.text,
+      flex: 1,
+      textAlign: "center",
+    },
+    headerSpacer: {
+      width: 44,
+    },
+    trackingOverlay: {
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      paddingBottom: 24,
+    },
+    trackingCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 16,
+      padding: 16,
+      marginHorizontal: 16,
+    },
+    trackingHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 12,
+    },
+    trackingShimmer: {
+      gap: 8,
+      marginBottom: 16,
+    },
+    shimmerSecond: {
+      marginTop: 4,
+    },
+    shimmerThird: {
+      marginTop: 4,
+    },
+    driverCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 8,
+    },
+    driverAvatar: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    driverCopy: {
+      flex: 1,
+      gap: 4,
+    },
+    driverMeta: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    driverActions: {
+      flexDirection: "row",
+      gap: 10,
+    },
+    textButton: {
+      flex: 1,
+    },
+    bottomSheet: {
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: 700,
+    },
+    sheetSurface: {
+      backgroundColor: colors.surface,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      overflow: "hidden",
+    },
+    sheetHandle: {
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.divider,
+      alignSelf: "center",
+      marginVertical: 8,
+    },
+    sheetContent: {
+      paddingHorizontal: 16,
+      paddingBottom: FOOTER_HEIGHT + 24,
+      gap: 16,
+    },
+    formSection: {
+      gap: 8,
+    },
+    divider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.divider,
+      marginVertical: 4,
+    },
+    scopeRow: {
+      flexDirection: "row",
+      gap: 8,
+      flexWrap: "wrap",
+    },
+    scopePill: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      minHeight: 36,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+      flexShrink: 1,
+      flexGrow: 0,
+    },
+    scopePillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+    },
+    vehicleTierRow: {
+      gap: 10,
+      paddingVertical: 4,
+    },
+    packageTier: {
+      width: 156,
+      padding: 14,
+      borderRadius: 18,
+      gap: 8,
+      borderWidth: 1,
+      alignItems: "center",
+      position: "relative",
+    },
+    packageTierSelected: {
+      borderWidth: 1.5,
+    },
+    tierArtwork: {
+      height: 64,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 8,
+    },
+    tierArtworkImage: {
+      width: 112,
+      height: 64,
+    },
+    tierFooter: {
+      marginTop: 6,
+    },
+    tierCheck: {
+      width: 20,
+      height: 20,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    loadersRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 8,
+    },
+    loadersLabel: {
+      flex: 1,
+      gap: 4,
+    },
+    counter: {
+      flexDirection: "row",
+      gap: 6,
+    },
+    counterOption: {
+      minWidth: 44,
+      height: 36,
+      borderRadius: 10,
+      borderWidth: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 10,
+    },
+    counterOptionActive: {
+      transform: [{ scale: 1.02 }],
+    },
+    phoneInput: {
+      height: 50,
+      borderRadius: 12,
+      borderWidth: 1,
+      paddingHorizontal: 14,
+      fontSize: 15,
+    },
+    windowRow: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    windowPill: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    windowPillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+    },
+    stickyFooter: {
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      backgroundColor: colors.surface,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.divider,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      paddingBottom: 24,
+    },
+    footerRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 10,
+    },
+    paymentPillRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    totalRow: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      gap: 6,
+    },
+    backPill: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    gpsPill: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    pill: {
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    addressCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 16,
+      padding: 16,
+      marginBottom: 12,
+    },
+    addressRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 12,
+    },
+    addStopRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "flex-start",
+      paddingVertical: 12,
+      gap: 8,
+    },
+    addressCopy: {
+      gap: 2,
+      flexShrink: 1,
+    },
+    addressText: {
+      color: colors.text,
+    },
+    stopRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 10,
+    },
+    stopText: {
+      color: colors.text,
+      flexShrink: 1,
+    },
+    stopRemove: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    stopRemoveText: {
+      color: colors.text,
+    },
+    stopReorder: {
+      marginLeft: 8,
+    },
+    addStopIcon: {
+      marginRight: 8,
+    },
+    addStopText: {
+      color: colors.text,
+    },
+    mapRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 12,
+    },
+    mapIcon: {
+      marginRight: 10,
+    },
+    mapText: {
+      color: colors.text,
+    },
+    loadersPillsRow: {
+      flexDirection: "row",
+      gap: 8,
+      flexWrap: "wrap",
+    },
+    loadersPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+      flexShrink: 1,
+    },
+    loadersPillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+    },
+    tierBadge: {
+      position: "absolute",
+      top: 8,
+      right: 8,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+  });
+}
+
 export default function CargoScreen() {
   const { t, language } = useLanguage();
   const tokens = useTokens();
   const { darkMode } = useAppTheme();
   const insets = useSafeAreaInsets();
   const dispatch = useDispatch<AppDispatch>();
+  const router = useRouter();
   const { height: windowHeight } = Dimensions.get("window");
   const sheetHeight = Math.round(windowHeight * SHEET_FRAC);
 
@@ -98,10 +520,13 @@ export default function CargoScreen() {
   const [freightElevator, setFreightElevator] = useState(false);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [cameraFocusKey, setCameraFocusKey] = useState(0);
 
   const quoteRef = useRef<AbortController | null>(null);
 
   const locale = language as CargoSpecLocale;
+
+  const styles = useMemo(() => createStyles(tokens), [tokens]);
 
   const deliveryDetails = useMemo<DeliveryBookingDetails>(() =>
     buildCargoDeliveryDetails({
@@ -160,11 +585,14 @@ export default function CargoScreen() {
       .then((result: RouteQuote) => {
         if (signal.aborted) return;
         setQuoteLoading(false);
+        dispatch(quoteSucceeded(result));
       })
       .catch((cause: unknown) => {
         if (signal.aborted) return;
         setQuoteLoading(false);
-        setQuoteError(cause instanceof Error ? cause.message : "Quote failed.");
+        const message = cause instanceof Error ? cause.message : "Quote failed.";
+        setQuoteError(message);
+        dispatch(quoteFailed(message));
       });
 
     return () => {
@@ -193,6 +621,8 @@ export default function CargoScreen() {
   const canBook =
     deliveryValid &&
     Boolean(quote) &&
+    fareAmd != null &&
+    !quoteLoading &&
     !isSubmitting &&
     !booking.requestId;
 
@@ -251,34 +681,84 @@ export default function CargoScreen() {
   }, [isFindingDriver, driver, t]);
 
   const handleBack = useCallback(() => {
-    // Navigate back via router
-  }, []);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)");
+    }
+  }, [router]);
+
+  const openPlacePicker = useCallback(
+    (target: "origin" | "destination") => {
+      router.push(`/location-picker?target=${target}`);
+    },
+    [router],
+  );
+
+  const openMapPicker = useCallback(() => {
+    router.push(`/location-picker?target=${origin ? "destination" : "origin"}`);
+  }, [router, origin]);
+
+  const handleAddStop = useCallback(() => {
+    dispatch(addRouteStop());
+  }, [dispatch]);
+
+  const handleRemoveStop = useCallback(
+    (index: number) => {
+      dispatch(removeRouteStop(index));
+    },
+    [dispatch],
+  );
 
   const spec = vehicleClass ? CARGO_VEHICLE_SPECS[vehicleClass][locale] : null;
 
   return (
     <View style={styles.container}>
       <RideMap
-        showsUserLocation={false}
+        showsUserLocation={true}
         deliveryPins
-        showMetrics={true}
+        showMetrics={false}
         bottomPadding={sheetHeight + FOOTER_HEIGHT + insets.bottom + 24}
         forceDarkMap={darkMode}
+        cameraFocus={{
+          location: origin?.location ?? { lat: 40.1792, lng: 44.4991 },
+          key: String(cameraFocusKey),
+        }}
       />
-      <View style={styles.floatingHeader}>
-        <TouchableOpacity
-          accessibilityLabel="Go back"
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={handleBack}
-          style={styles.backButton}
-        >
-          <Ionicons name="arrow-back" size={20} color={tokens.colors.ink} />
-        </TouchableOpacity>
+      <View style={[styles.floatingHeader, { top: insets.top + 8, zIndex: 20 }]}>
+        <View style={styles.backPill}>
+          <TouchableOpacity
+            accessibilityLabel="Go back"
+            accessibilityRole="button"
+            onPress={handleBack}
+            style={[
+              styles.pill,
+              {
+                backgroundColor: tokens.colors.surfaceMuted,
+                borderColor: tokens.colors.border,
+                ...tokens.shadows.floating,
+              },
+            ]}
+            hitSlop={8}
+          >
+            <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
+          </TouchableOpacity>
+        </View>
         <AppText variant="screenTitle" weight="semibold" style={styles.headerTitle}>
           {t("delivery.cargoTitle")}
         </AppText>
-        <View style={styles.headerSpacer} />
+        {quote && fareAmd != null && distanceMeters != null ? (
+          <View style={styles.routeEtaPill}>
+            <Ionicons name="time-outline" size={14} color={tokens.colors.textMuted} />
+            <AppText
+              variant="captionSmall"
+              weight="semibold"
+              style={{ color: tokens.colors.textMuted, marginLeft: 6 }}
+            >
+              {etaMinutes ?? 0} min · {(distanceMeters / 1000).toFixed(1)} km
+            </AppText>
+          </View>
+        ) : null}
       </View>
       {isTracking ? (
         <View style={styles.trackingOverlay}>
@@ -303,7 +783,7 @@ export default function CargoScreen() {
                   <>
                     <View style={styles.driverCard}>
                       <View style={styles.driverAvatar}>
-                        <AppText weight="semibold" style={{ color: tokens.colors.primary }}>
+                        <AppText weight="semibold" style={{ color: tokens.colors.text }}>
                           {driver.name.charAt(0).toUpperCase()}
                         </AppText>
                       </View>
@@ -323,14 +803,14 @@ export default function CargoScreen() {
                           variant="text"
                           label={t("booking.callDriver")}
                           onPress={() => {}}
-                          icon={<Ionicons name="call-outline" size={18} color={tokens.colors.primary} />}
+                          icon={<Ionicons name="call-outline" size={18} color={tokens.colors.text} />}
                           style={styles.textButton}
                         />
                         <Button
                           variant="text"
                           label={t("booking.chat")}
                           onPress={() => {}}
-                          icon={<Ionicons name="chatbubble-outline" size={18} color={tokens.colors.primary} />}
+                          icon={<Ionicons name="chatbubble-outline" size={18} color={tokens.colors.text} />}
                           style={styles.textButton}
                         />
                       </View>
@@ -347,12 +827,154 @@ export default function CargoScreen() {
           <View style={styles.sheetSurface}>
             <View style={styles.sheetHandle} />
             <ScrollView
-              contentContainerStyle={styles.sheetContent}
+              contentContainerStyle={[styles.sheetContent, { paddingBottom: FOOTER_HEIGHT + insets.bottom + 24 }]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
               <View style={styles.formSection}>
-                <Section title={t("delivery.vehicleSize")}>
+                <View style={styles.addressCard}>
+                  <TouchableOpacity
+                    accessibilityLabel={t("booking.pickup")}
+                    accessibilityRole="button"
+                    onPress={() => openPlacePicker("origin")}
+                    style={styles.addressRow}
+                    hitSlop={8}
+                  >
+                    <View style={styles.addressCopy}>
+                      <AppText variant="captionSmall" tone="muted">
+                        {t("booking.pickup")}
+                      </AppText>
+                      <AppText
+                        variant="bodyCompact"
+                        weight="semibold"
+                        numberOfLines={1}
+                        style={styles.addressText}
+                      >
+                        {cleanDescription(origin?.description) || t("booking.pickup")}
+                      </AppText>
+                    </View>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={tokens.colors.textMuted}
+                    />
+                  </TouchableOpacity>
+                  <Divider style={styles.divider} />
+
+                  <TouchableOpacity
+                    accessibilityLabel={t("booking.dropoff")}
+                    accessibilityRole="button"
+                    onPress={() => openPlacePicker("destination")}
+                    style={styles.addressRow}
+                    hitSlop={8}
+                  >
+                    <View style={styles.addressCopy}>
+                      <AppText variant="captionSmall" tone="muted">
+                        {t("booking.dropoff")}
+                      </AppText>
+                      <AppText
+                        variant="bodyCompact"
+                        weight="semibold"
+                        numberOfLines={1}
+                        style={styles.addressText}
+                      >
+                        {cleanDescription(destination?.description) || t("booking.dropoff")}
+                      </AppText>
+                    </View>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={tokens.colors.textMuted}
+                    />
+                  </TouchableOpacity>
+
+                  {stops.length > 0 ? (
+                    <>
+                      <Divider style={styles.divider} />
+                      {stops.map((stop, index) => (
+                        <View style={styles.stopRow} key={index}>
+                          <AppText
+                            variant="bodyCompact"
+                            weight="semibold"
+                            numberOfLines={1}
+                            style={styles.stopText}
+                          >
+                            {cleanDescription(stop?.description) || `${t("booking.stop")} ${index + 1}`}
+                          </AppText>
+                          <TouchableOpacity
+                            accessibilityLabel={t("booking.removeStop")}
+                            accessibilityRole="button"
+                            onPress={() => handleRemoveStop(index)}
+                            style={styles.stopRemove}
+                            hitSlop={8}
+                          >
+                            <AppText
+                              variant="captionSmall"
+                              weight="bold"
+                              style={styles.stopRemoveText}
+                            >
+                              ×
+                            </AppText>
+                          </TouchableOpacity>
+                          <Ionicons
+                            name="reorder-four"
+                            size={18}
+                            color={tokens.colors.textMuted}
+                            style={styles.stopReorder}
+                          />
+                        </View>
+                      ))}
+                      <Divider style={styles.divider} />
+                    </>
+                  ) : null}
+
+                  <TouchableOpacity
+                    accessibilityLabel={t("booking.addStop")}
+                    accessibilityRole="button"
+                    onPress={handleAddStop}
+                    style={styles.addStopRow}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name="add"
+                      size={20}
+                      color={tokens.colors.text}
+                      style={styles.addStopIcon}
+                    />
+                    <AppText variant="bodyCompact" weight="semibold" style={styles.addStopText}>
+                      {t("booking.addStop")}
+                    </AppText>
+                  </TouchableOpacity>
+                  <Divider style={styles.divider} />
+
+                  <TouchableOpacity
+                    accessibilityLabel={t("locationPicker.tapMap")}
+                    accessibilityRole="button"
+                    onPress={openMapPicker}
+                    style={styles.mapRow}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name="map"
+                      size={20}
+                      color={tokens.colors.textMuted}
+                      style={styles.mapIcon}
+                    />
+                    <AppText variant="bodyCompact" weight="semibold" style={styles.mapText}>
+                      {t("locationPicker.tapMap")}
+                    </AppText>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={tokens.colors.textMuted}
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                <Section>
+                  <AppText variant="captionSmall" tone="muted" style={{ marginBottom: 6 }}>
+                    Scope
+                  </AppText>
                   <View style={styles.scopeRow}>
                     {[
                       { id: "inCity", label: t("delivery.scope.inCity") },
@@ -366,7 +988,15 @@ export default function CargoScreen() {
                         onPress={() => setScope(item.id as "inCity" | "intercity" | "pickupPoints")}
                         style={[styles.scopePill, scope === item.id && styles.scopePillActive]}
                       >
-                        <AppText variant="label" weight="semibold" style={{ color: scope === item.id ? tokens.colors.onPrimary : tokens.colors.text }}>
+                        <AppText
+                          variant="label"
+                          weight="semibold"
+                          numberOfLines={1}
+                          style={{
+                            color: scope === item.id ? tokens.colors.text : tokens.colors.textMuted,
+                            flexShrink: 1,
+                          }}
+                        >
                           {item.label}
                         </AppText>
                       </TapScale>
@@ -392,7 +1022,7 @@ export default function CargoScreen() {
                             selected && styles.packageTierSelected,
                             {
                               backgroundColor: tokens.colors.surface,
-                              borderColor: selected ? tokens.colors.primary : tokens.colors.border,
+                              borderColor: tokens.colors.border,
                               borderWidth: selected ? 1.5 : 1,
                             },
                           ]}
@@ -417,7 +1047,9 @@ export default function CargoScreen() {
                             </AppText>
                           </View>
                           {selected && (
-                            <View style={[styles.tierCheck, { backgroundColor: tokens.colors.primary }]} />
+                            <View style={styles.tierBadge}>
+                              <Ionicons name="checkmark" size={16} color={tokens.colors.text} />
+                            </View>
                           )}
                         </TapScale>
                       );
@@ -427,41 +1059,36 @@ export default function CargoScreen() {
 
                 <Divider style={styles.divider} />
 
-                <Section title={t("delivery.loaders")}>
-                  <View style={styles.loadersRow}>
-                    <View style={styles.loadersLabel}>
-                      <AppText variant="label" weight="semibold" style={{ color: tokens.colors.text }}>
-                        {t("delivery.loaders")}
-                      </AppText>
-                      <AppText variant="captionSmall" tabular style={{ color: tokens.colors.textMuted, marginTop: 2 }}>
-                        {movers === 0 ? t("delivery.noLoadersHelp") : `+${formatAmd(CARGO_LOADER_SURCHARGE_AMD[movers])}`}
-                      </AppText>
-                    </View>
-                    <View style={styles.counter}>
-                      {([0, 1, 2] as const).map((count) => {
-                        const active = movers === count;
-                        return (
-                          <TapScale
-                            key={count}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: active }}
-                            onPress={() => setMovers(count)}
-                            style={[
-                              styles.counterOption,
-                              active && styles.counterOptionActive,
-                              {
-                                backgroundColor: active ? (darkMode ? "#FFFFFF" : "#111827") : tokens.colors.surfaceMuted,
-                                borderColor: active ? (darkMode ? "#111827" : tokens.colors.border) : tokens.colors.border,
-                              },
-                            ]}
+                <Section
+                  title={t("delivery.loaders")}
+                  subtitle={
+                    movers === 0
+                      ? t("delivery.noLoadersHelp")
+                      : `+${formatAmd(CARGO_LOADER_SURCHARGE_AMD[movers])}`
+                  }
+                >
+                  <View style={styles.loadersPillsRow}>
+                    {([0, 1, 2] as const).map((count) => {
+                      const active = movers === count;
+                      return (
+                        <TapScale
+                          key={count}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => setMovers(count)}
+                          style={[styles.loadersPill, active && styles.loadersPillActive]}
+                        >
+                          <AppText
+                            variant="label"
+                            weight="semibold"
+                            tabular
+                            style={{ color: active ? tokens.colors.text : tokens.colors.textMuted }}
                           >
-                            <AppText variant="label" weight="semibold" tabular style={{ color: active ? (darkMode ? "#111827" : "#FFFFFF") : tokens.colors.text }}>
-                              {count === 0 ? t("delivery.none") : `+${count}`}
-                            </AppText>
-                          </TapScale>
-                        );
-                      })}
-                    </View>
+                            {count === 0 ? t("delivery.none") : `+${count}`}
+                          </AppText>
+                        </TapScale>
+                      );
+                    })}
                   </View>
                 </Section>
 
@@ -472,6 +1099,8 @@ export default function CargoScreen() {
                   subtitle={t("delivery.packingFare")}
                   value={packingMaterials}
                   onValueChange={setPackingMaterials}
+                  trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
+                  thumbColor={tokens.colors.text}
                 />
 
                 <Divider style={styles.divider} />
@@ -531,6 +1160,8 @@ export default function CargoScreen() {
                     label="Freight elevator"
                     value={freightElevator}
                     onValueChange={setFreightElevator}
+                    trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
+                    thumbColor={tokens.colors.text}
                   />
                 </Section>
 
@@ -544,7 +1175,7 @@ export default function CargoScreen() {
                       onPress={() => setExpressVsScheduled("express")}
                       style={[styles.windowPill, expressVsScheduled === "express" && styles.windowPillActive]}
                     >
-                      <AppText variant="label" weight="semibold" style={{ color: expressVsScheduled === "express" ? tokens.colors.onPrimary : tokens.colors.text }}>
+                      <AppText variant="label" weight="semibold" style={{ color: expressVsScheduled === "express" ? tokens.colors.text : tokens.colors.textMuted }}>
                         In 5–30 min
                       </AppText>
                     </TapScale>
@@ -554,7 +1185,7 @@ export default function CargoScreen() {
                       onPress={() => setExpressVsScheduled("scheduled")}
                       style={[styles.windowPill, expressVsScheduled === "scheduled" && styles.windowPillActive]}
                     >
-                      <AppText variant="label" weight="semibold" style={{ color: expressVsScheduled === "scheduled" ? tokens.colors.onPrimary : tokens.colors.text }}>
+                      <AppText variant="label" weight="semibold" style={{ color: expressVsScheduled === "scheduled" ? tokens.colors.text : tokens.colors.textMuted }}>
                         {t("delivery.window.scheduled")}
                       </AppText>
                     </TapScale>
@@ -571,7 +1202,7 @@ export default function CargoScreen() {
                 </Section>
               </View>
             </ScrollView>
-            <View style={styles.stickyFooter}>
+            <View style={[styles.stickyFooter, { paddingBottom: insets.bottom + 24 }]}>
               <View style={styles.footerRow}>
                 <View style={styles.paymentPillRow}>
                   <Ionicons name={paymentMethod === "cash" ? "cash-outline" : paymentMethod === "card" ? "card-outline" : "business-outline"} size={20} color={tokens.colors.textMuted} />
@@ -583,9 +1214,13 @@ export default function CargoScreen() {
                   <AppText variant="label" weight="semibold" tone="muted">
                     {t("delivery.fareTotal")}
                   </AppText>
-                  <AppText variant="cardTitleCompact" weight="bold" tabular style={{ color: tokens.colors.text }}>
-                    {totalFareAmd != null ? formatAmd(totalFareAmd) : "—"}
-                  </AppText>
+                  {quoteLoading ? (
+                    <ShimmerBar width={120} height={18} radius={tokens.radii.pill} />
+                  ) : (
+                    <AppText variant="cardTitleCompact" weight="bold" tabular style={{ color: tokens.colors.text }}>
+                      {totalFareAmd != null ? formatAmd(totalFareAmd) : "—"}
+                    </AppText>
+                  )}
                 </View>
               </View>
               <Button
@@ -603,263 +1238,3 @@ export default function CargoScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#000000",
-  },
-  floatingHeader: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: "600",
-    color: "#111827",
-  },
-  headerSpacer: {
-    width: 44,
-  },
-  trackingOverlay: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingBottom: 24,
-  },
-  trackingCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 16,
-    marginHorizontal: 16,
-  },
-  trackingHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  trackingShimmer: {
-    gap: 8,
-    marginBottom: 16,
-  },
-  shimmerSecond: {
-    marginTop: 4,
-  },
-  shimmerThird: {
-    marginTop: 4,
-  },
-  driverCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 8,
-  },
-  driverAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "#EBF3FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  driverCopy: {
-    flex: 1,
-    gap: 4,
-  },
-  driverMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  driverActions: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  textButton: {
-    flex: 1,
-  },
-  bottomSheet: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 700,
-  },
-  sheetSurface: {
-    backgroundColor: "#FFFFFF",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#E5E7EB",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    overflow: "hidden",
-  },
-  sheetHandle: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: "#E5E7EB",
-    alignSelf: "center",
-    marginVertical: 8,
-  },
-  sheetContent: {
-    paddingHorizontal: 16,
-    paddingBottom: FOOTER_HEIGHT + 24,
-    gap: 16,
-  },
-  formSection: {
-    gap: 8,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: "#E5E7EB",
-    marginVertical: 4,
-  },
-  scopeRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  scopePill: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    backgroundColor: "#F3F4F6",
-  },
-  scopePillActive: {
-    backgroundColor: "#0066FF",
-    borderColor: "#0066FF",
-  },
-  vehicleTierRow: {
-    gap: 10,
-    paddingVertical: 4,
-  },
-  packageTier: {
-    width: 150,
-    padding: 12,
-    borderRadius: 16,
-    gap: 6,
-    borderWidth: 1,
-    alignItems: "center",
-  },
-  packageTierSelected: {
-    borderWidth: 1.5,
-  },
-  tierArtwork: {
-    height: 56,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 6,
-  },
-  tierArtworkImage: {
-    width: 100,
-    height: 56,
-  },
-  tierFooter: {
-    marginTop: 4,
-  },
-  tierCheck: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  loadersRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 8,
-  },
-  loadersLabel: {
-    flex: 1,
-    gap: 4,
-  },
-  counter: {
-    flexDirection: "row",
-    gap: 6,
-  },
-  counterOption: {
-    minWidth: 44,
-    height: 36,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 10,
-  },
-  counterOptionActive: {
-    transform: [{ scale: 1.02 }],
-  },
-  phoneInput: {
-    height: 50,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
-  windowRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  windowPill: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    backgroundColor: "#F3F4F6",
-  },
-  windowPillActive: {
-    backgroundColor: "#0066FF",
-    borderColor: "#0066FF",
-  },
-  stickyFooter: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: "#FFFFFF",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#E5E7EB",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    paddingBottom: 24,
-  },
-  footerRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  paymentPillRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  totalRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: 6,
-  },
-});

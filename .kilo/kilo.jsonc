@@ -1,0 +1,34 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "reasoning_display": "preview",
+  "terminal_command_display": "collapsed",
+  "code_edit_display": "collapsed",
+  "mcp_tool_display": "expanded",
+  "mcp": {
+    "penpot": {
+      "type": "remote",
+      "url": "https://design.penpot.app/mcp/stream?userToken=eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2R0NNIn0.60xMIGbMaofB9b8kXGZr6i-Dvs4_wHSEQHWLou_sv5xjBnDeo-2Jyg.vKq5OHJHafHk5Lt_.wAWB6Bsz09mX-a7_RkwwbKNeTiFl_8vRSkLsmZQp2V4oNkZ25EA8qa1PPBRYxiLtC7VanS1IsFxkKGoKwfhTeB21LBBIPYZrFt6adlAedOpiYpYD-B_JoUCrUyPljpt_XQsiKLk5V6--IQxU0aG4_S3PAX-74guv-RTUCTrmJDQGD5f0dPfa-tuV_AwmF3VCo6fjFv4Bl_sCQbi0UeXat7U.TQrx1cZa9a0GvjAfjW8Qng",
+      "enabled": true
+    }
+  },
+  "permission": {
+    "bash": {
+      "git log *": "allow",
+      "git diff *": "allow",
+      "git show *": "allow",
+      "tabs *": "allow",
+      "npx *": "allow",
+      "head *": "allow",
+      "git add *": "allow",
+      "git commit *": "allow",
+      "npm test *": "allow",
+      "cat *": "allow",
+      "python3 *": "allow",
+      "echo *": "allow"
+    }
+  },
+  "indexing": {
+    "enabled": true,
+    "provider": "kilo"
+  }
+}

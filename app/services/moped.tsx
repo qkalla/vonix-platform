@@ -1,19 +1,12 @@
 import { RideMap } from "@/components/RideMap";
-import {
-  AppText,
-  Button,
-  Divider,
-  PlateBadge,
-  Section,
-  ScreenState,
-  ShimmerBar,
-  Switch,
-  TextField,
-  Timeline,
-} from "@/components/ui";
+import { AppText, Divider, ShimmerBar, Timeline } from "@/components/ui/primitives";
+import { Button } from "@/components/ui/buttons";
+import { TextField, Switch } from "@/components/ui/inputs";
+import { PlateBadge, Section, ScreenState } from "@/components/ui/kit";
 import { DeliveryVehicleArtwork } from "@/components/DeliveryVehicleArtwork";
 import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import { TapScale } from "@/components/ui/VonixMotion";
+import { useRouter } from "expo-router";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
@@ -31,6 +24,10 @@ import {
   selectRouteStops,
   selectBooking,
   selectQuote,
+  addRouteStop,
+  removeRouteStop,
+  quoteSucceeded,
+  quoteFailed,
 } from "@/store/vonixSlices";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "@/store/store";
@@ -73,11 +70,340 @@ function formatDistanceMeters(meters: number): string {
     : `${Math.round(meters)} m`;
 }
 
+/** Strip a leading "lat, lng" coordinate pair (and surrounding whitespace) from a
+ * reverse-geocoded description so address cards never show raw coordinates. */
+function cleanDescription(description?: string | null): string {
+  if (!description) return "";
+  const cleaned = description
+    .replace(/^[-+]?\d{1,2}(?:\.\d+)?\s*,\s*[-+]?\d{1,3}(?:\.\d+)?\s*,?\s*/, "")
+    .trim();
+  return cleaned || description.trim();
+}
+
+function createStyles(tokens: ReturnType<typeof useTokens>) {
+  const { colors, radii, spacing } = tokens;
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    floatingHeader: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      paddingHorizontal: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingTop: Math.max(spacing.xs, 8),
+      zIndex: 20,
+    },
+    routeEtaPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 20,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    headerTitle: {
+      fontSize: 20,
+      fontWeight: "600",
+      color: colors.text,
+      flex: 1,
+      textAlign: "center",
+    },
+    trackingOverlay: {
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      paddingBottom: 24,
+    },
+    trackingCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 16,
+      padding: 16,
+      marginHorizontal: 16,
+    },
+    trackingHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 12,
+    },
+    trackingShimmer: {
+      gap: 8,
+      marginBottom: 16,
+    },
+    shimmerSecond: {
+      marginTop: 4,
+    },
+    shimmerThird: {
+      marginTop: 4,
+    },
+    driverCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 8,
+    },
+    driverAvatar: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    driverCopy: {
+      flex: 1,
+      gap: 4,
+    },
+    driverMeta: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    driverActions: {
+      flexDirection: "row",
+      gap: 10,
+    },
+    textButton: {
+      flex: 1,
+    },
+    bottomSheet: {
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: 700,
+    },
+    sheetSurface: {
+      backgroundColor: colors.surface,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      overflow: "hidden",
+    },
+    sheetHandle: {
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.divider,
+      alignSelf: "center",
+      marginVertical: 8,
+    },
+    sheetContent: {
+      paddingHorizontal: 16,
+      paddingBottom: FOOTER_HEIGHT + 24,
+      gap: 16,
+    },
+    formSection: {
+      gap: 8,
+    },
+    divider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.divider,
+      marginVertical: 4,
+    },
+    addressCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 16,
+      padding: 16,
+      marginBottom: 12,
+    },
+    addressRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 12,
+    },
+    addStopRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "flex-start",
+      paddingVertical: 12,
+      gap: 8,
+    },
+    addressCopy: {
+      gap: 2,
+      flexShrink: 1,
+    },
+    addressText: {
+      color: colors.text,
+    },
+    stopRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 10,
+    },
+    stopText: {
+      color: colors.text,
+      flexShrink: 1,
+    },
+    stopRemove: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    stopRemoveText: {
+      color: colors.text,
+    },
+    addStopIcon: {
+      marginRight: 8,
+    },
+    addStopText: {
+      color: colors.text,
+    },
+    mapRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 12,
+    },
+    mapIcon: {
+      marginRight: 10,
+    },
+    mapText: {
+      color: colors.text,
+    },
+    directionRow: {
+      flexDirection: "row",
+      gap: 10,
+    },
+    directionCard: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 14,
+      borderWidth: 1,
+    },
+    directionCardActive: {
+      borderWidth: 1.5,
+    },
+    directionCopy: {
+      gap: 2,
+    },
+    packageTierRow: {
+      gap: 10,
+      paddingVertical: 4,
+    },
+    packageTier: {
+      width: 176,
+      padding: 14,
+      borderRadius: 16,
+      gap: 6,
+      borderWidth: 1,
+      alignItems: "center",
+    },
+    packageTierSelected: {
+      borderWidth: 1.5,
+    },
+    tierFooter: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      justifyContent: "space-between",
+      marginTop: 6,
+    },
+    phoneInput: {
+      height: 50,
+      borderRadius: 12,
+      borderWidth: 1,
+      paddingHorizontal: 14,
+      fontSize: 15,
+    },
+    receiveHintSection: {
+      paddingVertical: 8,
+    },
+    windowRow: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    windowPill: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    windowPillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+    },
+    stickyFooter: {
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      backgroundColor: colors.surface,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.divider,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      paddingBottom: 24,
+    },
+    footerRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 10,
+    },
+    paymentPillRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    totalRow: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      gap: 6,
+    },
+    backPill: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    gpsPill: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    pill: {
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+  });
+}
+
 export default function MopedScreen() {
   const { t } = useLanguage();
   const tokens = useTokens();
   const { darkMode } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const dispatch = useDispatch<AppDispatch>();
   const { height: windowHeight } = Dimensions.get("window");
   const sheetHeight = Math.round(windowHeight * SHEET_FRAC);
@@ -102,6 +428,9 @@ export default function MopedScreen() {
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [scheduledPickupAt, setScheduledPickupAt] = useState<string | undefined>(undefined);
+  const [cameraFocusKey, setCameraFocusKey] = useState(0);
+
+  const styles = useMemo(() => createStyles(tokens), [tokens]);
 
   const quoteRef = useRef<AbortController | null>(null);
 
@@ -172,11 +501,14 @@ export default function MopedScreen() {
       .then((result: RouteQuote) => {
         if (signal.aborted) return;
         setQuoteLoading(false);
+        dispatch(quoteSucceeded(result));
       })
       .catch((cause: unknown) => {
         if (signal.aborted) return;
         setQuoteLoading(false);
-        setQuoteError(cause instanceof Error ? cause.message : "Quote failed.");
+        const message = cause instanceof Error ? cause.message : "Quote failed.";
+        setQuoteError(message);
+        dispatch(quoteFailed(message));
       });
 
     return () => {
@@ -201,6 +533,8 @@ export default function MopedScreen() {
   const canBook =
     deliveryValid &&
     Boolean(quote) &&
+    fareAmd != null &&
+    !quoteLoading &&
     !isSubmitting &&
     !booking.requestId;
 
@@ -264,32 +598,67 @@ export default function MopedScreen() {
   }, [booking.requestId]);
 
   const handleBack = useCallback(() => {
-    // Navigate back via router
-  }, []);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)");
+    }
+  }, [router]);
+
+  const openPlacePicker = useCallback(
+    (target: "origin" | "destination") => {
+      router.push(`/location-picker?target=${target}`);
+    },
+    [router],
+  );
+
+  const openMapPicker = useCallback(() => {
+    router.push(`/location-picker?target=${origin ? "destination" : "origin"}`);
+  }, [router, origin]);
+
+  const handleAddStop = useCallback(() => {
+    dispatch(addRouteStop());
+  }, [dispatch]);
+
+  const handleRemoveStop = useCallback(
+    (index: number) => {
+      dispatch(removeRouteStop(index));
+    },
+    [dispatch],
+  );
 
   return (
     <View style={styles.container}>
       <RideMap
-        showsUserLocation={false}
+        showsUserLocation={true}
         deliveryPins
-        showMetrics={true}
+        showMetrics={false}
         bottomPadding={sheetHeight + FOOTER_HEIGHT + insets.bottom + 24}
         forceDarkMap={darkMode}
+        cameraFocus={{
+          location: origin?.location ?? { lat: 40.1792, lng: 44.4991 },
+          key: String(cameraFocusKey),
+        }}
       />
-      <View style={styles.floatingHeader}>
-        <TouchableOpacity
-          accessibilityLabel="Go back"
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={handleBack}
-          style={styles.backButton}
-        >
-          <Ionicons
-            name="arrow-back"
-            size={20}
-            color={tokens.colors.ink}
-          />
-        </TouchableOpacity>
+      <View style={[styles.floatingHeader, { top: insets.top + 8, zIndex: 20 }]}>
+        <View style={styles.backPill}>
+          <TouchableOpacity
+            accessibilityLabel="Go back"
+            accessibilityRole="button"
+            onPress={handleBack}
+            style={[
+              styles.pill,
+              {
+                backgroundColor: tokens.colors.surfaceMuted,
+                borderColor: tokens.colors.border,
+                ...tokens.shadows.floating,
+              },
+            ]}
+            hitSlop={8}
+          >
+            <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
+          </TouchableOpacity>
+        </View>
         <AppText
           variant="screenTitle"
           weight="semibold"
@@ -297,7 +666,18 @@ export default function MopedScreen() {
         >
           {t("delivery.mopedTitle")}
         </AppText>
-        <View style={styles.headerSpacer} />
+        {quote && fareAmd != null && distanceMeters != null ? (
+          <View style={styles.routeEtaPill}>
+            <Ionicons name="time-outline" size={14} color={tokens.colors.textMuted} />
+            <AppText
+              variant="captionSmall"
+              weight="semibold"
+              style={{ color: tokens.colors.textMuted, marginLeft: 6 }}
+            >
+              {etaMinutes ?? 0} min · {(distanceMeters / 1000).toFixed(1)} km
+            </AppText>
+          </View>
+        ) : null}
       </View>
       {isTracking ? (
         <View style={styles.trackingOverlay}>
@@ -322,7 +702,7 @@ export default function MopedScreen() {
                   <>
                     <View style={styles.driverCard}>
                       <View style={styles.driverAvatar}>
-                        <AppText weight="semibold" style={{ color: tokens.colors.primary }}>
+                        <AppText weight="semibold" style={{ color: tokens.colors.text }}>
                           {driver.name.charAt(0).toUpperCase()}
                         </AppText>
                       </View>
@@ -344,7 +724,7 @@ export default function MopedScreen() {
                           onPress={() => {
                             // Call driver
                           }}
-                          icon={<Ionicons name="call-outline" size={18} color={tokens.colors.primary} />}
+                          icon={<Ionicons name="call-outline" size={18} color={tokens.colors.text} />}
                           style={styles.textButton}
                         />
                         <Button
@@ -353,7 +733,7 @@ export default function MopedScreen() {
                           onPress={() => {
                             // Chat with driver
                           }}
-                          icon={<Ionicons name="chatbubble-outline" size={18} color={tokens.colors.primary} />}
+                          icon={<Ionicons name="chatbubble-outline" size={18} color={tokens.colors.text} />}
                           style={styles.textButton}
                         />
                       </View>
@@ -370,10 +750,116 @@ export default function MopedScreen() {
           <View style={styles.sheetSurface}>
             <View style={styles.sheetHandle} />
             <ScrollView
-              contentContainerStyle={styles.sheetContent}
+              contentContainerStyle={[styles.sheetContent, { paddingBottom: FOOTER_HEIGHT + insets.bottom + 24 }]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
+              <View style={styles.addressCard}>
+                <TouchableOpacity
+                  accessibilityLabel={t("booking.pickup")}
+                  accessibilityRole="button"
+                  onPress={() => openPlacePicker("origin")}
+                  style={styles.addressRow}
+                  hitSlop={8}
+                >
+                  <View style={styles.addressCopy}>
+                    <AppText variant="captionSmall" tone="muted">
+                      {t("booking.pickup")}
+                    </AppText>
+                    <AppText
+                      variant="bodyCompact"
+                      weight="semibold"
+                      numberOfLines={1}
+                      style={styles.addressText}
+                    >
+                      {cleanDescription(origin?.description) || t("booking.pickup")}
+                    </AppText>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={tokens.colors.textMuted} />
+                </TouchableOpacity>
+                <Divider style={styles.divider} />
+
+                <TouchableOpacity
+                  accessibilityLabel={t("booking.dropoff")}
+                  accessibilityRole="button"
+                  onPress={() => openPlacePicker("destination")}
+                  style={styles.addressRow}
+                  hitSlop={8}
+                >
+                  <View style={styles.addressCopy}>
+                    <AppText variant="captionSmall" tone="muted">
+                      {t("booking.dropoff")}
+                    </AppText>
+                    <AppText
+                      variant="bodyCompact"
+                      weight="semibold"
+                      numberOfLines={1}
+                      style={styles.addressText}
+                    >
+                      {cleanDescription(destination?.description) || t("booking.dropoff")}
+                    </AppText>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={tokens.colors.textMuted} />
+                </TouchableOpacity>
+
+                {stops.length > 0 ? (
+                  <>
+                    <Divider style={styles.divider} />
+                    {stops.map((stop, index) => (
+                      <View style={styles.stopRow} key={index}>
+                        <AppText
+                          variant="bodyCompact"
+                          weight="semibold"
+                          numberOfLines={1}
+                          style={styles.stopText}
+                        >
+                          {cleanDescription(stop?.description) || `${t("booking.stop")} ${index + 1}`}
+                        </AppText>
+                        <TouchableOpacity
+                          accessibilityLabel={t("booking.removeStop")}
+                          accessibilityRole="button"
+                          onPress={() => handleRemoveStop(index)}
+                          style={styles.stopRemove}
+                          hitSlop={8}
+                        >
+                          <AppText variant="captionSmall" weight="bold" style={styles.stopRemoveText}>
+                            ×
+                          </AppText>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                    <Divider style={styles.divider} />
+                  </>
+                ) : null}
+
+                <TouchableOpacity
+                  accessibilityLabel={t("booking.addStop")}
+                  accessibilityRole="button"
+                  onPress={handleAddStop}
+                  style={styles.addStopRow}
+                  hitSlop={8}
+                >
+                  <Ionicons name="add" size={20} color={tokens.colors.text} style={styles.addStopIcon} />
+                  <AppText variant="bodyCompact" weight="semibold" style={styles.addStopText}>
+                    {t("booking.addStop")}
+                  </AppText>
+                </TouchableOpacity>
+                <Divider style={styles.divider} />
+
+                <TouchableOpacity
+                  accessibilityLabel={t("locationPicker.tapMap")}
+                  accessibilityRole="button"
+                  onPress={openMapPicker}
+                  style={styles.mapRow}
+                  hitSlop={8}
+                >
+                  <Ionicons name="map" size={20} color={tokens.colors.textMuted} style={styles.mapIcon} />
+                  <AppText variant="bodyCompact" weight="semibold" style={styles.mapText}>
+                    {t("locationPicker.tapMap")}
+                  </AppText>
+                  <Ionicons name="chevron-forward" size={18} color={tokens.colors.textMuted} />
+                </TouchableOpacity>
+              </View>
               <View style={styles.formSection}>
                 <Section title={t("delivery.direction")}>
                   <View style={styles.directionRow}>
@@ -389,8 +875,8 @@ export default function MopedScreen() {
                             styles.directionCard,
                             active && styles.directionCardActive,
                             {
-                              borderColor: active ? tokens.colors.primary : tokens.colors.border,
-                              backgroundColor: active ? tokens.colors.primarySoft : tokens.colors.surfaceMuted,
+                              backgroundColor: active ? tokens.colors.surfaceMuted : tokens.colors.surface,
+                              borderColor: tokens.colors.border,
                               borderWidth: active ? 1.5 : 1,
                             },
                           ]}
@@ -398,13 +884,13 @@ export default function MopedScreen() {
                           <Ionicons
                             name={mode === "send" ? "paper-plane-outline" : "arrow-down-circle-outline"}
                             size={22}
-                            color={active ? tokens.colors.onPrimary : tokens.colors.textMuted}
+                            color={active ? tokens.colors.text : tokens.colors.textMuted}
                           />
                           <View style={styles.directionCopy}>
-                            <AppText variant="bodyCompact" weight="semibold" style={{ color: active ? tokens.colors.onPrimary : tokens.colors.text }}>
+                            <AppText variant="bodyCompact" weight="semibold" style={{ color: tokens.colors.text }}>
                               {t(mode === "send" ? "delivery.sendPackage" : "delivery.receivePackage")}
                             </AppText>
-                            <AppText variant="captionSmall" style={{ color: active ? tokens.colors.onPrimaryMuted : tokens.colors.textMuted }}>
+                            <AppText variant="captionSmall" style={{ color: tokens.colors.textMuted }}>
                               {t(mode === "send" ? "delivery.sendHint" : "delivery.receiveHint")}
                             </AppText>
                           </View>
@@ -433,16 +919,16 @@ export default function MopedScreen() {
                             selected && styles.packageTierSelected,
                             {
                               backgroundColor: tokens.colors.surface,
-                              borderColor: selected ? tokens.colors.primary : tokens.colors.border,
+                              borderColor: tokens.colors.border,
                               borderWidth: selected ? 1.5 : 1,
                             },
                           ]}
                         >
-                          <Ionicons name={option.icon} size={22} color={selected ? tokens.colors.primary : tokens.colors.textMuted} />
+                          <Ionicons name={option.icon} size={22} color={selected ? tokens.colors.text : tokens.colors.textMuted} />
                           <AppText variant="label" weight="semibold" numberOfLines={1} style={{ color: tokens.colors.text }}>
                             {t(option.titleKey)}
                           </AppText>
-                          <AppText variant="captionSmall" numberOfLines={1} style={{ color: tokens.colors.textMuted }}>
+                          <AppText variant="captionSmall" numberOfLines={2} style={{ color: tokens.colors.textMuted }}>
                             {t(option.detailKey)}
                           </AppText>
                           {quotedFare !== undefined || quotedEta !== undefined ? (
@@ -524,7 +1010,7 @@ export default function MopedScreen() {
                       onPress={() => setExpressVsScheduled("express")}
                       style={[styles.windowPill, expressVsScheduled === "express" && styles.windowPillActive]}
                     >
-                      <AppText variant="label" weight="semibold" style={{ color: expressVsScheduled === "express" ? tokens.colors.onPrimary : tokens.colors.text }}>
+                      <AppText variant="label" weight="semibold" style={{ color: expressVsScheduled === "express" ? tokens.colors.text : tokens.colors.textMuted }}>
                         {t("delivery.window.express")}
                       </AppText>
                     </TapScale>
@@ -534,7 +1020,7 @@ export default function MopedScreen() {
                       onPress={() => setExpressVsScheduled("scheduled")}
                       style={[styles.windowPill, expressVsScheduled === "scheduled" && styles.windowPillActive]}
                     >
-                      <AppText variant="label" weight="semibold" style={{ color: expressVsScheduled === "scheduled" ? tokens.colors.onPrimary : tokens.colors.text }}>
+                      <AppText variant="label" weight="semibold" style={{ color: expressVsScheduled === "scheduled" ? tokens.colors.text : tokens.colors.textMuted }}>
                         {t("delivery.window.scheduled")}
                       </AppText>
                     </TapScale>
@@ -557,22 +1043,28 @@ export default function MopedScreen() {
                     label={t("delivery.doorToDoorOption")}
                     value={doorToDoor}
                     onValueChange={setDoorToDoor}
+                    trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
+                    thumbColor={tokens.colors.text}
                   />
                   <Switch
                     label={t("delivery.thermalBagOption")}
                     value={packageType === "thermal_bag"}
                     onValueChange={(v) => setThermalBag(v)}
+                    trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
+                    thumbColor={tokens.colors.text}
                   />
                   <Switch
                     label={t("booking.prohibitedGoodsTitle")}
                     subtitle={t("booking.prohibitedGoodsDescription")}
                     value={restrictedGoodsConfirmed}
                     onValueChange={setRestrictedGoodsConfirmed}
+                    trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
+                    thumbColor={tokens.colors.text}
                   />
                 </Section>
               </View>
             </ScrollView>
-            <View style={styles.stickyFooter}>
+            <View style={[styles.stickyFooter, { paddingBottom: insets.bottom + 24 }]}>
               <View style={styles.footerRow}>
                 <View style={styles.paymentPillRow}>
                   <Ionicons name={paymentMethod === "cash" ? "cash-outline" : paymentMethod === "card" ? "card-outline" : "business-outline"} size={20} color={tokens.colors.textMuted} />
@@ -584,9 +1076,13 @@ export default function MopedScreen() {
                   <AppText variant="label" weight="semibold" tone="muted">
                     {t("delivery.fareTotal")}
                   </AppText>
-                  <AppText variant="cardTitleCompact" weight="bold" tabular style={{ color: tokens.colors.text }}>
-                    {fareAmd != null ? formatAmd(fareAmd) : "—"}
-                  </AppText>
+                  {quoteLoading ? (
+                    <ShimmerBar width={120} height={18} radius={tokens.radii.pill} />
+                  ) : (
+                    <AppText variant="cardTitleCompact" weight="bold" tabular style={{ color: tokens.colors.text }}>
+                      {fareAmd != null ? formatAmd(fareAmd) : "—"}
+                    </AppText>
+                  )}
                 </View>
               </View>
               <Button
@@ -604,227 +1100,3 @@ export default function MopedScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#000000",
-  },
-  floatingHeader: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: "600",
-    color: "#111827",
-  },
-  headerSpacer: {
-    width: 44,
-  },
-  trackingOverlay: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingBottom: 24,
-  },
-  trackingCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 16,
-    marginHorizontal: 16,
-  },
-  trackingHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  trackingShimmer: {
-    gap: 8,
-    marginBottom: 16,
-  },
-  shimmerSecond: {
-    marginTop: 4,
-  },
-  shimmerThird: {
-    marginTop: 4,
-  },
-  driverCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 8,
-  },
-  driverAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "#EBF3FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  driverCopy: {
-    flex: 1,
-    gap: 4,
-  },
-  driverMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  driverActions: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  textButton: {
-    flex: 1,
-  },
-  bottomSheet: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 700,
-  },
-  sheetSurface: {
-    backgroundColor: "#FFFFFF",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#E5E7EB",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    overflow: "hidden",
-  },
-  sheetHandle: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: "#E5E7EB",
-    alignSelf: "center",
-    marginVertical: 8,
-  },
-  sheetContent: {
-    paddingHorizontal: 16,
-    paddingBottom: FOOTER_HEIGHT + 24,
-    gap: 16,
-  },
-  formSection: {
-    gap: 8,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: "#E5E7EB",
-    marginVertical: 4,
-  },
-  directionRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  directionCard: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  directionCardActive: {
-    borderWidth: 1.5,
-  },
-  directionCopy: {
-    gap: 2,
-  },
-  packageTierRow: {
-    gap: 10,
-    paddingVertical: 4,
-  },
-  packageTier: {
-    width: 176,
-    padding: 14,
-    borderRadius: 16,
-    gap: 6,
-    borderWidth: 1,
-    alignItems: "center",
-  },
-  packageTierSelected: {
-    borderWidth: 1.5,
-  },
-  tierFooter: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    marginTop: 6,
-  },
-  phoneInput: {
-    height: 50,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
-  receiveHintSection: {
-    paddingVertical: 8,
-  },
-  windowRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  windowPill: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    backgroundColor: "#F3F4F6",
-  },
-  windowPillActive: {
-    backgroundColor: "#0066FF",
-    borderColor: "#0066FF",
-  },
-  stickyFooter: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: "#FFFFFF",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#E5E7EB",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    paddingBottom: 24,
-  },
-  footerRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  paymentPillRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  totalRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: 6,
-  },
-});
