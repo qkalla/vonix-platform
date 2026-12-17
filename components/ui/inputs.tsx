@@ -308,8 +308,8 @@ export function Chip({
   const isDisabled = disabled || !onPress || busy;
   const ink = selected
     ? tokens.darkMode
-      ? tokens.colors.primaryLight
-      : tokens.colors.primary
+      ? tokens.colors.monochromePressed
+      : tokens.colors.monochrome
     : tokens.colors.text;
 
   return (
@@ -321,8 +321,8 @@ export function Chip({
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: selected ? tokens.colors.primarySoft : tokens.colors.surfaceMuted,
-          borderColor: selected ? tokens.colors.primary : tokens.colors.transparent,
+          backgroundColor: selected ? tokens.colors.monochromeSoft : tokens.colors.surfaceMuted,
+          borderColor: selected ? tokens.colors.monochrome : tokens.colors.transparent,
         },
         pressed && !isDisabled && styles.pressed,
         isDisabled && styles.disabled,
@@ -460,8 +460,8 @@ export function Switch({
         disabled={disabled}
         value={value}
         onValueChange={onValueChange}
-        trackColor={trackColor ?? { false: tokens.colors.disabled, true: tokens.colors.primary }}
-        thumbColor={thumbColor ?? tokens.colors.onPrimary}
+        trackColor={trackColor ?? { false: tokens.colors.disabled, true: tokens.colors.monochrome }}
+        thumbColor={thumbColor ?? tokens.colors.onMonochrome}
       />
     </View>
   );
@@ -634,8 +634,8 @@ const createInputStyles = (tokens: DesignTokens) =>
       justifyContent: "center",
     },
     checkboxChecked: {
-      backgroundColor: tokens.colors.primary,
-      borderColor: tokens.colors.primary,
+      backgroundColor: tokens.colors.monochrome,
+      borderColor: tokens.colors.monochrome,
     },
     radio: {
       width: 22,
@@ -647,13 +647,13 @@ const createInputStyles = (tokens: DesignTokens) =>
       justifyContent: "center",
     },
     radioSelected: {
-      borderColor: tokens.colors.primary,
+      borderColor: tokens.colors.monochrome,
     },
     radioDot: {
       width: 10,
       height: 10,
       borderRadius: tokens.radii.pill,
-      backgroundColor: tokens.colors.primary,
+      backgroundColor: tokens.colors.monochrome,
     },
     switchRow: {
       minHeight: tokens.sizes.listRowHeight,

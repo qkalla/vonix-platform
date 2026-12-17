@@ -98,12 +98,12 @@ private struct VonixLiveActivityView: View {
       if let etaAt = context.state.etaAt {
         Text(timerInterval: Date()...etaAt, countsDown: true)
           .font(.subheadline.weight(.bold).monospacedDigit())
-          .foregroundStyle(palette.accentText)
+          .foregroundStyle(palette.primaryText)
           .multilineTextAlignment(.trailing)
       } else if let eta = etaText {
         Text(eta)
           .font(.subheadline.weight(.bold).monospacedDigit())
-          .foregroundStyle(palette.accentText)
+          .foregroundStyle(palette.primaryText)
       }
     }
   }
@@ -131,10 +131,10 @@ private struct VonixLiveActivityView: View {
       Text(serviceHeadline(context.state))
         .font(.subheadline.weight(.medium))
         .foregroundStyle(palette.primaryText.opacity(0.92))
-      ProgressView()
-        .progressViewStyle(.linear)
-        .tint(palette.accent)
-        .frame(maxWidth: .infinity)
+        ProgressView()
+          .progressViewStyle(.linear)
+          .tint(palette.primaryText)
+          .frame(maxWidth: .infinity)
     }
   }
 
@@ -170,7 +170,7 @@ private struct VonixLiveActivityView: View {
               .foregroundStyle(palette.secondaryText)
             Text(timerInterval: Date()...etaAt, countsDown: true)
               .font(.caption.weight(.bold).monospacedDigit())
-              .foregroundStyle(palette.accentText)
+              .foregroundStyle(palette.primaryText)
           }
         } else {
           arrivalEstimate
@@ -206,7 +206,7 @@ private struct VonixLiveActivityView: View {
           if let startedAt = context.state.stageStartedAt {
             Text(startedAt, style: .timer)
               .font(.caption.weight(.bold).monospacedDigit())
-              .foregroundStyle(palette.accentText)
+              .foregroundStyle(palette.primaryText)
           }
         }
       }
@@ -233,7 +233,7 @@ private struct VonixLiveActivityView: View {
         if let price = context.state.finalPrice {
           Text(price)
             .font(.subheadline.weight(.bold).monospacedDigit())
-            .foregroundStyle(palette.accentText)
+            .foregroundStyle(palette.primaryText)
         }
       }
     }
@@ -251,7 +251,7 @@ private struct VonixLiveActivityView: View {
         if let price = context.state.finalPrice {
           Text(price)
             .font(.title3.weight(.bold).monospacedDigit())
-            .foregroundStyle(palette.accentText)
+            .foregroundStyle(palette.primaryText)
         }
       }
       Spacer(minLength: 8)
@@ -312,7 +312,7 @@ private struct VonixLiveActivityView: View {
       if let eta = etaText {
         Text("Arriving \(eta)")
           .font(.caption.weight(.semibold))
-          .foregroundStyle(palette.accentText)
+          .foregroundStyle(palette.primaryText)
       } else {
         Text("Driver assigned")
           .font(.caption.weight(.semibold))
@@ -518,7 +518,7 @@ private struct VonixRouteProgressView: View {
           .fill(trackColor)
           .frame(height: 5)
         Capsule()
-          .fill(VonixLiveActivityStyle.electricBlue)
+          .fill(endpointColor)
           .frame(width: usableWidth * clamped, height: 5)
           .padding(.leading, 10)
         if showsEndpoints {
@@ -527,7 +527,7 @@ private struct VonixRouteProgressView: View {
             .frame(width: 8, height: 8)
             .offset(x: 6)
           Circle()
-            .fill(VonixLiveActivityStyle.electricBlue)
+            .fill(endpointColor)
             .frame(width: 10, height: 10)
             .offset(x: 10 + usableWidth * clamped - 5)
         }

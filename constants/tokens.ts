@@ -20,6 +20,16 @@ export const LightPalette = {
     subtle: "#6B7280",
     border: "#E5E7EB",
     divider: "#E5E7EB",
+  // Monochrome primary ladder (Uber-grade): high-contrast solid text-colored
+  // fill for primary actions with inverted background-colored label. Kept
+  // alongside `primary`/`blue` for backward compatibility — semantic actions
+  // (online/live/success green, destructive/error red, warning/paused amber)
+  // remain restrained.
+  monochrome: LIGHT_INK,
+  monochromeSoft: "#F3F4F6",
+  monochromePressed: "#1F2937",
+  onMonochrome: PURE_WHITE,
+  onMonochromeMuted: "rgba(17,24,39,0.6)",
   primary: BRAND_BLUE,
   primaryLight: BRAND_BLUE_LIGHT,
   primaryPressed: BRAND_BLUE_PRESSED,
@@ -65,6 +75,13 @@ export const DarkPalette = {
   subtle: "#9CA3AF",
   border: "rgba(255,255,255,0.08)",
   divider: "rgba(255,255,255,0.08)",
+  // Monochrome primary ladder (dark mode): text-colored fill with inverted
+  // background-colored label.
+  monochrome: "#FFFFFF",
+  monochromeSoft: "#28282B",
+  monochromePressed: "#3A3A3C",
+  onMonochrome: "#111113",
+  onMonochromeMuted: "rgba(255,255,255,0.6)",
   primary: BRAND_BLUE,
   primaryLight: "#4C91FF",
   primaryPressed: BRAND_BLUE_PRESSED,

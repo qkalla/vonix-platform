@@ -187,7 +187,7 @@ export default function TripChatScreen() {
           <Ionicons
             name="call"
             size={20}
-            color={peerPhone ? tokens.colors.blue : tokens.colors.muted}
+            color={peerPhone ? tokens.colors.monochrome : tokens.colors.muted}
           />
         </TouchableOpacity>
       </View>
@@ -369,7 +369,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) =>
       borderRadius: tokens.radii.pill,
       backgroundColor: tokens.colors.blueSoft,
     },
-    quickChipText: { fontSize: 12, color: tokens.colors.blue, fontWeight: "600" },
+    quickChipText: { fontSize: 12, color: tokens.colors.monochrome, fontWeight: "600" },
     composer: {
       flexDirection: "row",
       alignItems: "flex-end",

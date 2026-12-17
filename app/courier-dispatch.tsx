@@ -365,7 +365,7 @@ const createStyles = (tokens: DesignTokens) =>
       borderRadius: 12,
       backgroundColor: tokens.colors.background,
     },
-    trackingUrl: { color: tokens.colors.blue, fontSize: 13, fontWeight: "600" },
+    trackingUrl: { color: tokens.colors.monochrome, fontSize: 13, fontWeight: "600" },
     secondaryButton: {
       flex: 1,
       alignItems: "center",
@@ -373,7 +373,7 @@ const createStyles = (tokens: DesignTokens) =>
       borderRadius: 10,
       backgroundColor: tokens.colors.blueSoft,
     },
-    secondaryButtonText: { color: tokens.colors.blue, fontWeight: "700", fontSize: 13 },
+    secondaryButtonText: { color: tokens.colors.monochrome, fontWeight: "700", fontSize: 13 },
     locationBlock: { gap: 8 },
     input: {
       backgroundColor: tokens.colors.surface,
@@ -408,7 +408,7 @@ const createStyles = (tokens: DesignTokens) =>
     },
     packageChipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.blueSoft },
     packageChipText: { color: tokens.colors.text, fontWeight: "600" },
-    packageChipTextActive: { color: tokens.colors.blue },
+    packageChipTextActive: { color: tokens.colors.monochrome },
     error: { color: tokens.colors.danger, fontSize: 13, marginTop: 4 },
     submitButton: {
       marginTop: 16,

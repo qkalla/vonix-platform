@@ -355,7 +355,7 @@ export default function SearchBar({
           value={query}
         />
         {searching || resolving ? (
-          <ActivityIndicator color={tokens.colors.blue} size="small" />
+          <ActivityIndicator color={tokens.colors.monochrome} size="small" />
         ) : query.length > 0 ? (
           <TouchableOpacity
             accessibilityLabel={t("search.clear")}
@@ -389,9 +389,9 @@ export default function SearchBar({
             <Ionicons
               name="map-outline"
               size={13}
-              color={tokens.colors.blue}
+              color={tokens.colors.muted}
             />
-            <Text style={[styles.carteText, { color: tokens.colors.blue }]}>
+            <Text style={[styles.carteText, { color: tokens.colors.monochrome }]}>
               {t("search.carte")}
             </Text>
           </TouchableOpacity>
@@ -417,7 +417,7 @@ export default function SearchBar({
               <Ionicons
                 name="navigate-circle-outline"
                 size={20}
-                color={tokens.colors.blue}
+                color={tokens.colors.muted}
               />
               <Text style={[styles.gpsRowText, { color: tokens.colors.text }]}>
                 {t("booking.useCurrentLocation")}
@@ -445,7 +445,7 @@ export default function SearchBar({
                   <Ionicons
                     name={suggestionIconName(item)}
                     size={19}
-                    color={tokens.colors.blue}
+                    color={tokens.colors.muted}
                   />
                   <View style={styles.suggestionCopy}>
                     <Text
@@ -493,7 +493,7 @@ export default function SearchBar({
                       { backgroundColor: isDark ? tokens.colors.border : tokens.colors.soft },
                     ]}
                   >
-                    <Ionicons name="refresh-outline" size={15} color={tokens.colors.blue} />
+                    <Ionicons name="refresh-outline" size={15} color={tokens.colors.muted} />
                     <Text style={[styles.recoveryText, { color: tokens.colors.text }]}>
                       {t("search.retry")}
                     </Text>
