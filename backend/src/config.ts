@@ -62,6 +62,11 @@ const envSchema = z.object({
   NOMINATIM_SEARCH_URL: z.string().url().default("https://nominatim.openstreetmap.org/search"),
   OVERPASS_API_URL: z.string().url().default("https://overpass-api.de/api/interpreter"),
   GOOGLE_MAPS_API_KEY: optionalNonEmptyString,
+  /** Optional commercial geocoder API key preferred over Nominatim/Overpass for
+   *  reverse geocoding across Armenia (streets, house numbers, villages). Read
+   *  from Render env; never hardcoded. */
+  GEOAPIFY_API_KEY: optionalNonEmptyString,
+  YANDEX_GEOCODER_API_KEY: optionalNonEmptyString,
   /** Optional Gemini API key for document OCR (Gemini Flash). When unset the
    *  OCR endpoint falls back to a lazy-loaded tesseract.js worker. */
   GEMINI_API_KEY: optionalNonEmptyString,

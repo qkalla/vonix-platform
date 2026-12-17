@@ -3433,35 +3433,34 @@ export function DriverDashboardScreen({
                 })}
               </View>
               <View style={styles.addonRow}>
-                {(
-                  [
+                {workMode === "driver" &&
+                  ([
                     ["childSeat", "shield-checkmark-outline", "Child seat"],
                     ["petTransport", "paw-outline", "Pet transport"],
-                  ] as const
-                ).map(([key, icon, label]) => {
-                  const enabled = key === "childSeat" ? childSeatPref : petTransportPref;
-                  return (
-                    <TouchableOpacity
-                      key={key}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: enabled }}
-                      onPress={() => {
-                        selectionHaptic();
-                        persistAddon(key, !enabled);
-                      }}
-                      style={[styles.addonChip, enabled && styles.addonChipActive]}
-                    >
-                      <Ionicons
-                        name={icon}
-                        size={14}
-                        color={enabled ? tokens.colors.blue : tokens.colors.textSubtle}
-                      />
-                      <Text style={[styles.addonLabel, enabled && styles.addonLabelActive]}>
-                        {label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                  ] as const).map(([key, icon, label]) => {
+                    const enabled = key === "childSeat" ? childSeatPref : petTransportPref;
+                    return (
+                      <TouchableOpacity
+                        key={key}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: enabled }}
+                        onPress={() => {
+                          selectionHaptic();
+                          persistAddon(key, !enabled);
+                        }}
+                        style={[styles.addonChip, enabled && styles.addonChipActive]}
+                      >
+                        <Ionicons
+                          name={icon}
+                          size={14}
+                          color={enabled ? tokens.colors.blue : tokens.colors.textSubtle}
+                        />
+                        <Text style={[styles.addonLabel, enabled && styles.addonLabelActive]}>
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
               </View>
             </View>
 

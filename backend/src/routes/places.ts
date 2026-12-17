@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { env } from "../config.js";
 import { queryCache } from "../cache.js";
@@ -529,6 +529,115 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+/** Log a structured provider failure (HTTP status + truncated body snippet) so
+ *  Render logs show WHY a geocoder fell through instead of a generic message. */
+function logProviderFailure(
+  request: FastifyRequest,
+  provider: string,
+  cause: unknown,
+  bodySnippet?: string,
+): void {
+  const status =
+    cause instanceof Error && "status" in cause
+      ? Number((cause as { status?: unknown }).status)
+      : undefined;
+  request.log.warn(
+    {
+      provider,
+      status,
+      errorName: cause instanceof Error ? cause.name : "UnknownError",
+      message: cause instanceof Error ? cause.message : String(cause),
+      bodySnippet,
+    },
+    `Reverse geocode provider failed: ${provider}`,
+  );
+}
+
+/**
+ * Commercial geocoder: Geoapify reverse geocoding.
+ * Returns "Street, House, City" style labels when configured.
+ */
+async function geoapiifyReverseGeocode(
+  lat: number,
+  lng: number,
+  languageCode: string,
+): Promise<string | null> {
+  if (!env.GEOAPIFY_API_KEY) return null;
+  const url = new URL("https://api.geoapify.com/v1/geocode/reverse");
+  url.searchParams.set("lat", String(lat));
+  url.searchParams.set("lon", String(lng));
+  url.searchParams.set("lang", languageCode === "hy" ? "en" : languageCode);
+  url.searchParams.set("format", "json");
+  url.searchParams.set("apiKey", env.GEOAPIFY_API_KEY);
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(PROVIDER_TOTAL_TIMEOUT_MS),
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new Error(`Geoapify returned HTTP ${response.status}${text ? `: ${text.slice(0, 200)}` : ""}`);
+  }
+  const result = (await response.json()) as {
+    features?: Array<{ properties?: { name?: string; street?: string; housenumber?: string; city?: string; country?: string; formatted?: string } }>;
+  };
+  const feature = result.features?.[0];
+  const props = feature?.properties;
+  if (!props) return null;
+  const parts: string[] = [];
+  if (props.street) parts.push(props.street);
+  if (props.housenumber) parts.push(props.housenumber);
+  const streetAddress = parts.length ? parts.join(", ") : undefined;
+  const city = props.city || props.country;
+  const label = streetAddress
+    ? city
+      ? `${streetAddress}, ${city}`
+      : streetAddress
+    : city
+      ? city
+      : props.formatted;
+  return label || null;
+}
+
+/**
+ * Commercial geocoder: Yandex reverse geocoding.
+ * Returns "Street, House, City" style labels when configured.
+ */
+async function yandexReverseGeocode(
+  lat: number,
+  lng: number,
+  languageCode: string,
+): Promise<string | null> {
+  if (!env.YANDEX_GEOCODER_API_KEY) return null;
+  const lang = languageCode === "hy" ? "en_US" : languageCode === "ru" ? "ru_RU" : "en_US";
+  const url = new URL("https://geocode-maps.yandex.ru/1.x/");
+  url.searchParams.set("apikey", env.YANDEX_GEOCODER_API_KEY);
+  url.searchParams.set("geocode", `${lng},${lat}`);
+  url.searchParams.set("format", "json");
+  url.searchParams.set("lang", lang);
+  url.searchParams.set("kind", "house");
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(PROVIDER_TOTAL_TIMEOUT_MS),
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new Error(`Yandex returned HTTP ${response.status}${text ? `: ${text.slice(0, 200)}` : ""}`);
+  }
+  const result = (await response.json()) as {
+    response?: {
+      GeoObjectCollection?: {
+        featureMember?: Array<{ GeoObject?: { name?: string; description?: string } }>;
+      };
+    };
+  };
+  const member = result.response?.GeoObjectCollection?.featureMember?.[0];
+  const obj = member?.GeoObject;
+  if (!obj) return null;
+  const name = obj.name;
+  const description = obj.description;
+  return description && description !== name ? `${name}, ${description}` : name || null;
+}
+
 /**
  * Last-resort, provider-independent label derived from local Armenia data +
  * the coordinate. Guarantees a meaningful street/district description so a
@@ -1051,13 +1160,28 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
         };
     const cacheKey = `reverse:${lat.toFixed(5)}:${lng.toFixed(5)}:${languageCode}`;
 
-    // Provider resolution: Google -> Nominatim (multi-zoom) -> Overpass -> local
-    // Armenia fallback. Never throws: every provider is individually guarded
-    // and the terminal fallback is coordinate-derived.
+    // Provider resolution: Commercial (Geoapify/Yandex) -> Google ->
+    // Nominatim (multi-zoom) -> Overpass -> local Armenia fallback.
+    // Never throws: every provider is individually guarded and the terminal
+    // fallback is coordinate-derived.
     const resolveDescription = async (): Promise<string> => {
       let description: string | null = null;
       let regionContext: string | undefined;
       let providerUnavailable = false;
+
+      // Commercial providers first (highest detail: street + house number).
+      for (const provider of [
+        { name: "geoapify", fn: () => geoapiifyReverseGeocode(lat, lng, languageCode) },
+        { name: "yandex", fn: () => yandexReverseGeocode(lat, lng, languageCode) },
+      ]) {
+        if (description) break;
+        try {
+          description = await withTimeout(provider.fn(), PROVIDER_TOTAL_TIMEOUT_MS);
+        } catch (cause) {
+          providerUnavailable = true;
+          logProviderFailure(request, provider.name, cause);
+        }
+      }
 
       if (env.GOOGLE_MAPS_API_KEY) {
         try {
@@ -1067,10 +1191,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           );
         } catch (cause) {
           providerUnavailable = true;
-          request.log.warn(
-            { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-            "Google reverse geocoder failed; trying OpenStreetMap fallback.",
-          );
+          logProviderFailure(request, "google", cause);
         }
       }
 
@@ -1105,10 +1226,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           if (!districtBackup) districtBackup = desc;
         } catch (cause) {
           providerUnavailable = true;
-          request.log.warn(
-            { zoom, errorName: cause instanceof Error ? cause.name : "UnknownError" },
-            "Nominatim reverse geocoder failed.",
-          );
+          logProviderFailure(request, "nominatim", cause);
           break;
         }
       }
@@ -1134,10 +1252,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           );
         } catch (cause) {
           providerUnavailable = true;
-          request.log.warn(
-            { errorName: cause instanceof Error ? cause.name : "UnknownError" },
-            "Overpass reverse-geocoding fallback failed.",
-          );
+          logProviderFailure(request, "overpass", cause);
         }
       }
 
