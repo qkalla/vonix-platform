@@ -1046,6 +1046,10 @@ export async function registerTrackingWebsocket(app: FastifyInstance): Promise<v
       preValidation: async (request) => {
         const origin = request.headers.origin;
         if (!isAllowedWebSocketOrigin(origin, env.CORS_ORIGINS, env.NODE_ENV)) {
+          app.log.warn(
+            { origin, route: request.routeOptions.url },
+            "WebSocket origin rejected: ORIGIN_NOT_ALLOWED",
+          );
           throw new ApiError(403, "ORIGIN_NOT_ALLOWED", "This WebSocket origin is not allowed.");
         }
       },

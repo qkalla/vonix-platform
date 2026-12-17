@@ -818,12 +818,14 @@ export function buildServer() {
       // Zod v4 exposes union sub-errors via issue.errors on issues with
       // code === "invalid_union" (error.unionErrors does not exist in Zod v4).
       // issue.errors is $ZodIssue[][]: one array per union branch.
+      // Sub-issue paths are relative to the union value, so prepend the parent path.
       let bestBranchIssues: typeof validationIssues | null = null;
       for (const issue of error.issues) {
         if (issue.code === "invalid_union") {
+          const parentPath = issue.path.map(String).join(".");
           for (const branchErrors of issue.errors) {
             const branchIssues = branchErrors.map((sub) => ({
-              path: sub.path.map(String).join("."),
+              path: parentPath ? `${parentPath}.${sub.path.map(String).join(".")}` : sub.path.map(String).join("."),
               code: sub.code,
               message: sub.message,
             }));
@@ -857,7 +859,7 @@ export function buildServer() {
           code: "VALIDATION_ERROR",
           message: "Request validation failed.",
           fields: uniqueFields,
-          issues: validationIssues,
+          issues: finalIssues,
         },
       });
     }
