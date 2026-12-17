@@ -1,6 +1,7 @@
 import { AppText as Text } from "@/components/ui";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { selectionHaptic } from "@/services/haptics";
+import { formatAmd } from "@/services/orderTotals";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from "react-native";
@@ -22,17 +23,27 @@ export function RideOptionsSheet({
   value,
   onChange,
   onClose,
+  promoCode,
+  promoDiscountAmd,
+  onApplyPromo,
+  onClearPromo,
 }: {
   visible: boolean;
   value: RideOptions;
   onChange: (next: RideOptions) => void;
   onClose: () => void;
+  promoCode?: string;
+  promoDiscountAmd?: number;
+  onApplyPromo?: (code: string) => void;
+  onClearPromo?: () => void;
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const [showPassenger, setShowPassenger] = useState(value.bookForSomeoneElse);
+  const [promoInput, setPromoInput] = useState(promoCode ?? "");
+  const hasPromo = Boolean(promoCode && promoDiscountAmd && promoDiscountAmd > 0);
 
   useEffect(() => {
     setShowPassenger(value.bookForSomeoneElse);
@@ -83,13 +94,17 @@ export function RideOptionsSheet({
         styles.option,
         selected
           ? {
-              borderColor: tokens.colors.primary,
-              backgroundColor: tokens.colors.primarySoft,
+              borderColor: tokens.colors.ink,
+              backgroundColor: tokens.colors.surfaceMuted,
             }
           : undefined,
       ]}
     >
-      <Ionicons name={icon} size={20} color={tokens.colors.blue} />
+      <Ionicons
+        name={icon}
+        size={20}
+        color={selected ? tokens.colors.ink : tokens.colors.textMuted}
+      />
       <View style={styles.optionCopy}>
         <Text style={styles.optionTitle}>{title}</Text>
         <Text style={styles.optionDescription}>{description}</Text>
@@ -97,7 +112,7 @@ export function RideOptionsSheet({
       <Ionicons
         name={selected ? "checkmark-circle" : "ellipse-outline"}
         size={21}
-        color={selected ? tokens.colors.blue : tokens.colors.muted}
+        color={selected ? tokens.colors.ink : tokens.colors.muted}
       />
     </TapScale>
   );
@@ -135,7 +150,7 @@ export function RideOptionsSheet({
               t("rideOptions.childSeatDetail"),
               value.childSeat,
               () => toggle("childSeat"),
-              "body-outline",
+              "happy-outline",
             )}
             {optionRow(
               t("rideOptions.pet"),
@@ -145,13 +160,58 @@ export function RideOptionsSheet({
               "paw-outline",
             )}
 
+            <Text style={styles.section}>{t("checkout.promoCode")}</Text>
+            <View style={styles.promoRow}>
+              <TextInput
+                value={promoInput}
+                onChangeText={setPromoInput}
+                placeholder={t("checkout.promoCode")}
+                placeholderTextColor={tokens.colors.muted}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                style={styles.promoInput}
+              />
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => {
+                  selectionHaptic();
+                  const code = promoInput.trim().toUpperCase();
+                  if (code) onApplyPromo?.(code);
+                  setPromoInput("");
+                  onClose();
+                }}
+                style={styles.promoApplyBtn}
+              >
+                <Text style={styles.promoApplyText}>{t("checkout.apply")}</Text>
+              </TouchableOpacity>
+            </View>
+            {hasPromo ? (
+              <View style={styles.promoAppliedRow}>
+                <Ionicons name="checkmark-circle" size={18} color={tokens.colors.success} />
+                <Text style={styles.promoAppliedText}>
+                  {promoCode} · -{formatAmd(promoDiscountAmd ?? 0)}
+                </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => {
+                    selectionHaptic();
+                    onClearPromo?.();
+                    setPromoInput("");
+                  }}
+                  style={styles.promoClearBtn}
+                >
+                  <Ionicons name="close" size={16} color={tokens.colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
             <Text style={styles.section}>{t("rideOptions.requests")}</Text>
             {optionRow(
               t("rideOptions.bookForSomeone"),
               t("rideOptions.bookForSomeoneDetail"),
               value.bookForSomeoneElse,
               () => toggle("bookForSomeoneElse"),
-              "people-outline",
+              "person-add-outline",
             )}
             {showPassenger ? (
               <View style={styles.passengerFields}>
@@ -279,16 +339,53 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   field: { gap: tokens.spacing.xs },
   fieldLabel: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   input: {
-    minHeight: 52,
+    minHeight: tokens.sizes.inputHeight,
     paddingHorizontal: tokens.spacing.md,
     borderWidth: 1,
     borderColor: tokens.colors.border,
-    borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.surface,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.surfaceMuted,
     color: tokens.colors.text,
     fontSize: tokens.typography.caption.fontSize,
   },
   multiline: { minHeight: 80, paddingTop: 12, textAlignVertical: "top" },
+  promoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.xs,
+  },
+  promoInput: {
+    flex: 1,
+    minHeight: tokens.sizes.inputHeight,
+    paddingHorizontal: tokens.spacing.md,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    borderRadius: tokens.radii.input,
+    backgroundColor: tokens.colors.surfaceMuted,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+  },
+  promoApplyBtn: {
+    minHeight: 44,
+    paddingHorizontal: tokens.spacing.md,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: tokens.radii.button,
+    backgroundColor: tokens.colors.primary,
+  },
+  promoApplyText: { color: tokens.colors.onPrimary, fontWeight: "600" },
+  promoAppliedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.sm,
+  },
+  promoAppliedText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.caption.fontSize,
+  },
+  promoClearBtn: { padding: 4 },
   done: {
     minHeight: 56,
     alignItems: "center",
@@ -296,7 +393,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     marginHorizontal: tokens.spacing.lg,
     marginBottom: tokens.spacing.sm,
     borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.primary,
   },
   doneText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
 });

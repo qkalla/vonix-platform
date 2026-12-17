@@ -597,7 +597,9 @@ function parseRestaurant(value: unknown): FoodRestaurant {
     town,
     region,
     category:
-      item.category === "grocery" || categoryRetailCategory
+      item.category === "grocery" ||
+      item.category === "market" ||
+      categoryRetailCategory
         ? "grocery"
         : "restaurant",
     ...(retailCategory ? { retailCategory } : {}),

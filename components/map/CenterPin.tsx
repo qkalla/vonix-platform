@@ -9,7 +9,7 @@ import {
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withTiming,
+  withSpring,
 } from "react-native-reanimated";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
@@ -21,10 +21,10 @@ export const CENTER_PIN_HEIGHT = 62;
  * screen-space Y coordinate. The bottom tip of the pin marks the exact map
  * coordinate, so parents position `top` at (targetY - CENTER_PIN_HEIGHT).
  *
- * While the user drags the map the pin lifts (`translateY:-12`, `scale:1.06`)
- * and the ground shadow dot shrinks; on region settle it drops back to
- * `translateY:0`, `scale:1`. This reads as the pin rising off the map and
- * landing on the ground dot without the "drifting marker" lag.
+ * While the user drags the map the pin lifts (`translateY:-6`, `scale:1.04`,
+ * spring damping 18 / stiffness 280) and the ground shadow dot shrinks; on
+ * region settle it springs back to `translateY:0`, `scale:1`, landing on the
+ * ground dot without the "drifting marker" lag.
  */
 export function CenterPin({
   top,
@@ -41,17 +41,20 @@ export function CenterPin({
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
-  const pinAccent = accent ?? tokens.colors.blue;
+  const pinAccent = accent ?? tokens.colors.ink;
   const lift = useSharedValue(0);
 
   useEffect(() => {
-    lift.value = withTiming(lifted ? 1 : 0, { duration: 220 });
+    lift.value = withSpring(lifted ? 1 : 0, {
+      damping: 18,
+      stiffness: 280,
+    });
   }, [lift, lifted]);
 
   const pinStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateY: -12 * lift.value },
-      { scale: 1 + 0.06 * lift.value },
+      { translateY: -6 * lift.value },
+      { scale: 1 + 0.04 * lift.value },
     ],
   }));
 

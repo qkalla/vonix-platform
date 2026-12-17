@@ -603,7 +603,7 @@ export default function Activity() {
                   <Text style={[styles.activeFooterText, { fontVariant: ["tabular-nums"] }]}>
                     {`${t("activity.track")} · ${formatAmd(order.totalAmd)}`}
                   </Text>
-                  <Ionicons name="arrow-forward" size={17} color={tokens.colors.blue} />
+                  <Ionicons name="arrow-forward" size={17} color={tokens.colors.ink} />
                 </View>
               </TapScale>
             ))}
@@ -721,7 +721,7 @@ export default function Activity() {
                       <Ionicons
                         name="document-text-outline"
                         size={15}
-                        color={tokens.colors.blue}
+                        color={tokens.colors.ink}
                       />
                       <Text style={styles.receiptActionText}>
                         {t("activity.shareReceipt")}
@@ -741,7 +741,7 @@ export default function Activity() {
                       <Ionicons
                         name="chatbubble-ellipses-outline"
                         size={15}
-                        color={tokens.colors.blue}
+                        color={tokens.colors.ink}
                       />
                       <Text style={styles.receiptActionText}>
                         {t("tripChat.title")}
@@ -765,7 +765,7 @@ export default function Activity() {
       >
         {selectedEntry ? (
           <View style={{ gap: 12, paddingBottom: 12 }}>
-            <Text variant="label" style={{ color: tokens.colors.primary }}>
+            <Text variant="label" style={{ color: tokens.colors.text }}>
               {entryStatusLabel(selectedEntry)}
             </Text>
             <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
@@ -828,7 +828,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   content: { paddingHorizontal: tokens.spacing.lg, paddingTop: tokens.spacing.sm, paddingBottom: 112, gap: tokens.spacing.md },
   header: { marginBottom: tokens.spacing.xs },
   eyebrow: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 1.1,
@@ -863,11 +863,11 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surface,
   },
   tabButtonActive: {
-    borderBottomColor: tokens.colors.blue,
+    borderBottomColor: tokens.colors.ink,
     borderBottomWidth: 2,
   },
   tabLabel: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  tabLabelActive: { color: tokens.colors.blue },
+  tabLabelActive: { color: tokens.colors.text },
   activeCard: {
     padding: tokens.spacing.md,
     borderRadius: tokens.radii.card,
@@ -905,7 +905,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderTopWidth: 1,
     borderColor: tokens.colors.border,
   },
-  activeFooterText: { color: tokens.colors.blue, fontSize: 12, fontWeight: "700" },
+  activeFooterText: { color: tokens.colors.text, fontSize: 12, fontWeight: "700" },
   planButton: {
     minHeight: tokens.sizes.touchTarget,
     alignItems: "center",
@@ -939,7 +939,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   tripService: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   tripStatus: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
     marginTop: 1,
@@ -956,9 +956,11 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     marginTop: 8,
     paddingHorizontal: tokens.spacing.md,
     borderRadius: tokens.radii.pill,
-    backgroundColor: tokens.colors.blueSoft,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surfaceMuted,
   },
-  receiptActionText: { color: tokens.colors.blue, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  receiptActionText: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   disclaimer: {
     color: tokens.colors.muted,
     fontSize: tokens.typography.captionSmall.fontSize,

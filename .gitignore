@@ -60,3 +60,6 @@ ios-business/build-business/
 
 ios/build-vonix/
 ios-business/build-business/
+
+.kilo/
+opencode.json

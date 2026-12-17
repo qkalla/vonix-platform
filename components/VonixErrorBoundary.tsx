@@ -1,10 +1,43 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useContext, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { AppText, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { useTokens } from "@/components/ui/useTokens";
 import { persistErrorDiagnostic } from "@/services/errorHandler";
+import { LanguageContext } from "@/services/language";
+
+const ERROR_LABEL_FALLBACK: Record<string, string> = {
+  "error.title": "Something went wrong",
+  "error.body":
+    "Vonix hit an unexpected problem on this screen. Try again, or return home to keep going.",
+  "error.retry": "Try again",
+  "error.home": "Return home",
+};
+
+function useErrorLabels() {
+  // This boundary can render above LanguageProvider (per-screen layouts mount
+  // it), so read the context directly with an English fallback instead of the
+  // throwing useLanguage hook — the crash screen itself must never crash.
+  const context = useContext(LanguageContext);
+  const t = (key: string): string =>
+    context?.t(key as never) ?? ERROR_LABEL_FALLBACK[key] ?? key;
+  return {
+    title: t("error.title"),
+    body: t("error.body"),
+    retry: t("error.retry"),
+    home: t("error.home"),
+  };
+}
+
+function shortErrorId(error: Error): string {
+  const raw = `${error.name}:${error.message}`;
+  let hash = 5381;
+  for (let i = 0; i < raw.length; i++) {
+    hash = ((hash << 5) + hash + raw.charCodeAt(i)) >>> 0;
+  }
+  return `ERR-${hash.toString(36).toUpperCase().padStart(6, "0").slice(0, 6)}`;
+}
 
 /**
  * Branded runtime error boundary. Keeps a crash from showing a raw red/dead
@@ -83,21 +116,33 @@ function ErrorFallback({
       </AppText>
       <AppText
         variant="captionSmall"
-        tone="danger"
+        tone="muted"
         selectable
-        style={styles.debugError}
+        style={styles.errorId}
       >
-        {errorDetails}
+        {shortErrorId(error)}
       </AppText>
-      {componentStack ? (
-        <AppText
-          variant="captionSmall"
-          tone="muted"
-          selectable
-          style={styles.debugStack}
-        >
-          {componentStack}
-        </AppText>
+      {__DEV__ ? (
+        <>
+          <AppText
+            variant="captionSmall"
+            tone="danger"
+            selectable
+            style={styles.debugError}
+          >
+            {errorDetails}
+          </AppText>
+          {componentStack ? (
+            <AppText
+              variant="captionSmall"
+              tone="muted"
+              selectable
+              style={styles.debugStack}
+            >
+              {componentStack}
+            </AppText>
+          ) : null}
+        </>
       ) : null}
       <View style={styles.actions}>
         <PrimaryButton label={labels.retry} fullWidth onPress={onReset} />
@@ -109,6 +154,7 @@ function ErrorFallback({
 
 export function VonixErrorBoundary({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const labels = useErrorLabels();
   const [nonce, setNonce] = useState(0);
 
   const onReset = useCallback(() => setNonce((value) => value + 1), []);
@@ -122,12 +168,7 @@ export function VonixErrorBoundary({ children }: { children: React.ReactNode }) 
       key={nonce}
       onReset={onReset}
       onHome={onHome}
-      labels={{
-        title: "Something went wrong",
-        body: "Vonix hit an unexpected problem on this screen. Try again, or return home to keep going.",
-        retry: "Try again",
-        home: "Return Home",
-      }}
+      labels={labels}
     >
       {children}
     </ErrorGuard>
@@ -138,8 +179,8 @@ export function VonixErrorBoundary({ children }: { children: React.ReactNode }) 
 export function VonixErrorBoundaryStatic({
   children,
   onReset,
-  title = "Something went wrong",
-  body = "Vonix hit an unexpected problem. Try again.",
+  title,
+  body,
 }: {
   children: React.ReactNode;
   onReset?: () => void;
@@ -147,11 +188,17 @@ export function VonixErrorBoundaryStatic({
   body?: string;
 }) {
   const router = useRouter();
+  const localized = useErrorLabels();
   return (
     <ErrorGuard
       onReset={onReset ?? (() => undefined)}
       onHome={() => router.replace("/(tabs)")}
-      labels={{ title, body, retry: "Try again", home: "Return Home" }}
+      labels={{
+        title: title ?? localized.title,
+        body: body ?? localized.body,
+        retry: localized.retry,
+        home: localized.home,
+      }}
     >
       {children}
     </ErrorGuard>
@@ -175,6 +222,7 @@ const styles = StyleSheet.create({
   },
   title: { textAlign: "center" },
   body: { textAlign: "center" },
+  errorId: { textAlign: "center" },
   debugError: { textAlign: "center", maxWidth: "100%" },
   debugStack: { textAlign: "left", maxWidth: "100%" },
   actions: { alignSelf: "stretch", gap: 10, marginTop: 12 },

@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/build/react-navigation/core/usePreventRemove";
 import {
   AppText as Text,
+  Dialog,
   OTPInput,
   PrimaryButton,
   SecondaryButton,
@@ -73,6 +74,7 @@ export default function EmailAuthScreen() {
   const [promoCodeError, setPromoCodeError] = useState("");
 
   const [cancelDialogVisible, setCancelDialogVisible] = useState(false);
+  const [errorDialog, setErrorDialog] = useState<string | null>(null);
 
   const verifyTargetRef = useRef<{ email: string; action: "signIn" | "register" | "reset" } | null>(null);
   const pendingRegistrationRef = useRef<{ token: string; challengeId?: string; promoCode?: string } | null>(null);
@@ -113,6 +115,10 @@ export default function EmailAuthScreen() {
   }, [countdown]);
 
   const showToast = (message: string, tone: "success" | "danger" = "success") => {
+    if (tone === "danger") {
+      setErrorDialog(message);
+      return;
+    }
     setToast({ message, tone });
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 3800);
@@ -708,6 +714,16 @@ export default function EmailAuthScreen() {
         keepLabel={t("ui.registration.keepEditing")}
         confirmLabel={t("ui.registration.yesCancel")}
       />
+      <Dialog
+        visible={Boolean(errorDialog)}
+        title={t("ui.error.title")}
+        description={errorDialog ?? ""}
+        onClose={() => setErrorDialog(null)}
+        primaryAction={{
+          label: "OK",
+          onPress: () => setErrorDialog(null),
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -737,13 +753,13 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     letterSpacing: 8,
   },
   forgotButton: { alignItems: "flex-end", paddingTop: 4 },
-  forgotText: { color: tokens.colors.primary, fontSize: 14, fontWeight: "500" },
+  forgotText: { color: tokens.colors.text, fontSize: 14, fontWeight: "600", textDecorationLine: "underline" },
   switchButton: { alignItems: "center", paddingTop: 8 },
   switchText: { color: tokens.colors.textMuted, fontSize: 14 },
-  switchLink: { color: tokens.colors.primary, fontWeight: "600" },
+  switchLink: { color: tokens.colors.text, fontWeight: "700", textDecorationLine: "underline" },
   termsButton: { alignItems: "center", paddingTop: 4 },
   termsText: { color: tokens.colors.textMuted, fontSize: 13, lineHeight: 18 },
-  termsLink: { color: tokens.colors.primary, fontWeight: "600" },
+  termsLink: { color: tokens.colors.text, fontWeight: "600", textDecorationLine: "underline" },
   resendTimer: {
     color: tokens.colors.textMuted,
     fontSize: 14,
@@ -751,7 +767,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     marginTop: 8,
   },
   resendButton: { alignItems: "center", paddingTop: 8 },
-  resendText: { color: tokens.colors.primary, fontSize: 14, fontWeight: "600" },
+  resendText: { color: tokens.colors.text, fontSize: 14, fontWeight: "600", textDecorationLine: "underline" },
   toastContainer: {
     position: "absolute",
     left: 16,

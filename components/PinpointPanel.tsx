@@ -30,7 +30,6 @@ export function PinpointPanel({
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
-  const confirmDisabled = resolving || !address;
 
   return (
     <View style={[styles.wrap, style]}>
@@ -48,7 +47,7 @@ export function PinpointPanel({
             <Ionicons
               name="location"
               size={13}
-              color={tokens.colors.blue}
+              color={tokens.colors.ink}
             />
             <Text style={styles.targetText}>{targetLabel}</Text>
           </View>
@@ -63,12 +62,12 @@ export function PinpointPanel({
         </View>
         <View style={styles.addressRow}>
           {resolving ? (
-            <ActivityIndicator size="small" color={tokens.colors.blue} />
+            <ActivityIndicator size="small" color={tokens.colors.ink} />
           ) : (
             <Ionicons
               name="location-outline"
               size={18}
-              color={tokens.colors.blue}
+              color={tokens.colors.ink}
             />
           )}
           <Text numberOfLines={2} style={styles.addressText}>
@@ -85,12 +84,12 @@ export function PinpointPanel({
               style={styles.locateButton}
             >
               {locating ? (
-                <ActivityIndicator size="small" color={tokens.colors.blue} />
+                <ActivityIndicator size="small" color={tokens.colors.ink} />
               ) : (
                 <Ionicons
                   name="locate-outline"
                   size={20}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.ink}
                 />
               )}
             </TouchableOpacity>
@@ -111,13 +110,12 @@ export function PinpointPanel({
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityState={{ disabled: confirmDisabled }}
-            disabled={confirmDisabled}
+            accessibilityLabel={t("locationPicker.confirm")}
             onPress={() => {
               selectionHaptic();
               onConfirm();
             }}
-            style={[styles.confirmButton, confirmDisabled && styles.disabled]}
+            style={styles.confirmButton}
           >
             <Text style={styles.confirmText}>{t("locationPicker.confirm")}</Text>
             <Ionicons name="arrow-forward" size={17} color={tokens.colors.onPrimary} />
@@ -153,10 +151,10 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     paddingHorizontal: tokens.spacing.sm,
     paddingVertical: tokens.spacing.xs,
     borderRadius: tokens.radii.input,
-    backgroundColor: tokens.colors.primarySoft,
+    backgroundColor: tokens.colors.surfaceMuted,
   },
   targetText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.ink,
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
@@ -209,7 +207,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     justifyContent: "center",
     gap: tokens.spacing.xs,
     borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.primary,
   },
   confirmText: {
     color: tokens.colors.onPrimary,

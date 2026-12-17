@@ -14,7 +14,7 @@ import { useTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
 import { useLanguage } from "@/services/language";
 import { useUiText } from "@/components/ui/i18n";
-import { reverseGeocode } from "@/services/locationSearch";
+import { reverseGeocode, reverseGeocodeClientFirst, cleanDescription } from "@/services/locationSearch";
 import { getSavedPlaces, type SavedPlace } from "@/services/savedPlaces";
 import {
   getRecentPlaces,
@@ -32,6 +32,8 @@ import {
 } from "@/store/vonixSlices";
 import type { Coordinate, VonixPlace } from "@/type";
 
+const YEREVAN_CENTER: Coordinate = { lat: 40.1792, lng: 44.4991 };
+
 export default function LocationPickerScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -47,6 +49,8 @@ export default function LocationPickerScreen() {
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
   const selectedPlace = target === "origin" ? origin : destination;
+  const initialCoordinate =
+    selectedPlace?.location ?? origin?.location ?? YEREVAN_CENTER;
   const [pin, setPin] = useState<{
     coordinate: Coordinate;
     place: VonixPlace;
@@ -55,7 +59,7 @@ export default function LocationPickerScreen() {
       ? { coordinate: selectedPlace.location, place: selectedPlace }
       : null,
   );
-  const [resolving, setResolving] = useState(false);
+  const [resolving, setResolving] = useState(!!selectedPlace && !selectedPlace.description);
   const [dragPin, setDragPin] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
@@ -71,16 +75,24 @@ export default function LocationPickerScreen() {
 
   const handleMapPoint = async (coordinate: Coordinate) => {
     const currentSequence = ++sequence.current;
+    // Set the pin immediately so the map never shows an empty/unresolved state.
+    setPin({
+      coordinate,
+      place: { location: coordinate, description: t("locationPicker.resolving") },
+    });
     setResolving(true);
     let description: string;
     try {
-      description = (await reverseGeocode(coordinate, language)).description;
+      description = (await reverseGeocodeClientFirst(coordinate, language)).description;
     } catch (cause) {
       console.warn("Could not resolve the selected delivery location.", cause);
       description = t("search.mapPoint");
     }
     if (currentSequence !== sequence.current) return;
-    setPin({ coordinate, place: { location: coordinate, description } });
+    setPin({
+      coordinate,
+      place: { location: coordinate, description: cleanDescription(description) },
+    });
     setResolving(false);
   };
 
@@ -88,6 +100,11 @@ export default function LocationPickerScreen() {
     if (!dragPin) return;
     setDragging(true);
     const currentSequence = ++dragSequence.current;
+    // Update the pin coordinate immediately so the label follows the pin.
+    setPin({
+      coordinate,
+      place: { location: coordinate, description: t("locationPicker.resolving") },
+    });
     if (dragTimer.current) clearTimeout(dragTimer.current);
     // 250ms debounce with an AbortController so a fast pan never fires a
     // stale reverse-geocode that resolves after the map has settled elsewhere.
@@ -96,13 +113,12 @@ export default function LocationPickerScreen() {
       if (dragAbort.current) dragAbort.current.abort();
       const controller = new AbortController();
       dragAbort.current = controller;
-      setResolving(true);
-      void reverseGeocode(coordinate, language, controller.signal)
+      void reverseGeocodeClientFirst(coordinate, language, controller.signal)
         .then((address) => {
           if (currentSequence !== dragSequence.current || controller.signal.aborted) return;
           setPin({
             coordinate,
-            place: { location: coordinate, description: address.description },
+            place: { location: coordinate, description: cleanDescription(address.description) },
           });
           setResolving(false);
           setDragging(false);
@@ -134,30 +150,40 @@ export default function LocationPickerScreen() {
 
   const enterDragPin = () => {
     dragSequence.current += 1;
-    setPin(null);
-    setResolving(false);
     setDragPin(true);
-    const point = pin?.coordinate ?? selectedPlace?.location ?? origin?.location;
-    if (point) {
-      cameraRef.current?.easeTo({
-        center: [point.lng, point.lat],
-        zoom: 17,
-        pitch: 0,
-        duration: 600,
-        easing: "ease",
+    const point = pin?.coordinate ?? selectedPlace?.location ?? origin?.location ?? YEREVAN_CENTER;
+    if (!pin) {
+      setPin({
+        coordinate: point,
+        place: { location: point, description: t("locationPicker.resolving") },
       });
-    } else {
-      void getCurrentLocation().then((coordinate) => {
-        if (!coordinate) return;
-        cameraRef.current?.easeTo({
-          center: [coordinate.lng, coordinate.lat],
-          zoom: 17,
-          pitch: 0,
-          duration: 600,
-          easing: "ease",
+      setResolving(true);
+      void reverseGeocodeClientFirst(point, language)
+        .then((address) => {
+          setPin({
+            coordinate: point,
+            place: { location: point, description: cleanDescription(address.description) },
+          });
+          setResolving(false);
+        })
+        .catch(() => {
+          setPin({
+            coordinate: point,
+            place: {
+              location: point,
+              description: cleanDescription(t("search.mapPoint")),
+            },
+          });
+          setResolving(false);
         });
-      });
     }
+    cameraRef.current?.easeTo({
+      center: [point.lng, point.lat],
+      zoom: 17,
+      pitch: 0,
+      duration: 600,
+      easing: "ease",
+    });
   };
 
   React.useEffect(() => {
@@ -176,6 +202,37 @@ export default function LocationPickerScreen() {
     };
   }, []);
 
+  // Resolve the initial pin's address when we have a coordinate but no
+  // description yet (e.g. opening on a previously saved place without text).
+  React.useEffect(() => {
+    if (!pin || !resolving) return;
+    let active = true;
+    let currentSequence = ++sequence.current;
+    void reverseGeocodeClientFirst(pin.coordinate, language)
+        .then((address) => {
+          if (!active || currentSequence !== sequence.current) return;
+          setPin({
+            coordinate: pin.coordinate,
+            place: { location: pin.coordinate, description: cleanDescription(address.description) },
+          });
+          setResolving(false);
+        })
+        .catch(() => {
+          if (!active || currentSequence !== sequence.current) return;
+          setPin({
+            coordinate: pin.coordinate,
+            place: {
+              location: pin.coordinate,
+              description: cleanDescription(t("search.mapPoint")),
+            },
+          });
+          setResolving(false);
+        });
+    return () => {
+      active = false;
+    };
+  }, [pin, resolving, language]);
+
   const applyPlace = (place: VonixPlace) => {
     selectionHaptic();
     dispatch(target === "origin" ? setOrigin(place) : setDestination(place));
@@ -188,11 +245,14 @@ export default function LocationPickerScreen() {
     if (!coordinate) return;
     let description = t("home.currentLocationLabel");
     try {
-      description = (await reverseGeocode(coordinate, language)).description;
+      description = (await reverseGeocodeClientFirst(coordinate, language)).description;
     } catch {
       // Keep the coordinate even if reverse geocoding is unavailable.
     }
-    const place = { location: coordinate, description };
+    const place = {
+      location: coordinate,
+      description: cleanDescription(description),
+    };
     sequence.current += 1;
     dragSequence.current += 1;
     if (dragTimer.current) clearTimeout(dragTimer.current);
@@ -224,8 +284,8 @@ export default function LocationPickerScreen() {
       <VonixMap
         cameraRef={cameraRef}
         darkMode={darkMode}
-        initialCenter={selectedPlace?.location ?? origin?.location ?? undefined}
-        initialZoom={selectedPlace?.location ?? origin?.location ? 16 : 2}
+        initialCenter={initialCoordinate}
+        initialZoom={16}
         initialPitch={0}
         onPress={(coordinate) => {
           if (!dragPin) void handleMapPoint(coordinate);
@@ -362,7 +422,7 @@ export default function LocationPickerScreen() {
                       {entry.label}
                     </Text>
                     <Text numberOfLines={1} style={styles.savedChipAddress}>
-                      {entry.place.description}
+                      {cleanDescription(entry.place.description)}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -384,7 +444,7 @@ export default function LocationPickerScreen() {
                       {entry.label}
                     </Text>
                     <Text numberOfLines={1} style={styles.savedChipAddress}>
-                      {entry.place.description}
+                      {cleanDescription(entry.place.description)}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -404,10 +464,12 @@ export default function LocationPickerScreen() {
               : dragPin && dragging
                 ? tt("pinpoint.moveMap", "Move map to adjust pin")
                 : dragPin && pin?.place.description
-                  ? pin.place.description
-                  : pin?.place.description ??
-                    selectedPlace?.description ??
-                    t("locationPicker.tapMap")}
+                  ? cleanDescription(pin.place.description)
+                  : pin?.place.description
+                    ? cleanDescription(pin.place.description ?? "")
+                    : selectedPlace?.description
+                      ? cleanDescription(selectedPlace.description)
+                      : t("locationPicker.tapMap")}
           </Text>
           {pin ? (
             <TouchableOpacity
@@ -432,12 +494,12 @@ export default function LocationPickerScreen() {
           ) : null}
           <TouchableOpacity
             accessibilityRole="button"
-            disabled={!pin || resolving}
+            disabled={!pin}
             onPress={confirmPin}
             style={[
               styles.confirmButton,
               dragPin && styles.confirmButtonFlex,
-              (!pin || resolving) && styles.disabled,
+              !pin && styles.disabled,
             ]}
           >
             <Text style={styles.confirmText}>{t("locationPicker.confirm")}</Text>
@@ -458,6 +520,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     gap: tokens.spacing.sm,
     paddingHorizontal: tokens.spacing.md,
     paddingTop: tokens.spacing.xs,
+    backgroundColor: tokens.colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: tokens.colors.border,
+    ...tokens.shadows.floating,
   },
   backButton: {
     width: tokens.sizes.touchTarget,
@@ -539,14 +605,20 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     right: tokens.spacing.md,
     bottom: 0,
     gap: tokens.spacing.sm,
-    padding: tokens.spacing.md,
+    paddingVertical: tokens.spacing.lg,
+    paddingHorizontal: tokens.spacing.md,
     borderRadius: tokens.radii.sheet,
     backgroundColor: tokens.colors.surface,
     borderWidth: 1,
     borderColor: tokens.colors.border,
     ...tokens.shadows.floating,
   },
-  pinHint: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
+  pinHint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+  },
   pinText: {
     flex: 1,
     color: tokens.colors.text,

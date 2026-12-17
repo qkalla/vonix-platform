@@ -6,7 +6,7 @@ import { InteractionManager, StyleSheet, StatusBar, TouchableOpacity, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MapContent from "@/components/MapContent";
 import NavigateCard from "@/components/NavigateCard";
-import { CenterPin } from "@/components/map/CenterPin";
+import { CenterPin, CENTER_PIN_HEIGHT } from "@/components/map/CenterPin";
 import { InteractiveSheet } from "@/components/InteractiveSheet";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -192,16 +192,40 @@ export default function MapScreen() {
       )}
 
       {pinpoint.active && mapAreaHeight > 0 ? (
-        <CenterPin top={Math.round(mapAreaHeight / 2)} />
+        <>
+          <CenterPin top={Math.round(mapAreaHeight / 2)} />
+          <View
+            pointerEvents="none"
+            style={[
+              styles.pinpointPillWrap,
+              {
+                top:
+                  Math.round(mapAreaHeight / 2) - CENTER_PIN_HEIGHT - 34,
+              },
+            ]}
+          >
+            <View style={styles.pinpointPill}>
+              <Text
+                style={styles.pinpointPillText}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {pinpoint.resolving
+                  ? t("locationPicker.resolving")
+                  : pinpoint.description ?? t("locationPicker.hint")}
+              </Text>
+            </View>
+          </View>
+        </>
       ) : null}
 
       {mapAreaHeight > 0 ? (
         isActive ? (
           <InteractiveSheet
             height={mapAreaHeight}
-            initialSnap={0}
+            locked
             visibleFractions={[0.3, 0.55]}
-            handleColor="#D1D5DB"
+            handleColor={tokens.colors.border}
             onVisibleHeightChange={setSheetVisibleHeight}
           >
             <NavigateCard compact />
@@ -210,7 +234,7 @@ export default function MapScreen() {
           <InteractiveSheet
             height={mapAreaHeight}
             initialSnap={0}
-            mapInteracting={pinpoint.active}
+            locked
             onVisibleHeightChange={setSheetVisibleHeight}
           >
             <NavigateCard
@@ -288,5 +312,25 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     shadowOpacity: 0.16,
     shadowRadius: 24,
     elevation: 12,
+  },
+  pinpointPillWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  pinpointPill: {
+    maxWidth: "82%",
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xxs,
+    borderRadius: tokens.radii.pill,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+  },
+  pinpointPillText: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
   },
 });

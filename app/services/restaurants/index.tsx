@@ -3,6 +3,7 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  HubBottomNav,
   SearchBar,
   SecondaryButton,
   SectionHeader,
@@ -178,11 +179,7 @@ export default function RestaurantsScreen() {
           sortStoresByDistance(filtered, deliveryPlace?.location),
         );
       } catch (cause) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : t("food.loadRestaurantsFailed"),
-        );
+        setError(t("food.loadErrorHint"));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -311,17 +308,16 @@ export default function RestaurantsScreen() {
     [restaurants],
   );
 
-  const fastStores = useMemo(
+  const popularStores = useMemo(
     () =>
       visibleRestaurants
-        .filter(
-          (r) =>
-            r.isOpen === true &&
-            typeof r.deliveryMinutes === "number" &&
-            r.deliveryMinutes > 0 &&
-            r.deliveryMinutes <= 20,
+        .filter((r) => r.isOpen === true)
+        .sort(
+          (a, b) =>
+            (b.rating ?? 0) - (a.rating ?? 0) ||
+            (b.ratingCount ?? 0) - (a.ratingCount ?? 0),
         )
-        .slice(0, 6),
+        .slice(0, 8),
     [visibleRestaurants],
   );
 
@@ -394,7 +390,7 @@ export default function RestaurantsScreen() {
                 : "location-outline"
             }
             size={16}
-            color={tokens.colors.primary}
+            color={tokens.colors.ink}
           />
           <View style={{ flex: 1 }}>
             <Text
@@ -432,7 +428,7 @@ export default function RestaurantsScreen() {
               setRefreshing(true);
               void loadCatalog(true);
             }}
-            tintColor={tokens.colors.primary}
+            tintColor={tokens.colors.ink}
           />
         }
         contentContainerStyle={styles.scrollContent}
@@ -464,6 +460,8 @@ export default function RestaurantsScreen() {
 
         <MarketplaceCategoryStrip
           selectedId={cuisineFilter ?? ""}
+          onFiltersPress={() => setCuisineSheetVisible(true)}
+          filtersLabel={t("food.filters")}
           onSelect={(id) => {
             selectionHaptic();
             setCuisineFilter(id || null);
@@ -560,11 +558,11 @@ export default function RestaurantsScreen() {
                     {
                       backgroundColor:
                         draftCuisineFilter === null
-                          ? tokens.colors.primarySoft
+                          ? tokens.colors.surface
                           : tokens.colors.surfaceMuted,
                       borderColor:
                         draftCuisineFilter === null
-                          ? tokens.colors.blue
+                          ? tokens.colors.ink
                           : tokens.colors.border,
                     },
                   ]}
@@ -597,10 +595,10 @@ export default function RestaurantsScreen() {
                         styles.cuisineGridTile,
                         {
                           backgroundColor: selected
-                            ? tokens.colors.primarySoft
+                            ? tokens.colors.surface
                             : tokens.colors.surfaceMuted,
                           borderColor: selected
-                            ? tokens.colors.blue
+                            ? tokens.colors.ink
                             : tokens.colors.border,
                         },
                       ]}
@@ -633,7 +631,7 @@ export default function RestaurantsScreen() {
                 }}
                 style={[
                   styles.cuisineApplyButton,
-                  { backgroundColor: tokens.colors.blue },
+                  { backgroundColor: tokens.colors.primary },
                 ]}
               >
                 <Text
@@ -681,7 +679,7 @@ export default function RestaurantsScreen() {
             <View style={styles.searchHeaderRow}>
               <SectionHeader title={t("food.instantDishes")} />
               {searchingDishes ? (
-                <ActivityIndicator size="small" color={tokens.colors.primary} />
+                <ActivityIndicator size="small" color={tokens.colors.ink} />
               ) : null}
             </View>
             {dishResults.length > 0 ? (
@@ -744,7 +742,7 @@ export default function RestaurantsScreen() {
                       variant="label"
                       weight="bold"
                       tabular
-                      style={{ color: tokens.colors.primary }}
+                      style={{ color: tokens.colors.text }}
                     >
                       {formatAmd(dish.priceAmd)}
                     </Text>
@@ -786,12 +784,17 @@ export default function RestaurantsScreen() {
                   label={
                     cuisineFilter
                       ? t("food.showAllStores")
-                      : t("food.resetFilters")
+                      : t("checkout.changeAddress")
                   }
                   onPress={() => {
-                    setCuisineFilter(null);
-                    setActiveChips(new Set());
-                    setSearchQuery("");
+                    selectionHaptic();
+                    if (cuisineFilter) {
+                      setCuisineFilter(null);
+                      setActiveChips(new Set());
+                      setSearchQuery("");
+                    } else {
+                      router.push("/location-picker" as never);
+                    }
                   }}
                 />
               }
@@ -799,17 +802,17 @@ export default function RestaurantsScreen() {
           </View>
         ) : (
           <>
-            {showCuratedRails && fastStores.length > 0 ? (
+            {showCuratedRails && popularStores.length >= 3 ? (
               <View style={styles.sectionBlock}>
-                <SectionHeader title={t("home.fastDelivery")} />
+                <SectionHeader title={t("food.popularNearYou")} />
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.horizontalRail}
                 >
-                  {fastStores.map((store) => (
+                  {popularStores.map((store) => (
                     <StoreCard
-                      key={`fast-${store.id}`}
+                      key={`pop-${store.id}`}
                       variant="rail"
                       store={store}
                       isFavorite={favorites.has(store.id)}
@@ -847,6 +850,7 @@ export default function RestaurantsScreen() {
           </>
         )}
       </ScrollView>
+      <HubBottomNav active="restaurants" />
     </SafeAreaView>
   );
 }
@@ -884,9 +888,6 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
   },
   heroHeading: {
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.6,
     marginTop: 12,
   },
   horizontalRail: {

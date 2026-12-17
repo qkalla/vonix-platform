@@ -3,6 +3,7 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  HubBottomNav,
   SearchBar,
   SecondaryButton,
   SectionHeader,
@@ -21,6 +22,7 @@ import {
 } from "@/components/commerce/Skeletons";
 import { StoreCard } from "@/components/commerce/StoreCard";
 import { StoreLogo } from "@/components/commerce/StoreMedia";
+import { DarkPalette, LightPalette } from "@/constants/tokens";
 import { useTokens } from "@/components/ui/useTokens";
 import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 import {
@@ -241,9 +243,7 @@ export default function MarketsScreen() {
           sortStoresByDistance(filtered, deliveryPlace?.location),
         );
       } catch (cause) {
-        setError(
-          cause instanceof Error ? cause.message : t("food.loadMarketsFailed"),
-        );
+        setError(t("food.loadErrorHint"));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -422,7 +422,7 @@ export default function MarketsScreen() {
                 : "location-outline"
             }
             size={16}
-            color={tokens.colors.primary}
+            color={tokens.colors.ink}
           />
           <View style={{ flex: 1 }}>
             <Text
@@ -460,7 +460,7 @@ export default function MarketsScreen() {
               setRefreshing(true);
               void loadMarkets(true);
             }}
-            tintColor={tokens.colors.primary}
+            tintColor={tokens.colors.ink}
           />
         }
         contentContainerStyle={styles.scrollContent}
@@ -569,12 +569,17 @@ export default function MarketsScreen() {
                   label={
                     selectedCategory
                       ? t("food.showAllStores")
-                      : t("common.clearSearch")
+                      : t("checkout.changeAddress")
                   }
                   onPress={() => {
-                    setSelectedCategory(null);
-                    setActiveChips(new Set());
-                    setSearchQuery("");
+                    selectionHaptic();
+                    if (selectedCategory) {
+                      setSelectedCategory(null);
+                      setActiveChips(new Set());
+                      setSearchQuery("");
+                    } else {
+                      router.push("/location-picker" as never);
+                    }
                   }}
                 />
               }
@@ -582,7 +587,7 @@ export default function MarketsScreen() {
           ) : (
             <>
               {/* Popular stores horizontal square logo cards */}
-              {showCuratedRails && popularMarkets.length > 0 ? (
+              {showCuratedRails && popularMarkets.length >= 3 ? (
                 <View style={{ marginBottom: 16 }}>
                   <SectionHeader title={t("food.popularNearYou")} />
                   <ScrollView
@@ -591,64 +596,12 @@ export default function MarketsScreen() {
                     contentContainerStyle={styles.horizontalRail}
                   >
                     {popularMarkets.map((market) => (
-                      <TouchableOpacity
+                      <StoreCard
                         key={`pop-brand-${market.id}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={market.name}
-                        activeOpacity={0.85}
-                        onPress={() => {
-                          selectionHaptic();
-                          openMarket(market);
-                        }}
-                        style={[
-                          styles.popularBrandCard,
-                          {
-                            backgroundColor: tokens.colors.surface,
-                            borderColor: tokens.colors.border,
-                          },
-                        ]}
-                      >
-                        {market.promoBadge ? (
-                          <View
-                            style={[
-                              styles.brandPromoBadge,
-                              { backgroundColor: tokens.colors.success },
-                            ]}
-                          >
-                            <Text
-                              variant="captionSmall"
-                              weight="bold"
-                              style={{ color: "#FFFFFF", fontSize: 10 }}
-                            >
-                              {market.promoBadge}
-                            </Text>
-                          </View>
-                        ) : null}
-                        <StoreLogo
-                          name={market.name}
-                          photoUrl={market.photoUrl}
-                          photoAsset={market.photoAsset}
-                          size={52}
-                        />
-                        <Text
-                          variant="captionSmall"
-                          weight="bold"
-                          numberOfLines={1}
-                          style={{ color: tokens.colors.text, marginTop: 8, textAlign: "center" }}
-                        >
-                          {market.name}
-                        </Text>
-                        {typeof market.deliveryMinutes === "number" &&
-                        market.deliveryMinutes > 0 ? (
-                          <Text
-                            variant="captionSmall"
-                            numberOfLines={1}
-                            style={{ color: tokens.colors.textMuted, fontSize: 11 }}
-                          >
-                            {`${market.deliveryMinutes} min`}
-                          </Text>
-                        ) : null}
-                      </TouchableOpacity>
+                        variant="rail"
+                        store={market}
+                        onPress={openMarket}
+                      />
                     ))}
                   </ScrollView>
                 </View>
@@ -668,7 +621,7 @@ export default function MarketsScreen() {
                     styles.milestoneCard,
                     {
                       backgroundColor: tokens.colors.surface,
-                      borderColor: tokens.colors.primary,
+                      borderColor: tokens.colors.border,
                     },
                   ]}
                 >
@@ -691,10 +644,10 @@ export default function MarketsScreen() {
                     <View
                       style={[
                         styles.milestoneBadge,
-                        { backgroundColor: tokens.colors.primarySoft },
+                        { backgroundColor: tokens.colors.surfaceMuted },
                       ]}
                     >
-                      <Ionicons name="sparkles" size={18} color={tokens.colors.primary} />
+                      <Ionicons name="sparkles" size={18} color={tokens.colors.ink} />
                     </View>
                   </View>
                   <View style={styles.segmentRow}>
@@ -715,7 +668,7 @@ export default function MarketsScreen() {
                             styles.segmentBar,
                             {
                               backgroundColor: filled
-                                ? tokens.colors.primary
+                                ? tokens.colors.ink
                                 : tokens.colors.surfaceMuted,
                             },
                           ]}
@@ -840,6 +793,7 @@ export default function MarketsScreen() {
           </View>
         </View>
       </Modal>
+      <HubBottomNav active="markets" />
     </SafeAreaView>
   );
 }
@@ -877,9 +831,6 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
   },
   heroHeading: {
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.6,
     marginTop: 12,
   },
   horizontalRail: {
@@ -940,7 +891,7 @@ const styles = StyleSheet.create({
     width: 128,
     height: 124,
     borderRadius: 16,
-    backgroundColor: "#F5F6F8",
+    backgroundColor: LightPalette.surfaceMuted,
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
@@ -948,9 +899,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   categoryTileSelected: {
-    borderWidth: 2,
-    borderColor: "#16A34A",
-    backgroundColor: "#EFFDF3",
+    borderWidth: 1,
+    borderColor: LightPalette.ink,
+    backgroundColor: LightPalette.surface,
   },
   categoryImage: { width: 54, height: 54 },
   categoryLabel: {
@@ -1007,14 +958,14 @@ const styles = StyleSheet.create({
     height: 58,
   },
   categoryLabelSelected: {
-    color: "#16A34A",
+    color: LightPalette.ink,
   },
   categoryTileDark: {
-    backgroundColor: "#1C1E24",
+    backgroundColor: DarkPalette.surface,
   },
   categoryTileSelectedDark: {
-    backgroundColor: "#08160B",
-    borderColor: "#4ADE80",
+    backgroundColor: DarkPalette.surface,
+    borderColor: DarkPalette.ink,
   },
   filterChipsRow: {
     paddingVertical: 10,

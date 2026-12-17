@@ -1,4 +1,4 @@
-import { AppText as Text } from "@/components/ui";
+import { AppText as Text, ShimmerBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, type ReactNode } from "react";
 import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
@@ -129,7 +129,9 @@ function RideTariffCard({
   fareAmd,
   fareDiscountAmd,
   etaMinutes,
+  fareLoading = false,
   onSelect,
+  onTapSelected,
 }: {
   service: (typeof services)[number];
   active: boolean;
@@ -138,7 +140,9 @@ function RideTariffCard({
   fareAmd: number | undefined;
   fareDiscountAmd: number;
   etaMinutes: number | undefined;
+  fareLoading?: boolean;
   onSelect: () => void;
+  onTapSelected?: () => void;
 }) {
   const { t } = useLanguage();
   const tokens = useTokens();
@@ -155,26 +159,37 @@ function RideTariffCard({
         disabled={disabled}
         onPress={() => {
           selectionHaptic();
-          onSelect();
+          if (active && onTapSelected) {
+            onTapSelected();
+          } else {
+            onSelect();
+          }
         }}
         style={[
           styles.tariffCard,
-          isDark && {
-            backgroundColor: tokens.colors.surface,
-            borderColor: tokens.colors.border,
-          },
-          active && styles.tariffCardActive,
-          active && isDark && {
-            backgroundColor: tokens.colors.primarySoft,
-            borderColor: tokens.colors.blue,
-          },
+          active
+            ? {
+                backgroundColor: isDark
+                  ? "rgba(255,255,255,0.12)"
+                  : tokens.colors.surfaceMuted,
+                opacity: 1,
+              }
+            : { opacity: 0.65 },
         ]}
       >
         {etaMinutes !== undefined ? (
           <View
             style={[
               styles.tariffEtaChip,
-              active && { backgroundColor: tokens.colors.blue },
+              active && isDark
+                ? {
+                    backgroundColor: "#2C2C30",
+                    borderWidth: 1,
+                    borderColor: "rgba(255,255,255,0.14)",
+                  }
+                : active
+                  ? { backgroundColor: tokens.colors.ink }
+                  : null,
             ]}
           >
             <Text
@@ -205,19 +220,22 @@ function RideTariffCard({
           {t(`service.${service.id === "select" ? "electro" : service.id}`)}
         </Text>
         <View style={styles.tariffPriceRow}>
-          <Text
-            numberOfLines={1}
-            tabular
-            adjustsFontSizeToFit
-            minimumFontScale={0.82}
-            style={[
-              styles.tariffFare,
-              isDark && { color: tokens.colors.text },
-              active && { color: tokens.colors.blue },
-            ]}
-          >
-            {fareAmd === undefined ? "—" : amd(fareAmd)}
-          </Text>
+          {fareAmd !== undefined ? (
+            <Text
+              numberOfLines={1}
+              tabular
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              style={[
+                styles.tariffFare,
+                isDark && { color: tokens.colors.text },
+              ]}
+            >
+              {amd(fareAmd)}
+            </Text>
+          ) : fareLoading ? (
+            <ShimmerBar width={46} height={20} />
+          ) : null}
           {fareDiscountAmd > 0 ? (
             <Text style={styles.tariffDiscountText} numberOfLines={1}>
               −{amd(fareDiscountAmd)}
@@ -232,6 +250,7 @@ function RideTariffCard({
 export function ServicePicker({
   selected,
   onSelect,
+  onTapSelected,
   disabled = false,
   category = "ride",
   forceDark = false,
@@ -239,9 +258,12 @@ export function ServicePicker({
   fareByFilter,
   fareDiscountByFilter,
   etaMinutes,
+  fareLoading = false,
 }: {
   selected: ServiceFilter;
   onSelect: (service: ServiceFilter) => void;
+  /** Fired when the already-selected tariff card is tapped again (detail view). */
+  onTapSelected?: (service: ServiceFilter) => void;
   disabled?: boolean;
   category?: "ride" | "express" | "cargo";
   forceDark?: boolean;
@@ -249,6 +271,7 @@ export function ServicePicker({
   fareByFilter?: Partial<Record<ServiceFilter, number>>;
   fareDiscountByFilter?: Partial<Record<ServiceFilter, number>>;
   etaMinutes?: number;
+  fareLoading?: boolean;
 }) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
@@ -297,7 +320,11 @@ export function ServicePicker({
               fareAmd={fareAmd}
               fareDiscountAmd={fareDiscountAmd}
               etaMinutes={etaMinutes}
+              fareLoading={fareLoading}
               onSelect={() => onSelect(service.id)}
+              onTapSelected={
+                onTapSelected ? () => onTapSelected(service.id) : undefined
+              }
             />
           );
         }
@@ -399,11 +426,11 @@ export function ServicePicker({
               {(service.id === "moped" || service.id === "cargo") && (
                 <View style={styles.pillSubtitleRow}>
                   {(service.id === "moped"
-                    ? ["Traffic-smart routes", "Express Courier"]
-                    : ["Heavy Logistics", "Moving Services"]
+                    ? [t("delivery.tagSmartRoute"), t("delivery.tagExpressCourier")]
+                    : [t("delivery.tagHeavyLogistics"), t("delivery.tagMoving")]
                   ).map((tag) => (
-                    <View key={tag} style={[styles.pillTag, { backgroundColor: tokens.colors.primarySoft }]}>
-                      <Text style={[styles.pillTagText, { color: tokens.colors.primary }]}>{tag}</Text>
+                    <View key={tag} style={[styles.pillTag, { backgroundColor: tokens.colors.surfaceMuted }]}>
+                      <Text style={[styles.pillTagText, { color: tokens.colors.textMuted }]}>{tag}</Text>
                     </View>
                   ))}
                 </View>
@@ -476,15 +503,14 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   tariffCard: {
     position: "relative",
     overflow: "visible",
-    width: 112,
-    minHeight: 142,
-    paddingHorizontal: 8,
-    paddingTop: 8,
-    paddingBottom: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.white,
+    width: 94,
+    minHeight: 118,
+    paddingHorizontal: 6,
+    paddingTop: 6,
+    paddingBottom: 8,
+    borderRadius: tokens.radii.card,
+    borderWidth: 0,
+    backgroundColor: "transparent",
   },
   tariffEtaChip: {
     position: "absolute",
@@ -502,20 +528,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  tariffCardActive: {
-    borderColor: tokens.colors.blue,
-    backgroundColor: tokens.colors.primarySoft,
-    borderWidth: 2,
-    shadowColor: tokens.colors.blue,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 6,
-  },
-  tariffGradient: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 16,
-  },
   tariffArtwork: {
     height: 62,
     alignItems: "center",
@@ -528,23 +540,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: 86,
     height: 54,
   },
-  tariffEtaInline: {
-    color: tokens.colors.textMuted,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "500",
-  },
-  tariffEtaBadge: {
-    paddingHorizontal: 4,
-    paddingVertical: 1.5,
-    borderRadius: 6,
-    backgroundColor: tokens.colors.blue,
-  },
-  tariffEtaText: {
-    color: tokens.colors.onPrimary,
-    fontSize: 9,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
   tariffName: {
     color: tokens.colors.text,
     fontSize: 12,
@@ -553,39 +548,18 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     marginTop: 2,
     marginBottom: 2,
   },
-  tariffTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    flexWrap: "wrap",
-    gap: 4,
-    paddingHorizontal: 2,
-    minHeight: 30,
-  },
   tariffPriceRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
+    height: 20,
   },
   tariffFare: {
     color: tokens.colors.text,
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
-  },
-  tariffRegularFare: {
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-    textDecorationLine: "line-through",
-  },
-  tariffDiscount: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    maxWidth: 58,
   },
   tariffDiscountText: {
     color: tokens.colors.muted,
@@ -596,6 +570,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     gap: tokens.spacing.xs,
     paddingHorizontal: 1,
     paddingVertical: 4,
+    paddingRight: tokens.spacing.sm,
   },
   pill: {
     position: "relative",
@@ -611,26 +586,22 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.white,
   },
-  activeGradient: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 18,
-  },
   ridePill: {
-    width: 200,
-    minWidth: 200,
-    maxWidth: 200,
+    width: 105,
+    minWidth: 105,
+    maxWidth: 105,
     height: 72,
     minHeight: 72,
     maxHeight: 72,
     flexGrow: 0,
     flexShrink: 0,
     gap: 6,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     borderRadius: tokens.radii.card,
   },
   pillActive: {
-    borderColor: tokens.colors.blue,
-    backgroundColor: tokens.colors.primarySoft,
+    borderColor: tokens.colors.ink,
+    backgroundColor: tokens.colors.surfaceMuted,
     borderWidth: 1.5,
   },
   iconWrap: {
@@ -679,7 +650,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: "transparent",
   },
   rideEta: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },

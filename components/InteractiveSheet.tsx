@@ -26,7 +26,8 @@ type Props = {
   bottomInset?: number;
   onSnapChange?: (snap: SheetSnap) => void;
   onVisibleHeightChange?: (visibleHeight: number) => void;
-  mapInteracting?: boolean;
+  /** Locked sheets are fully stationary: no drag, fling, or tap extension. */
+  locked?: boolean;
   /** Visible fraction of `height` at each snap, from compact to expanded. */
   visibleFractions?: SnapFractions;
   handleColor?: string;
@@ -42,7 +43,7 @@ export function InteractiveSheet({
   bottomInset = 0,
   onSnapChange,
   onVisibleHeightChange,
-  mapInteracting = false,
+  locked = false,
   visibleFractions,
   handleColor,
   children,
@@ -60,7 +61,6 @@ export function InteractiveSheet({
   const position = useRef(snapTranslations[safeInitialSnap]);
   const activeSnap = useRef(safeInitialSnap);
   const previousHeight = useRef(height);
-  const previousMapInteracting = useRef(mapInteracting);
   const visibleHeightReportCount = useRef(0);
 
   const animateToSnap = useCallback((index: number) => {
@@ -92,17 +92,13 @@ export function InteractiveSheet({
     onVisibleHeightChange?.(height - nextPosition);
   }, [height, onVisibleHeightChange, snapTranslations, translateY]);
 
-  useEffect(() => {
-    if (previousMapInteracting.current === mapInteracting) return;
-    previousMapInteracting.current = mapInteracting;
-    animateToSnap(mapInteracting ? 0 : snapTranslations.length - 1);
-  }, [animateToSnap, mapInteracting, snapTranslations.length]);
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponder: (_event, gestureState) =>
+          !locked &&
           Math.abs(gestureState.dy) > 4 &&
           Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
         onPanResponderMove: (_event, gestureState) => {
@@ -159,10 +155,18 @@ export function InteractiveSheet({
           animateToSnap(targetIndex);
         },
       }),
-    [animateToSnap, height, onVisibleHeightChange, snapTranslations, translateY],
+    [
+      animateToSnap,
+      height,
+      locked,
+      onVisibleHeightChange,
+      snapTranslations,
+      translateY,
+    ],
   );
 
   const toggleSnap = () => {
+    if (locked) return;
     impactHaptic();
     animateToSnap(
       activeSnap.current >= snapTranslations.length - 1

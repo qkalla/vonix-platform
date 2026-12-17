@@ -1,5 +1,6 @@
 import { GeoJSONSource, Layer } from "@maplibre/maplibre-react-native";
 import React, { useMemo } from "react";
+import { useTokens } from "@/components/ui/useTokens";
 import type { Coordinate } from "@/type";
 
 export type RouteSegment = {
@@ -11,13 +12,15 @@ export const VonixRoute = React.memo(function VonixRoute({
   coordinates,
   segments,
   id = "vonix-route",
-  color = "#0066FF",
+  color,
 }: {
   coordinates: Coordinate[];
   segments?: RouteSegment[];
   id?: string;
   color?: string;
 }) {
+  const tokens = useTokens();
+  const resolvedColor = color ?? tokens.colors.primary;
   const data = useMemo<GeoJSON.FeatureCollection<GeoJSON.LineString>>(() => {
     if (segments && segments.length > 0) {
       return {
@@ -62,14 +65,12 @@ export const VonixRoute = React.memo(function VonixRoute({
   return (
     <GeoJSONSource id={`${id}-source`} data={data}>
       <Layer
-        id={`${id}-glow`}
+        id={`${id}-casing`}
         type="line"
         layout={{ "line-cap": "round", "line-join": "round" }}
         paint={{
-          "line-color": colored ? ["get", "color"] : color,
-          "line-width": 10,
-          "line-opacity": 0.32,
-          "line-blur": 5,
+          "line-color": tokens.colors.primaryPressed,
+          "line-width": 7,
         }}
       />
       <Layer
@@ -77,8 +78,8 @@ export const VonixRoute = React.memo(function VonixRoute({
         type="line"
         layout={{ "line-cap": "round", "line-join": "round" }}
         paint={{
-          "line-color": colored ? ["get", "color"] : color,
-          "line-width": 4,
+          "line-color": colored ? ["get", "color"] : resolvedColor,
+          "line-width": 4.5,
           "line-opacity": 0.98,
         }}
       />

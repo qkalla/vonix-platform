@@ -75,6 +75,7 @@ export function AddOrStepperPill({
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel={`Increase ${accessibilityLabel}`}
+          accessibilityState={{ disabled }}
           disabled={disabled}
           hitSlop={6}
           onPress={() => {
@@ -104,14 +105,14 @@ export function AddOrStepperPill({
         {
           backgroundColor: disabled
             ? tokens.colors.disabled
-            : tokens.colors.primary,
+            : tokens.colors.ink,
         },
       ]}
     >
       <Ionicons
         name="add"
         size={20}
-        color={disabled ? tokens.colors.disabledText : "#FFFFFF"}
+        color={disabled ? tokens.colors.disabledText : tokens.colors.onPrimary}
       />
     </TouchableOpacity>
   );
@@ -153,8 +154,8 @@ export function RestaurantProductRow({
   if (item.popular) {
     badges.push({
       label: "Popular",
-      bg: tokens.colors.primarySoft,
-      color: tokens.colors.primary,
+      bg: tokens.colors.surfaceMuted,
+      color: tokens.colors.text,
     });
   }
   if (item.isNew) {
@@ -235,9 +236,9 @@ export function RestaurantProductRow({
         <View style={styles.rowPriceMeta}>
           <Text
             variant="bodyCompact"
-            weight="semibold"
+            weight="bold"
             tabular
-            style={{ color: tokens.colors.text }}
+            style={[{ color: tokens.colors.text }, tokens.typography.vehiclePrice]}
           >
             {formatAmd(item.priceAmd)}
           </Text>
@@ -249,12 +250,12 @@ export function RestaurantProductRow({
             >
               {t("food.soldOut")}
             </Text>
-          ) : !storeOpen ? (
+          ) : !storeOpen && closedLabel ? (
             <Text
               variant="captionSmall"
               style={{ color: tokens.colors.textMuted }}
             >
-              {closedLabel ?? t("food.storeClosed")}
+              {closedLabel}
             </Text>
           ) : null}
         </View>
@@ -263,20 +264,9 @@ export function RestaurantProductRow({
       {photo ? (
         <View style={styles.rowPhotoWrap}>
           <Image source={photo} resizeMode="cover" style={styles.rowPhoto} />
-          {!soldOut ? (
-            <View style={styles.rowPhotoAction}>
-              <AddOrStepperPill
-                quantity={quantity}
-                disabled={actionDisabled}
-                onAdd={() => onQuickAdd(item)}
-                onIncrement={() => onIncrement(item)}
-                onDecrement={() => onDecrement(item)}
-                accessibilityLabel={item.name}
-              />
-            </View>
-          ) : null}
         </View>
-      ) : !soldOut ? (
+      ) : null}
+      {!soldOut ? (
         <View style={styles.rowNoPhotoAction}>
           <AddOrStepperPill
             quantity={quantity}
@@ -448,13 +438,13 @@ export function ProductGridCard({
           >
             {t("food.prescriptionRequired")}
           </Text>
-        ) : !storeOpen ? (
+        ) : !storeOpen && closedLabel ? (
           <Text
             variant="captionSmall"
             weight="medium"
             style={{ color: tokens.colors.textMuted, marginTop: 4 }}
           >
-            {closedLabel ?? t("food.storeClosed")}
+            {closedLabel}
           </Text>
         ) : null}
       </View>
@@ -578,7 +568,7 @@ export function EditorialProductCard({
             weight="medium"
             style={{ color: tokens.colors.textMuted, marginTop: 4 }}
           >
-            {closedLabel ?? t("food.storeClosed")}
+            {closedLabel}
           </Text>
         ) : null}
       </View>
@@ -638,20 +628,15 @@ const styles = StyleSheet.create({
   },
   rowPhotoWrap: {
     position: "relative",
-    width: 88,
-    height: 88,
-    borderRadius: 16,
+    width: 96,
+    height: 96,
+    borderRadius: 12,
     overflow: "hidden",
   },
   rowPhoto: {
-    width: 88,
-    height: 88,
-    borderRadius: 16,
-  },
-  rowPhotoAction: {
-    position: "absolute",
-    bottom: 6,
-    right: 6,
+    width: 96,
+    height: 96,
+    borderRadius: 12,
   },
   rowNoPhotoAction: {
     justifyContent: "center",

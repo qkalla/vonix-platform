@@ -119,7 +119,7 @@ export function StoreLogo({
           {
             backgroundColor: tokens.colors.surface,
             borderWidth: 2,
-            borderColor: tokens.colors.background,
+            borderColor: tokens.colors.surface,
           },
           style,
         ]}
@@ -136,7 +136,7 @@ export function StoreLogo({
           height: size,
           borderRadius: size / 2,
           backgroundColor: tokens.colors.surface,
-          borderColor: tokens.colors.background,
+          borderColor: tokens.colors.surface,
         },
         style,
       ]}
@@ -227,7 +227,7 @@ export function StoreCover({
           </Text>
         </View>
       )}
-      {!isOpen ? (
+      {!isOpen && (opensAtLabel || opensAt) ? (
         <View
           style={[
             styles.closedBadge,
@@ -263,6 +263,8 @@ const styles = StyleSheet.create({
   },
   closedBadge: {
     position: "absolute",
+    bottom: 40,
+    left: 12,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 9999,

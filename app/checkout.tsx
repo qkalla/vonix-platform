@@ -921,7 +921,7 @@ export default function CheckoutScreen() {
               <Text
                 variant="label"
                 weight="semibold"
-                style={{ color: "#FFFFFF" }}
+                style={{ color: tokens.colors.onPrimary }}
               >
                 {t("checkout.apply")}
               </Text>
@@ -1068,7 +1068,7 @@ export default function CheckoutScreen() {
                 <Text
                   variant="captionSmall"
                   weight="semibold"
-                  style={{ color: tokens.colors.primary }}
+                  style={{ color: tokens.colors.text, textDecorationLine: "underline" }}
                 >
                   {tt("checkout.changeAddress", "Change address")}
                 </Text>
@@ -1111,7 +1111,7 @@ export default function CheckoutScreen() {
               <Text
                 variant="captionSmall"
                 weight="semibold"
-                style={{ color: tokens.colors.primary }}
+                style={{ color: tokens.colors.text, textDecorationLine: "underline" }}
               >
                 {quoteOutOfZone
                   ? tt("checkout.changeAddress", "Change address")

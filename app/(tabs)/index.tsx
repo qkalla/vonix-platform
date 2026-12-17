@@ -81,6 +81,7 @@ const HomeScreen = () => {
   const [bannerAnnouncements, setBannerAnnouncements] = useState<LiveAnnouncement[]>([]);
   const [bottomAnnouncements, setBottomAnnouncements] = useState<LiveAnnouncement[]>([]);
   const [activePopup, setActivePopup] = useState<LiveAnnouncement | null>(null);
+  const [discountDismissed, setDiscountDismissed] = useState(false);
 
   const loadAnnouncements = useCallback(async () => {
     const [list, topBanners, bottomBanners] = await Promise.all([
@@ -290,38 +291,17 @@ const HomeScreen = () => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Animated.View style={[styles.topRow, entrance.logo()]}>
-          <HeaderLogo />
-          <View style={styles.headerActions}>
-            {isSignedIn ? (
-              <IconButton
-                accessibilityLabel={t("tabs.orders")}
-                icon="receipt-outline"
-                tone="ghost"
-                iconSize={27}
-                onPress={() => router.push("/(tabs)/activity")}
-              />
-            ) : null}
-            <IconButton
-              accessibilityLabel={t("tabs.account")}
-              icon="person-circle-outline"
-              tone="ghost"
-              iconSize={27}
-              onPress={() => router.push("/profile")}
-            />
-          </View>
-        </Animated.View>
-        <Animated.View style={entrance.section(1)}>
+        <View style={styles.topRow}>
           <TapScale
             accessibilityLabel={originLabel}
             onPress={() => router.push({ pathname: "/location-picker", params: { target: "origin" } })}
             style={styles.locationTouch}
           >
-            <View style={styles.locationPill}>
+            <View style={[styles.locationPill, { backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border }]}>
               <Ionicons
                 name={originResolved ? "location" : "location-outline"}
-                size={17}
-                color={tokens.colors.blue}
+                size={15}
+                color={tokens.colors.ink}
               />
               <Text numberOfLines={1} style={styles.locationText}>
                 {originLabel}
@@ -329,7 +309,57 @@ const HomeScreen = () => {
               <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
             </View>
           </TapScale>
-        </Animated.View>
+          <View style={styles.headerActions}>
+            {isSignedIn ? (
+              <IconButton
+                accessibilityLabel={t("tabs.orders")}
+                icon="receipt-outline"
+                tone="ghost"
+                iconSize={22}
+                onPress={() => router.push("/(tabs)/activity")}
+              />
+            ) : null}
+            <IconButton
+              accessibilityLabel={t("tabs.account")}
+              icon="person-circle-outline"
+              tone="ghost"
+              iconSize={24}
+              onPress={() => router.push("/profile")}
+            />
+          </View>
+        </View>
+
+        {!discountDismissed ? (
+          <View style={[styles.discountBanner, { backgroundColor: tokens.colors.surface, borderColor: tokens.colors.border }]}>
+            <View style={[styles.discountIconCircle, { backgroundColor: tokens.colors.surfaceMuted }]}>
+              <Ionicons name="pricetag-outline" size={18} color={tokens.colors.ink} />
+            </View>
+            <TapScale
+              accessibilityLabel="View discount details"
+              onPress={() => router.push("/account/points" as never)}
+              style={styles.discountCopy}
+            >
+              <Text variant="cardTitleCompact" weight="semibold" style={{ color: tokens.colors.text }}>
+                {t("home.discountTitle")}
+              </Text>
+              <Text variant="captionSmall" weight="medium" style={{ color: tokens.colors.textMuted }}>
+                {t("home.discountDetails")}
+              </Text>
+            </TapScale>
+            <TapScale
+              accessibilityLabel={t("home.dismissDiscount")}
+              onPress={() => setDiscountDismissed(true)}
+              style={styles.ratingBannerClose}
+            >
+              <Ionicons name="close" size={18} color={tokens.colors.textMuted} />
+            </TapScale>
+          </View>
+        ) : null}
+
+        <Text variant="screenTitle" weight="bold" style={[styles.greetingTitle, { color: tokens.colors.text }]}>
+          {t("home.whereTo")}
+        </Text>
+
         <Animated.View style={[styles.searchRow, entrance.section(2)]}>
           <SearchBar
             accessibilityLabel={tt("home.searchLocations", "Where to?")}
@@ -340,14 +370,15 @@ const HomeScreen = () => {
             style={styles.destinationSearch}
           />
           <TapScale
-            accessibilityLabel="Schedule ride"
+            accessibilityLabel={t("home.scheduleRide")}
             onPress={() => router.push("/reserve")}
             style={styles.schedulePill}
           >
-            <Text style={styles.scheduleText}>Now</Text>
-            <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
+            <Ionicons name="calendar-outline" size={15} color={tokens.colors.text} />
+            <Text style={styles.scheduleText}>{t("home.later")}</Text>
           </TapScale>
         </Animated.View>
+
         <AnnouncementBannerStrip announcements={bannerAnnouncements} />
         {bookingState.completedRequestId ? (
           <View style={styles.ratingBanner}>
@@ -370,12 +401,6 @@ const HomeScreen = () => {
           </View>
         ) : null}
         <Animated.View style={entrance.section(3)}>
-          {quickDestinations.length > 0 ? (
-            <QuickDestinationStrip
-              destinations={quickDestinations}
-              onSelect={openQuickDestination}
-            />
-          ) : null}
           <View style={styles.servicesSection}>
             <ServicesGrid
               onPress={(categoryId) => {
@@ -394,6 +419,13 @@ const HomeScreen = () => {
             />
           </View>
         </Animated.View>
+
+        {quickDestinations.length > 0 ? (
+          <QuickDestinationStrip
+            destinations={quickDestinations}
+            onSelect={openQuickDestination}
+          />
+        ) : null}
 
         {/* Promo and rewards cards rotate every four seconds. */}
         <Animated.View style={entrance.section(4)}>
@@ -422,7 +454,7 @@ const HomeScreen = () => {
         </Animated.View>
         {recentVisible.length > 0 ? (
           <View style={styles.recentSection}>
-            <Text style={styles.sectionTitle}>Recent</Text>
+            <Text style={styles.sectionTitle}>{t("home.recent")}</Text>
             {recentVisible.map((place, index) => (
               <View key={place.id}>
                 <View style={styles.recentRow}>
@@ -477,6 +509,49 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingBottom: tokens.spacing.lg,
   },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  discountBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.inner,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+  },
+  discountIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  discountCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  ratingBanner: {
+    width: "100%",
+    maxWidth: 280,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radii.pill,
+    backgroundColor: tokens.colors.surfaceMuted,
+  },
+  ratingBannerText: {
+    flex: 1,
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "500",
+  },
+  greetingTitle: {
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.6,
+  },
   headerActions: { flexDirection: "row", gap: tokens.spacing.xs },
   locationTouch: { alignSelf: "flex-start", maxWidth: "88%" },
   locationPill: {
@@ -517,21 +592,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
-  ratingBanner: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.xs,
-    paddingHorizontal: tokens.spacing.sm,
-    borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.surfaceMuted,
-  },
-  ratingBannerText: {
-    flex: 1,
-    color: tokens.colors.text,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "500",
-  },
   ratingBannerCta: {
     paddingHorizontal: tokens.spacing.sm,
     paddingVertical: tokens.spacing.xxs,
@@ -561,8 +621,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingTop: tokens.spacing.md,
     paddingBottom: 34,
     borderRadius: tokens.radii.card,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   tileTouch: { flex: 1, justifyContent: "space-between" },
   largeTileTouch: { flex: 1, flexDirection: "column", alignItems: "flex-start", justifyContent: "space-between", gap: tokens.spacing.md },
@@ -572,10 +633,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   smallTile: { flex: 1, minHeight: 148, paddingHorizontal: tokens.spacing.sm },
   largeTileCopy: { flex: 1, gap: 2, minWidth: 0 },
   smallTileCopy: { flex: 1, gap: 2, minWidth: 0 },
-  marketTile: { backgroundColor: "#EAF7EE" },
-  pharmacyTile: { backgroundColor: "#EDF4FF" },
-  expressTile: { backgroundColor: "#FFF2EA" },
-  shopsTile: { backgroundColor: "#F3F6FA" },
+  marketTile: { backgroundColor: tokens.colors.successSoft },
+  pharmacyTile: { backgroundColor: tokens.colors.primarySoft },
+  expressTile: { backgroundColor: tokens.colors.warningSoft },
+  shopsTile: { backgroundColor: tokens.colors.surfaceMuted },
   serviceTileTitle: {
     color: tokens.colors.text,
     fontSize: tokens.typography.cardTitleCompact.fontSize,
@@ -608,8 +669,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingHorizontal: tokens.spacing.md,
     overflow: "hidden",
     borderRadius: tokens.radii.card,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
-    ...tokens.shadows.floating,
   },
   cargoCopy: { flex: 1, gap: tokens.spacing.xxs },
   cargoImage: { width: 128, height: 96 },
@@ -657,8 +719,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   merchantCard: { width: 140, gap: tokens.spacing.xxs },
   merchantImage: { width: 140, height: 100, borderRadius: tokens.radii.card, backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border },
   merchantName: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
-  merchantBadge: { position: "absolute", top: 8, right: 8, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: "#10B981" },
-  merchantBadgeText: { color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
+  merchantBadge: { position: "absolute", top: 8, right: 8, paddingHorizontal: 6, paddingVertical: 3, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.primary },
+  merchantBadgeText: { color: tokens.colors.onPrimary, fontSize: 10, fontWeight: "700" },
   floatingPill: { position: "absolute", bottom: 80, left: tokens.spacing.md, right: tokens.spacing.md },
   floatingPillContent: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm, paddingHorizontal: tokens.spacing.md, paddingVertical: tokens.spacing.sm, borderRadius: tokens.radii.pill, backgroundColor: tokens.colors.surface, borderWidth: 1, borderColor: tokens.colors.border, shadowColor: tokens.colors.textMuted, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 },
   floatingPillText: { flex: 1, color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },

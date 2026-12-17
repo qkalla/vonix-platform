@@ -1,0 +1,61 @@
+appId: live.vonixride.app
+name: Vonix Cargo screen UI/UX smoke test
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: ".*"
+    timeout: 30000
+- assertNotVisible:
+    text: "Something went wrong"
+
+# Navigate to Cargo from home
+- tapOn:
+    text: "Cargo"
+    optional: true
+- extendedWaitUntil:
+    visible: "Vonix Cargo"
+    timeout: 15000
+
+# Verify Cargo screen renders correctly on first load
+- assertVisible:
+    text: "Vonix Cargo"
+- assertVisible:
+    text: "≤ 700 kg"
+- assertVisible:
+    text: "≤ 1.5 t"
+- assertVisible:
+    text: "≤ 3.5 t"
+
+# Test vehicle selection cards
+- tapOn:
+    text: "≤ 1.5 t"
+- extendedWaitUntil:
+    visible: "≤ 1.5 t"
+    timeout: 5000
+
+# Test loader selection pills
+- tapOn:
+    text: "+1"
+    optional: true
+- extendedWaitUntil:
+    visible: "+1"
+    timeout: 5000
+
+# Test sticky Order CTA
+- assertVisible:
+    text: "Confirm Cargo"
+    optional: true
+
+# Verify fare breakdown is visible
+- assertVisible:
+    text: "Fare breakdown"
+    optional: true
+
+# Return and verify consistent rendering
+- tapOn:
+    text: "Cargo"
+    optional: true
+- extendedWaitUntil:
+    visible: "Vonix Cargo"
+    timeout: 10000

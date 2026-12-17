@@ -1,3 +1,4 @@
+import { LightPalette } from "@/constants/tokens";
 import {
   AppText as Text,
   Dialog,
@@ -613,8 +614,6 @@ export default function StoreScreen() {
                 height={coverHeight}
                 radius={0}
                 isOpen={isOpen}
-                opensAt={store.opensAt}
-                opensAtLabel={closedLabel}
               />
             </Animated.View>
             <SafeAreaView edges={["top"]} style={styles.floatingBar}>
@@ -622,9 +621,9 @@ export default function StoreScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t("common.back")}
                 onPress={() => router.back()}
-                style={styles.floatingCircle}
+                style={[styles.floatingCircle, { backgroundColor: tokens.colors.surface }]}
               >
-                <Ionicons name="arrow-back" size={20} color={tokens.colors.textMuted} />
+                <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
               </TouchableOpacity>
               <View style={styles.floatingRight}>
                 <TouchableOpacity
@@ -634,12 +633,12 @@ export default function StoreScreen() {
                     selectionHaptic();
                     setIsFavorite((p) => !p);
                   }}
-                  style={styles.floatingCircle}
+                  style={[styles.floatingCircle, { backgroundColor: tokens.colors.surface }]}
                 >
                   <Ionicons
                     name={isFavorite ? "heart" : "heart-outline"}
                     size={20}
-                    color={isFavorite ? "#EF4444" : "#0F172A"}
+                    color={isFavorite ? tokens.colors.danger : tokens.colors.text}
                   />
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -649,9 +648,9 @@ export default function StoreScreen() {
                     selectionHaptic();
                     void Share.share({ message: `${store.name} on Vonix` });
                   }}
-                  style={styles.floatingCircle}
+                  style={[styles.floatingCircle, { backgroundColor: tokens.colors.surface }]}
                 >
-                  <Ionicons name="share-outline" size={20} color={tokens.colors.textMuted} />
+                  <Ionicons name="share-outline" size={20} color={tokens.colors.text} />
                 </TouchableOpacity>
               </View>
             </SafeAreaView>
@@ -662,7 +661,7 @@ export default function StoreScreen() {
                 name={store.name}
                 photoUrl={store.photoUrl}
                 photoAsset={store.photoAsset}
-                size={56}
+                size={64}
               />
             </View>
           </View>
@@ -670,50 +669,7 @@ export default function StoreScreen() {
           <View style={styles.headerMeta}>
             <CommerceOfflineBanner />
 
-            {outOfZone ? (
-              <View
-                style={[
-                  styles.zoneBanner,
-                  {
-                    backgroundColor: tokens.colors.dangerSoft,
-                    borderColor: tokens.colors.danger,
-                  },
-                ]}
-                accessibilityRole="alert"
-              >
-                <Ionicons name="location-outline" size={18} color={tokens.colors.danger} />
-                <Text
-                  variant="caption"
-                  weight="semibold"
-                  style={{ color: tokens.colors.danger, flex: 1 }}
-                >
-                  {tt(
-                    "food.outOfZoneBanner",
-                    "Outside your delivery area — change address to order",
-                  )}
-                </Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={tt("checkout.changeAddress", "Change address")}
-                  onPress={() => {
-                    selectionHaptic();
-                    router.push("/location-picker" as never);
-                  }}
-                  style={[
-                    styles.zoneBannerAction,
-                    { backgroundColor: tokens.colors.danger },
-                  ]}
-                >
-                  <Text
-                    variant="captionSmall"
-                    weight="semibold"
-                    style={{ color: "#FFFFFF" }}
-                  >
-                    {tt("checkout.changeAddress", "Change address")}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
+            {/* S2: out-of-zone banner renders under the facts row. */}
 
             {brandHero ? (
               <View
@@ -739,7 +695,11 @@ export default function StoreScreen() {
             <View style={styles.titleRow}>
               <Text
                 variant="screenTitle"
-                style={{ color: tokens.colors.text, flex: 1 }}
+                numberOfLines={2}
+                style={[
+                  { color: tokens.colors.text, flex: 1 },
+                  tokens.typography.storeName,
+                ]}
               >
                 {store.name}
               </Text>
@@ -758,28 +718,6 @@ export default function StoreScreen() {
               ) : null}
             </View>
 
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={() => {
-                setOrganizationInfoVisible(true);
-                void loadOrganizationInfo();
-              }}
-              style={styles.aboutButton}
-            >
-              <Ionicons
-                name="information-circle-outline"
-                size={18}
-                color={tokens.colors.primary}
-              />
-              <Text
-                variant="label"
-                weight="semibold"
-                style={{ color: tokens.colors.primary }}
-              >
-                Organization & legal info
-              </Text>
-            </TouchableOpacity>
-
             <Text
               variant="caption"
               style={{ color: tokens.colors.textMuted, marginTop: 4 }}
@@ -791,6 +729,23 @@ export default function StoreScreen() {
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
+
+            {hasAvailability ? (
+              <Text
+                variant="caption"
+                weight="semibold"
+                style={{
+                  color: isOpen ? tokens.colors.success : tokens.colors.danger,
+                  marginTop: 4,
+                }}
+              >
+                {isOpen
+                  ? store.closesAt
+                    ? t("food.openUntil").replace("{time}", store.closesAt)
+                    : t("food.openNow")
+                  : closedLabel}
+              </Text>
+            ) : null}
 
             {/* Store facts stay flat and read as one line. */}
             <View style={styles.infoPillsRow}>
@@ -839,30 +794,59 @@ export default function StoreScreen() {
                 ))}
             </View>
 
-            {hasAvailability ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => {
+                setOrganizationInfoVisible(true);
+                void loadOrganizationInfo();
+              }}
+              style={styles.aboutButton}
+            >
+              <Ionicons name="information-circle-outline" size={16} color={tokens.colors.textMuted} />
+              <Text variant="caption" style={{ color: tokens.colors.textMuted }}>
+                Organization & legal info
+              </Text>
+            </TouchableOpacity>
+
+            {outOfZone ? (
               <View
                 style={[
-                  styles.statusPill,
+                  styles.zoneBanner,
                   {
-                    backgroundColor: isOpen
-                      ? tokens.colors.successSoft
-                      : tokens.colors.dangerSoft,
+                    backgroundColor: tokens.colors.dangerSoft,
+                    borderColor: tokens.colors.danger,
                   },
                 ]}
+                accessibilityRole="alert"
               >
+                <Ionicons name="location-outline" size={18} color={tokens.colors.danger} />
                 <Text
-                  variant="captionSmall"
+                  variant="caption"
                   weight="semibold"
-                  style={{
-                    color: isOpen ? tokens.colors.success : tokens.colors.danger,
-                  }}
+                  style={{ color: tokens.colors.danger, flex: 1 }}
                 >
-                  {isOpen
-                    ? store.closesAt
-                      ? t("food.openUntil").replace("{time}", store.closesAt)
-                      : t("food.openNow")
-                    : closedLabel}
+                  {tt(
+                    "food.outOfZoneBanner",
+                    "Outside your delivery area — change address to order",
+                  )}
                 </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={tt("checkout.changeAddress", "Change address")}
+                  onPress={() => {
+                    selectionHaptic();
+                    router.push("/location-picker" as never);
+                  }}
+                  style={styles.zoneBannerAction}
+                >
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    style={{ color: tokens.colors.danger }}
+                  >
+                    {tt("checkout.changeAddress", "Change address")}
+                  </Text>
+                </TouchableOpacity>
               </View>
             ) : null}
 
@@ -888,7 +872,7 @@ export default function StoreScreen() {
                     color={
                       remainingForFree === 0
                         ? tokens.colors.success
-                        : tokens.colors.primary
+                        : tokens.colors.ink
                     }
                   />
                   <Text
@@ -924,7 +908,7 @@ export default function StoreScreen() {
                         backgroundColor:
                           remainingForFree === 0
                             ? tokens.colors.success
-                            : tokens.colors.primary,
+                            : tokens.colors.ink,
                       },
                     ]}
                   />
@@ -1000,7 +984,7 @@ export default function StoreScreen() {
                             variant="caption"
                             weight="bold"
                             tabular
-                            style={{ color: tokens.colors.primary }}
+                            style={{ color: tokens.colors.text }}
                           >
                             {typeof item.priceAmd === "number"
                               ? formatAmd(item.priceAmd)
@@ -1024,11 +1008,13 @@ export default function StoreScreen() {
                               </Text>
                               <TouchableOpacity
                                 accessibilityRole="button"
-                                accessibilityLabel={t("common.increase").replace("{name}", item.name)}
+                                accessibilityLabel={canAddToCart ? t("common.increase").replace("{name}", item.name) : outOfZone ? tt("food.outOfZoneBanner", "Outside your delivery area — change address to order") : t("food.storeClosed")}
+                                accessibilityState={{ disabled: !canAddToCart }}
+                                disabled={!canAddToCart}
                                 onPress={() => void updateQuickQty(item, 1)}
                                 style={[
                                   styles.stepperBtn,
-                                  { borderColor: tokens.colors.border },
+                                  { borderColor: tokens.colors.border, opacity: canAddToCart ? 1 : 0.4 },
                                 ]}
                               >
                                 <Ionicons name="add" size={14} color={tokens.colors.text} />
@@ -1037,9 +1023,11 @@ export default function StoreScreen() {
                           ) : (
                             <TouchableOpacity
                               accessibilityRole="button"
-                              accessibilityLabel={t("common.add").replace("{name}", item.name)}
+                              accessibilityLabel={canAddToCart ? t("common.add").replace("{name}", item.name) : outOfZone ? tt("food.outOfZoneBanner", "Outside your delivery area — change address to order") : t("food.storeClosed")}
+                              accessibilityState={{ disabled: !canAddToCart }}
+                              disabled={!canAddToCart}
                               onPress={() => handleQuickAdd(item)}
-                              style={[styles.stepperBtn, styles.stepperAdd, { backgroundColor: brandTint }]}
+                              style={[styles.stepperBtn, styles.stepperAdd, { backgroundColor: brandTint, opacity: canAddToCart ? 1 : 0.4 }]}
                             >
                               <Ionicons name="add" size={14} color={tokens.colors.onPrimary} />
                             </TouchableOpacity>
@@ -1100,7 +1088,7 @@ export default function StoreScreen() {
                     styles.tabItem,
                     {
                       borderBottomColor: active
-                        ? tokens.colors.primary
+                        ? tokens.colors.ink
                         : tokens.colors.transparent,
                     },
                   ]}
@@ -1118,7 +1106,7 @@ export default function StoreScreen() {
                     weight={active ? "semibold" : "medium"}
                     style={{
                       color: active
-                        ? tokens.colors.primary
+                        ? tokens.colors.text
                         : tokens.colors.textMuted,
                     }}
                   >
@@ -1197,9 +1185,7 @@ export default function StoreScreen() {
                         quantity={quantityForItem(item.id)}
                         storeOpen={canAddToCart}
                         closedLabel={
-                          outOfZone
-                            ? tt("food.outOfZone", "Does not deliver to your area")
-                            : closedLabel
+                          outOfZone ? undefined : closedLabel
                         }
                         onPress={(it) => setSheetItem(it)}
                         onQuickAdd={handleQuickAdd}
@@ -1219,9 +1205,7 @@ export default function StoreScreen() {
                                 quantity={quantityForItem(item.id)}
                                 storeOpen={canAddToCart}
                                 closedLabel={
-                                  outOfZone
-                                    ? tt("food.outOfZone", "Does not deliver to your area")
-                                    : closedLabel
+                                  outOfZone ? undefined : closedLabel
                                 }
                                 onPress={(it) => setSheetItem(it)}
                                 onQuickAdd={handleQuickAdd}
@@ -1235,9 +1219,7 @@ export default function StoreScreen() {
                                 quantity={quantityForItem(item.id)}
                                 storeOpen={canAddToCart}
                                 closedLabel={
-                                  outOfZone
-                                    ? tt("food.outOfZone", "Does not deliver to your area")
-                                    : closedLabel
+                                  outOfZone ? undefined : closedLabel
                                 }
                                 onPress={(it) => setSheetItem(it)}
                                 onQuickAdd={handleQuickAdd}
@@ -1311,7 +1293,7 @@ export default function StoreScreen() {
             <Ionicons
               name={isFavorite ? "heart" : "heart-outline"}
               size={20}
-              color={isFavorite ? "#EF4444" : tokens.colors.text}
+              color={isFavorite ? tokens.colors.danger : tokens.colors.text}
             />
           </TouchableOpacity>
           <TouchableOpacity
@@ -1331,7 +1313,7 @@ export default function StoreScreen() {
         </View>
       </Animated.View>
 
-      {basket && basket.itemCount > 0 ? (
+      {basket && basket.itemCount > 0 && canAddToCart ? (
         <StickyCartBar
           itemCount={basket.itemCount}
           totalAmount={basket.totalAmd}
@@ -1371,7 +1353,7 @@ export default function StoreScreen() {
         description={t("food.startNewOrderBody")}
         onClose={() => setPendingSwitch(null)}
         secondaryAction={{
-          label: t("nav.close"),
+          label: t("common.cancel"),
           onPress: () => setPendingSwitch(null),
         }}
         primaryAction={{
@@ -1407,7 +1389,7 @@ export default function StoreScreen() {
               onPress={() => void loadOrganizationInfo()}
               style={styles.organizationRetry}
             >
-              <Text variant="label" weight="semibold" style={{ color: tokens.colors.primary }}>
+              <Text variant="label" weight="semibold" style={{ color: tokens.colors.text, textDecorationLine: "underline" }}>
                 Retry
               </Text>
             </TouchableOpacity>
@@ -1560,7 +1542,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1695,12 +1676,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   brandBannerInitial: {
-    color: "#FFFFFF",
+    color: LightPalette.onPrimary,
     fontSize: 16,
     fontWeight: "800",
   },
   brandBannerLabel: {
-    color: "#FFFFFF",
+    color: LightPalette.onPrimary,
     fontSize: 13,
     fontWeight: "700",
     flex: 1,

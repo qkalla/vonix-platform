@@ -216,11 +216,11 @@ export function AnnouncementBannerStrip({
                       <Text
                         variant="captionSmall"
                         weight="bold"
-                        style={[styles.ctaText, { color: tokens.colors.primary }]}
+                        style={[styles.ctaText, { color: tokens.colors.text }]}
                       >
                         {item.ctaLabel ?? "Explore"}
                       </Text>
-                      <Ionicons name="arrow-forward" size={12} color={tokens.colors.primary} />
+                      <Ionicons name="arrow-forward" size={12} color={tokens.colors.ink} />
                     </View>
                   </View>
                 </View>
@@ -251,7 +251,7 @@ export function AnnouncementBannerStrip({
                   width: index === currentIndex ? 18 : 6,
                   backgroundColor:
                     index === currentIndex
-                      ? tokens.colors.primary
+                      ? tokens.colors.ink
                       : tokens.colors.border,
                 },
               ]}

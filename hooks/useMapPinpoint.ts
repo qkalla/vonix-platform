@@ -15,7 +15,7 @@ export type PinpointTarget =
   | { kind: "destination" }
   | { kind: "stop"; index: number };
 
-const GEOCODE_DEBOUNCE_MS = 300;
+const GEOCODE_DEBOUNCE_MS = 350;
 
 /**
  * Drives "drag the map to drop a pin" location selection. The map viewport

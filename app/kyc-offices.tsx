@@ -88,7 +88,7 @@ export default function KycOfficesScreen() {
         {(offices ?? []).map((office) => (
           <View key={office.id} style={styles.card}>
             <View style={styles.cardHeader}>
-              <Ionicons name="business-outline" size={22} color={tokens.colors.blue} />
+              <Ionicons name="business-outline" size={22} color={tokens.colors.ink} />
               <View style={styles.cardTitleWrap}>
                 <AppText variant="cardTitle" weight="semibold">{office.name}</AppText>
                 {[office.city, office.district].filter(Boolean).length ? (
@@ -114,8 +114,8 @@ export default function KycOfficesScreen() {
                   style={styles.actionButton}
                   onPress={() => void Linking.openURL(`tel:${office.phone}`)}
                 >
-                  <Ionicons name="call-outline" size={16} color={tokens.colors.blue} />
-                  <AppText variant="caption" style={{ color: tokens.colors.blue }}>
+                  <Ionicons name="call-outline" size={16} color={tokens.colors.ink} />
+                  <AppText variant="caption" style={{ color: tokens.colors.text }}>
                     {office.phone}
                   </AppText>
                 </TouchableOpacity>

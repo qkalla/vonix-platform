@@ -1,0 +1,38 @@
+NEXT: R9
+
+- [x] H1 Crash hotfix: "undefined is not a function" in ServiceBookingScreen — commit: a748ff03
+- [x] H2 Production-safe error screen (no stack, no file paths) — commit: 0b6e6742
+- [x] H3 Brand safety: remove competitor imagery (Bolt Food bag cover) — commit: 9c6606b6 (cover is runtime data; see BLOCKERS.md)
+- [x] S1 Store page header, cover, logo, status (one source of truth) — commit: 0e8cb7ab
+- [x] S2 Store page availability logic (closed or out of area) — commit: b72b1f66
+- [x] S3 Menu rows, stepper alignment, tabs — commit: fb4b3d44
+- [x] S4 Item bottom sheet — commit: c27f8f64
+- [x] L1 Store card (Food and Markets listing) — commit: 36ac461a
+- [x] L2 Listing screen structure, filters, "Popular", empty and error states — commit: a3c37244
+- [x] L3 Markets category correctness — commit: 8ac31977
+- [x] R1 Booking sheet layout bug (clipped vehicles) — commit: 2b77815a
+- [x] R2 Vehicle rows — commit: 108687e3
+- [x] R3 Price states and instant server quote — commit: 24e4b021
+- [x] R4 CTA states and action row — commit: 2f694d15
+- [x] R5 Address state machine — commit: 9bdbac83
+- [x] R6 Bottom sheet physics (library) — commit: e6a4ca22
+- [x] R7 Map camera, pins, pin picker — commit: 3edefd42
+- [x] R8 Moped and Cargo screens — commit: a910b784 (cargo helpers 0-3 + extra fields blocked on booking contract; see BLOCKERS.md)
+- [ ] R9 Home and Recent addresses — commit:
+- [ ] B1 Business error mapper and developer text removal — commit:
+- [ ] B2 Merchant home and order card — commit:
+- [ ] B3 Cancel rule (customer cannot cancel after accept) — commit:
+- [ ] B4 Order states and realtime — commit:
+- [ ] B5 Pickup QR and delivery PIN — commit:
+- [ ] P1 Receipt model and server renderer (raster, Armenian safe) — commit:
+- [ ] P2 Printer settings and LAN transport — commit:
+- [ ] P3 Ticket and label templates — commit:
+- [ ] P4 Auto-print, queue, retry, reprint — commit:
+- [ ] B6 Merchant menu and store controls — commit:
+- [ ] B7 Catalog CSV import — commit:
+- [ ] B8 Driver cockpit (ride) — commit:
+- [ ] B9 Courier flow (moped) — commit:
+- [ ] B10 Cargo operator flow — commit:
+- [ ] B11 Fleet owner screens — commit:
+- [ ] B12 Earnings, payouts, documents — commit:
+- [ ] Q1 Final gates and QA checklist — commit:

@@ -1653,7 +1653,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     height: 280,
     overflow: "hidden",
     borderRadius: 22,
-    backgroundColor: "#111827",
+    backgroundColor: tokens.colors.ink,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1734,7 +1734,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     minHeight: 280,
     overflow: "hidden",
     borderRadius: 22,
-    backgroundColor: "#111827",
+    backgroundColor: tokens.colors.ink,
   },
   documentGuide: {
     position: "absolute",

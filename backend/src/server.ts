@@ -812,15 +812,51 @@ export function buildServer() {
         code: issue.code,
         message: issue.message,
       }));
+      // For union rejections (e.g. deliveryDetails matching neither moped nor cargo),
+      // prefer the branch with the fewest inner errors so the client sees
+      // "deliveryDetails.vehicleClass" instead of just "deliveryDetails".
+      // Zod v4 exposes union sub-errors via issue.errors on issues with
+      // code === "invalid_union" (error.unionErrors does not exist in Zod v4).
+      // issue.errors is $ZodIssue[][]: one array per union branch.
+      let bestBranchIssues: typeof validationIssues | null = null;
+      for (const issue of error.issues) {
+        if (issue.code === "invalid_union") {
+          for (const branchErrors of issue.errors) {
+            const branchIssues = branchErrors.map((sub) => ({
+              path: sub.path.map(String).join("."),
+              code: sub.code,
+              message: sub.message,
+            }));
+            if (
+              bestBranchIssues === null ||
+              branchIssues.length < bestBranchIssues.length
+            ) {
+              bestBranchIssues = branchIssues;
+            }
+          }
+        }
+      }
+      const finalIssues = bestBranchIssues ?? validationIssues;
+      // Deduplicate paths so "deliveryDetails, deliveryDetails" becomes just
+      // "deliveryDetails". Preserve nested paths like "deliveryDetails.vehicleClass".
+      const seen = new Set<string>();
+      const uniqueFields = finalIssues
+        .map((issue) => issue.path)
+        .filter((path) => {
+          const key = path;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
       request.log.info(
-        { validationIssues },
+        { validationIssues: finalIssues },
         "Request rejected by input validation.",
       );
       return reply.code(400).send({
         error: {
           code: "VALIDATION_ERROR",
           message: "Request validation failed.",
-          fields: validationIssues.map((issue) => issue.path),
+          fields: uniqueFields,
           issues: validationIssues,
         },
       });

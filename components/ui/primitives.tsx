@@ -378,6 +378,73 @@ export function SkeletonLoader(props: ComponentProps<typeof Skeleton>) {
   return <Skeleton {...props} />;
 }
 
+/**
+ * Yandex-style shimmer ("وميض"): a light sweep travelling left-to-right over
+ * a muted base bar. Use inside fare/ETA slots while a server quote is
+ * loading or recalculating instead of static placeholder text.
+ */
+export function ShimmerBar({
+  width = "100%",
+  height = 14,
+  radius,
+  style,
+}: {
+  width?: number | `${number}%`;
+  height?: number;
+  radius?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const tokens = useTokens();
+  const [sweep] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.timing(sweep, {
+        toValue: 1,
+        duration: 1200,
+        useNativeDriver: true,
+      }),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [sweep]);
+
+  const translateX = sweep.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-90, 270],
+  });
+
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading"
+      style={[
+        {
+          width,
+          height,
+          borderRadius: radius ?? tokens.radii.inner,
+          backgroundColor: tokens.darkMode
+            ? tokens.colors.soft
+            : tokens.colors.border,
+          overflow: "hidden",
+        },
+        style,
+      ]}
+    >
+      <Animated.View
+        style={{
+          width: "45%",
+          height: "100%",
+          backgroundColor: tokens.darkMode
+            ? "rgba(255,255,255,0.16)"
+            : "rgba(255,255,255,0.8)",
+          transform: [{ translateX }],
+        }}
+      />
+    </View>
+  );
+}
+
 export function ProgressBar({
   progress,
   accessibilityLabel = "Progress",

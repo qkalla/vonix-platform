@@ -455,7 +455,7 @@ export default function EditProfileScreen() {
                 </AppText>
                 {activePromo ? (
                   <>
-                    <AppText variant="body" tone="primary" style={styles.promoValue}>
+                    <AppText variant="body" tone="default" style={styles.promoValue}>
                       {activePromo.isPartnerOverride
                         ? tt("ui.promo.commissionOverride")
                         : `${tt("ui.promo.appliedDiscount")} ${activePromo.discountValue}${activePromo.discountType === "PERCENTAGE" ? "%" : " ֏"}`}
@@ -517,7 +517,7 @@ export default function EditProfileScreen() {
             ]}
           >
             {toast ? (
-              <AppText variant="caption" tone="primary" style={styles.inlineToast}>
+              <AppText variant="caption" tone="default" style={styles.inlineToast}>
                 {toast}
               </AppText>
             ) : null}

@@ -55,6 +55,7 @@ export function buildMopedDeliveryDetails(input: {
     recipientPhone: input.recipientPhone.trim(),
     apartment: input.note.trim(),
     doorToDoor: true,
+    prohibitedGoodsConfirmed: true,
   };
 }
 

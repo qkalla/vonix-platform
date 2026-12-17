@@ -18,6 +18,7 @@ import { Smooth3DVehicleMarker } from "@/components/map/Smooth3DVehicleMarker";
 import { VonixMap } from "@/components/map/VonixMap";
 import { VonixRoute, type RouteSegment } from "@/components/map/VonixRoute";
 import { RidePlacePin } from "@/components/map/RidePlacePin";
+import { formatRecentAddress } from "@/services/formatRecentAddress";
 import { DriverStaleBadge } from "@/components/DriverStaleBadge";
 import { useOSRMRoute } from "@/hooks/useOSRMRoute";
 import { useDriverLocation } from "@/hooks/useDriverLocation";
@@ -300,13 +301,22 @@ export function RideMap({
     userCameraLocked.current = true;
     snapSequence.current += 1;
     mapGestureActive.current = true;
+    if (interactionTimer.current) {
+      clearTimeout(interactionTimer.current);
+      interactionTimer.current = null;
+    }
     onMapInteractionChange?.(true);
+  };
+
+  const endMapInteraction = (delayMs = 140) => {
+    mapGestureActive.current = false;
     if (interactionTimer.current) clearTimeout(interactionTimer.current);
     interactionTimer.current = setTimeout(() => {
       interactionTimer.current = null;
-      mapGestureActive.current = false;
-      onMapInteractionChange?.(false);
-    }, 900);
+      if (!mapGestureActive.current) {
+        onMapInteractionChange?.(false);
+      }
+    }, delayMs);
   };
 
   useEffect(() => {
@@ -506,7 +516,12 @@ export function RideMap({
       : Math.max(0, Math.ceil(quote.trafficDelaySeconds / 60));
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onTouchStart={() => beginMapInteraction()}
+      onTouchEnd={() => endMapInteraction()}
+      onTouchCancel={() => endMapInteraction()}
+    >
       <VonixMap
         cameraRef={cameraRef}
         darkMode={forceDarkMap || darkMode}
@@ -532,13 +547,10 @@ export function RideMap({
             const [lng, lat] = event.nativeEvent.center;
             onMapCenterChange?.({ lat, lng });
           }
-          if (!event.nativeEvent.userInteraction && !mapGestureActive.current) return;
-          mapGestureActive.current = false;
-          if (interactionTimer.current) clearTimeout(interactionTimer.current);
-          interactionTimer.current = setTimeout(() => {
-            interactionTimer.current = null;
-            onMapInteractionChange?.(false);
-          }, 180);
+          // Always schedule restore on region settle (even when the settle
+          // event reports no userInteraction, e.g. after pinch/zoom glide):
+          // the sheet must deterministically spring back on finger release.
+          endMapInteraction(160);
         }}
         onDidFinishRenderingMapFully={() => {
           setMapLoaded(true);
@@ -554,11 +566,17 @@ export function RideMap({
         style={StyleSheet.absoluteFill}
       >
         {showsUserLocation && location ? <UserLocation /> : null}
-        {origin ? (
+        {!pinpointActive && origin ? (
           <RidePlacePin
             coordinate={origin.location}
             letter="A"
             kind="origin"
+            pillText={
+              pickupEtaMinutes !== undefined
+                ? `~${pickupEtaMinutes} min`
+                : undefined
+            }
+            label={formatRecentAddress(origin.description).title}
             onPress={() => {
               selectionHaptic();
               onPinPress?.("A");
@@ -575,11 +593,20 @@ export function RideMap({
             deadReckoning={false}
           />
         ) : null)}
-        {destination ? (
+        {!pinpointActive && destination ? (
           <RidePlacePin
             coordinate={destination.location}
             letter="B"
             kind="destination"
+            pillText={
+              durationMinutes !== null
+                ? `${t("booking.arriveBy")} ${new Intl.DateTimeFormat(undefined, {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }).format(new Date(Date.now() + durationMinutes * 60000))}`
+                : undefined
+            }
+            label={formatRecentAddress(destination.description).title}
             onPress={() => {
               selectionHaptic();
               onPinPress?.("B");
@@ -604,17 +631,71 @@ export function RideMap({
           />
         ) : null}
       </VonixMap>
-{fitPoints.length > 1 ? (
+      <View
+        style={[
+          styles.mapActions,
+          {
+            bottom: Math.min(
+              Math.max(bottomPadding + 8, tokens.spacing.lg),
+              windowHeight - insets.top - 90,
+            ),
+          },
+        ]}
+      >
+        {fitPoints.length > 1 ? (
+          <TouchableOpacity
+            accessibilityLabel={t("map.fitRoute")}
+            accessibilityRole="button"
+            onPress={() => {
+              selectionHaptic();
+              fitEntireRoute();
+            }}
+            style={[
+              styles.fitButton,
+              forceDarkMap && {
+                backgroundColor: tokens.colors.surface,
+                borderColor: tokens.colors.border,
+              },
+            ]}
+          >
+            <Ionicons
+              name="git-branch-outline"
+              size={19}
+              color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
+            />
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
-          accessibilityLabel={t("map.fitRoute")}
+          accessibilityLabel={t("map.recenter")}
           accessibilityRole="button"
           onPress={() => {
             selectionHaptic();
-            fitEntireRoute();
+            const tripFocus =
+              liveTracking.location ??
+              booking.driverLocation ??
+              (booking.requestStatus === "in_progress"
+                ? destination?.location
+                : origin?.location);
+            void (tripFocus ? Promise.resolve(tripFocus) : locate())
+              .then((point) => {
+                if (!point) {
+                  setLocationNoticeVisible(true);
+                  return;
+                }
+                cameraRef.current?.easeTo({
+                  center: [point.lng, point.lat],
+                  zoom: 15.5,
+                  duration: 500,
+                  easing: "ease",
+                });
+              })
+              .catch((cause: unknown) => {
+                console.error("Could not center the map on device location.", cause);
+                setLocationNoticeVisible(true);
+              });
           }}
           style={[
-            styles.fitButton,
-            { bottom: Math.max(tokens.spacing.lg, bottomPadding + 68) },
+            styles.centerButton,
             forceDarkMap && {
               backgroundColor: tokens.colors.surface,
               borderColor: tokens.colors.border,
@@ -622,56 +703,12 @@ export function RideMap({
           ]}
         >
           <Ionicons
-            name="git-branch-outline"
-            size={19}
+            name="locate-outline"
+            size={20}
             color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
           />
         </TouchableOpacity>
-      ) : null}
-      <TouchableOpacity
-        accessibilityLabel={t("map.recenter")}
-        accessibilityRole="button"
-        onPress={() => {
-          selectionHaptic();
-          const tripFocus =
-            liveTracking.location ??
-            booking.driverLocation ??
-            (booking.requestStatus === "in_progress"
-              ? destination?.location
-              : origin?.location);
-          void (tripFocus ? Promise.resolve(tripFocus) : locate())
-            .then((point) => {
-              if (!point) {
-                setLocationNoticeVisible(true);
-                return;
-              }
-              cameraRef.current?.easeTo({
-                center: [point.lng, point.lat],
-                zoom: 15.5,
-                duration: 500,
-                easing: "ease",
-              });
-            })
-            .catch((cause: unknown) => {
-              console.error("Could not center the map on device location.", cause);
-              setLocationNoticeVisible(true);
-            });
-        }}
-        style={[
-          styles.centerButton,
-          { bottom: Math.max(tokens.spacing.lg, bottomPadding + 14) },
-          forceDarkMap && {
-            backgroundColor: tokens.colors.surface,
-            borderColor: tokens.colors.border,
-          },
-        ]}
-      >
-        <Ionicons
-          name="locate-outline"
-          size={20}
-          color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
-        />
-      </TouchableOpacity>
+      </View>
       {liveTrip && liveTracking.driverLocationStale ? (
         <View style={styles.staleBadgeWrap} pointerEvents="none">
           <DriverStaleBadge dark={forceDarkMap} />
@@ -690,7 +727,7 @@ export function RideMap({
                 <View
                   style={[
                     styles.placeLetterTag,
-                    { backgroundColor: activeInspectedData.type === "A" ? tokens.colors.blue : tokens.colors.ink },
+                    { backgroundColor: tokens.colors.ink },
                   ]}
                 >
                   <Text style={[styles.placeLetterTagText, { color: tokens.colors.onPrimary }]}>
@@ -745,7 +782,7 @@ export function RideMap({
           </View>
         </View>
       ) : null}
-      {showMetrics &&
+      {!pinpointActive && showMetrics &&
       (liveTrip ? Boolean(driverRoute) : Boolean(quote)) &&
       (liveTrip ? Boolean(driverRoute) : durationMinutes !== null) ? (
         <View
@@ -812,8 +849,7 @@ export function RideMap({
 const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   container: { flex: 1, overflow: "hidden" },
   centerButton: {
-    position: "absolute",
-    right: tokens.spacing.md,
+    position: "relative",
     bottom: tokens.spacing.lg,
     width: tokens.sizes.touchTarget,
     height: tokens.sizes.touchTarget,
@@ -825,9 +861,14 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.white,
     ...tokens.shadows.floating,
   },
-  fitButton: {
+  mapActions: {
     position: "absolute",
     right: tokens.spacing.md,
+    flexDirection: "column",
+    gap: tokens.spacing.sm,
+  },
+  fitButton: {
+    position: "relative",
     width: tokens.sizes.touchTarget,
     height: tokens.sizes.touchTarget,
     alignItems: "center",
@@ -852,8 +893,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     shadowRadius: 5,
     elevation: 4,
   },
-  pickupPin: { backgroundColor: tokens.colors.blue },
-  destinationPin: { backgroundColor: tokens.colors.blue },
+  pickupPin: { backgroundColor: tokens.colors.ink },
+  destinationPin: { backgroundColor: tokens.colors.ink },
   callout: {
     paddingHorizontal: tokens.spacing.sm,
     paddingVertical: tokens.spacing.xs,
