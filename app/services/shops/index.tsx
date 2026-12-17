@@ -163,7 +163,7 @@ export default function ShopsScreen() {
               setRefreshing(true);
               void loadShops(true);
             }}
-            tintColor={tokens.colors.primary}
+            tintColor={tokens.colors.textMuted}
           />
         }
         contentContainerStyle={styles.scrollContent}
@@ -189,7 +189,7 @@ export default function ShopsScreen() {
                 : "location-outline"
             }
             size={16}
-            color={tokens.colors.primary}
+            color={tokens.colors.textMuted}
           />
           <Text
             variant="label"

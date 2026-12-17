@@ -219,7 +219,7 @@ export function PartnerAccessGate({
     <SafeAreaView style={styles.screen}>
       {checking ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={tokens.colors.primary} />
+          <ActivityIndicator size="large" color={tokens.colors.textMuted} />
           <AppText variant="bodyCompact" tone="muted">
             {t("landing.checkingVerification")}
           </AppText>

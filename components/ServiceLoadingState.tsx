@@ -90,7 +90,7 @@ export function ServiceLoadingState({
             },
           ]}
         >
-          <View style={[styles.offlineDot, { backgroundColor: tokens.colors.blue }]} />
+          <View style={[styles.offlineDot, { backgroundColor: tokens.colors.textMuted }]} />
           <Text style={[styles.offlineText, { color: tokens.colors.text }]}>
             {t("connectivity.offline")}
           </Text>
@@ -100,7 +100,7 @@ export function ServiceLoadingState({
               onPress={onRetry}
               style={styles.retry}
             >
-              <Text style={[styles.retryText, { color: tokens.colors.blue }]}>
+              <Text style={[styles.retryText, { color: tokens.colors.textMuted }]}>
                 {t("connectivity.retry")}
               </Text>
             </TouchableOpacity>

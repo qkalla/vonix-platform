@@ -1022,7 +1022,7 @@ function MopedCourierContent() {
               <VonixRoute
                 id={`moped-navigation-${navigationDelivery.deliveryId}`}
                 coordinates={activeNavigationRoute.coordinates}
-                color={tokens.colors.blue}
+                color={tokens.colors.textMuted}
               />
             ) : null}
           </VonixMap>
@@ -1034,7 +1034,7 @@ function MopedCourierContent() {
                   navigationProgress?.nextManeuver?.type,
                 )}
                 size={29}
-                color={colors.blue}
+                color={colors.textMuted}
               />
             </View>
             <View style={styles.navigationGuidanceCopy}>
@@ -1109,7 +1109,7 @@ function MopedCourierContent() {
         </View>
       ) : loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.blue} />
+          <ActivityIndicator size="large" color={colors.textMuted} />
           <Text style={styles.muted}>Checking courier and identity approval…</Text>
         </View>
       ) : captureIndex !== null ? (
@@ -1147,7 +1147,7 @@ function MopedCourierContent() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => void refresh(true)}
-              tintColor={colors.blue}
+              tintColor={colors.textMuted}
             />
           }
           keyboardShouldPersistTaps="handled"
@@ -1163,7 +1163,7 @@ function MopedCourierContent() {
           {!dispatchReady ? (
             <View style={styles.reviewCard}>
               <View style={styles.reviewIcon}>
-                <Ionicons name="shield-checkmark-outline" size={24} color={colors.blue} />
+                <Ionicons name="shield-checkmark-outline" size={24} color={colors.textMuted} />
               </View>
               <Text style={styles.cardTitle}>Approval required before dispatch</Text>
               <Text style={styles.body}>
@@ -1240,7 +1240,7 @@ function MopedCourierContent() {
                         <Image source={{ uri: photo.uri }} style={styles.thumbnail} />
                       ) : (
                         <View style={styles.documentIcon}>
-                          <Ionicons name="document-text-outline" size={19} color={colors.blue} />
+                          <Ionicons name="document-text-outline" size={19} color={colors.textMuted} />
                         </View>
                       )}
                       <View style={styles.documentCopy}>
@@ -1288,7 +1288,7 @@ function MopedCourierContent() {
 
           {dashboard?.documentsStatus === "pending" ? (
             <View style={styles.reviewCard}>
-              <Ionicons name="time-outline" size={23} color={colors.blue} />
+              <Ionicons name="time-outline" size={23} color={colors.textMuted} />
               <Text style={styles.cardTitle}>Moped documents under review</Text>
               <Text style={styles.body}>
                 Vonix will make dispatch available after server review is complete.
@@ -1507,7 +1507,7 @@ function OfferExpiryCountdown({ expiresAt }: { expiresAt: string }) {
       <Ionicons
         name="timer-outline"
         size={16}
-        color={secondsRemaining > 0 ? colors.blue : colors.danger}
+        color={secondsRemaining > 0 ? colors.textMuted : colors.danger}
       />
       <Text
         style={[
@@ -1527,7 +1527,7 @@ function Metric({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: st
   const { colors, styles } = useCourierTheme();
   return (
     <View style={styles.metric}>
-      <Ionicons name={icon} size={15} color={colors.blue} />
+      <Ionicons name={icon} size={15} color={colors.textMuted} />
       <Text style={styles.metricText}>{text}</Text>
     </View>
   );
@@ -1575,9 +1575,9 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   navigationScreen: { flex: 1, position: "relative", overflow: "hidden" },
   navigationTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   navigationAddress: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
-  navigationMetrics: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  navigationMetrics: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
   navigationOfferNotice: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
     lineHeight: tokens.typography.caption.lineHeight,
@@ -1753,7 +1753,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   orderNumber: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
   body: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   muted: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
-  eyebrow: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", letterSpacing: 0.4 },
+  eyebrow: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", letterSpacing: 0.4 },
   reviewCard: {
     gap: tokens.spacing.md,
     padding: tokens.spacing.lg,
@@ -1797,7 +1797,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   categoryChipSelected: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.blueSoft },
   categoryText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
-  categoryTextSelected: { color: tokens.colors.blue },
+  categoryTextSelected: { color: tokens.colors.textMuted },
   input: {
     minHeight: 52,
     paddingHorizontal: tokens.spacing.md,
@@ -1844,7 +1844,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: tokens.radii.button,
     backgroundColor: tokens.colors.blueSoft,
   },
-  smallButtonText: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  smallButtonText: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
   toggleCard: {
     minHeight: 76,
     flexDirection: "row",
@@ -1880,7 +1880,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderRadius: tokens.radii.button,
     backgroundColor: "rgba(245, 158, 11, 0.1)",
   },
-  offerExpiryText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  offerExpiryText: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   offerExpiredText: { color: tokens.colors.danger },
   fare: { color: tokens.colors.success, fontSize: tokens.typography.sectionTitle.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   payout: { alignItems: "flex-end", gap: tokens.spacing.xxs },
@@ -1902,7 +1902,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   routeLabel: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
   routeAddress: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   dropoffLabel: { marginTop: tokens.spacing.sm },
-  progressText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  progressText: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   actionRow: { flexDirection: "row", gap: tokens.spacing.sm },
   button: {
     flex: 1,

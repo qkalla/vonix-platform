@@ -1027,7 +1027,7 @@ export function PartnerOnboarding() {
                         <Ionicons
                           name={slide.icon}
                           size={52}
-                          color={tokens.colors.blue}
+                          color={tokens.colors.textMuted}
                         />
                       </View>
                       <View style={styles.introMiniIcons}>
@@ -1149,7 +1149,7 @@ export function PartnerOnboarding() {
                             <Ionicons
                               name="flash"
                               size={13}
-                              color={tokens.colors.blue}
+                              color={tokens.colors.textMuted}
                             />
                             <Text style={styles.roleHighlightText}>
                               {text(roleHighlightKey[card] ?? "ordersBody")}
@@ -1650,7 +1650,7 @@ export function PartnerOnboarding() {
                         size={21}
                         color={
                           partnerAgreementAccepted
-                            ? tokens.colors.blue
+                            ? tokens.colors.textMuted
                             : tokens.colors.muted
                         }
                       />
@@ -1741,7 +1741,7 @@ export function PartnerOnboarding() {
                     ? "mail-outline"
                     : "phone-portrait-outline"}
                   size={28}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.textMuted}
                 />
               </View>
               <Text style={styles.heading}>
@@ -2008,7 +2008,7 @@ export function PartnerOnboarding() {
                       <Ionicons
                         name="checkmark-circle"
                         size={20}
-                        color={tokens.colors.blue}
+                        color={tokens.colors.textMuted}
                       />
                     ) : null}
                   </TouchableOpacity>
@@ -2284,7 +2284,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   intro: { marginBottom: 5 },
   eyebrow: {
-    color: tokens.colors.primary,
+    color: tokens.colors.textMuted,
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 1.3,
@@ -2365,7 +2365,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   roleHighlightText: {
     flexShrink: 1,
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: tokens.typography.captionSmall?.fontSize ?? 12,
     fontWeight: "600",
     textAlign: "center",
@@ -2496,7 +2496,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     letterSpacing: 8,
   },
   developmentCode: {
-    color: tokens.colors.primary,
+    color: tokens.colors.textMuted,
     fontSize: 12,
     fontWeight: "700",
     textAlign: "center",
@@ -2585,7 +2585,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surface,
   },
   createAccountLabel: {
-    color: tokens.colors.primary,
+    color: tokens.colors.textMuted,
     fontSize: tokens.typography.body.fontSize,
     fontWeight: "700",
   },
@@ -2613,7 +2613,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.primarySoft,
   },
   roleCardChangeLabel: {
-    color: tokens.colors.primary,
+    color: tokens.colors.textMuted,
     fontSize: 12,
     fontWeight: "700",
   },
@@ -2657,5 +2657,5 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   error: { color: tokens.colors.danger, fontSize: 12, lineHeight: 17 },
   disabled: { opacity: 0.65 },
   textButton: { minHeight: 46, alignItems: "center", justifyContent: "center" },
-  textButtonLabel: { color: tokens.colors.primary, fontSize: 13, fontWeight: "700" },
+  textButtonLabel: { color: tokens.colors.textMuted, fontSize: 13, fontWeight: "700" },
 });

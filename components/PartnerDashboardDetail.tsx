@@ -185,7 +185,7 @@ function DriverHistoryList({ icon }: { icon: keyof typeof Ionicons.glyphMap }) {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={tokens.colors.blue} />
+        <ActivityIndicator color={tokens.colors.textMuted} />
       </View>
     );
   }
@@ -224,7 +224,7 @@ function DriverHistoryList({ icon }: { icon: keyof typeof Ionicons.glyphMap }) {
           disabled={loadingMore}
         >
           {loadingMore ? (
-            <ActivityIndicator color={tokens.colors.blue} />
+            <ActivityIndicator color={tokens.colors.textMuted} />
           ) : (
             <Text style={styles.loadMoreText}>Load older deliveries</Text>
           )}
@@ -334,7 +334,7 @@ export function PartnerDashboardDetail({
       <CampaignBanner audience="BUSINESS" />
       {loading ? (
         <View style={styles.loading}>
-          <ActivityIndicator size="large" color={tokens.colors.blue} />
+          <ActivityIndicator size="large" color={tokens.colors.textMuted} />
           <Text style={styles.muted}>Loading live partner data…</Text>
         </View>
       ) : (
@@ -1433,7 +1433,7 @@ function StoreProfileSection() {
   if (!profile) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={tokens.colors.blue} />
+        <ActivityIndicator color={tokens.colors.textMuted} />
       </View>
     );
   }
@@ -1523,7 +1523,7 @@ function StoreProfileSection() {
             ) : (
               <Ionicons name="image-outline" size={26} color={tokens.colors.muted} />
             )}
-            {uploading === "logo" ? <ActivityIndicator color={tokens.colors.blue} style={local.mediaSpinner} /> : null}
+            {uploading === "logo" ? <ActivityIndicator color={tokens.colors.textMuted} style={local.mediaSpinner} /> : null}
           </TouchableOpacity>
           <View style={local.mediaCopy}>
             <Text style={styles.rowTitle}>Store logo</Text>
@@ -1543,7 +1543,7 @@ function StoreProfileSection() {
               <Ionicons name="image-outline" size={26} color={tokens.colors.muted} />
             </View>
           )}
-          {uploading === "banner" ? <ActivityIndicator color={tokens.colors.blue} style={local.mediaSpinner} /> : null}
+          {uploading === "banner" ? <ActivityIndicator color={tokens.colors.textMuted} style={local.mediaSpinner} /> : null}
         </View>
         <PrimaryAction
           label={uploading === "banner" ? "Uploading cover…" : coverUrl ? "Replace cover banner" : "Upload cover banner"}
@@ -2175,7 +2175,7 @@ const storeProfileStyles = (tokens: DesignTokens) =>
     },
     chipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
     chipText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
-    chipTextActive: { color: tokens.colors.blue },
+    chipTextActive: { color: tokens.colors.textMuted },
     twoCol: { flexDirection: "row", gap: tokens.spacing.sm },
     toggleRow: {
       flexDirection: "row",
@@ -2250,7 +2250,7 @@ const storeProfileStyles = (tokens: DesignTokens) =>
       backgroundColor: tokens.colors.primarySoft,
     },
     districtChipText: {
-      color: tokens.colors.blue,
+      color: tokens.colors.textMuted,
       fontSize: 10,
       fontWeight: "700",
     },
@@ -2342,7 +2342,7 @@ function DriverPayoutsSection() {
   if (payouts === null) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={tokens.colors.blue} />
+        <ActivityIndicator color={tokens.colors.textMuted} />
       </View>
     );
   }
@@ -2451,7 +2451,7 @@ function MerchantAnalyticsSection({
         />
       ) : (
         <View style={styles.centered}>
-          <ActivityIndicator color={tokens.colors.blue} />
+          <ActivityIndicator color={tokens.colors.textMuted} />
         </View>
       )}
     </>
@@ -2610,7 +2610,7 @@ function MerchantPromotionsSection() {
       <SectionTitle title="Active and past promotions" />
       {promotions === null ? (
         <View style={styles.centered}>
-          <ActivityIndicator color={tokens.colors.blue} />
+          <ActivityIndicator color={tokens.colors.textMuted} />
         </View>
       ) : promotions.length ? (
         promotions.map((promotion) => (
@@ -2633,9 +2633,9 @@ function MerchantPromotionsSection() {
               <Ionicons
                 name={promotion.sponsored ? "sparkles" : "sparkles-outline"}
                 size={15}
-                color={promotion.sponsored ? tokens.colors.blue : tokens.colors.muted}
+                color={tokens.colors.muted}
               />
-              <Text style={[styles.chipText, { color: promotion.sponsored ? tokens.colors.blue : tokens.colors.muted }]}>
+              <Text style={[styles.chipText, { color: tokens.colors.muted }]}>
                 {promotion.sponsored ? "Sponsored: on — tap to disable" : "Boost with sponsored placement"}
               </Text>
             </TouchableOpacity>
@@ -2708,7 +2708,7 @@ function MerchantReviewsSection() {
     <>
       {reviews === null ? (
         <View style={styles.centered}>
-          <ActivityIndicator color={tokens.colors.blue} />
+          <ActivityIndicator color={tokens.colors.textMuted} />
         </View>
       ) : reviews.length ? (
         reviews.map((review) => (
@@ -2783,7 +2783,7 @@ function MerchantFinanceSection() {
   if (finance === null) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={tokens.colors.blue} />
+        <ActivityIndicator color={tokens.colors.textMuted} />
       </View>
     );
   }
@@ -2961,7 +2961,7 @@ function MerchantStaffSection() {
       <SectionTitle title="Team" />
       {staff === null ? (
         <View style={styles.centered}>
-          <ActivityIndicator color={tokens.colors.blue} />
+          <ActivityIndicator color={tokens.colors.textMuted} />
         </View>
       ) : staff.length ? (
         staff.map((member) => (
@@ -3033,7 +3033,7 @@ function DriverDocumentsSection() {
       <SectionTitle title="KYC documents" />
       {documents === null ? (
         <View style={styles.centered}>
-          <ActivityIndicator color={tokens.colors.blue} />
+          <ActivityIndicator color={tokens.colors.textMuted} />
         </View>
       ) : documents.length ? (
         documents.map((doc) => (
@@ -3173,7 +3173,7 @@ function MetricCard({
   return (
     <View style={styles.metricCard}>
       <View style={styles.metricIcon}>
-        <Ionicons name={icon} size={19} color={tokens.colors.blue} />
+        <Ionicons name={icon} size={19} color={tokens.colors.textMuted} />
       </View>
       <Text style={styles.metricValue}>{value}</Text>
       <Text style={styles.muted}>{label}</Text>
@@ -3196,7 +3196,7 @@ function DataRow({
   return (
     <View style={styles.dataRow}>
       <View style={styles.dataIcon}>
-        <Ionicons name={icon} size={18} color={tokens.colors.blue} />
+        <Ionicons name={icon} size={18} color={tokens.colors.textMuted} />
       </View>
       <View style={styles.dataCopy}>
         <Text style={[styles.rowTitle, styles.capacityHeaderTitle]}>{title}</Text>
@@ -3224,7 +3224,7 @@ function InfoCard({
       <Ionicons
         name={icon}
         size={21}
-        color={danger ? tokens.colors.danger : tokens.colors.blue}
+        color={danger ? tokens.colors.danger : tokens.colors.textMuted}
       />
       <Text style={styles.infoTitle}>{title}</Text>
       <Text style={styles.muted}>{detail}</Text>
@@ -3267,7 +3267,7 @@ function CapacityCard({
   return (
     <View style={styles.capacityCard}>
       <View style={styles.capacityHeader}>
-        <Ionicons name="cube-outline" size={18} color={tokens.colors.blue} />
+        <Ionicons name="cube-outline" size={18} color={tokens.colors.textMuted} />
         <Text style={styles.rowTitle}>{title}</Text>
         <Text style={styles.capacityValue}>{capacity}</Text>
       </View>
@@ -3285,7 +3285,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   content: { padding: tokens.spacing.lg, gap: tokens.spacing.md, paddingBottom: 40 },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: tokens.spacing.md },
   pageIntro: { gap: tokens.spacing.xs, marginBottom: tokens.spacing.xs },
-  eyebrow: { color: tokens.colors.blue, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", letterSpacing: 0.4 },
+  eyebrow: { color: tokens.colors.textMuted, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600", letterSpacing: 0.4 },
   pageTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
   muted: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   sectionTitle: { marginTop: tokens.spacing.sm, color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
@@ -3361,10 +3361,10 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
   },
-  loadMoreText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  loadMoreText: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   capacityHeader: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   capacityHeaderTitle: { flex: 1 },
-  capacityValue: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  capacityValue: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.xs },
   chip: {
     paddingHorizontal: tokens.spacing.md,
@@ -3397,7 +3397,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
   },
   reviewHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  reviewRating: { color: tokens.colors.blue, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
+  reviewRating: { color: tokens.colors.textMuted, fontSize: tokens.typography.body.fontSize, fontWeight: "700" },
   removeButton: {
     minHeight: tokens.sizes.touchTarget,
     alignItems: "center",

@@ -106,7 +106,7 @@ export function PartnerDashboardLinks({
             onPress={() => open(link.view)}
             style={styles.card}
           >
-            <Ionicons name={link.icon} size={19} color={tokens.colors.blue} />
+            <Ionicons name={link.icon} size={19} color={tokens.colors.textMuted} />
             <Text numberOfLines={2} style={styles.label}>
               {link.label}
             </Text>
