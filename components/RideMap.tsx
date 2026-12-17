@@ -57,6 +57,11 @@ type Props = {
   onPinPress?: (pin: "A" | "B") => void;
   /** Hide the arrival-time pill on the destination pin (parent screen shows its own header). */
   hideEtaPill?: boolean;
+  /** Requested service of the screen ("taxi" | "cargo" | "moped"). When provided,
+   *  the live driver marker and pickup ETA are suppressed unless the active order
+   *  belongs to the same service, preventing cross-service leaks (e.g. a cargo
+   *  truck/ETA never renders on the Ride screen). */
+  service?: string;
 };
 
 const amd = (amount: number) =>
@@ -453,9 +458,10 @@ export function RideMap({
       ? quote?.route ?? osrmRoute?.coordinates ?? []
       : osrmRoute?.coordinates ?? quote?.route ?? [];
   const liveDriverCoordinate =
-    booking.requestId && !booking.driver
-      ? null
-      : liveTracking.location ?? booking.driverLocation;
+    booking.requestId &&
+    (service == null || booking.service === service)
+      ? liveTracking.location ?? booking.driverLocation
+      : null;
   const liveDriverHeading = useMemo(
     () =>
       liveTracking.heading ??
@@ -570,7 +576,8 @@ export function RideMap({
             letter="A"
             kind="origin"
             pillText={
-              pickupEtaMinutes !== undefined
+              pickupEtaMinutes !== undefined &&
+              (service == null || booking.service === service)
                 ? `~${pickupEtaMinutes} min`
                 : undefined
             }

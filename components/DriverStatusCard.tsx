@@ -81,6 +81,33 @@ export function DriverStatusCard({
 
   return (
     <View style={styles.card}>
+      {matching ? (
+        <View style={styles.topRow}>
+          <View style={styles.livePill}>
+            <View style={styles.liveDot} />
+            <Text style={styles.liveText}>{t("activity.live")}</Text>
+            {searchSeconds > 0 && (
+              <Text style={styles.timerText}>
+                {Math.floor(searchSeconds / 60)}:{String(searchSeconds % 60).padStart(2, "0")}
+              </Text>
+            )}
+          </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={() => setDetailsOpen((v) => !v)}
+            style={styles.detailsToggle}
+          >
+            <Ionicons
+              name={detailsOpen ? "chevron-down" : "chevron-up"}
+              size={16}
+              color={tokens.colors.textMuted}
+            />
+            <Text style={styles.detailsToggleText}>
+              {detailsOpen ? t("nav.close") : t("booking.routePageTitle")}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       <View style={styles.headerRow}>
         <View style={styles.iconContainer}>
           {matching ? (
@@ -93,7 +120,7 @@ export function DriverStatusCard({
           )}
         </View>
         <View style={styles.copy}>
-          <Text style={styles.title}>
+          <Text numberOfLines={2} style={styles.title}>
             {matching
               ? rematching
                 ? t("booking.searchingAgain")
@@ -110,33 +137,6 @@ export function DriverStatusCard({
             </Text>
           )}
         </View>
-        {matching ? (
-          <>
-            <View style={styles.livePill}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveText}>{t("activity.live")}</Text>
-            </View>
-            {searchSeconds > 0 && (
-              <Text style={styles.timerText}>
-                {Math.floor(searchSeconds / 60)}:{String(searchSeconds % 60).padStart(2, "0")}
-              </Text>
-            )}
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={() => setDetailsOpen((v) => !v)}
-              style={styles.detailsToggle}
-            >
-              <Ionicons
-                name={detailsOpen ? "chevron-down" : "chevron-up"}
-                size={16}
-                color={tokens.colors.textMuted}
-              />
-              <Text style={styles.detailsToggleText}>
-                {detailsOpen ? t("nav.close") : t("booking.routePageTitle")}
-              </Text>
-            </TouchableOpacity>
-          </>
-        ) : null}
       </View>
       {matching && detailsOpen && routeSummary ? (
         <View style={styles.detailsPanel}>
@@ -187,6 +187,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.md,
   },
+  topRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: tokens.spacing.xs,
+  },
   iconContainer: {
     width: 44,
     height: 44,
@@ -201,8 +207,15 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 2,
     borderColor: tokens.colors.ink,
   },
-  copy: { flex: 1, gap: tokens.spacing.xxs },
-  title: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "600" },
+  copy: { flex: 1, minWidth: 0, gap: tokens.spacing.xxs },
+  title: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.body.fontSize,
+    lineHeight: tokens.typography.body.lineHeight,
+    fontWeight: "600",
+    flexShrink: 1,
+    minWidth: 0,
+  },
   subtitle: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   livePill: {
     flexDirection: "row",

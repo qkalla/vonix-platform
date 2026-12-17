@@ -1149,6 +1149,7 @@ export function ServiceBookingScreen({
             }}
             pickupEtaMinutes={estimatedEtaMinutes}
             deliveryPins={requestedService !== "taxi"}
+            service={requestedService}
             showMetrics={!pinpoint.active}
             bottomPadding={activeSheetHeight}
             forceDarkMap={darkMode}
@@ -1528,6 +1529,20 @@ export function ServiceBookingScreen({
             </View>
             <Ionicons name="search-outline" size={17} color={tokens.colors.muted} />
           </TouchableOpacity>
+          {origin || destination ? (
+            <View style={styles.swapRow}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t("booking.swap")}
+                disabled={booking.isSubmitting || Boolean(bookingState.requestId)}
+                onPress={swapEndpoints}
+                style={styles.swapButton}
+                hitSlop={8}
+              >
+                <Ionicons name="swap-vertical" size={20} color={tokens.colors.ink} />
+              </TouchableOpacity>
+            </View>
+          ) : null}
           <View style={styles.routePointRow}>
             <TouchableOpacity
               accessibilityRole="button"
@@ -1567,18 +1582,6 @@ export function ServiceBookingScreen({
               <Ionicons name="add" size={20} color={tokens.colors.ink} />
             </TouchableOpacity>
           </View>
-          {origin || destination ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t("booking.swap")}
-              disabled={booking.isSubmitting || Boolean(bookingState.requestId)}
-              onPress={swapEndpoints}
-              style={[styles.swapButton, uiDark && styles.swapButtonDark]}
-              hitSlop={6}
-            >
-              <Ionicons name="swap-vertical" size={15} color={tokens.colors.ink} />
-            </TouchableOpacity>
-          ) : null}
           {stops.length ? (
             <View style={styles.routeActions}>
               <TouchableOpacity
@@ -1633,7 +1636,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name={prohibitedGoodsConfirmed ? "checkbox" : "square-outline"}
                   size={22}
-                  color={prohibitedGoodsConfirmed ? tokens.colors.blue : tokens.colors.muted}
+                  color={tokens.colors.muted}
                 />
                 <View style={styles.prohibitedGoodsCopy}>
                   <Text style={[styles.prohibitedGoodsTitle, uiDark && styles.prohibitedGoodsTextDark]}>
@@ -1647,7 +1650,7 @@ export function ServiceBookingScreen({
             ) : null}
             {!isRide && !deliveryOptionsContent ? (
               <View style={[styles.cargoType, uiDark && { borderColor: "transparent" }]}>
-                <Ionicons name="cube-outline" size={19} color={tokens.colors.blue} />
+                <Ionicons name="cube-outline" size={19} color={tokens.colors.muted} />
                 <View style={styles.cargoCopy}>
                   <Text style={styles.cargoTitle}>
                     {requestedService === "moped"
@@ -1689,7 +1692,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name="refresh-outline"
                   size={14}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.muted}
                 />
                 <Text style={styles.retryText}>{t("booking.retry")}</Text>
               </TouchableOpacity>
@@ -1736,10 +1739,11 @@ export function ServiceBookingScreen({
             {bookingState.bookingError}
           </Text>
         ) : null}
-        {bookingState.requestStatus === "matching" ||
+        {(bookingState.requestStatus === "matching" ||
         bookingState.requestStatus === "driver_assigned" ||
         bookingState.requestStatus === "en_route" ||
-        bookingState.requestStatus === "in_progress" ? (
+        bookingState.requestStatus === "in_progress") &&
+        bookingState.service === requestedService ? (
           <DriverStatusCard
             driver={bookingState.driver}
             rematching={bookingState.rematchGeneration > 0}
@@ -2804,23 +2808,25 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     flexDirection: "row",
     alignItems: "center",
   },
+  swapRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    marginVertical: tokens.spacing.xs,
+  },
   swapButton: {
-    position: "absolute",
-    right: -13,
-    top: tokens.sizes.touchTarget - 15,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: tokens.sizes.touchTarget,
+    height: tokens.sizes.touchTarget,
+    borderRadius: tokens.radii.button,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: tokens.colors.surface,
     borderWidth: 1,
-    borderColor: tokens.colors.blue,
-    zIndex: 2,
+    borderColor: tokens.colors.border,
   },
   swapButtonDark: {
     backgroundColor: tokens.colors.background,
-    borderColor: tokens.colors.blue,
+    borderColor: tokens.colors.border,
   },
   routePointFlex: { flex: 1, minWidth: 0 },
   addStopIconButton: {
@@ -2846,7 +2852,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.ink,
     borderWidth: 2,
     borderColor: tokens.colors.surface,
   },
@@ -2856,7 +2862,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: 3,
     backgroundColor: tokens.colors.surface,
     borderWidth: 2,
-    borderColor: tokens.colors.blue,
+    borderColor: tokens.colors.border,
   },
   routeLine: {
     position: "absolute",
@@ -2874,7 +2880,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 9,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.ink,
   },
   stopNumberText: { color: tokens.colors.onPrimary, fontSize: 9, fontWeight: "700" },
   routePointCopy: { flex: 1, minWidth: 0, justifyContent: "center", gap: 1 },
