@@ -815,17 +815,26 @@ export function buildServer() {
       // For union rejections (e.g. deliveryDetails matching neither moped nor cargo),
       // prefer the branch with the fewest inner errors so the client sees
       // "deliveryDetails.vehicleClass" instead of just "deliveryDetails".
+      // Zod v4 exposes union sub-errors via issue.errors on issues with
+      // code === "invalid_union" (error.unionErrors does not exist in Zod v4).
+      // issue.errors is $ZodIssue[][]: one array per union branch.
       let bestBranchIssues: typeof validationIssues | null = null;
-      if (error.unionErrors?.length) {
-        const branchWithFewest = error.unionErrors.reduce(
-          (best, ue) => (ue.issues.length < best.issues.length ? ue : best),
-          error.unionErrors[0],
-        );
-        bestBranchIssues = branchWithFewest.issues.map((issue) => ({
-          path: issue.path.map(String).join("."),
-          code: issue.code,
-          message: issue.message,
-        }));
+      for (const issue of error.issues) {
+        if (issue.code === "invalid_union") {
+          for (const branchErrors of issue.errors) {
+            const branchIssues = branchErrors.map((sub) => ({
+              path: sub.path.map(String).join("."),
+              code: sub.code,
+              message: sub.message,
+            }));
+            if (
+              bestBranchIssues === null ||
+              branchIssues.length < bestBranchIssues.length
+            ) {
+              bestBranchIssues = branchIssues;
+            }
+          }
+        }
       }
       const finalIssues = bestBranchIssues ?? validationIssues;
       // Deduplicate paths so "deliveryDetails, deliveryDetails" becomes just
