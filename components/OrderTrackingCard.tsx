@@ -1263,7 +1263,7 @@ export function OrderTrackingCard({
             accessibilityRole="button"
             onPress={() => {
               router.push(
-                `/trip-chat?orderId=${encodeURIComponent(order.id)}` as never,
+                `/trip-chat?orderId=${encodeURIComponent(order.id)}&actor=customer` as never,
               );
             }}
             style={[

@@ -296,7 +296,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
                 onPress={() => {
                   selectionHaptic();
                   router.push(
-                    `/trip-chat?orderId=${encodeURIComponent(order.id)}` as never,
+                    `/trip-chat?orderId=${encodeURIComponent(order.id)}&actor=customer` as never,
                   );
                 }}
                 style={styles.chatButton}

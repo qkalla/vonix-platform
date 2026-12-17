@@ -70,19 +70,21 @@ async function requireParticipant(
 
 function chatPayload(participant: Participant, unreadCount?: number) {
   const { order } = participant;
+  const isActive = !LOCKED_STATUSES.has(order.status);
   const peer =
     participant.role === "CUSTOMER"
       ? order.driver?.user
         ? {
             id: order.driver.user.id,
             name: order.driver.user.name,
-            phone: order.driver.user.phone,
+            // Only expose the counterparty phone while the trip is active.
+            phone: isActive ? order.driver.user.phone : null,
           }
         : null
       : {
           id: order.customer.id,
           name: order.customer.name,
-          phone: order.customer.phone,
+          phone: isActive ? order.customer.phone : null,
         };
   return {
     orderId: order.id,

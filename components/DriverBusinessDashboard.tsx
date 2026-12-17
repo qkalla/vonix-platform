@@ -482,7 +482,7 @@ function RidePhaseSlider({
           {label}
         </Text>
         <Animated.View style={[styles.phaseSliderThumb, thumbStyle]}>
-          <Ionicons name="chevron-forward" size={23} color={tokens.colors.onPrimary} />
+          <Ionicons name="chevron-forward" size={23} color={tokens.colors.text} />
         </Animated.View>
       </View>
     </GestureDetector>
@@ -3790,7 +3790,7 @@ export function DriverDashboardScreen({
                       accessibilityLabel={t("tripChat.title")}
                       onPress={() =>
                         router.push(
-                          `/trip-chat?orderId=${encodeURIComponent(dashboard.activeJob!.requestId)}` as never,
+                          `/trip-chat?orderId=${encodeURIComponent(dashboard.activeJob!.requestId)}&actor=partner` as never,
                         )
                       }
                       style={styles.discussionButton}

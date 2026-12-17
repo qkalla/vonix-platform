@@ -733,7 +733,7 @@ export default function Activity() {
                       onPress={() => {
                         selectionHaptic();
                         router.push(
-                          `/trip-chat?orderId=${encodeURIComponent(entry.id)}` as never,
+                          `/trip-chat?orderId=${encodeURIComponent(entry.id)}&actor=customer` as never,
                         );
                       }}
                       style={styles.receiptAction}
