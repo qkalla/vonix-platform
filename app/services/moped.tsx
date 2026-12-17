@@ -146,15 +146,16 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       marginTop: 4,
     },
     driverCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      paddingVertical: 8,
+      flexDirection: "column",
+      alignItems: "flex-start",
+      gap: 8,
+      paddingVertical: 10,
+      width: "100%",
     },
     driverAvatar: {
-      width: 48,
-      height: 48,
-      borderRadius: 24,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
       backgroundColor: colors.surfaceMuted,
       alignItems: "center",
       justifyContent: "center",
@@ -168,10 +169,22 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
+      flexWrap: "wrap",
     },
-    driverActions: {
+    driverActionsRow: {
       flexDirection: "row",
-      gap: 10,
+      gap: 8,
+      marginTop: 4,
+    },
+    contactPill: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
     },
     textButton: {
       flex: 1,
@@ -563,7 +576,7 @@ export default function MopedScreen() {
     book,
   ]);
 
-  const isTracking = Boolean(booking.requestId);
+  const isTracking = Boolean(booking.requestId && booking.service === "moped");
   const isFindingDriver =
     isTracking && booking.requestStatus === "matching" && !booking.driver;
   const driver = booking.driver;
@@ -712,31 +725,35 @@ export default function MopedScreen() {
                           {driver.name}
                         </AppText>
                         <View style={styles.driverMeta}>
-                          <AppText variant="captionSmall" tone="muted">
+                          <AppText variant="captionSmall" tone="muted" numberOfLines={1} ellipsizeMode="tail" style={{ color: tokens.colors.textMuted }}>
                             {driver.rating != null ? `${driver.rating.toFixed(1)} · ${driver.vehicle}` : driver.vehicle}
                           </AppText>
                           <PlateBadge plateNumber={driver.plateNumber ?? driver.vehicleRegistration ?? "—"} />
                         </View>
                       </View>
-                      <View style={styles.driverActions}>
-                        <Button
-                          variant="text"
-                          label={t("booking.callDriver")}
+                      <View style={styles.driverActionsRow}>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={t("booking.callDriver")}
                           onPress={() => {
                             // Call driver
                           }}
-                          icon={<Ionicons name="call-outline" size={18} color={tokens.colors.text} />}
-                          style={styles.textButton}
-                        />
-                        <Button
-                          variant="text"
-                          label={t("booking.chat")}
+                          style={styles.contactPill}
+                          hitSlop={8}
+                        >
+                          <Ionicons name="call-outline" size={18} color={tokens.colors.text} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={t("booking.chat")}
                           onPress={() => {
                             // Chat with driver
                           }}
-                          icon={<Ionicons name="chatbubble-outline" size={18} color={tokens.colors.text} />}
-                          style={styles.textButton}
-                        />
+                          style={styles.contactPill}
+                          hitSlop={8}
+                        >
+                          <Ionicons name="chatbubble-outline" size={18} color={tokens.colors.text} />
+                        </TouchableOpacity>
                       </View>
                     </View>
                     <Timeline items={trackingSteps} />

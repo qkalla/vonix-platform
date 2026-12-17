@@ -2255,7 +2255,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name={paymentMethodIcons[method]}
                   size={20}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.text}
                 />
                 <Text
                   style={[
@@ -2269,7 +2269,7 @@ export function ServiceBookingScreen({
                   <Ionicons
                     name="checkmark-circle"
                     size={22}
-                    color={tokens.colors.blue}
+                    color={tokens.colors.text}
                   />
                 ) : null}
               </TouchableOpacity>
@@ -2655,7 +2655,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   paymentOptionActive: {
     backgroundColor: tokens.colors.primarySoft,
     borderWidth: 1.5,
-    borderColor: tokens.colors.blue,
+    borderColor: tokens.colors.text,
   },
   paymentOptionCopy: { flex: 1 },
   paymentOptionTitle: {

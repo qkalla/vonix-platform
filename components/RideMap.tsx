@@ -659,7 +659,7 @@ export function RideMap({
             ]}
           >
             <Ionicons
-              name="locate-outline"
+              name="map-outline"
               size={19}
               color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
             />
