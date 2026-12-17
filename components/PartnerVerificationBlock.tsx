@@ -62,7 +62,7 @@ export function PartnerVerificationBlock({
           <Ionicons
             name={offline ? "wifi-outline" : "lock-closed-outline"}
             size={28}
-            color={tokens.colors.primary}
+            color={tokens.colors.textMuted}
           />
         </View>
         <AppText variant="sectionTitle" weight="semibold">

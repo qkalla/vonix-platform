@@ -454,7 +454,7 @@ export function RestaurantBusinessOnboarding() {
         >
           {pathway === "loading" ? (
             <View style={styles.pending}>
-              <ActivityIndicator size="large" color={tokens.colors.blue} />
+              <ActivityIndicator size="large" color={tokens.colors.textMuted} />
               <Text style={styles.body}>
                 Loading your business verification options…
               </Text>
@@ -465,7 +465,7 @@ export function RestaurantBusinessOnboarding() {
                 <Ionicons
                   name="business-outline"
                   size={27}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.textMuted}
                 />
               </View>
               <Text style={styles.title}>Verify your business</Text>
@@ -488,7 +488,7 @@ export function RestaurantBusinessOnboarding() {
                   <Ionicons
                     name="scan-outline"
                     size={22}
-                    color={tokens.colors.blue}
+                    color={tokens.colors.textMuted}
                   />
                 </View>
                 <View style={styles.pathwayCopy}>
@@ -515,7 +515,7 @@ export function RestaurantBusinessOnboarding() {
                   <Ionicons
                     name="business-outline"
                     size={22}
-                    color={tokens.colors.blue}
+                    color={tokens.colors.textMuted}
                   />
                 </View>
                 <View style={styles.pathwayCopy}>
@@ -598,7 +598,7 @@ export function RestaurantBusinessOnboarding() {
                       >
                         <Text style={styles.suggestionTitle}>{activity}</Text>
                         {shopActivity === activity ? (
-                          <Ionicons name="checkmark-circle" size={18} color={tokens.colors.blue} />
+                          <Ionicons name="checkmark-circle" size={18} color={tokens.colors.textMuted} />
                         ) : null}
                       </TouchableOpacity>
                     ))}
@@ -621,7 +621,7 @@ export function RestaurantBusinessOnboarding() {
                 value={businessAddress}
               />
               {searchingAddress ? (
-                <ActivityIndicator color={tokens.colors.blue} />
+                <ActivityIndicator color={tokens.colors.textMuted} />
               ) : null}
               {addressSuggestions.length > 0 ? (
                 <View style={styles.suggestions}>
@@ -638,7 +638,7 @@ export function RestaurantBusinessOnboarding() {
                       }}
                       style={styles.suggestion}
                     >
-                      <Ionicons name="location-outline" size={17} color={tokens.colors.blue} />
+                      <Ionicons name="location-outline" size={17} color={tokens.colors.textMuted} />
                       <View style={styles.suggestionCopy}>
                         <Text style={styles.suggestionTitle}>{suggestion.label}</Text>
                         {suggestion.subtitle ? (
@@ -679,7 +679,7 @@ export function RestaurantBusinessOnboarding() {
                     <Ionicons
                       name="checkmark-circle-outline"
                       size={18}
-                      color={tokens.colors.blue}
+                      color={tokens.colors.textMuted}
                     />
                     <Text style={styles.body}>{document}</Text>
                   </View>
@@ -714,7 +714,7 @@ export function RestaurantBusinessOnboarding() {
             </>
           ) : pathway === "review" ? (
             <View style={styles.pending}>
-              <Ionicons name="lock-closed-outline" size={30} color={tokens.colors.blue} />
+              <Ionicons name="lock-closed-outline" size={30} color={tokens.colors.textMuted} />
               <Text style={styles.title}>Active account required</Text>
               <Text accessibilityRole="alert" style={styles.restrictionNotice}>
                 Active account required. Please complete your identity/business
@@ -735,7 +735,7 @@ export function RestaurantBusinessOnboarding() {
                 onPress={() => startVerification("online")}
                 style={styles.pathwayCard}
               >
-                <Ionicons name="scan-outline" size={21} color={tokens.colors.blue} />
+                <Ionicons name="scan-outline" size={21} color={tokens.colors.textMuted} />
                 <View style={styles.pathwayCopy}>
                   <Text style={styles.pathwayTitle}>
                     Start Instant In-App Verification
@@ -750,7 +750,7 @@ export function RestaurantBusinessOnboarding() {
                 onPress={() => startVerification("office")}
                 style={styles.pathwayCard}
               >
-                <Ionicons name="business-outline" size={21} color={tokens.colors.blue} />
+                <Ionicons name="business-outline" size={21} color={tokens.colors.textMuted} />
                 <View style={styles.pathwayCopy}>
                   <Text style={styles.pathwayTitle}>
                     View In-Office Verification Guide & Account ID
@@ -900,7 +900,7 @@ function DocumentButton({
       <Ionicons
         name={captured ? "checkmark-circle" : "camera-outline"}
         size={20}
-        color={captured ? tokens.colors.success : tokens.colors.blue}
+        color={captured ? tokens.colors.success : tokens.colors.textMuted}
       />
       <Text style={styles.documentText}>{label}</Text>
       <Text style={captured ? styles.captured : styles.capture}>
@@ -961,7 +961,7 @@ function AccountIdCard({
         <Ionicons
           name={copied ? "checkmark-circle-outline" : "copy-outline"}
           size={17}
-          color={tokens.colors.blue}
+          color={tokens.colors.textMuted}
         />
         <Text style={styles.officeMapLabel}>
           {copied ? "Account ID copied" : "Copy ID"}
@@ -1053,7 +1053,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
-  categoryChipTextSelected: { color: tokens.colors.blue },
+  categoryChipTextSelected: { color: tokens.colors.textMuted },
   documentButton: {
     minHeight: 60,
     flexDirection: "row",
@@ -1072,7 +1072,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontWeight: "600",
   },
   captured: { color: tokens.colors.success, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
-  capture: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+  capture: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   error: { color: tokens.colors.danger, fontSize: 12, lineHeight: 18 },
   action: {
     minHeight: 52,

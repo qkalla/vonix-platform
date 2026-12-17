@@ -213,7 +213,7 @@ export default function DeliveryZoneEditorScreen() {
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={tokens.colors.blue} />
+          <ActivityIndicator color={tokens.colors.textMuted} />
           <Text style={{ color: tokens.colors.textMuted, marginTop: 10 }}>
             {tt("business.loadingZone", "Loading delivery zone…")}
           </Text>
@@ -373,7 +373,7 @@ export default function DeliveryZoneEditorScreen() {
                   <Text style={{ color: tokens.colors.text, fontWeight: "600" }}>
                     {tt("business.deliveryRadius", "Delivery radius")}
                   </Text>
-                  <Text style={{ color: tokens.colors.blue, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
+                  <Text style={{ color: tokens.colors.textMuted, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
                     {radiusKm.toFixed(1)} km
                   </Text>
                 </View>
@@ -419,7 +419,7 @@ export default function DeliveryZoneEditorScreen() {
                   <Text style={{ color: tokens.colors.text, fontWeight: "600" }}>
                     {tt("business.vertices", "Corners")}
                   </Text>
-                  <Text style={{ color: tokens.colors.blue, fontWeight: "700" }}>
+                  <Text style={{ color: tokens.colors.textMuted, fontWeight: "700" }}>
                     {polygon?.[0] ? Math.max(0, polygon[0].length - 1) : 0}
                   </Text>
                   <TouchableOpacity onPress={undoLastVertex} accessibilityRole="button">
@@ -437,7 +437,7 @@ export default function DeliveryZoneEditorScreen() {
                   {tt("business.feeTiers", "Distance fee tiers")}
                 </Text>
                 <TouchableOpacity onPress={addTier} accessibilityRole="button">
-                  <Text style={{ color: tokens.colors.blue, fontWeight: "600" }}>
+                  <Text style={{ color: tokens.colors.textMuted, fontWeight: "600" }}>
                     {tt("business.addTier", "+ Add")}
                   </Text>
                 </TouchableOpacity>

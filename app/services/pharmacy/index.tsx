@@ -313,7 +313,7 @@ export default function PharmacyScreen() {
               setRefreshing(true);
               void loadPharmacy(true);
             }}
-            tintColor={tokens.colors.primary}
+            tintColor={tokens.colors.textMuted}
           />
         }
         contentContainerStyle={[

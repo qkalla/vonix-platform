@@ -10,7 +10,7 @@ import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { ActivityIndicator, Alert, Modal, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, RefreshControl, Share, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, Modal, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, RefreshControl, Share, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View, AppState, useWindowDimensions } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useFocusEffect, useRouter } from "expo-router";
 import Animated, {
@@ -381,7 +381,7 @@ function PickupWaitTimer({ startedAt }: { startedAt: string }) {
       <Ionicons
         name="time-outline"
         size={16}
-        color={freeSecondsRemaining === 0 ? tokens.colors.blue : tokens.colors.blue}
+        color={freeSecondsRemaining === 0 ? tokens.colors.textMuted : tokens.colors.textMuted}
       />
       <Text style={styles.pickupWaitTimerText}>{label}</Text>
     </View>
@@ -482,7 +482,7 @@ function RidePhaseSlider({
           {label}
         </Text>
         <Animated.View style={[styles.phaseSliderThumb, thumbStyle]}>
-          <Ionicons name="chevron-forward" size={23} color={tokens.colors.onPrimary} />
+          <Ionicons name="chevron-forward" size={23} color={tokens.colors.text} />
         </Animated.View>
       </View>
     </GestureDetector>
@@ -549,7 +549,7 @@ function PickupQrScanner({
             />
           ) : (
             <View style={styles.pickupScannerPermission}>
-              <Ionicons name="camera-outline" size={35} color={tokens.colors.blue} />
+              <Ionicons name="camera-outline" size={35} color={tokens.colors.textMuted} />
               <Text style={styles.pickupScannerSubtitle}>
                 Camera access is needed to verify store pickups.
               </Text>
@@ -562,7 +562,7 @@ function PickupQrScanner({
               </TouchableOpacity>
             </View>
           )}
-          {busy ? <ActivityIndicator color={tokens.colors.blue} /> : null}
+          {busy ? <ActivityIndicator color={tokens.colors.textMuted} /> : null}
           {error ? <Text accessibilityRole="alert" style={styles.pickupScannerError}>{error}</Text> : null}
         </View>
       </View>
@@ -2153,6 +2153,23 @@ export function DriverDashboardScreen({
     };
   }, [authenticated, connection, dashboard?.driver.online, refreshDashboard]));
 
+  // Reconnect the driver WebSocket immediately when the app returns to the
+  // foreground so a transient drop or token rotation never leaves the UI stuck
+  // on "Live requests disconnected."
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextAppState) => {
+      if (
+        nextAppState === "active" &&
+        authenticated === true &&
+        dashboard?.driver.online === true &&
+        connection !== "connected"
+      ) {
+        setSocketRetryVersion((version) => version + 1);
+      }
+    });
+    return () => subscription.remove();
+  }, [authenticated, dashboard?.driver.online, connection]);
+
   useFocusEffect(useCallback(() => {
     const trackedJobId = activeJobId;
     const online = dashboard?.driver.online ?? false;
@@ -2342,58 +2359,81 @@ export function DriverDashboardScreen({
         let telemetry: DriverPosition | undefined;
         try {
           const permission = await Location.requestForegroundPermissionsAsync();
-          if (permission.granted) {
-            const position = await getDriverPosition();
-            telemetry = driverPositionFromLocation(position);
+          if (!permission.granted) {
+            throw new Error(
+              "Location permission is required to go online. Enable it in Settings and retry.",
+            );
           }
+          const position = await getDriverPosition();
+          const fixAge = Date.now() - position.timestamp;
+          if (fixAge > DRIVER_LOCATION_MAX_AGE_MS || fixAge < -10_000) {
+            throw new Error(
+              "Your GPS fix is too stale. Move outdoors with a clear view of the sky and retry.",
+            );
+          }
+          telemetry = driverPositionFromLocation(position);
+          // Push the fresh fix via the location endpoint before going online so the
+          // availability endpoint is not rejected for a stale cached fix.
+          await sendDriverLocation(telemetry);
         } catch (cause) {
-          console.warn(
-            "Driver location unavailable; retrying availability without a fresh fix.",
-            cause,
+          setLocationError(
+            cause instanceof Error
+              ? cause.message
+              : "Location is unavailable. Check Location Services and retry.",
           );
         }
+        if (!telemetry) {
+          // Stay offline: the availability endpoint rejects stale GPS fixes.
+          setDashboard((current) =>
+            current
+              ? { ...current, driver: { ...current.driver, online: false } }
+              : current,
+          );
+        } else {
+          let showedVehiclePicker = false;
+          try {
+            const fleet = await fetchFleetVehicles();
+            const eligible = fleet.vehicles.filter(
+              (v) => v.verificationStatus !== "REJECTED" && !v.docsExpired,
+            );
+            if (eligible.length > 0 && !fleet.activeShift) {
+              setVehiclePickerVehicles(eligible);
+              showedVehiclePicker = true;
+            }
+          } catch {
+            // Non-fleet drivers have no assigned vehicles; proceed online.
+          }
+          if (!showedVehiclePicker) {
+            const actualStatus = await setDriverAvailability(true, telemetry);
+            const point = { lat: telemetry.lat, lng: telemetry.lng };
+            latestDriverLocation.current = point;
+            lastReportedDriverLocation.current = {
+              location: point,
+              recordedAt: Date.now(),
+            };
+            setCurrentLocation(point);
+            setLocationError(null);
+            setDashboard((current) =>
+              current
+                ? { ...current, driver: { ...current.driver, online: actualStatus } }
+                : current,
+            );
+          }
+        }
+      } else {
         try {
           const fleet = await fetchFleetVehicles();
-          const eligible = fleet.vehicles.filter(
-            (v) => v.verificationStatus !== "REJECTED" && !v.docsExpired,
-          );
-          if (eligible.length > 0 && !fleet.activeShift) {
-            setVehiclePickerVehicles(eligible);
-            return;
-          }
+          if (fleet.activeShift) await endVehicleShift();
         } catch {
-          // Non-fleet drivers have no assigned vehicles; proceed online.
+          // Best effort — going offline must not be blocked by shift cleanup.
         }
-        const actualStatus = await setDriverAvailability(true, telemetry);
-        if (telemetry) {
-          const point = { lat: telemetry.lat, lng: telemetry.lng };
-          latestDriverLocation.current = point;
-          lastReportedDriverLocation.current = {
-            location: point,
-            recordedAt: Date.now(),
-          };
-          setCurrentLocation(point);
-        }
-        setLocationError(null);
+        const actualStatus = await setDriverAvailability(online);
         setDashboard((current) =>
           current
             ? { ...current, driver: { ...current.driver, online: actualStatus } }
-            : current,
+            : current
         );
-        return;
       }
-      try {
-        const fleet = await fetchFleetVehicles();
-        if (fleet.activeShift) await endVehicleShift();
-      } catch {
-        // Best effort — going offline must not be blocked by shift cleanup.
-      }
-      const actualStatus = await setDriverAvailability(online);
-      setDashboard((current) =>
-        current
-          ? { ...current, driver: { ...current.driver, online: actualStatus } }
-          : current
-      );
     } catch (cause) {
       if (online) {
         console.warn("Driver could not go online because location is unavailable.", cause);
@@ -2861,7 +2901,7 @@ export function DriverDashboardScreen({
                 <Ionicons
                   name={maneuverIcon(maneuver?.modifier, maneuver?.type)}
                   size={28}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.textMuted}
                 />
               </View>
               <View style={styles.navigationManeuverCopy}>
@@ -3074,7 +3114,7 @@ export function DriverDashboardScreen({
               />
             ) : orderStatus === "PREPARING" ? (
               <View style={styles.navigationCompleted}>
-                <Ionicons name="time-outline" size={20} color={tokens.colors.blue} />
+                <Ionicons name="time-outline" size={20} color={tokens.colors.textMuted} />
                 <Text style={styles.navigationWaitingText}>
                   {t("driver.waitingForPickup")}
                 </Text>
@@ -3111,7 +3151,7 @@ export function DriverDashboardScreen({
         <StatusBar hidden />
         <View style={styles.navigationLoading}>
           {loading ? (
-            <ActivityIndicator color={tokens.colors.blue} size="large" />
+            <ActivityIndicator color={tokens.colors.textMuted} size="large" />
           ) : (
             <>
               <Text accessibilityRole="alert" style={styles.navigationError}>
@@ -3179,7 +3219,7 @@ export function DriverDashboardScreen({
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => void refreshDashboard(true)}
-              tintColor={tokens.colors.blue}
+              tintColor={tokens.colors.textMuted}
             />
           ),
         }}
@@ -3284,7 +3324,7 @@ export function DriverDashboardScreen({
                   </Text>
                 </View>
                 <View style={styles.earningsIcon}>
-                  <Ionicons name="wallet-outline" size={22} color={tokens.colors.blue} />
+                  <Ionicons name="wallet-outline" size={22} color={tokens.colors.textMuted} />
                 </View>
               </View>
               <View style={styles.earningsDivider} />
@@ -3325,7 +3365,7 @@ export function DriverDashboardScreen({
             <View style={styles.zoneCard}>
               <View style={styles.zoneHeader}>
                 <View style={styles.zoneIcon}>
-                  <Ionicons name="location" size={18} color={tokens.colors.blue} />
+                  <Ionicons name="location" size={18} color={tokens.colors.textMuted} />
                 </View>
                 <View style={styles.zoneCopy}>
                   <Text style={styles.zoneName}>
@@ -3420,7 +3460,7 @@ export function DriverDashboardScreen({
                       <Ionicons
                         name={icon}
                         size={18}
-                        color={active ? tokens.colors.blue : tokens.colors.textSubtle}
+                        color={active ? tokens.colors.text : tokens.colors.textSubtle}
                       />
                       <Text style={[styles.modeLabel, active && styles.modeLabelActive]}>
                         {label}
@@ -3433,7 +3473,7 @@ export function DriverDashboardScreen({
                 })}
               </View>
               <View style={styles.addonRow}>
-                {workMode === "driver" &&
+                {workMode === "driver" && partnerRole === "ride_driver" &&
                   ([
                     ["childSeat", "shield-checkmark-outline", "Child seat"],
                     ["petTransport", "paw-outline", "Pet transport"],
@@ -3453,7 +3493,7 @@ export function DriverDashboardScreen({
                         <Ionicons
                           name={icon}
                           size={14}
-                          color={enabled ? tokens.colors.blue : tokens.colors.textSubtle}
+                           color={enabled ? tokens.colors.text : tokens.colors.textSubtle}
                         />
                         <Text style={[styles.addonLabel, enabled && styles.addonLabelActive]}>
                           {label}
@@ -3467,7 +3507,7 @@ export function DriverDashboardScreen({
             <View style={styles.driverWalletCard}>
               <View style={styles.walletHeading}>
                 <View style={styles.walletIcon}>
-                  <Ionicons name="wallet-outline" size={19} color={tokens.colors.blue} />
+                  <Ionicons name="wallet-outline" size={19} color={tokens.colors.textMuted} />
                 </View>
                 <View style={styles.walletHeadingCopy}>
                   <Text style={styles.walletTitle}>Driver wallet</Text>
@@ -3481,8 +3521,8 @@ export function DriverDashboardScreen({
                   style={styles.walletRefreshButton}
                 >
                   {walletRefreshing
-                    ? <ActivityIndicator size="small" color={tokens.colors.blue} />
-                    : <Ionicons name="refresh-outline" size={18} color={tokens.colors.blue} />}
+                    ? <ActivityIndicator size="small" color={tokens.colors.textMuted} />
+                    : <Ionicons name="refresh-outline" size={18} color={tokens.colors.textMuted} />}
                 </TouchableOpacity>
               </View>
               {driverWallet ? (
@@ -3546,8 +3586,8 @@ export function DriverDashboardScreen({
                     style={styles.walletExportButton}
                   >
                     {cashReceiptExporting
-                      ? <ActivityIndicator size="small" color={tokens.colors.blue} />
-                      : <Ionicons name="share-outline" size={16} color={tokens.colors.blue} />}
+                      ? <ActivityIndicator size="small" color={tokens.colors.textMuted} />
+                      : <Ionicons name="share-outline" size={16} color={tokens.colors.textMuted} />}
                     <Text style={styles.walletExportText}>
                       {cashReceiptExporting ? "Preparing export…" : "Export cash summaries"}
                     </Text>
@@ -3617,11 +3657,11 @@ export function DriverDashboardScreen({
                   onPress={openActiveRide}
                   style={styles.openNavigationButton}
                 >
-                  <Ionicons name="navigate" size={17} color={tokens.colors.blue} />
+                  <Ionicons name="navigate" size={17} color={tokens.colors.textMuted} />
                   <Text style={styles.openNavigationLabel}>
                     {t("driver.activeDispatch")}
                   </Text>
-                  <Ionicons name="arrow-forward" size={16} color={tokens.colors.blue} />
+                  <Ionicons name="arrow-forward" size={16} color={tokens.colors.textMuted} />
                 </TouchableOpacity>
                 <View style={styles.mapCard}>
                   <VonixMap
@@ -3711,7 +3751,7 @@ export function DriverDashboardScreen({
                         navigationProgress?.nextManeuver?.type,
                       )}
                       size={22}
-                      color={tokens.colors.blue}
+                      color={tokens.colors.text}
                     />
                     <View style={styles.maneuverCopy}>
                       <Text numberOfLines={2} style={styles.maneuverTitle}>
@@ -3747,14 +3787,14 @@ export function DriverDashboardScreen({
                   </TouchableOpacity>
                   <View style={styles.routeSummary}>
                     <View style={styles.routeStop}>
-                      <Ionicons name="radio-button-on" size={15} color={tokens.colors.blue} />
+                      <Ionicons name="radio-button-on" size={15} color={tokens.colors.text} />
                       <Text numberOfLines={1} style={styles.routeStopText}>
                         {dashboard.activeJob.pickup.label}
                       </Text>
                     </View>
                     {(dashboard.activeJob.stops ?? []).map((stop, index) => (
                       <View key={`summary-stop-${index}`} style={styles.routeStop}>
-                        <Ionicons name="ellipse-outline" size={15} color={tokens.colors.blue} />
+                        <Ionicons name="ellipse-outline" size={15} color={tokens.colors.textMuted} />
                         <Text numberOfLines={1} style={styles.routeStopText}>
                           {t("booking.stop")} {index + 1}: {stop.label}
                         </Text>
@@ -3790,7 +3830,7 @@ export function DriverDashboardScreen({
                       accessibilityLabel={t("tripChat.title")}
                       onPress={() =>
                         router.push(
-                          `/trip-chat?orderId=${encodeURIComponent(dashboard.activeJob!.requestId)}` as never,
+                          `/trip-chat?orderId=${encodeURIComponent(dashboard.activeJob!.requestId)}&actor=partner` as never,
                         )
                       }
                       style={styles.discussionButton}
@@ -3798,7 +3838,7 @@ export function DriverDashboardScreen({
                       <Ionicons
                         name="chatbubble-ellipses-outline"
                         size={17}
-                        color={tokens.colors.blue}
+                        color={tokens.colors.textMuted}
                       />
                       <Text style={styles.discussionButtonText}>
                         {t("tripChat.title")}
@@ -3891,7 +3931,7 @@ export function DriverDashboardScreen({
                   <View style={styles.emptyCard}>
                     {visibleOffers.length ? (
                       <View style={styles.emptyIcon}>
-                        <Ionicons name="notifications-outline" size={24} color={tokens.colors.blue} />
+                        <Ionicons name="notifications-outline" size={24} color={tokens.colors.textMuted} />
                       </View>
                     ) : (
                       <OfferRadar />
@@ -4001,7 +4041,13 @@ export function DriverDashboardScreen({
       {dashboard?.activeJob ? (
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel={t("driver.returnToActiveRide")}
+          accessibilityLabel={t(
+            partnerRole === "cargo_driver"
+              ? "driver.returnToActiveCargo"
+              : partnerRole === "moped_courier"
+                ? "driver.returnToActiveDelivery"
+                : "driver.returnToActiveRide",
+          )}
           onPress={openActiveRide}
           style={[
             styles.activeJobBanner,
@@ -4010,7 +4056,7 @@ export function DriverDashboardScreen({
           ]}
         >
           <View style={styles.activeJobBannerIcon}>
-            <Ionicons name="navigate" size={17} color={tokens.colors.blue} />
+            <Ionicons name="navigate" size={17} color={tokens.colors.textMuted} />
           </View>
           <View style={styles.activeJobBannerCopy}>
             <Text style={styles.activeJobBannerTitle}>
@@ -4023,9 +4069,15 @@ export function DriverDashboardScreen({
             </Text>
           </View>
           <Text style={styles.activeJobReturnLabel}>
-            {t("driver.returnToActiveRide")}
+            {t(
+              partnerRole === "cargo_driver"
+                ? "driver.returnToActiveCargo"
+                : partnerRole === "moped_courier"
+                  ? "driver.returnToActiveDelivery"
+                  : "driver.returnToActiveRide",
+            )}
           </Text>
-          <Ionicons name="chevron-forward" size={18} color={tokens.colors.blue} />
+          <Ionicons name="chevron-forward" size={18} color={tokens.colors.textMuted} />
         </TouchableOpacity>
       ) : null}
       <Modal
@@ -4047,7 +4099,7 @@ export function DriverDashboardScreen({
           <View style={styles.requestModalCard}>
             <View style={styles.requestModalHeader}>
               <View style={styles.requestModalIcon}>
-                <Ionicons name="navigate" size={18} color={tokens.colors.blue} />
+                <Ionicons name="navigate" size={18} color={tokens.colors.textMuted} />
               </View>
               <View style={styles.requestModalCopy}>
                 <Text style={styles.requestModalTitle}>New live request</Text>
@@ -4122,7 +4174,7 @@ export function DriverDashboardScreen({
           <View style={styles.requestModalCard}>
             <View style={styles.requestModalHeader}>
               <View style={styles.requestModalIcon}>
-                <Ionicons name="car-sport-outline" size={18} color={tokens.colors.blue} />
+                <Ionicons name="car-sport-outline" size={18} color={tokens.colors.textMuted} />
               </View>
               <View style={styles.requestModalCopy}>
                 <Text style={styles.requestModalTitle}>Choose your vehicle</Text>
@@ -4157,7 +4209,7 @@ export function DriverDashboardScreen({
                     </Text>
                   </View>
                   {vehiclePickerBusy ? (
-                    <ActivityIndicator size="small" color={tokens.colors.blue} />
+                    <ActivityIndicator size="small" color={tokens.colors.textMuted} />
                   ) : (
                     <Ionicons name="chevron-forward" size={18} color={tokens.colors.muted} />
                   )}
@@ -4294,7 +4346,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.surface,
     alignSelf: "flex-start",
   },
-  discussionButtonText: { color: tokens.colors.blue, fontSize: 13, fontWeight: "700" },
+  discussionButtonText: { color: tokens.colors.textMuted, fontSize: 13, fontWeight: "700" },
   dispatchScreen: {
     flex: 1,
     backgroundColor: tokens.colors.background,
@@ -4359,7 +4411,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     gap: 4,
   },
   navigationManeuverDistance: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 18,
     fontWeight: "700",
     lineHeight: 21,
@@ -4439,7 +4491,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   activeJobBannerCopy: { flex: 1, gap: 3 },
   activeJobBannerTitle: { color: tokens.colors.text, fontSize: 12, fontWeight: "700" },
   activeJobBannerSubtitle: { color: tokens.colors.muted, fontSize: 10, fontWeight: "600" },
-  activeJobReturnLabel: { color: tokens.colors.blue, fontSize: 10, fontWeight: "700" },
+    activeJobReturnLabel: { color: tokens.colors.textMuted, fontSize: 10, fontWeight: "700" },
   navigationRecenter: {
     position: "absolute",
     right: 15,
@@ -4481,7 +4533,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.surfaceMuted,
   },
   tripDropoffDot: {
     width: 10,
@@ -4573,10 +4625,10 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     gap: 9,
     paddingHorizontal: 12,
     borderRadius: 12,
-    backgroundColor: tokens.colors.blueSoft,
+    backgroundColor: tokens.colors.surfaceMuted,
   },
   pickupWaitTimerCharged: {
-    backgroundColor: tokens.colors.blueTint,
+    backgroundColor: tokens.colors.surfaceMuted,
   },
   pickupWaitTimerText: {
     color: tokens.colors.text,
@@ -4678,7 +4730,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.blueSoft,
   },
   openNavigationLabel: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 12,
     fontWeight: "700",
   },
@@ -4704,7 +4756,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   maneuverCopy: { flex: 1, gap: 3 },
   maneuverDetail: { color: tokens.colors.muted, fontSize: 10, lineHeight: 14 },
   navigationEta: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 12,
     fontWeight: "700",
     paddingTop: 3,
@@ -4854,7 +4906,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     justifyContent: "space-between",
   },
   brand: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 1.5,
@@ -4980,7 +5032,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     justifyContent: "space-between",
   },
   cardEyebrow: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 10,
     fontWeight: "700",
     letterSpacing: 1.1,
@@ -5117,7 +5169,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.blueSoft,
   },
-  walletExportText: { color: tokens.colors.blue, fontSize: 12, fontWeight: "700" },
+  walletExportText: { color: tokens.colors.textMuted, fontSize: 12, fontWeight: "700" },
   walletError: { color: tokens.colors.danger, fontSize: 11, lineHeight: 16 },
   walletFooter: {
     flexDirection: "row",
@@ -5239,7 +5291,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: 9,
     height: 9,
     borderWidth: 2,
-    borderColor: tokens.colors.blue,
+    borderColor: tokens.colors.textMuted,
     borderRadius: 5,
   },
   stopLine: {
@@ -5397,7 +5449,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     lineHeight: 16,
   },
   retryLabel: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 12,
     fontWeight: "700",
   },
@@ -5509,7 +5561,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     justifyContent: "center",
   },
   textButtonLabel: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 13,
     fontWeight: "700",
   },
@@ -5615,12 +5667,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
   },
   tierChipText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 11,
     fontWeight: "600",
   },
   tierChipCount: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 11,
     fontWeight: "700",
   },
@@ -5651,7 +5703,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
   },
   partnerBadgeText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: 11,
     fontWeight: "600",
   },
@@ -5678,7 +5730,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
   },
-  modeLabelActive: { color: tokens.colors.blue },
+  modeLabelActive: { color: tokens.colors.textMuted },
   radioOuter: {
     width: 18,
     height: 18,
@@ -5720,5 +5772,5 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
   },
-  addonLabelActive: { color: tokens.colors.blue },
+  addonLabelActive: { color: tokens.colors.textMuted },
 });

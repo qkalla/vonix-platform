@@ -158,7 +158,7 @@ export function PartnerProfileMenuButton() {
                     <Ionicons
                       name={darkMode ? "moon-outline" : "sunny-outline"}
                       size={19}
-                      color={tokens.colors.blue}
+                      color={tokens.colors.textMuted}
                     />
                   </View>
                   <Text style={styles.settingLabel}>{t("account.darkMode")}</Text>
@@ -203,7 +203,7 @@ export function PartnerProfileMenuButton() {
                         <Ionicons
                           name="checkmark"
                           size={17}
-                          color={tokens.colors.blue}
+                          color={tokens.colors.textMuted}
                         />
                       ) : null}
                     </TouchableOpacity>
@@ -276,7 +276,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   },
   headingCopy: { flex: 1, gap: 4 },
   eyebrow: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0.4,
@@ -312,7 +312,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   profileCopy: { flex: 1, gap: tokens.spacing.xxs },
   profileTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   detail: { color: tokens.colors.muted, fontSize: tokens.typography.label.fontSize },
-  status: { color: tokens.colors.blue, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  status: { color: tokens.colors.textMuted, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   section: { gap: tokens.spacing.sm },
   sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
   settingRow: {
@@ -349,7 +349,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.blueSoft,
   },
   languageLabel: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "500" },
-  languageLabelSelected: { color: tokens.colors.blue, fontWeight: "700" },
+  languageLabelSelected: { color: tokens.colors.textMuted, fontWeight: "700" },
   error: { color: tokens.colors.danger, fontSize: tokens.typography.label.fontSize, lineHeight: tokens.typography.label.lineHeight },
   logoutButton: {
     minHeight: 56,

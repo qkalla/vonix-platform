@@ -767,7 +767,7 @@ export function RestaurantMenuManager() {
               <Ionicons
                 name={pickedLocation ? "location" : "map-outline"}
                 size={18}
-                color={tokens.colors.blue}
+                color={tokens.colors.textMuted}
               />
               <View style={styles.mapPickCopy}>
                 <Text style={styles.mapPickTitle}>
@@ -786,7 +786,7 @@ export function RestaurantMenuManager() {
               onPress={() => void addBranch()}
               style={styles.secondaryAction}
             >
-              <Ionicons name="add" size={16} color={tokens.colors.blue} />
+              <Ionicons name="add" size={16} color={tokens.colors.textMuted} />
               <Text style={styles.accentText}>Add branch location</Text>
             </TouchableOpacity>
           </View>
@@ -1059,7 +1059,7 @@ export function RestaurantMenuManager() {
                   onPress={() => void captureDishPhoto()}
                   style={styles.secondaryAction}
                 >
-                  <Ionicons name="camera-outline" size={16} color={tokens.colors.blue} />
+                  <Ionicons name="camera-outline" size={16} color={tokens.colors.textMuted} />
                   <Text style={styles.accentText}>Capture photo</Text>
                 </TouchableOpacity>
               </View>
@@ -1088,10 +1088,10 @@ export function RestaurantMenuManager() {
             <View style={styles.listHeader}>
               <Text style={styles.sectionHeading}>Availability</Text>
               <TouchableOpacity accessibilityRole="button" onPress={() => void loadMenu()}>
-                <Ionicons name="refresh-outline" size={19} color={tokens.colors.blue} />
+                <Ionicons name="refresh-outline" size={19} color={tokens.colors.textMuted} />
               </TouchableOpacity>
             </View>
-            {loading ? <ActivityIndicator color={tokens.colors.blue} /> : null}
+            {loading ? <ActivityIndicator color={tokens.colors.textMuted} /> : null}
             {sections.flatMap((section) => section.items.map((item) => (
               <MenuItemRow
                 key={item.id}
@@ -1250,7 +1250,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   categoryChip: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.pill, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
   categoryChipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
   categoryChipText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
-  categoryChipTextActive: { color: tokens.colors.blue },
+  categoryChipTextActive: { color: tokens.colors.textMuted },
   categoryChipIcon: { width: 64, height: 64 },
   categoryChipIconSmall: { width: 32, height: 32 },
   categoryCount: { color: tokens.colors.muted, fontSize: 10, fontWeight: "700" },
@@ -1268,7 +1268,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   level: { flex: 1, minHeight: 38, alignItems: "center", justifyContent: "center", borderRadius: 13, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
   levelActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
   levelText: { color: tokens.colors.muted, fontSize: 10, fontWeight: "700" },
-  accentText: { color: tokens.colors.blue, fontSize: 11, fontWeight: "700" },
+  accentText: { color: tokens.colors.textMuted, fontSize: 11, fontWeight: "700" },
   photoRow: { flexDirection: "row", gap: 12, alignItems: "center", padding: 10, borderRadius: 18, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
   photoPreview: { width: 86, height: 86, borderRadius: 22 },
   photoPlaceholder: { width: 86, height: 86, overflow: "hidden", borderRadius: 22, backgroundColor: tokens.colors.primarySoft },

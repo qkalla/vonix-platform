@@ -299,7 +299,7 @@ export function RestaurantDashboard() {
               </View>
               <View style={styles.financialCard}>
                 <View style={styles.financialHeading}>
-                  <Ionicons name="wallet-outline" size={20} color={tokens.colors.blue} />
+                  <Ionicons name="wallet-outline" size={20} color={tokens.colors.textMuted} />
                   <View style={styles.copy}>
                     <Text style={styles.financialEyebrow}>TODAY · LIVE TOTALS</Text>
                     <Text style={styles.financialTitle}>Business overview</Text>
@@ -335,7 +335,7 @@ export function RestaurantDashboard() {
                   onPress={() => void refresh(true)}
                   style={styles.refreshButton}
                 >
-                  <Ionicons name="refresh-outline" size={20} color={tokens.colors.blue} />
+                  <Ionicons name="refresh-outline" size={20} color={tokens.colors.textMuted} />
                 </TouchableOpacity>
               </View>
               <ScrollView
@@ -503,10 +503,10 @@ function OrderFlowChart({
   }));
   const maximum = Math.max(1, ...stages.map((stage) => stage.count));
   const colors: Record<RestaurantOrder["status"], string> = {
-    incoming: tokens.colors.blue,
-    preparing: tokens.colors.blue,
-    ready: tokens.colors.blue,
-    picked_up: tokens.colors.blue,
+    incoming: tokens.colors.textMuted,
+    preparing: tokens.colors.textMuted,
+    ready: tokens.colors.success,
+    picked_up: tokens.colors.textMuted,
   };
 
   return (
@@ -571,10 +571,10 @@ function orderStatusPalette(
   tokens: DesignTokens,
 ) {
   const colors: Record<RestaurantOrder["status"], { background: string; text: string }> = {
-    incoming: { background: tokens.colors.primarySoft, text: tokens.colors.blue },
-    preparing: { background: tokens.colors.primarySoft, text: tokens.colors.blue },
+    incoming: { background: tokens.colors.surfaceMuted, text: tokens.colors.textMuted },
+    preparing: { background: tokens.colors.surfaceMuted, text: tokens.colors.textMuted },
     ready: { background: tokens.colors.successSoft, text: tokens.colors.success },
-    picked_up: { background: tokens.colors.soft, text: tokens.colors.muted },
+    picked_up: { background: tokens.colors.surfaceMuted, text: tokens.colors.muted },
   };
   return colors[status];
 }
@@ -631,7 +631,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.surface,
   },
   availabilityEyebrow: {
-    color: tokens.colors.blue,
+    color: tokens.colors.textMuted,
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "700",
     letterSpacing: 0.8,
@@ -674,7 +674,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     gap: tokens.spacing.sm,
     marginBottom: tokens.spacing.xs,
   },
-  financialEyebrow: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", letterSpacing: 0.8 },
+  financialEyebrow: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", letterSpacing: 0.8 },
   financialTitle: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "600", marginTop: 2 },
   liveBadge: {
     flexDirection: "row",
@@ -715,7 +715,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
   },
   chartHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  chartEyebrow: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight, fontWeight: "700", letterSpacing: 0.6 },
+  chartEyebrow: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight, fontWeight: "700", letterSpacing: 0.6 },
   chartTitle: { color: tokens.colors.text, fontSize: tokens.typography.cardTitle.fontSize, lineHeight: tokens.typography.cardTitle.lineHeight, fontWeight: "700", marginTop: 2 },
   chartTotalBadge: {
     alignItems: "center",
@@ -792,7 +792,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   prepChoiceSelected: { borderColor: tokens.colors.primary, backgroundColor: tokens.colors.primarySoft },
   prepChoiceText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  prepChoiceTextSelected: { color: tokens.colors.primary },
+  prepChoiceTextSelected: { color: tokens.colors.textMuted },
   action: {
     minHeight: 52,
     alignItems: "center",

@@ -89,7 +89,7 @@ export function FloatingSponsorPill({
             { backgroundColor: tokens.colors.primarySoft },
           ]}
         >
-          <Ionicons name="gift-outline" size={18} color={tokens.colors.primary} />
+          <Ionicons name="gift-outline" size={18} color={tokens.colors.textMuted} />
         </View>
         <View style={styles.copy}>
           <Text

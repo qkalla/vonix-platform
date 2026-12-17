@@ -366,7 +366,7 @@ export function RestaurantKitchenTerminal() {
         >
           {loading ? (
             <View style={styles.loading}>
-              <ActivityIndicator size="large" color={tokens.colors.blue} />
+              <ActivityIndicator size="large" color={tokens.colors.textMuted} />
             </View>
           ) : null}
           {dashboard ? (
@@ -400,7 +400,7 @@ export function RestaurantKitchenTerminal() {
                     onPress={() => router.push("/dashboard/restaurant/profile")}
                     style={styles.menuButton}
                   >
-                    <Ionicons name="document-text-outline" size={16} color={tokens.colors.blue} />
+                    <Ionicons name="document-text-outline" size={16} color={tokens.colors.textMuted} />
                     <Text style={styles.menuButtonText}>Business</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -409,7 +409,7 @@ export function RestaurantKitchenTerminal() {
                     onPress={() => router.push("/restaurant-manager")}
                     style={styles.menuButton}
                   >
-                    <Ionicons name="restaurant-outline" size={16} color={tokens.colors.blue} />
+                    <Ionicons name="restaurant-outline" size={16} color={tokens.colors.textMuted} />
                     <Text style={styles.menuButtonText}>Menu</Text>
                   </TouchableOpacity>
                 </View>
@@ -656,7 +656,7 @@ function OrderCard({
       </TouchableOpacity>
       {order.isOnHold ? (
         <View style={[styles.holdNotice, darkMode && styles.holdNoticeDark]}>
-          <Ionicons name="pause-circle-outline" size={16} color={tokens.colors.blue} />
+          <Ionicons name="pause-circle-outline" size={16} color={tokens.colors.textMuted} />
           <Text style={styles.dispatchNote}>Your organization paused this order. Do not prepare or dispatch it.</Text>
         </View>
       ) : null}
@@ -680,7 +680,7 @@ function OrderCard({
                   }))}
                   style={styles.quantityButton}
                 >
-                  <Ionicons name={quantity <= 1 ? "trash-outline" : "remove"} size={16} color={tokens.colors.blue} />
+                  <Ionicons name={quantity <= 1 ? "trash-outline" : "remove"} size={16} color={tokens.colors.textMuted} />
                 </TouchableOpacity>
                 <Text style={styles.lineText}>{quantity}</Text>
                 <TouchableOpacity
@@ -693,13 +693,13 @@ function OrderCard({
                   }))}
                   style={styles.quantityButton}
                 >
-                  <Ionicons name="add" size={16} color={tokens.colors.blue} />
+                  <Ionicons name="add" size={16} color={tokens.colors.textMuted} />
                 </TouchableOpacity>
               </View>
             );
           })}
           <Text style={styles.controlLabel}>Add products from your catalog</Text>
-          {loadingCatalog ? <ActivityIndicator color={tokens.colors.blue} /> : null}
+          {loadingCatalog ? <ActivityIndicator color={tokens.colors.textMuted} /> : null}
           {availableItems
             .filter((item) => !order.lines.some((line) => line.catalogItemId === item.id))
             .map((item) => {
@@ -720,7 +720,7 @@ function OrderCard({
                     }))}
                     style={styles.quantityButton}
                   >
-                    <Ionicons name="remove" size={16} color={tokens.colors.blue} />
+                    <Ionicons name="remove" size={16} color={tokens.colors.textMuted} />
                   </TouchableOpacity>
                   <Text style={styles.lineText}>{quantity}</Text>
                   <TouchableOpacity
@@ -733,7 +733,7 @@ function OrderCard({
                     }))}
                     style={styles.quantityButton}
                   >
-<Ionicons name="add" size={16} color={tokens.colors.blue} />
+<Ionicons name="add" size={16} color={tokens.colors.textMuted} />
                   </TouchableOpacity>
                 </View>
               );
@@ -832,7 +832,7 @@ function OrderCard({
             <Ionicons
               name={order.isOnHold ? "play-circle-outline" : "pause-circle-outline"}
               size={17}
-              color={tokens.colors.blue}
+              color={tokens.colors.textMuted}
             />
             <Text style={styles.merchantControlText}>{order.isOnHold ? "Resume order" : "Pause order"}</Text>
           </TouchableOpacity>
@@ -845,7 +845,7 @@ function OrderCard({
           onPress={() => void beginEditing()}
           style={styles.merchantControlButton}
         >
-          <Ionicons name="create-outline" size={17} color={tokens.colors.blue} />
+          <Ionicons name="create-outline" size={17} color={tokens.colors.textMuted} />
           <Text style={styles.merchantControlText}>Edit order</Text>
         </TouchableOpacity>
       ) : null}
@@ -860,7 +860,7 @@ function OrderCard({
         </TouchableOpacity>
       ) : null}
       <View style={styles.addressRow}>
-        <Ionicons name="location-outline" size={15} color={tokens.colors.blue} />
+        <Ionicons name="location-outline" size={15} color={tokens.colors.textMuted} />
         <Text style={styles.muted}>{order.deliveryAddress}</Text>
       </View>
       {order.courierAssigned ? (
@@ -934,7 +934,7 @@ function OrderCard({
       ) : null}
       {order.status === "picked_up" ? (
         <View style={styles.completedRow}>
-          <Ionicons name="checkmark-circle" size={18} color={tokens.colors.blue} />
+          <Ionicons name="checkmark-circle" size={18} color={tokens.colors.textMuted} />
           <Text style={styles.dispatchNote}>Courier collected this order.</Text>
         </View>
       ) : null}
@@ -1130,7 +1130,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   toolbarActions: { flexDirection: "row", gap: tokens.spacing.xs },
   sectionTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
   menuButton: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs, paddingHorizontal: tokens.spacing.md, borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
-  menuButtonText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  menuButtonText: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   empty: { alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.xl, borderRadius: tokens.radii.inner, backgroundColor: tokens.colors.surface, borderWidth: 1, borderColor: tokens.colors.border },
   order: { gap: tokens.spacing.md, padding: tokens.spacing.lg, borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
   pickupQrCard: { alignItems: "center", gap: tokens.spacing.sm, padding: tokens.spacing.lg, borderRadius: tokens.radii.inner, backgroundColor: tokens.colors.onPrimary },
@@ -1138,12 +1138,12 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   pickupQrSubtitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight, textAlign: "center" },
   pickupCodeText: { color: tokens.colors.text, fontSize: tokens.typography.captionSmall.fontSize, lineHeight: tokens.typography.captionSmall.lineHeight, textAlign: "center" },
   orderHeader: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  price: { color: tokens.colors.blue, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  price: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   line: { gap: tokens.spacing.xxs, paddingVertical: tokens.spacing.xxs },
   itemLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   merchantOrderControls: { flexDirection: "row", gap: 10, paddingVertical: 4 },
   merchantControlButton: { minHeight: tokens.sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
-  merchantControlText: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  merchantControlText: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   editOrderCard: { gap: tokens.spacing.sm, padding: tokens.spacing.md, borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.background },
   editItemRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   quantityButton: { width: tokens.sizes.touchTarget, height: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
@@ -1156,7 +1156,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   receiptSummaryRow: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
   receiptSummaryTotal: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   receiptRow: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-  refundNotice: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
+  refundNotice: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   lineText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight, fontWeight: "600" },
   unavailableLine: { color: tokens.colors.muted, textDecorationLine: "line-through" },
   unavailableLabel: { color: tokens.colors.danger, fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "700" },
@@ -1169,7 +1169,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   prepChoice: { flex: 1, minHeight: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
   prepActive: { backgroundColor: tokens.colors.primarySoft, borderColor: tokens.colors.blue },
   prepText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
-  prepTextActive: { color: tokens.colors.blue },
+  prepTextActive: { color: tokens.colors.textMuted },
   primaryButton: { minHeight: 52, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.button, backgroundColor: tokens.colors.blue },
   disabledButton: { opacity: 0.45 },
   primaryText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
@@ -1179,7 +1179,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   trackingSection: { gap: tokens.spacing.sm },
   courierInfo: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   courierTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
-  courierEta: { color: tokens.colors.blue, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
+  courierEta: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   locationUpdated: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
   mapFrame: { height: 185, overflow: "hidden", borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border },
   mapMarker: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: tokens.colors.blue, borderWidth: 2, borderColor: tokens.colors.onPrimary },

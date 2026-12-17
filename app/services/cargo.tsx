@@ -10,14 +10,14 @@ import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useBookingFlow } from "@/hooks/useBookingFlow";
 import {
   requestRouteQuote,
-  createBooking,
   getBookingStatus,
   type DeliveryBookingDetails,
 } from "@/services/vonixApi";
+import { loadActiveTripSnapshot } from "@/services/activeTripStorage";
 import { RouteQuote, VonixPlace, CargoVehicleClass } from "@/type";
 import {
   buildCargoDeliveryDetails,
@@ -34,6 +34,7 @@ import {
   selectDestination,
   selectRouteStops,
   selectBooking,
+  restoreActiveTrip,
   selectQuote,
   addRouteStop,
   removeRouteStop,
@@ -517,8 +518,24 @@ export default function CargoScreen() {
   const stops = useSelector(selectRouteStops);
   const quote = useSelector(selectQuote);
   const booking = useSelector(selectBooking);
+  const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "business">("cash");
   const { book, isSubmitting } = useBookingFlow("cargo", paymentMethod);
+
+  // Cold-start safety net: hydrate the active cargo order from activeTripStorage when
+  // Redux booking state is empty (app restarted) so the tracking screen shows instead
+  // of an empty booking form.
+  useEffect(() => {
+    if (booking.requestId || !orderId) return;
+    let active = true;
+    void loadActiveTripSnapshot().then((snapshot) => {
+      if (!active || !snapshot || snapshot.requestId !== orderId) return;
+      dispatch(restoreActiveTrip(snapshot));
+    });
+    return () => {
+      active = false;
+    };
+  }, [dispatch, orderId, booking.requestId]);
 
   const [vehicleClass, setVehicleClass] = useState<VehicleClass>("small_van");
   const [movers, setMovers] = useState<0 | 1 | 2>(0);
@@ -643,17 +660,15 @@ export default function CargoScreen() {
   const handleBook = useCallback(() => {
     if (!canBook || !origin || !destination || !quote) return;
     setQuoteError(null);
-    void createBooking({
-      service: "cargo",
-      origin: origin!,
-      destination: destination!,
-      stops: stops.filter((stop): stop is NonNullable<typeof stop> => stop !== null),
-      quoteId: quote!.id,
-      paymentMethod,
+    void book(
+      undefined,
       deliveryDetails,
-      scheduledPickupAt: expressVsScheduled === "scheduled" ? scheduledPickupAt : undefined,
-      pickupNote: cargoNote?.trim() || undefined,
-    });
+      expressVsScheduled === "scheduled" ? scheduledPickupAt : undefined,
+      undefined,
+      { pickupNote: cargoNote },
+      undefined,
+      undefined,
+    );
   }, [
     canBook,
     origin,

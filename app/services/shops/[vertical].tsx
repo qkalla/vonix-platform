@@ -323,7 +323,7 @@ function ShopsVerticalContent({ verticalDef }: { verticalDef: ShopVertical }) {
               setRefreshing(true);
               void loadVertical(true);
             }}
-            tintColor={tokens.colors.primary}
+            tintColor={tokens.colors.textMuted}
           />
         }
         contentContainerStyle={[

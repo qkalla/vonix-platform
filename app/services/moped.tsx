@@ -11,7 +11,6 @@ import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
 import { useAppTheme } from "@/services/theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { createBooking } from "@/services/vonixApi";
 import {
   requestRouteQuote,
   type DeliveryBookingDetails,
@@ -428,7 +427,7 @@ export default function MopedScreen() {
   const quote = useSelector(selectQuote);
   const booking = useSelector(selectBooking);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "business">("cash");
-  const { book, isSubmitting } = useBookingFlow("moped", paymentMethod);
+  const { book, cancel, isSubmitting } = useBookingFlow("moped", paymentMethod);
 
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("send");
   const [packageType, setPackageType] = useState<MopedPackageType>("envelope");
@@ -606,19 +605,8 @@ export default function MopedScreen() {
   }, [isFindingDriver, driver, t]);
 
   const handleCancel = useCallback(() => {
-    if (!booking.requestId) return;
-    void createBooking({
-      service: "moped",
-      origin: origin!,
-      destination: destination!,
-      stops: stops.filter((stop): stop is NonNullable<typeof stop> => stop !== null),
-      quoteId: quote!.id,
-      paymentMethod,
-      deliveryDetails,
-      scheduledPickupAt: expressVsScheduled === "scheduled" ? scheduledPickupAt : undefined,
-      pickupNote: note.trim() || undefined,
-    });
-  }, [booking.requestId]);
+    cancel();
+  }, [cancel]);
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {

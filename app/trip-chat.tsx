@@ -31,8 +31,9 @@ const QUICK_REPLIES = [
 ] as const;
 
 export default function TripChatScreen() {
-  const { orderId: rawOrderId } = useLocalSearchParams<{
+  const { orderId: rawOrderId, actor: rawActor } = useLocalSearchParams<{
     orderId?: string | string[];
+    actor?: string | string[];
   }>();
   const orderId =
     typeof rawOrderId === "string"
@@ -40,6 +41,10 @@ export default function TripChatScreen() {
       : Array.isArray(rawOrderId) && typeof rawOrderId[0] === "string"
         ? rawOrderId[0].trim()
         : "";
+  const actor: "partner" | "customer" =
+    typeof rawActor === "string" && (rawActor === "partner" || rawActor === "customer")
+      ? rawActor
+      : "customer";
   const router = useRouter();
   const { t } = useLanguage();
   const tokens = useTokens();
@@ -56,16 +61,30 @@ export default function TripChatScreen() {
   const refresh = useCallback(async () => {
     if (!orderId) return;
     try {
-      const state = await getTripChat(orderId);
+      const state = await getTripChat(orderId, actor);
       setChat(state);
       setMessages(state.messages ?? []);
       setError(null);
-    } catch {
-      setError(t("tripChat.loadFailed"));
+    } catch (cause) {
+      const status =
+        cause && typeof cause === "object" && "status" in cause
+          ? Number((cause as { status?: number }).status)
+          : NaN;
+      const isAuthOrServer =
+        (Number.isFinite(status) && (status === 401 || status === 403 || status >= 500)) ||
+        !Number.isFinite(status); // network error has no status
+      // Surface auth/server/network failures as a retryable banner; never swallow them.
+      setError(
+        isAuthOrServer
+          ? cause instanceof Error
+            ? cause.message
+            : t("tripChat.loadFailed")
+          : t("tripChat.loadFailed"),
+      );
     } finally {
       setLoading(false);
     }
-  }, [orderId, t]);
+  }, [orderId, actor, t]);
 
   useEffect(() => {
     void refresh();
@@ -78,7 +97,7 @@ export default function TripChatScreen() {
     if (!text || !orderId || sending) return;
     setSending(true);
     try {
-      const state = await sendTripChatMessage(orderId, text);
+      const state = await sendTripChatMessage(orderId, text, actor);
       setChat(state);
       setMessages((prev) => {
         const next = state.messages;
@@ -100,7 +119,7 @@ export default function TripChatScreen() {
     } finally {
       setSending(false);
     }
-  }, [orderId, sending, refresh, t]);
+  }, [orderId, actor, sending, refresh, t]);
 
   const locked = chat?.locked ?? false;
   const peerName = chat?.peer?.name?.trim() || t("tripChat.peerFallback");
@@ -159,8 +178,11 @@ export default function TripChatScreen() {
           accessibilityRole="button"
           accessibilityLabel={t("tripChat.call")}
           onPress={callPeer}
-          disabled={!peerPhone}
-          style={[styles.headerButton, !peerPhone && styles.headerButtonDisabled]}
+          disabled={!peerPhone || locked}
+          style={[
+            styles.headerButton,
+            (!peerPhone || locked) && styles.headerButtonDisabled,
+          ]}
         >
           <Ionicons
             name="call"
@@ -179,15 +201,13 @@ export default function TripChatScreen() {
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={tokens.colors.blue} />
+          <ActivityIndicator color={tokens.colors.text} />
         </View>
       ) : messages.length === 0 ? (
+        // An empty conversation renders a clean empty state + quick replies; it
+        // must never surface "Could not load this conversation.".
         <View style={styles.center}>
-          {error ? (
-            <AppText style={styles.errorText}>{error}</AppText>
-          ) : (
-            <AppText style={styles.emptyText}>{t("tripChat.empty")}</AppText>
-          )}
+          <AppText style={styles.emptyText}>{t("tripChat.empty")}</AppText>
         </View>
       ) : error ? (
         <View style={styles.center}>

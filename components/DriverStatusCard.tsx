@@ -1,6 +1,6 @@
 import { AppText as Text, ShimmerBar } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Animated, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -24,6 +24,9 @@ export function DriverStatusCard({
   const styles = createStyles(tokens);
   const [pulse] = useState(() => new Animated.Value(0));
   const matching = driver === null;
+  const searchStartedAtRef = useRef<number | null>(null);
+  const [searchSeconds, setSearchSeconds] = useState(0);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   useEffect(() => {
     if (!matching) {
@@ -47,7 +50,22 @@ export function DriverStatusCard({
     );
     animation.start();
     return () => animation.stop();
-  }, [matching, pulse]);
+    }, [matching, pulse]);
+
+  useEffect(() => {
+    if (matching) {
+      if (searchStartedAtRef.current === null) {
+        searchStartedAtRef.current = Date.now();
+      }
+      const interval = setInterval(() => {
+        const start = searchStartedAtRef.current ?? Date.now();
+        setSearchSeconds(Math.max(0, Math.floor((Date.now() - start) / 1000)));
+      }, 1000);
+      return () => clearInterval(interval);
+    }
+    searchStartedAtRef.current = null;
+    setSearchSeconds(0);
+  }, [matching]);
 
   const ringStyle = {
     opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.42, 0] }),
@@ -87,18 +105,45 @@ export function DriverStatusCard({
               {driver.vehicle}
             </Text>
           ) : (
-            <Text numberOfLines={1} style={styles.subtitle}>
+            <Text numberOfLines={2} style={styles.subtitle}>
               {t("booking.searchingSubtitle")}
             </Text>
           )}
         </View>
         {matching ? (
-          <View style={styles.livePill}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveText}>{t("activity.live")}</Text>
-          </View>
+          <>
+            <View style={styles.livePill}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveText}>{t("activity.live")}</Text>
+            </View>
+            {searchSeconds > 0 && (
+              <Text style={styles.timerText}>
+                {Math.floor(searchSeconds / 60)}:{String(searchSeconds % 60).padStart(2, "0")}
+              </Text>
+            )}
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => setDetailsOpen((v) => !v)}
+              style={styles.detailsToggle}
+            >
+              <Ionicons
+                name={detailsOpen ? "chevron-down" : "chevron-up"}
+                size={16}
+                color={tokens.colors.textMuted}
+              />
+              <Text style={styles.detailsToggleText}>
+                {detailsOpen ? t("nav.close") : t("booking.routePageTitle")}
+              </Text>
+            </TouchableOpacity>
+          </>
         ) : null}
       </View>
+      {matching && detailsOpen && routeSummary ? (
+        <View style={styles.detailsPanel}>
+          <Text style={styles.detailsTitle}>{t("booking.routePageTitle")}</Text>
+          <Text style={styles.detailsRoute}>{routeSummary}</Text>
+        </View>
+      ) : null}
       {matching ? (
         <>
           <ShimmerBar width="100%" height={6} />
@@ -180,4 +225,31 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.surfaceMuted,
   },
   cancelText: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  timerText: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  detailsToggle: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xxs },
+  detailsToggleText: {
+    color: tokens.colors.textMuted,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "600",
+  },
+  detailsPanel: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.xs,
+    gap: tokens.spacing.xs,
+  },
+  detailsTitle: {
+    color: tokens.colors.text,
+    fontSize: tokens.typography.captionSmall.fontSize,
+    fontWeight: "700",
+  },
+  detailsRoute: {
+    color: tokens.colors.muted,
+    fontSize: tokens.typography.caption.fontSize,
+    lineHeight: tokens.typography.caption.lineHeight,
+  },
 });

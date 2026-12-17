@@ -219,7 +219,7 @@ function DriverProfileContent() {
       </View>
       {loading ? (
         <View style={styles.loading}>
-          <ActivityIndicator color={tokens.colors.blue} />
+          <ActivityIndicator color={tokens.colors.textMuted} />
         </View>
       ) : dashboard ? (
         <ScrollView contentContainerStyle={styles.content}>
@@ -241,7 +241,7 @@ function DriverProfileContent() {
             Number.isFinite(dashboard.driver.rating) &&
             dashboard.driver.rating > 0 ? (
               <View style={styles.rating}>
-                <Ionicons name="star" size={15} color={tokens.colors.blue} />
+                <Ionicons name="star" size={15} color={tokens.colors.textMuted} />
                 <Text style={styles.ratingText}>{dashboard.driver.rating.toFixed(1)}</Text>
               </View>
             ) : null}
@@ -383,7 +383,7 @@ function DriverProfileContent() {
                 ))}
               </View>
               {tierSaving ? (
-                <ActivityIndicator color={tokens.colors.blue} />
+                <ActivityIndicator color={tokens.colors.textMuted} />
               ) : null}
               {error ? <Text accessibilityRole="alert" style={styles.tierError}>{error}</Text> : null}
             </View>
@@ -554,7 +554,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
   },
-  tierOptionTextSelected: { color: tokens.colors.blue },
+  tierOptionTextSelected: { color: tokens.colors.textMuted },
   tierError: {
     color: tokens.colors.danger,
     fontSize: tokens.typography.captionSmall.fontSize,

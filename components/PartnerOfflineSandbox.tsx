@@ -31,7 +31,7 @@ export function PartnerOfflineSandbox({
           <Ionicons
             name="briefcase-outline"
             size={28}
-            color={tokens.colors.blue}
+            color={tokens.colors.textMuted}
           />
         </View>
         <Text style={styles.title}>Partner menu</Text>
@@ -59,7 +59,7 @@ export function PartnerOfflineSandbox({
                           : "car-outline"
                 }
                 size={20}
-                color={tokens.colors.blue}
+                color={tokens.colors.textMuted}
               />
             </View>
             <View style={styles.roleDetails}>

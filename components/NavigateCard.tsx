@@ -410,7 +410,7 @@ const NavigateCard = ({
                     bookingState.requestId
                       ? () =>
                           router.push(
-                            `/trip-chat?orderId=${encodeURIComponent(bookingState.requestId!)}` as never,
+                            `/trip-chat?orderId=${encodeURIComponent(bookingState.requestId!)}&actor=customer` as never,
                           )
                       : undefined
                   }
