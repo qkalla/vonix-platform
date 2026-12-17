@@ -1,6 +1,10 @@
 import type { AppLanguage } from "@/services/language";
 
-const YEREVAN_BBOX = "44.36,40.06,44.62,40.28";
+/** Armenia-wide bounding box used for client-side geocoding fallbacks so
+ *  autocomplete and reverse geocoding cover all Armenian cities, streets, and
+ *  villages (strictly within Armenia bounds) when the Vonix backend is
+ *  unavailable. Format: west,south,east,north. */
+const ARMENIA_BBOX = "43.45,38.8,46.65,41.3";
 
 export type GeoPlace = {
   id: string;
@@ -97,7 +101,7 @@ async function fetchPhotonPlaces(
   try {
     const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
       input,
-    )}&bbox=${YEREVAN_BBOX}&limit=8`;
+    )}&bbox=${ARMENIA_BBOX}&limit=8`;
     const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) return [];
     const body = await response.json();
@@ -158,7 +162,7 @@ async function fetchNominatimPlaces(
   try {
     const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
       input,
-    )}&viewbox=${YEREVAN_BBOX}&bounded=1&limit=8&countrycodes=am&accept-language=hy,ru,en`;
+    )}&viewbox=${ARMENIA_BBOX}&bounded=1&limit=8&countrycodes=am&accept-language=hy,ru,en`;
     const response = await fetch(url, {
       signal: controller.signal,
       headers: {

@@ -290,7 +290,7 @@ export function DeliveryVehicleArtwork({
           <Ionicons
             name="cube-outline"
             size={42}
-            color={tokens.colors.blue}
+            color={tokens.colors.monochrome}
           />
         )
       ) : (

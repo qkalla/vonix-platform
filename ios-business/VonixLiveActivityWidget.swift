@@ -29,8 +29,11 @@ private enum VonixLiveActivityStyle {
   static let surface = Color(red: 0.082, green: 0.082, blue: 0.082)
   static let border = Color(red: 0.118, green: 0.118, blue: 0.118)
   static let electricBlue = Color(red: 0.0, green: 0.4, blue: 1.0)
-  static let electricBlueLight = Color(red: 0.145, green: 0.616, blue: 0.922)
   static let muted = Color(red: 0.631, green: 0.631, blue: 0.655)
+  // Monochrome progress-indicator typography: high-contrast white text on the
+  // dark widget canvas, used for ETA countdown, price, timer, and license
+  // plate labels alongside the progress bar.
+  static let monochrome = Color.white
 }
 
 @available(iOS 16.2, *)
@@ -67,7 +70,7 @@ private struct VonixLiveActivityView: View {
       if let eta = etaText {
         Text(eta)
           .font(.subheadline.weight(.bold).monospacedDigit())
-          .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+          .foregroundStyle(VonixLiveActivityStyle.monochrome)
       }
     }
   }
@@ -95,7 +98,7 @@ private struct VonixLiveActivityView: View {
         .foregroundStyle(.white.opacity(0.92))
       ProgressView()
         .progressViewStyle(.linear)
-        .tint(VonixLiveActivityStyle.electricBlue)
+        .tint(VonixLiveActivityStyle.monochrome)
         .frame(maxWidth: .infinity)
     }
   }
@@ -111,7 +114,7 @@ private struct VonixLiveActivityView: View {
           if let plate = context.state.licensePlate {
             Text(plate)
               .font(.caption.weight(.bold).monospaced())
-              .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+              .foregroundStyle(VonixLiveActivityStyle.monochrome)
               .padding(.horizontal, 8)
               .padding(.vertical, 4)
               .background(VonixLiveActivityStyle.surface)
@@ -153,7 +156,7 @@ private struct VonixLiveActivityView: View {
           if let startedAt = context.state.stageStartedAt {
             Text(startedAt, style: .timer)
               .font(.caption.weight(.bold).monospacedDigit())
-              .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+              .foregroundStyle(VonixLiveActivityStyle.monochrome)
           }
         }
       }
@@ -178,7 +181,7 @@ private struct VonixLiveActivityView: View {
         if let price = context.state.finalPrice {
           Text(price)
             .font(.subheadline.weight(.bold).monospacedDigit())
-            .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+            .foregroundStyle(VonixLiveActivityStyle.monochrome)
         }
       }
     }
@@ -195,7 +198,7 @@ private struct VonixLiveActivityView: View {
         if let price = context.state.finalPrice {
           Text(price)
             .font(.title3.weight(.bold).monospacedDigit())
-            .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+            .foregroundStyle(VonixLiveActivityStyle.monochrome)
         }
       }
       Spacer(minLength: 8)
@@ -221,7 +224,7 @@ private struct VonixLiveActivityView: View {
       if let eta = etaText {
         Text("Arriving \(eta)")
           .font(.caption.weight(.semibold))
-          .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+          .foregroundStyle(VonixLiveActivityStyle.monochrome)
       } else {
         Text("Driver assigned")
           .font(.caption.weight(.semibold))
@@ -302,19 +305,19 @@ private struct VonixDynamicIsland {
     case .searching:
       ProgressView()
         .progressViewStyle(.circular)
-        .tint(VonixLiveActivityStyle.electricBlue)
+        .tint(VonixLiveActivityStyle.monochrome)
         .scaleEffect(0.7)
     case .completed:
       if let price = context.state.finalPrice {
         Text(price)
           .font(.caption.weight(.bold).monospacedDigit())
-          .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+          .foregroundStyle(VonixLiveActivityStyle.monochrome)
       }
     default:
       if let eta = etaText {
         Text(eta)
           .font(.caption.weight(.bold).monospacedDigit())
-          .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+          .foregroundStyle(VonixLiveActivityStyle.monochrome)
       }
     }
   }
@@ -325,7 +328,7 @@ private struct VonixDynamicIsland {
     case .searching:
       ProgressView()
         .progressViewStyle(.circular)
-        .tint(VonixLiveActivityStyle.electricBlue)
+        .tint(VonixLiveActivityStyle.monochrome)
         .scaleEffect(0.55)
     case .completed:
       Image(systemName: "checkmark")
@@ -335,7 +338,7 @@ private struct VonixDynamicIsland {
       if let eta = etaText {
         Text(eta)
           .font(.caption2.weight(.bold).monospacedDigit())
-          .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+          .foregroundStyle(VonixLiveActivityStyle.monochrome)
       }
     }
   }
@@ -358,7 +361,7 @@ private struct VonixDynamicIsland {
         if let plate = context.state.licensePlate {
           Text(plate)
             .font(.caption2.weight(.bold).monospaced())
-            .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+            .foregroundStyle(VonixLiveActivityStyle.monochrome)
         }
       }
     case .arrived:
@@ -369,7 +372,7 @@ private struct VonixDynamicIsland {
         if let startedAt = context.state.stageStartedAt {
           Text(startedAt, style: .timer)
             .font(.caption2.weight(.bold).monospacedDigit())
-            .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+            .foregroundStyle(VonixLiveActivityStyle.monochrome)
         }
       }
     case .inTrip:
@@ -379,7 +382,7 @@ private struct VonixDynamicIsland {
       if let price = context.state.finalPrice {
         Text("Completed · \(price)")
           .font(.caption.weight(.semibold).monospacedDigit())
-          .foregroundStyle(VonixLiveActivityStyle.electricBlueLight)
+          .foregroundStyle(VonixLiveActivityStyle.monochrome)
           .lineLimit(1)
       }
     }
@@ -406,6 +409,8 @@ private struct VonixDynamicIsland {
 private struct VonixRouteProgressView: View {
   let progress: Double
   let showsEndpoints: Bool
+  var trackColor: Color = Color.white.opacity(0.14)
+  var endpointColor: Color = VonixLiveActivityStyle.monochrome
 
   var body: some View {
     GeometryReader { geometry in
@@ -413,19 +418,19 @@ private struct VonixRouteProgressView: View {
       let usableWidth = max(0, geometry.size.width - 20)
       ZStack(alignment: .leading) {
         Capsule()
-          .fill(Color.white.opacity(0.14))
+          .fill(trackColor)
           .frame(height: 5)
         Capsule()
-          .fill(VonixLiveActivityStyle.electricBlue)
+          .fill(endpointColor)
           .frame(width: usableWidth * clamped, height: 5)
           .padding(.leading, 10)
         if showsEndpoints {
           Circle()
-            .fill(VonixLiveActivityStyle.muted)
+            .fill(endpointColor)
             .frame(width: 8, height: 8)
             .offset(x: 6)
           Circle()
-            .fill(VonixLiveActivityStyle.electricBlue)
+            .fill(endpointColor)
             .frame(width: 10, height: 10)
             .overlay(Circle().stroke(VonixLiveActivityStyle.obsidian, lineWidth: 2))
             .offset(x: 10 + usableWidth * clamped - 5)

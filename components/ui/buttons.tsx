@@ -67,7 +67,7 @@ export function Button({
 
   const containerVariant: ViewStyle =
     variant === "primary"
-      ? { backgroundColor: tokens.colors.primary, borderColor: tokens.colors.primary }
+      ? { backgroundColor: tokens.colors.monochrome, borderColor: tokens.colors.monochrome }
       : variant === "secondary"
         ? { backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border }
         : variant === "danger"
@@ -76,7 +76,7 @@ export function Button({
 
   const labelColor =
     variant === "primary"
-      ? tokens.colors.onPrimary
+      ? tokens.colors.onMonochrome
       : variant === "danger"
         ? tokens.colors.onDanger
         : variant === "secondary"
@@ -109,7 +109,7 @@ export function Button({
     >
       {isBusy ? (
         <ActivityIndicator
-          color={variant === "primary" || variant === "danger" ? tokens.colors.onPrimary : labelColor}
+          color={variant === "primary" ? tokens.colors.onMonochrome : tokens.colors.onDanger}
         />
       ) : (
         <View style={styles.content}>
@@ -181,7 +181,7 @@ export function IconButton({
 
   const backgroundColor =
     tone === "primary"
-      ? tokens.colors.primary
+      ? tokens.colors.monochrome
       : tone === "surface"
         ? tokens.colors.surface
         : tone === "ghost"
@@ -190,7 +190,7 @@ export function IconButton({
 
   const resolvedIconColor =
     iconColor ??
-    (tone === "primary" ? tokens.colors.onPrimary : tokens.colors.text);
+    (tone === "primary" ? tokens.colors.onMonochrome : tokens.colors.text);
 
   return (
     <Pressable
@@ -223,7 +223,7 @@ export function IconButton({
       {busy ? (
         <ActivityIndicator
           size="small"
-          color={tone === "primary" ? tokens.colors.onPrimary : tokens.colors.primary}
+          color={tone === "primary" ? tokens.colors.onMonochrome : tokens.colors.monochrome}
         />
       ) : (
         <Ionicons name={icon} size={iconSize} color={resolvedIconColor} />

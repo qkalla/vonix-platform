@@ -194,12 +194,38 @@ export async function createPresignedKycUpload(input: {
   return { uploadUrl, key, expiresIn: 300 };
 }
 
-/** 5-minute signed GET for staff review of vaulted documents. */
+/**
+ * Allowlist of document prefixes eligible for signed download. Keeps OPS
+ * thumbnail staff review (and any other createKycSignedDownload caller)
+ * restricted to legitimate document storage paths while rejecting path
+ * traversal (`..`) and absolute/leading-slash keys.
+ */
+const DOCUMENT_DOWNLOAD_PREFIXES = [
+  "kyc-vault/",
+  "merchants/docs/",
+  "driver-documents/",
+  "merchant-documents/",
+  "courier-documents/",
+] as const;
+
+function isAllowedDocumentKey(key: string): boolean {
+  if (!key || typeof key !== "string") return false;
+  // Reject path traversal and absolute/root-relative keys.
+  if (key.includes("..")) return false;
+  if (key.startsWith("/")) return false;
+  return DOCUMENT_DOWNLOAD_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/** 5-minute signed GET for staff review of vaulted or partner documents.
+ *  Only the allowlisted document prefixes are signable; every other key is
+ *  rejected so OPS thumbnails never leak arbitrary R2 objects via a bare
+ *  presigned URL.
+ */
 export async function createKycSignedDownload(key: string): Promise<string | null> {
   const s3 = getClient();
   const cfg = r2Config();
   if (!s3 || !cfg) return null;
-  if (!key.startsWith(`${KYC_VAULT_PREFIX}/`)) return null;
+  if (!isAllowedDocumentKey(key)) return null;
   const command = new GetObjectCommand({ Bucket: cfg.bucket, Key: key });
   return getSignedUrl(s3, command, { expiresIn: 300 });
 }

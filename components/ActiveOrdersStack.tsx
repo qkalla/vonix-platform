@@ -106,7 +106,7 @@ function OrderGlyph({ order, size }: { order: CustomerOrderSummary; size: number
   const tokens = useTokens();
   const visual = mapCustomerOrderToVisual(order);
   return (
-    <Ionicons name={visual.icon} size={Math.round(size * 0.62)} color={tokens.colors.blue} />
+    <Ionicons name={visual.icon} size={Math.round(size * 0.62)} color={tokens.colors.monochrome} />
   );
 }
 
@@ -226,7 +226,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
         <Ionicons
           name={expanded ? "chevron-up" : "chevron-down"}
           size={16}
-          color={tokens.colors.blue}
+          color={tokens.colors.muted}
         />
       </TouchableOpacity>
 
@@ -305,7 +305,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
                 <Ionicons
                   name="chatbubble-ellipses-outline"
                   size={20}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.muted}
                 />
               </TouchableOpacity>
               <Ionicons
@@ -357,7 +357,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
   },
   pillText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.monochrome,
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
@@ -403,7 +403,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     justifyContent: "space-between",
   },
   cardNumber: {
-    color: tokens.colors.blue,
+    color: tokens.colors.monochrome,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "600",
     letterSpacing: 0,

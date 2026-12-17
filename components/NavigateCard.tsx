@@ -331,7 +331,7 @@ const NavigateCard = ({
             <>
               <View style={styles.driverRow}>
                 <View style={[styles.driverAvatar, { backgroundColor: tokens.colors.primarySoft }]}>
-                  <Text style={[styles.driverInitials, { color: tokens.colors.blue }]}>
+                  <Text style={[styles.driverInitials, { color: tokens.colors.monochrome }]}>
                     {driverInitials || "V"}
                   </Text>
                 </View>
@@ -347,8 +347,8 @@ const NavigateCard = ({
                 Number.isFinite(bookingState.driver.rating) &&
                 bookingState.driver.rating > 0 ? (
                   <View style={styles.driverRating}>
-                    <Ionicons name="star" size={14} color={tokens.colors.blue} />
-                    <Text style={[styles.driverRatingText, { color: tokens.colors.blue }]}>
+                    <Ionicons name="star" size={14} color={tokens.colors.monochrome} />
+                    <Text style={[styles.driverRatingText, { color: tokens.colors.monochrome }]}>
                       {bookingState.driver.rating.toFixed(2)}
                     </Text>
                   </View>
@@ -369,7 +369,7 @@ const NavigateCard = ({
                   <Ionicons
                     name="navigate-circle-outline"
                     size={22}
-                    color={tokens.colors.blue}
+                    color={tokens.colors.muted}
                   />
                   <Text style={[styles.etaHeadline, { color: tokens.colors.text }]}>
                     {t("booking.arrivingIn")} {Math.ceil(arrivalSeconds / 60)} min
@@ -425,7 +425,7 @@ const NavigateCard = ({
             </>
           ) : (
             <View style={styles.searchStatusRow}>
-              <ActivityIndicator size="small" color={tokens.colors.blue} />
+              <ActivityIndicator size="small" color={tokens.colors.monochrome} />
               <Text style={[styles.bookingStatus, { color: tokens.colors.text }]}>
                 {t(statusKeys[bookingState.requestStatus ?? "matching"])}
               </Text>
@@ -640,7 +640,7 @@ function DriverAction({
               ? darkMode
                 ? tokens.colors.muted
                 : tokens.colors.muted
-              : tokens.colors.blue
+              : tokens.colors.monochrome
           }
         />
       </View>
@@ -721,7 +721,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     paddingHorizontal: 4,
   },
   locationButtonText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.monochrome,
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "500",
   },
@@ -802,7 +802,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.primarySoft,
   },
   driverInitials: {
-    color: tokens.colors.blue,
+    color: tokens.colors.monochrome,
     fontSize: tokens.typography.body.fontSize,
     fontWeight: "700",
   },

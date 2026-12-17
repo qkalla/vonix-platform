@@ -40,7 +40,7 @@ export function AppText({
   weight?: Weight;
   variant?: TextVariant;
   tabular?: boolean;
-  tone?: "default" | "muted" | "subtle" | "primary" | "danger" | "success" | "warning" | "onPrimary";
+  tone?: "default" | "muted" | "subtle" | "primary" | "danger" | "success" | "warning" | "onPrimary" | "onMonochrome";
 }) {
   const tokens = useTokens();
   const fontByWeight: Record<Weight, string> = {
@@ -84,7 +84,9 @@ export function AppText({
                 ? tokens.colors.warning
                 : tone === "onPrimary"
                   ? tokens.colors.onPrimary
-                  : undefined;
+                  : tone === "onMonochrome"
+                    ? tokens.colors.onMonochrome
+                    : undefined;
 
   return (
     <NativeText
@@ -150,14 +152,14 @@ export function Badge({
   const styles = useMemo(() => createPrimitiveStyles(tokens), [tokens]);
   const surface = {
     neutral: tokens.colors.surfaceMuted,
-    primary: tokens.colors.primarySoft,
+    primary: tokens.colors.monochromeSoft,
     success: tokens.colors.successSoft,
     warning: tokens.colors.warningSoft,
     danger: tokens.colors.dangerSoft,
   }[tone];
   const ink = {
     neutral: tokens.colors.textMuted,
-    primary: tokens.darkMode ? tokens.colors.primaryLight : tokens.colors.primary,
+    primary: tokens.colors.monochrome,
     success: tokens.colors.success,
     warning: tokens.colors.warning,
     danger: tokens.colors.danger,
@@ -217,7 +219,7 @@ export function Avatar({
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: tokens.colors.primarySoft,
+          backgroundColor: tokens.colors.monochromeSoft,
         },
       ]}
     >
@@ -239,7 +241,7 @@ export function Avatar({
         <AppText
           weight="semibold"
           style={{
-            color: tokens.darkMode ? tokens.colors.primaryLight : tokens.colors.primary,
+            color: tokens.darkMode ? tokens.colors.monochromePressed : tokens.colors.monochrome,
             fontSize: Math.max(12, Math.round(size * 0.34)),
           }}
         >
@@ -622,7 +624,7 @@ const createPrimitiveStyles = (tokens: DesignTokens) =>
     progressFill: {
       height: "100%",
       borderRadius: tokens.radii.pill,
-      backgroundColor: tokens.colors.primary,
+      backgroundColor: tokens.colors.monochrome,
     },
     timeline: {
       gap: tokens.spacing.xxs,
@@ -650,8 +652,8 @@ const createPrimitiveStyles = (tokens: DesignTokens) =>
       backgroundColor: tokens.colors.success,
     },
     timelineDotCurrent: {
-      borderColor: tokens.colors.primary,
-      backgroundColor: tokens.colors.primarySoft,
+      borderColor: tokens.colors.monochrome,
+      backgroundColor: tokens.colors.monochromeSoft,
     },
     timelineLine: {
       flex: 1,

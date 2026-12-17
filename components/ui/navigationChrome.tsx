@@ -175,7 +175,7 @@ export function ListRow({
         ) : null}
         {badge ? <Badge label={badge.label} tone={badge.tone} /> : null}
         {busy ? (
-          <ActivityIndicator size="small" color={tokens.colors.primary} />
+          <ActivityIndicator size="small" color={tokens.colors.monochrome} />
         ) : (
           trailing ??
           (onPress && showChevron ? (
@@ -275,7 +275,7 @@ export function TabBar({
             styles.tabIndicator,
             {
               backgroundColor: active
-                ? tokens.colors.primary
+                ? tokens.colors.monochrome
                 : tokens.colors.transparent,
             },
           ]}
@@ -339,9 +339,7 @@ export function BottomNav({
         const active = item.key === activeKey;
         const iconName = active ? (item.activeIcon ?? item.icon) : item.icon;
         const tint = active
-          ? tokens.darkMode
-            ? tokens.colors.primaryLight
-            : tokens.colors.primary
+          ? tokens.colors.monochrome
           : tokens.colors.textMuted;
         return (
           <Pressable
@@ -464,26 +462,26 @@ export function StickyCartBar({
         ]}
       >
         <View style={styles.stickyCountBadge}>
-          <AppText variant="captionSmall" weight="semibold" tone="onPrimary" tabular>
+          <AppText variant="captionSmall" weight="semibold" tone="onMonochrome" tabular>
             {String(itemCount)}
           </AppText>
         </View>
         <View style={styles.stickyCenterCopy}>
-          <AppText variant="cardTitleCompact" weight="semibold" tone="onPrimary" numberOfLines={1}>
+          <AppText variant="cardTitleCompact" weight="semibold" tone="onMonochrome" numberOfLines={1}>
             {actionLabel}
           </AppText>
           {storeName ? (
             <AppText
               variant="captionSmall"
-              tone="onPrimary"
+              tone="onMonochrome"
               numberOfLines={1}
-              style={{ color: tokens.colors.onPrimaryMuted }}
+              style={{ color: tokens.colors.onMonochromeMuted }}
             >
               {storeName}
             </AppText>
           ) : null}
         </View>
-        <AppText variant="cardTitleCompact" weight="semibold" tone="onPrimary" tabular>
+        <AppText variant="cardTitleCompact" weight="semibold" tone="onMonochrome" tabular>
           {totalText ?? formatCurrencyAMD(totalAmount)}
         </AppText>
       </Pressable>
@@ -664,14 +662,14 @@ const createNavStyles = (tokens: DesignTokens) =>
       gap: tokens.spacing.sm,
       paddingHorizontal: tokens.spacing.md,
       borderRadius: tokens.radii.button,
-      backgroundColor: tokens.colors.primary,
+      backgroundColor: tokens.colors.monochrome,
     },
     stickyCountBadge: {
       minWidth: 26,
       height: 26,
       paddingHorizontal: tokens.spacing.xs,
       borderRadius: tokens.radii.pill,
-      backgroundColor: tokens.colors.primaryPressed,
+      backgroundColor: tokens.colors.monochromePressed,
       alignItems: "center",
       justifyContent: "center",
     },

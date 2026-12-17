@@ -774,7 +774,7 @@ export function RideMap({
               }}
               style={[styles.placeOutlineBtn, { borderColor: tokens.colors.divider }]}
             >
-              <Ionicons name="navigate-outline" size={14} color={tokens.colors.blue} />
+              <Ionicons name="navigate-outline" size={14} color={tokens.colors.monochrome} />
               <Text style={[styles.placeOutlineBtnText, { color: tokens.colors.text }]}>
                 {activeInspectedData.type === "A" ? "Entrance note" : "Door note"}
               </Text>
@@ -805,7 +805,7 @@ export function RideMap({
             },
           ]}
         >
-          <Ionicons name="time-outline" size={16} color={tokens.colors.blue} />
+          <Ionicons name="time-outline" size={16} color={tokens.colors.monochrome} />
           <Text
             style={[
               styles.routeEtaText,

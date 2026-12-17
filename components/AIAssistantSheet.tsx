@@ -275,7 +275,7 @@ export function AIAssistantSheet({
               <View style={styles.resultCard}>
                 <View style={styles.storeHeader}>
                   <View style={styles.storeIcon}>
-                    <Ionicons name="storefront-outline" size={19} color={tokens.colors.blue} />
+                    <Ionicons name="storefront-outline" size={19} color={tokens.colors.monochrome} />
                   </View>
                   <View style={styles.storeCopy}>
                     <Text style={styles.storeName}>{result.merchant.name}</Text>
@@ -304,7 +304,7 @@ export function AIAssistantSheet({
                   style={[styles.secondaryButton, staging && styles.disabled]}
                 >
                   {staging ? (
-                    <ActivityIndicator color={tokens.colors.blue} />
+                    <ActivityIndicator color={tokens.colors.monochrome} />
                   ) : (
                     <Text style={styles.secondaryText}>{staged ? t.staged : t.stage}</Text>
                   )}
@@ -524,7 +524,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     backgroundColor: tokens.colors.primarySoft,
   },
   secondaryText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.monochrome,
     fontSize: tokens.typography.body.fontSize,
     fontWeight: "600",
   },

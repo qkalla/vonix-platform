@@ -116,7 +116,7 @@ function PartnerEntry() {
     return (
       <SafeAreaView style={styles.screen}>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={tokens.colors.blue} />
+          <ActivityIndicator size="large" color={tokens.colors.text} />
           <Text style={styles.message}>Restoring your secure partner session…</Text>
         </View>
       </SafeAreaView>
@@ -189,7 +189,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   buttonText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   secondaryButton: { minHeight: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", paddingHorizontal: tokens.spacing.md },
   secondaryButtonText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.text,
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },

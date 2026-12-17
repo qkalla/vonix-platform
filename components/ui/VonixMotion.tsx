@@ -222,7 +222,7 @@ export function InlineOfflineBanner({
         </View>
         {actionLabel && onAction ? (
           <Pressable onPress={onAction} hitSlop={8}>
-            <Pill message={actionLabel} color={tokens.colors.blue} />
+            <Pill message={actionLabel} color={tokens.colors.monochrome} />
           </Pressable>
         ) : null}
       </View>
