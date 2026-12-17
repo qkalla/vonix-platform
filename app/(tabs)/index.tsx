@@ -379,6 +379,7 @@ const HomeScreen = () => {
           </TapScale>
         </Animated.View>
 
+        {isSignedIn ? <FloatingLiveOrderBar order={activeOrder} /> : null}
         <AnnouncementBannerStrip announcements={bannerAnnouncements} />
         {bookingState.completedRequestId ? (
           <View style={styles.ratingBanner}>
@@ -486,8 +487,6 @@ const HomeScreen = () => {
         ) : null}
       </ScrollView>
 
-      {/* Floating live order tracking pill — 100% DB-backed */}
-      {isSignedIn ? <FloatingLiveOrderBar order={activeOrder} /> : null}
       <AnnouncementPopupModal
         announcement={activePopup}
         onDismiss={() => setActivePopup(null)}

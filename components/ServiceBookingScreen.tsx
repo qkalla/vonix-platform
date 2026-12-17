@@ -1793,7 +1793,9 @@ export function ServiceBookingScreen({
         ) : null}
           </ScrollView>
         ) : null}
-        {!searchFocused && !pinpoint.active ? (
+        {!searchFocused &&
+        !pinpoint.active &&
+        !(bookingState.requestId && bookingState.service === requestedService) ? (
           <View
             style={styles.confirmFooter}
             onLayout={(event) => {

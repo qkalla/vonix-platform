@@ -7,9 +7,12 @@ import {
   type ViewStyle,
 } from "react-native";
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
   withSpring,
+  withTiming,
 } from "react-native-reanimated";
 import { useTokens, type DesignTokens } from "@/components/ui/useTokens";
 import { useAppTheme } from "@/services/theme";
@@ -43,6 +46,7 @@ export function CenterPin({
   const styles = createStyles(tokens);
   const pinAccent = accent ?? tokens.colors.ink;
   const lift = useSharedValue(0);
+  const radar = useSharedValue(0);
 
   useEffect(() => {
     lift.value = withSpring(lifted ? 1 : 0, {
@@ -51,11 +55,25 @@ export function CenterPin({
     });
   }, [lift, lifted]);
 
+  useEffect(() => {
+    radar.value = withRepeat(
+      withTiming(1, { duration: 1400, easing: Easing.linear }),
+      -1,
+      true,
+    );
+  }, []);
+
   const pinStyle = useAnimatedStyle(() => ({
     transform: [
       { translateY: -6 * lift.value },
       { scale: 1 + 0.04 * lift.value },
     ],
+  }));
+
+  const radarStyle = useAnimatedStyle(() => ({
+    opacity: 1 - radar.value,
+    transform: [{ scale: 1 + 1.3 * radar.value }],
+    borderColor: pinAccent,
   }));
 
   const shadowStyle = useAnimatedStyle(() => ({
@@ -68,6 +86,7 @@ export function CenterPin({
       pointerEvents="none"
       style={[styles.wrap, { top: top - CENTER_PIN_HEIGHT }, style]}
     >
+      <Animated.View style={[styles.radarRing, radarStyle]} />
       <Animated.View style={pinStyle}>
         <View style={styles.badge}>
           <View style={[styles.badgeRing, { borderColor: pinAccent }]}>
@@ -105,6 +124,16 @@ const createStyles = (tokens: DesignTokens) =>
       shadowOpacity: 0.2,
       shadowRadius: 10,
       elevation: 10,
+      zIndex: 2,
+    },
+    radarRing: {
+      position: "absolute",
+      width: 56,
+      height: 56,
+      borderRadius: 28,
+      borderWidth: 2,
+      alignSelf: "center",
+      top: -4,
     },
     badgeRing: {
       width: 36,

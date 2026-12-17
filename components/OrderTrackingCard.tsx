@@ -2,7 +2,6 @@ import {
   AppText as Text,
   DangerButton,
   Dialog,
-  PrimaryButton,
   SecondaryButton,
 } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
@@ -209,7 +208,7 @@ export function OrderTrackingCard({
       : order.serviceType
         ? DIRECT_TRACKING_STAGES
         : TRACKING_STAGES;
-  const timelineWidth = Math.max(windowWidth - 72, timelineStages.length * 78);
+  const timelineWidth = Math.min(windowWidth - 16, timelineStages.length * 78);
   const timelineInset = 8 + (timelineWidth - 16) / timelineStages.length / 2;
   const trackingLabel =
     order.status === "cancelled" || order.status === "failed"
@@ -1308,7 +1307,7 @@ export function OrderTrackingCard({
       </Animated.View>
       <Dialog
         visible={dialog !== null}
-        title={dialog?.title ?? ""}
+        title={dialog?.title ?? t("food.cancelOrder")}
         description={dialog?.description}
         onClose={() => {
           setDialog(null);
@@ -1333,7 +1332,11 @@ export function OrderTrackingCard({
               />
             </>
           ) : (
-            <PrimaryButton label={t("nav.close")} onPress={() => setDialog(null)} />
+            <SecondaryButton
+              label={t("nav.close")}
+              onPress={() => setDialog(null)}
+              style={{ flex: 1 }}
+            />
           )}
         </View>
       </Dialog>
@@ -1592,6 +1595,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   timelineLabel: {
     minHeight: 26,
+    flexShrink: 1,
     alignSelf: "stretch",
     color: tokens.colors.muted,
     fontSize: tokens.typography.captionSmall.fontSize,

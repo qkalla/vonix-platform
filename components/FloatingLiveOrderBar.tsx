@@ -13,8 +13,8 @@ import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-function statusLabelForOrder(status: string, t: (key: string) => string): string {
-  const s = status.toLowerCase();
+function statusLabelForOrder(status: string | null | undefined, t: (key: string) => string): string {
+  const s = String(status ?? "").toLowerCase();
   if (s === "preparing" || s === "confirmed" || s === "placed") {
     return s === "preparing" ? "Preparing your food" : "Order confirmed";
   }
@@ -25,6 +25,61 @@ function statusLabelForOrder(status: string, t: (key: string) => string): string
     return "Courier on the way to store";
   }
   return t("home.orderInProgress");
+}
+
+function rideCargoStatus(
+  type: string | undefined | null,
+  status: string | undefined | null,
+  order: CustomerOrderSummary,
+  t: (key: string) => string,
+): string {
+  const normalized = String(type ?? "").toUpperCase();
+  const isRide = normalized === "RIDE" || normalized === "TAXI";
+  const isCargo = normalized === "CARGO";
+  const s = String(status ?? "").toLowerCase();
+
+  if (isRide) {
+    if (s === "placed" || s === "requested" || s === "matching") {
+      return `${t("status.matching")} · Vonix Start`;
+    }
+    if (s === "driver_assigned" || s === "accepted" || s === "assigned") {
+      return t("status.assigned");
+    }
+    if (s === "en_route" || s === "arriving") {
+      return t("status.arriving");
+    }
+    if (s === "picked_up" || s === "in_progress") {
+      return t("status.progress");
+    }
+    return t("home.orderInProgress");
+  }
+  if (isCargo) {
+    if (s === "placed" || s === "requested" || s === "matching") {
+      return t("tracking.assigningVehicle");
+    }
+    if (s === "driver_assigned" || s === "accepted" || s === "assigned") {
+      return t("status.assigned");
+    }
+    if (s === "en_route" || s === "picked_up" || s === "in_progress") {
+      return t("status.progress");
+    }
+    return t("home.orderInProgress");
+  }
+  return statusLabelForOrder(status, t);
+}
+
+function rideCargoSubtitle(order: CustomerOrderSummary, t: (key: string) => string): string {
+  const normalized = String(order.type ?? "").toUpperCase();
+  const isRide = normalized === "RIDE" || normalized === "TAXI";
+  const isCargo = normalized === "CARGO";
+  if (!isRide && !isCargo) return "";
+
+  if (order.driverName) {
+    return order.vehicleLabel
+      ? `${order.driverName} · ${order.vehicleLabel}`
+      : order.driverName;
+  }
+  return order.dropoffLabel || order.pickupLabel || "";
 }
 
 function iconForService(type: string): keyof typeof Ionicons.glyphMap {
@@ -55,10 +110,8 @@ function iconForService(type: string): keyof typeof Ionicons.glyphMap {
 
 export function FloatingLiveOrderBar({
   order,
-  bottomOffset = 20,
 }: {
   order: CustomerOrderSummary | null;
-  bottomOffset?: number;
 }) {
   const tokens = useTokens();
   const router = useRouter();
@@ -85,89 +138,89 @@ export function FloatingLiveOrderBar({
     return null;
   }
 
-  const label = statusLabelForOrder(liveStatus, t);
-  const subtitle = order.driverName
-    ? `${order.driverName}${order.vehicleLabel ? ` · ${order.vehicleLabel}` : ""}`
-    : order.dropoffLabel || order.pickupLabel;
+  const normalizedType = String(order.type ?? "").toUpperCase();
+  const isRideOrCargo =
+    normalizedType === "RIDE" || normalizedType === "TAXI" || normalizedType === "CARGO";
+
+  const label = isRideOrCargo
+    ? rideCargoStatus(order.type, liveStatus, order, t)
+    : statusLabelForOrder(liveStatus, t);
+  const subtitle = isRideOrCargo
+    ? rideCargoSubtitle(order, t)
+    : order.driverName
+      ? `${order.driverName}${order.vehicleLabel ? ` · ${order.vehicleLabel}` : ""}`
+      : order.dropoffLabel || order.pickupLabel;
 
   return (
-    <View
-      pointerEvents="box-none"
-      style={[styles.wrap, { bottom: bottomOffset }]}
+    <TapScale
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. ${subtitle}`}
+      onPress={() => {
+        selectionHaptic();
+        const normalized = String(order.type ?? "").toUpperCase();
+        if (normalized === "RIDE" || normalized === "TAXI") {
+          router.push({ pathname: "/ride-selection", params: { orderId: order.id } } as never);
+        } else if (normalized === "CARGO") {
+          router.push({ pathname: "/services/cargo", params: { orderId: order.id } } as never);
+        } else {
+          router.push(`/order-tracking?orderId=${encodeURIComponent(order.id)}` as never);
+        }
+      }}
+      style={[
+        styles.pill,
+        {
+          backgroundColor: tokens.colors.surface,
+          borderColor: tokens.colors.border,
+        },
+      ]}
     >
-      <TapScale
-        accessibilityRole="button"
-        accessibilityLabel={`${label}. ${subtitle}`}
-        onPress={() => {
-          selectionHaptic();
-          const targetRoute =
-            order.type === "taxi" || order.type === "cargo" || order.type === "moped"
-              ? `/map?orderId=${encodeURIComponent(order.id)}`
-              : `/order-tracking?orderId=${encodeURIComponent(order.id)}`;
-          router.push(targetRoute as never);
-        }}
+      <View
         style={[
-          styles.pill,
-          {
-            backgroundColor: tokens.colors.surface,
-            borderColor: tokens.colors.border,
-          },
+          styles.iconCircle,
+          { backgroundColor: tokens.colors.surfaceMuted },
         ]}
       >
-        <View
-          style={[
-            styles.iconCircle,
-            { backgroundColor: tokens.colors.surfaceMuted },
-          ]}
-        >
-          <Ionicons
-            name={iconForService(order.type)}
-            size={18}
-            color={tokens.colors.textMuted}
-          />
-        </View>
-        <View style={styles.copy}>
-          <Text
-            variant="label"
-            weight="bold"
-            numberOfLines={1}
-            style={{ color: tokens.colors.text }}
-          >
-            {label}
-          </Text>
-          {subtitle ? (
-            <Text
-              variant="captionSmall"
-              numberOfLines={1}
-              style={{ color: tokens.colors.textMuted }}
-            >
-              {subtitle}
-            </Text>
-          ) : null}
-        </View>
-        <View
-          style={[
-            styles.liveDot,
-            { backgroundColor: tokens.colors.success },
-          ]}
-        />
         <Ionicons
-          name="chevron-forward"
-          size={16}
+          name={iconForService(order.type)}
+          size={18}
           color={tokens.colors.textMuted}
         />
-      </TapScale>
-    </View>
+      </View>
+      <View style={styles.copy}>
+        <Text
+          variant="label"
+          weight="bold"
+          numberOfLines={1}
+          style={{ color: tokens.colors.text }}
+        >
+          {label}
+        </Text>
+        {subtitle ? (
+          <Text
+            variant="captionSmall"
+            numberOfLines={1}
+            style={{ color: tokens.colors.textMuted }}
+          >
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      <View
+        style={[
+          styles.liveDot,
+          { backgroundColor: tokens.colors.success },
+        ]}
+      />
+      <Ionicons
+        name="chevron-forward"
+        size={16}
+        color={tokens.colors.textMuted}
+      />
+    </TapScale>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    position: "absolute",
-    left: 20,
-    right: 20,
-    zIndex: 30,
-  },
   pill: {
     flexDirection: "row",
     alignItems: "center",
@@ -177,6 +230,8 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     marginHorizontal: 16,
+    marginTop: 10,
+    marginBottom: 10,
     shadowColor: "#0F172A",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.14,

@@ -267,7 +267,6 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
         console.error("Could not persist the newly created passenger trip.", cause);
       }
       successHaptic();
-      router.replace(`/map?orderId=${encodeURIComponent(result.requestId)}`);
     } catch (cause) {
       if (cause instanceof AuthRequiredError) {
         dispatch(resetBooking());

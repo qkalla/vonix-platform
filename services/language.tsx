@@ -2421,7 +2421,7 @@ const messages: Record<AppLanguage, Record<string, string>> = {
     "ride.resume": "Продолжить",
     "ride.bookAnother": "Заказать ещё поездку",
     "ride.maxReached": "Достигнут лимит: 5 активных поездок",
-    "ride.activeOrderBanner": "У вас есть активный {{service}} заказ",
+    "ride.activeOrderBanner": "У вас есть активный заказ: {{service}}",
     "ride.viewOrder": "Посмотреть заказ",
     "service.chooseMoped": "Выберите доставку мопедом",
     "service.chooseCargo": "Выберите груз",
@@ -3691,7 +3691,7 @@ const messages: Record<AppLanguage, Record<string, string>> = {
     "market.noAdditionalCategories": "Այլ հասանելի կատեգորիաներ չկան",
     "market.additionalCategoriesHint": "Կատեգորիաները կհայտնվեն, երբ դրանցում խանութներ լինեն։",
     "ride.activeOrderBanner": "Դուք ունեք ակտիվ {{service}} պատվեր",
-    "ride.viewOrder": "Դիտել Patric robin Hood",
+    "ride.viewOrder": "Դիտել պատվերը",
   },
   fr: {
     "nav.close": "Fermer",
