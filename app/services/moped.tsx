@@ -607,7 +607,17 @@ export default function MopedScreen() {
 
   const handleCancel = useCallback(() => {
     if (!booking.requestId) return;
-    void createBooking as never;
+    void createBooking({
+      service: "moped",
+      origin: origin!,
+      destination: destination!,
+      stops: stops.filter((stop): stop is NonNullable<typeof stop> => stop !== null),
+      quoteId: quote!.id,
+      paymentMethod,
+      deliveryDetails,
+      scheduledPickupAt: expressVsScheduled === "scheduled" ? scheduledPickupAt : undefined,
+      pickupNote: note.trim() || undefined,
+    });
   }, [booking.requestId]);
 
   const handleBack = useCallback(() => {

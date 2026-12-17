@@ -3690,8 +3690,8 @@ const messages: Record<AppLanguage, Record<string, string>> = {
     "market.moreCategories": "Այլ կատեգորիաներ",
     "market.noAdditionalCategories": "Այլ հասանելի կատեգորիաներ չկան",
     "market.additionalCategoriesHint": "Կատեգորիաները կհայտնվեն, երբ դրանցում խանութներ լինեն։",
-    "ride.activeOrderBanner": "Դուն ակտիվ {{service}} siparişi var",
-    "ride.viewOrder": "Դիտել siparişinizi görüntüleyin",
+    "ride.activeOrderBanner": "Դուք ունեք ակտիվ {{service}} պատվեր",
+    "ride.viewOrder": "Դիտել Patric robin Hood",
   },
   fr: {
     "nav.close": "Fermer",

@@ -643,15 +643,17 @@ export default function CargoScreen() {
   const handleBook = useCallback(() => {
     if (!canBook || !origin || !destination || !quote) return;
     setQuoteError(null);
-    void book(
-      undefined,
+    void createBooking({
+      service: "cargo",
+      origin: origin!,
+      destination: destination!,
+      stops: stops.filter((stop): stop is NonNullable<typeof stop> => stop !== null),
+      quoteId: quote!.id,
+      paymentMethod,
       deliveryDetails,
-      expressVsScheduled === "scheduled" ? scheduledPickupAt : undefined,
-      undefined,
-      { pickupNote: cargoNote },
-      undefined,
-      undefined,
-    );
+      scheduledPickupAt: expressVsScheduled === "scheduled" ? scheduledPickupAt : undefined,
+      pickupNote: cargoNote?.trim() || undefined,
+    });
   }, [
     canBook,
     origin,
