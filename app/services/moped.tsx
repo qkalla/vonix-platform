@@ -575,7 +575,9 @@ export default function MopedScreen() {
     book,
   ]);
 
-  const isTracking = Boolean(booking.requestId && booking.service === "moped");
+  const isTracking = Boolean(
+    booking.requestId && String(booking.service ?? "").toLowerCase() === "moped",
+  );
   const isFindingDriver =
     isTracking && booking.requestStatus === "matching" && !booking.driver;
   const driver = booking.driver;
@@ -647,6 +649,7 @@ export default function MopedScreen() {
         bottomPadding={sheetHeight + FOOTER_HEIGHT + insets.bottom + 24}
         forceDarkMap={darkMode}
         hideEtaPill
+        service="moped"
         cameraFocus={{
           location: origin?.location ?? { lat: 40.1792, lng: 44.4991 },
           key: String(cameraFocusKey),

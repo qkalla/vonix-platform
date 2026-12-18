@@ -246,6 +246,7 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
           startedAt,
           quoteId: quote.id,
           fareAmd: quote.fareAmd,
+          service: resolvedService,
           ...(fareTier ? { fareTier } : {}),
         }),
       );

@@ -230,6 +230,7 @@ export const vonixSlices = createSlice({
         quoteId: string;
         fareAmd: number;
         fareTier?: FareTier;
+        service?: ServiceType;
       }>
     ) {
       state.bookingStatus = "active";
@@ -250,6 +251,11 @@ export const vonixSlices = createSlice({
       state.rematchGeneration = 0;
       state.bookingError = null;
       state.quoteEpoch += 1;
+      // Always persist the booking's actual service so a cargo/moped/ride order
+      // never leaks onto another service's screen (isTracking gates on it).
+      if (action.payload.service) {
+        state.service = action.payload.service;
+      }
     },
     restoreActiveTrip(state, action: PayloadAction<ActiveTripSnapshot>) {
       const restoringSameRequest =

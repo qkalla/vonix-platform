@@ -59,8 +59,7 @@ type Props = {
   hideEtaPill?: boolean;
   /** Requested service of the screen ("taxi" | "cargo" | "moped"). When provided,
    *  the live driver marker and pickup ETA are suppressed unless the active order
-   *  belongs to the same service, preventing cross-service leaks (e.g. a cargo
-   *  truck/ETA never renders on the Ride screen). */
+   *  belongs to the same service, preventing cross-service leaks. */
   service?: string;
 };
 
@@ -459,7 +458,7 @@ export function RideMap({
       : osrmRoute?.coordinates ?? quote?.route ?? [];
   const liveDriverCoordinate =
     booking.requestId &&
-    (service == null || booking.service === service)
+    (service == null || String(booking.service ?? "").toLowerCase() === String(service ?? "").toLowerCase())
       ? liveTracking.location ?? booking.driverLocation
       : null;
   const liveDriverHeading = useMemo(
@@ -577,7 +576,7 @@ export function RideMap({
             kind="origin"
             pillText={
               pickupEtaMinutes !== undefined &&
-              (service == null || booking.service === service)
+              (service == null || String(booking.service ?? "").toLowerCase() === String(service ?? "").toLowerCase())
                 ? `~${pickupEtaMinutes} min`
                 : undefined
             }

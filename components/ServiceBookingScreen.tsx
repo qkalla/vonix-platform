@@ -1529,20 +1529,18 @@ export function ServiceBookingScreen({
             </View>
             <Ionicons name="search-outline" size={17} color={tokens.colors.muted} />
           </TouchableOpacity>
-          {origin || destination ? (
-            <View style={styles.swapRow}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={t("booking.swap")}
-                disabled={booking.isSubmitting || Boolean(bookingState.requestId)}
-                onPress={swapEndpoints}
-                style={styles.swapButton}
-                hitSlop={8}
-              >
-                <Ionicons name="swap-vertical" size={20} color={tokens.colors.ink} />
-              </TouchableOpacity>
-            </View>
-          ) : null}
+          <View style={styles.swapRow}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("booking.swap")}
+              disabled={booking.isSubmitting || Boolean(bookingState.requestId)}
+              onPress={swapEndpoints}
+              style={styles.swapButton}
+              hitSlop={8}
+            >
+              <Ionicons name="swap-vertical" size={20} color={tokens.colors.ink} />
+            </TouchableOpacity>
+          </View>
           <View style={styles.routePointRow}>
             <TouchableOpacity
               accessibilityRole="button"
@@ -1636,7 +1634,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name={prohibitedGoodsConfirmed ? "checkbox" : "square-outline"}
                   size={22}
-                  color={tokens.colors.muted}
+                  color={prohibitedGoodsConfirmed ? tokens.colors.blue : tokens.colors.muted}
                 />
                 <View style={styles.prohibitedGoodsCopy}>
                   <Text style={[styles.prohibitedGoodsTitle, uiDark && styles.prohibitedGoodsTextDark]}>
@@ -1650,7 +1648,7 @@ export function ServiceBookingScreen({
             ) : null}
             {!isRide && !deliveryOptionsContent ? (
               <View style={[styles.cargoType, uiDark && { borderColor: "transparent" }]}>
-                <Ionicons name="cube-outline" size={19} color={tokens.colors.muted} />
+                <Ionicons name="cube-outline" size={19} color={tokens.colors.blue} />
                 <View style={styles.cargoCopy}>
                   <Text style={styles.cargoTitle}>
                     {requestedService === "moped"
@@ -1692,7 +1690,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name="refresh-outline"
                   size={14}
-                  color={tokens.colors.muted}
+                  color={tokens.colors.blue}
                 />
                 <Text style={styles.retryText}>{t("booking.retry")}</Text>
               </TouchableOpacity>
@@ -1739,18 +1737,20 @@ export function ServiceBookingScreen({
             {bookingState.bookingError}
           </Text>
         ) : null}
-        {(bookingState.requestStatus === "matching" ||
+        {bookingState.requestStatus === "matching" ||
         bookingState.requestStatus === "driver_assigned" ||
         bookingState.requestStatus === "en_route" ||
-        bookingState.requestStatus === "in_progress") &&
-        bookingState.service === requestedService ? (
-          <DriverStatusCard
-            driver={bookingState.driver}
-            rematching={bookingState.rematchGeneration > 0}
-            originLabel={origin?.description ?? null}
-            destinationLabel={destination?.description ?? null}
-            onCancel={booking.cancel}
-          />
+        bookingState.requestStatus === "in_progress" ? (
+          bookingState.service === requestedService ? (
+            <DriverStatusCard
+              driver={bookingState.driver}
+              rematching={bookingState.rematchGeneration > 0}
+              originLabel={origin?.description ?? null}
+              destinationLabel={destination?.description ?? null}
+              onCancel={booking.cancel}
+              service={requestedService}
+            />
+          ) : null
         ) : null}
         {isRide ? (
           <View {...sheetHandlePanHandlers} style={styles.ridePickerDragRegion}>
@@ -2824,10 +2824,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderWidth: 1,
     borderColor: tokens.colors.border,
   },
-  swapButtonDark: {
-    backgroundColor: tokens.colors.background,
-    borderColor: tokens.colors.border,
-  },
   routePointFlex: { flex: 1, minWidth: 0 },
   addStopIconButton: {
     width: tokens.sizes.touchTarget,
@@ -2852,7 +2848,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: tokens.colors.ink,
+    backgroundColor: tokens.colors.blue,
     borderWidth: 2,
     borderColor: tokens.colors.surface,
   },
@@ -2862,7 +2858,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: 3,
     backgroundColor: tokens.colors.surface,
     borderWidth: 2,
-    borderColor: tokens.colors.border,
+    borderColor: tokens.colors.blue,
   },
   routeLine: {
     position: "absolute",
@@ -2880,7 +2876,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 9,
-    backgroundColor: tokens.colors.ink,
+    backgroundColor: tokens.colors.blue,
   },
   stopNumberText: { color: tokens.colors.onPrimary, fontSize: 9, fontWeight: "700" },
   routePointCopy: { flex: 1, minWidth: 0, justifyContent: "center", gap: 1 },

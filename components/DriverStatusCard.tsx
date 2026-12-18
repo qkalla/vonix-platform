@@ -12,12 +12,17 @@ export function DriverStatusCard({
   originLabel,
   destinationLabel,
   onCancel,
+  service,
 }: {
   driver: Driver | null;
   rematching?: boolean;
   originLabel?: string | null;
   destinationLabel?: string | null;
   onCancel?: () => void;
+  /** Requested service of the screen ("taxi" | "cargo" | "moped"). The card is
+   *  only rendered when the active order belongs to the same service, preventing
+   *  cross-service leaks (e.g. a cargo driver card never renders on Ride). */
+  service?: string;
 }) {
   const { t } = useLanguage();
   const tokens = useTokens();
@@ -81,33 +86,6 @@ export function DriverStatusCard({
 
   return (
     <View style={styles.card}>
-      {matching ? (
-        <View style={styles.topRow}>
-          <View style={styles.livePill}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveText}>{t("activity.live")}</Text>
-            {searchSeconds > 0 && (
-              <Text style={styles.timerText}>
-                {Math.floor(searchSeconds / 60)}:{String(searchSeconds % 60).padStart(2, "0")}
-              </Text>
-            )}
-          </View>
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => setDetailsOpen((v) => !v)}
-            style={styles.detailsToggle}
-          >
-            <Ionicons
-              name={detailsOpen ? "chevron-down" : "chevron-up"}
-              size={16}
-              color={tokens.colors.textMuted}
-            />
-            <Text style={styles.detailsToggleText}>
-              {detailsOpen ? t("nav.close") : t("booking.routePageTitle")}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
       <View style={styles.headerRow}>
         <View style={styles.iconContainer}>
           {matching ? (
@@ -137,6 +115,35 @@ export function DriverStatusCard({
             </Text>
           )}
         </View>
+        {matching ? (
+          <>
+            <View style={styles.topRow}>
+              <View style={styles.livePill}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveText}>{t("activity.live")}</Text>
+              </View>
+              {searchSeconds > 0 && (
+                <Text style={styles.timerText}>
+                  {Math.floor(searchSeconds / 60)}:{String(searchSeconds % 60).padStart(2, "0")}
+                </Text>
+              )}
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => setDetailsOpen((v) => !v)}
+              style={styles.detailsToggle}
+            >
+              <Ionicons
+                name={detailsOpen ? "chevron-down" : "chevron-up"}
+                size={16}
+                color={tokens.colors.textMuted}
+              />
+              <Text style={styles.detailsToggleText}>
+                {detailsOpen ? t("nav.close") : t("booking.routePageTitle")}
+              </Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
       </View>
       {matching && detailsOpen && routeSummary ? (
         <View style={styles.detailsPanel}>
@@ -207,15 +214,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: 2,
     borderColor: tokens.colors.ink,
   },
-  copy: { flex: 1, minWidth: 0, gap: tokens.spacing.xxs },
-  title: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.body.fontSize,
-    lineHeight: tokens.typography.body.lineHeight,
-    fontWeight: "600",
-    flexShrink: 1,
-    minWidth: 0,
-  },
+  copy: { flex: 1, minWidth: 0, flexShrink: 1, gap: tokens.spacing.xxs },
+  title: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, lineHeight: tokens.typography.body.lineHeight, fontWeight: "600", flexShrink: 1, minWidth: 0 },
   subtitle: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
   livePill: {
     flexDirection: "row",
