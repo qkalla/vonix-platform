@@ -83,6 +83,7 @@ import { LiveAnnouncementPlacement } from "@/components/commerce/LiveAnnouncemen
 import { reverseGeocode } from "@/services/locationSearch";
 import { useCurrentLocation } from "@/hooks/useCurrentLocation";
 import { TapScale } from "@/components/ui/VonixMotion";
+import { servicesMatch, normalizeService } from "@/services/serviceNormalization";
 import {
   getStoredPaymentMethod,
   setStoredPaymentMethod,
@@ -533,6 +534,12 @@ export function ServiceBookingScreen({
     selectedOffer && selectedOffer.quoteId === quoteId
       ? selectedOffer.id
       : null;
+
+  // Re-measure collapsed height when the vehicle list mounts or its data
+  // changes so the sheet height is never stale after async tariff data loads.
+  useEffect(() => {
+    setRideContentHeight(0);
+  }, [offers, quoteStatus]);
   const categoryQuoteKey =
     isRide && origin && destination && stops.every((stop) => stop !== null)
       ? JSON.stringify([
@@ -1478,6 +1485,7 @@ export function ServiceBookingScreen({
             contentContainerStyle={[
               styles.content,
               isRide && styles.compactRideContent,
+              { paddingBottom: confirmFooterHeight + insets.bottom + 16 },
             ]}
             scrollEnabled={
               !sheetDetailVisible || bodyScrollLocked
@@ -1491,9 +1499,7 @@ export function ServiceBookingScreen({
             keyboardShouldPersistTaps="always"
             keyboardDismissMode="on-drag"
             onScrollBeginDrag={() => Keyboard.dismiss()}
-            onContentSizeChange={(_, height) => {
-              if (isRide) setRideContentHeight(height);
-            }}
+            onContentSizeChange={(_, height) => setRideContentHeight(height)}
             showsVerticalScrollIndicator={false}
           >
         <View
@@ -1529,18 +1535,22 @@ export function ServiceBookingScreen({
             </View>
             <Ionicons name="search-outline" size={17} color={tokens.colors.muted} />
           </TouchableOpacity>
-          <View style={styles.swapRow}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t("booking.swap")}
-              disabled={booking.isSubmitting || Boolean(bookingState.requestId)}
-              onPress={swapEndpoints}
-              style={styles.swapButton}
-              hitSlop={8}
-            >
-              <Ionicons name="swap-vertical" size={20} color={tokens.colors.ink} />
-            </TouchableOpacity>
-          </View>
+            {origin || destination ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t("booking.swap")}
+                disabled={booking.isSubmitting || Boolean(bookingState.requestId)}
+                onPress={swapEndpoints}
+                style={[
+                  styles.swapButton,
+                  uiDark && styles.swapButtonDark,
+                  { width: 36, height: 36, flexShrink: 0 },
+                ]}
+                hitSlop={6}
+              >
+                <Ionicons name="swap-vertical" size={15} color={tokens.colors.ink} />
+              </TouchableOpacity>
+            ) : null}
           <View style={styles.routePointRow}>
             <TouchableOpacity
               accessibilityRole="button"
@@ -1737,6 +1747,37 @@ export function ServiceBookingScreen({
             {bookingState.bookingError}
           </Text>
         ) : null}
+        {/* Cross-service notice: when a non-Ride order is active and user opens Ride */}
+        {isRide &&
+          bookingState.requestId &&
+          bookingState.service !== "taxi" ? (
+            <View style={styles.crossServiceNotice}>
+              <View style={styles.noticeContent}>
+                <Ionicons name="information-circle-outline" size={18} color={tokens.colors.muted} />
+                <Text variant="captionSmall" style={{ color: tokens.colors.text, flex: 1 }}>
+                  {t("ride.activeOrderBanner").replace("{{service}}", t(`service.${bookingState.service}`))}
+                </Text>
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => {
+                  const target =
+                    bookingState.service === "cargo"
+                      ? "/services/cargo"
+                      : bookingState.service === "moped"
+                        ? "/services/moped"
+                        : "/services/market";
+                  router.replace(target as any);
+                }}
+                style={styles.noticeButton}
+                hitSlop={8}
+              >
+                <Text variant="captionSmall" weight="semibold" style={{ color: tokens.colors.monochrome }}>
+                  {t("ride.viewOrder")}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
         {bookingState.requestStatus === "matching" ||
         bookingState.requestStatus === "driver_assigned" ||
         bookingState.requestStatus === "en_route" ||
@@ -2815,13 +2856,18 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     marginVertical: tokens.spacing.xs,
   },
   swapButton: {
-    width: tokens.sizes.touchTarget,
-    height: tokens.sizes.touchTarget,
-    borderRadius: tokens.radii.button,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: tokens.colors.surface,
     borderWidth: 1,
+    borderColor: tokens.colors.border,
+    ...tokens.shadows.floating,
+  },
+  swapButtonDark: {
+    backgroundColor: tokens.colors.background,
     borderColor: tokens.colors.border,
   },
   routePointFlex: { flex: 1, minWidth: 0 },
@@ -3083,5 +3129,37 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     color: tokens.colors.text,
     fontSize: 13,
     fontWeight: "700",
+  },
+  crossServiceNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+    borderRadius: tokens.radii.button,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    ...tokens.shadows.floating,
+  },
+  noticeContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    flex: 1,
+    minWidth: 0,
+  },
+  noticeButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 40,
+    paddingHorizontal: tokens.spacing.md,
+    borderRadius: tokens.radii.button,
+    borderWidth: 1,
+    borderColor: tokens.colors.border,
+    backgroundColor: tokens.colors.surface,
+    flexShrink: 0,
   },
 });
