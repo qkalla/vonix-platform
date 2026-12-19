@@ -1,8 +1,8 @@
 # VONIX BOOKING REBUILD (Ride, Moped/Delivery, Cargo)
 
-NEXT: N8 Pin picker mode and map polish
+NEXT: N9 Switch routes to BookingScreen; delete old ServiceBookingScreen
 
-commit: N7-cargo-section
+commit: N8-pin-picker
 
 ## Task list (from spec section 5)
 
@@ -14,7 +14,7 @@ commit: N7-cargo-section
 - [x] N5 `BookingScreen` for Ride with states S1 to S3 and S6, wired to the existing quote service; map padding
 - [x] N6 Moped config and `ParcelSection` (S4)
 - [x] N7 Cargo config and `CargoSection` (S5)
-- [ ] N8 Pin picker mode and map polish (section 4)
+- [x] N8 Pin picker mode and map polish (section 4)
 - [ ] N9 Switch the routes to `BookingScreen`; after parity is verified delete the old `ServiceBookingScreen` and unused helpers in a separate `chore(dedupe)` commit
 - [ ] N10 QA: write `BOOKING_QA.md` and run the checks below
 
