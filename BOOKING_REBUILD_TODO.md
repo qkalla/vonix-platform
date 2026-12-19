@@ -1,8 +1,8 @@
 # VONIX BOOKING REBUILD (Ride, Moped/Delivery, Cargo)
 
-NEXT: N5 `BookingScreen` for Ride with states S1 to S3 and S6, wired to the existing quote service; map padding
+NEXT: N6 Moped config and `ParcelSection` (S4)
 
-commit: N4-vehicle-list
+commit: N5-booking-screen
 
 ## Task list (from spec section 5)
 
@@ -11,7 +11,7 @@ commit: N4-vehicle-list
 - [x] N2 Address and booking state: `useBookingState` with source locks ('gps' | 'manual' | 'pin'), 350 ms debounced pin geocoding with a monotonic requestId, tests
 - [x] N3 `BookingSheet` + `BookingFooter` + `RouteBlock` (not wired), shown in `app/dev/gallery.tsx`
 - [ ] N4 `VehicleRow` + `VehicleList` (skeleton, error, empty states)
-- [ ] N5 `BookingScreen` for Ride with states S1 to S3 and S6, wired to the existing quote service; map padding
+- [x] N5 `BookingScreen` for Ride with states S1 to S3 and S6, wired to the existing quote service; map padding
 - [ ] N6 Moped config and `ParcelSection` (S4)
 - [ ] N7 Cargo config and `CargoSection` (S5)
 - [ ] N8 Pin picker mode and map polish (section 4)
