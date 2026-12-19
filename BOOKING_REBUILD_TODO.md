@@ -1,14 +1,14 @@
 # VONIX BOOKING REBUILD (Ride, Moped/Delivery, Cargo)
 
-NEXT: N2 Address and booking state: `useBookingState` with source locks ('gps' | 'manual' | 'pin'), 350 ms debounced pin geocoding with a monotonic requestId, tests
+NEXT: N3 `BookingSheet` + `BookingFooter` + `RouteBlock` (not wired), shown in `app/dev/gallery.tsx`
 
-commit: N1-stopgap
+commit: N2-useBookingState
 
 ## Task list (from spec section 5)
 
 - [x] N0 Setup: read the three rule files, create the todo, check gorhom compatibility, report
 - [x] N1 Stopgap on the OLD screen (so the user can test today): re-measure the collapsed height when the vehicle list mounts or its data changes, add `paddingBottom = footerHeight` to the scroll content, and keep the footer from covering content. Max 40 lines.
-- [ ] N2 Address and booking state: `useBookingState` with source locks ('gps' | 'manual' | 'pin'), 350 ms debounced pin geocoding with a monotonic requestId, tests
+- [x] N2 Address and booking state: `useBookingState` with source locks ('gps' | 'manual' | 'pin'), 350 ms debounced pin geocoding with a monotonic requestId, tests
 - [ ] N3 `BookingSheet` + `BookingFooter` + `RouteBlock` (not wired), shown in `app/dev/gallery.tsx`
 - [ ] N4 `VehicleRow` + `VehicleList` (skeleton, error, empty states)
 - [ ] N5 `BookingScreen` for Ride with states S1 to S3 and S6, wired to the existing quote service; map padding
