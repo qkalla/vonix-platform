@@ -16,7 +16,7 @@ commit: N9-route-switch
 - [x] N7 Cargo config and `CargoSection` (S5)
 - [x] N8 Pin picker mode and map polish (section 4)
 - [x] N9 Switch the routes to `BookingScreen`; after parity is verified delete the old `ServiceBookingScreen` and unused helpers in a separate `chore(dedupe)` commit
-- [ ] N10 QA: write `BOOKING_QA.md` and run the checks below
+- [x] N10 QA: write `BOOKING_QA.md` and run the checks below
 
 ## QA checks (manual)
 
