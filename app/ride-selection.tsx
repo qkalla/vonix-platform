@@ -1,7 +1,9 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect } from "react";
 import { View, StyleSheet } from "react-native";
-import { ServiceBookingScreen } from "@/components/ServiceBookingScreen";
+import { BookingScreen } from "@/components/booking/BookingScreen";
+import { RideBookingMap } from "@/components/booking/RideBookingMap";
+import { RIDE_CONFIG } from "@/components/booking/serviceConfigs";
 import { useLanguage } from "@/services/language";
 import { loadActiveTripSnapshot } from "@/services/activeTripStorage";
 import { useSelector, useDispatch } from "react-redux";
@@ -77,16 +79,14 @@ export default function RideSelectionScreen() {
   }
 
   return (
-    <ServiceBookingScreen
-      service="taxi"
-      title={t("service.chooseRide")}
-      isRide
-      initialTarget={
-        target === "destination" || target === "origin"
-          ? (target as SearchTarget)
-          : undefined
+    <BookingScreen
+      serviceConfig={RIDE_CONFIG}
+      mapContent={
+        <RideBookingMap
+          initialCenter={{ lat: 40.1792, lng: 44.5151 }}
+          lifted={false}
+        />
       }
-      scheduledPickupAt={scheduledPickupAt}
     />
   );
 }

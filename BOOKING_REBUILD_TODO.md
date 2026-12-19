@@ -1,8 +1,8 @@
 # VONIX BOOKING REBUILD (Ride, Moped/Delivery, Cargo)
 
-NEXT: N9 Switch routes to BookingScreen; delete old ServiceBookingScreen
+NEXT: N10 QA: write `BOOKING_QA.md` and run the checks below
 
-commit: N8-pin-picker
+commit: N9-route-switch
 
 ## Task list (from spec section 5)
 
@@ -15,7 +15,7 @@ commit: N8-pin-picker
 - [x] N6 Moped config and `ParcelSection` (S4)
 - [x] N7 Cargo config and `CargoSection` (S5)
 - [x] N8 Pin picker mode and map polish (section 4)
-- [ ] N9 Switch the routes to `BookingScreen`; after parity is verified delete the old `ServiceBookingScreen` and unused helpers in a separate `chore(dedupe)` commit
+- [x] N9 Switch the routes to `BookingScreen`; after parity is verified delete the old `ServiceBookingScreen` and unused helpers in a separate `chore(dedupe)` commit
 - [ ] N10 QA: write `BOOKING_QA.md` and run the checks below
 
 ## QA checks (manual)
