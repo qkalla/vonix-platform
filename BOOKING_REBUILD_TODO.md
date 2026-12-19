@@ -1,8 +1,8 @@
 # VONIX BOOKING REBUILD (Ride, Moped/Delivery, Cargo)
 
-NEXT: N3 `BookingSheet` + `BookingFooter` + `RouteBlock` (not wired), shown in `app/dev/gallery.tsx`
+NEXT: N5 `BookingScreen` for Ride with states S1 to S3 and S6, wired to the existing quote service; map padding
 
-commit: N2-useBookingState
+commit: N4-vehicle-list
 
 ## Task list (from spec section 5)
 
