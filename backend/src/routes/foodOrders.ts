@@ -65,6 +65,7 @@ import {
   getOrderDeliveryEstimate,
   publishOrderStatus,
 } from "../websocket/tracking.js";
+import { wakeOrderRequestScans } from "../scanFlags.js";
 import {
   claimWelcomePromotionIdentity,
   welcomeDiscountForCustomer,
@@ -1177,6 +1178,7 @@ export const foodOrderRoutes: FastifyPluginAsync = async (app) => {
         .catch(() => undefined);
     }
     await publishOrderStatus(order.id, order.status, order.updatedAt, order.storeStatus ?? undefined);
+    wakeOrderRequestScans();
     return reply.code(201).send({
       id: order.id,
       orderNumber: publicOrderNumber({ ...order, sectorSequence: await sectorSequenceForOrder(order) }),

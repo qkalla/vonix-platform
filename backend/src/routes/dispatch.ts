@@ -17,6 +17,7 @@ import {
   redis,
 } from "../redis.js";
 import { publishOrderStatus } from "../websocket/tracking.js";
+import { wakeDriverRecoveryScan } from "../scanFlags.js";
 import { recordFullCardRefund } from "../merchantAcceptance.js";
 import { cellFor, cellProximityRank } from "../geo/h3Index.js";
 import { assertPointsInActiveServiceRegions } from "../geo/serviceAreas.js";
@@ -737,6 +738,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
       publishDriverOrderCreated(outcome.orderId),
       publishOrderStatus(outcome.orderId, outcome.status),
     ]);
+    wakeDriverRecoveryScan();
     return {
       orderId: outcome.orderId,
       status: outcome.status,

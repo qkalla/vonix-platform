@@ -9,6 +9,7 @@ import {
   releaseDispatchOfferTarget,
 } from "./redis.js";
 import { publishOrderStatus } from "./websocket/tracking.js";
+import { wakeOrderRequestScans } from "./scanFlags.js";
 
 export const PICKUP_DRIVER_DISCONNECT_GRACE_MS = 300_000;
 const PICKUP_PHASE_STATUSES = [
@@ -35,7 +36,7 @@ export function isDriverTelemetryStale(
 export async function recoverStalePickupDrivers(
   logger?: FastifyBaseLogger,
   now = new Date(),
-): Promise<number> {
+): Promise<{ recovered: number; active: number }> {
   const cutoff = new Date(now.getTime() - PICKUP_DRIVER_DISCONNECT_GRACE_MS);
   const candidates = await prisma.order.findMany({
     where: {
@@ -154,9 +155,10 @@ export async function recoverStalePickupDrivers(
   // Mark drivers offline when they go silent mid-delivery (>5 min). Their
   // active order stays assigned — the package is physically with them — but
   // dispatch must stop sending them new offers.
+  let inTransitOrders: { driverProfileId: string | null }[] = [];
   try {
     const inTransitCutoff = new Date(now.getTime() - PICKUP_DRIVER_DISCONNECT_GRACE_MS);
-    const inTransitOrders = await prisma.order.findMany({
+    inTransitOrders = await prisma.order.findMany({
       where: {
         status: { in: [...IN_TRANSIT_PHASE_STATUSES] },
         driverProfileId: { not: null },
@@ -194,5 +196,29 @@ export async function recoverStalePickupDrivers(
       "Stale in-transit driver offline marking failed.",
     );
   }
-  return recoveredCount;
+  // The scan stays "active" while ANY pickup/in-transit order has a driver —
+  // staleness develops over time, so parking on zero stale candidates would
+  // strand a driver who goes silent after the last scan.
+  let active = candidates.length > 0 || inTransitOrders.length > 0;
+  if (!active) {
+    const [pickupActive, transitActive] = await Promise.all([
+      prisma.order.findFirst({
+        where: {
+          status: { in: [...PICKUP_PHASE_STATUSES] },
+          driverProfileId: { not: null },
+        },
+        select: { id: true },
+      }),
+      prisma.order.findFirst({
+        where: {
+          status: { in: [...IN_TRANSIT_PHASE_STATUSES] },
+          driverProfileId: { not: null },
+        },
+        select: { id: true },
+      }),
+    ]);
+    active = Boolean(pickupActive || transitActive);
+  }
+  if (recoveredCount > 0) wakeOrderRequestScans();
+  return { recovered: recoveredCount, active: active ? 1 : 0 };
 }

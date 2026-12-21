@@ -1,6 +1,7 @@
 import { OrderStatus, PaymentMethod, StoreOrderStatus, type Prisma } from "@prisma/client";
 import { prisma } from "./db.js";
 import { publishOrderStatus } from "./websocket/tracking.js";
+import { idleScanFlags } from "./scanFlags.js";
 
 /**
  * Merchant acceptance countdown protection for card-paid food/market orders.
@@ -94,17 +95,26 @@ export async function voidPendingCardOrder(orderId: string): Promise<boolean> {
 }
 
 /** Sweep all card orders whose merchant-acceptance deadline has passed. */
-export async function sweepExpiredMerchantAcceptances(now = new Date()): Promise<number> {
-  const expired = await prisma.order.findMany({
+export async function sweepExpiredMerchantAcceptances(
+  now = new Date(),
+): Promise<{ voided: number; active: number }> {
+  // `acceptDeadlineAt: { not: null }` keeps the scan "active" while any pending
+  // card order has a deadline — including future ones — so the idle flag only
+  // parks once every acceptance window has resolved.
+  const pending = await prisma.order.findMany({
     where: {
-      acceptDeadlineAt: { lt: now },
+      acceptDeadlineAt: { not: null },
       paymentMethod: PaymentMethod.CARD,
       status: OrderStatus.REQUESTED,
       storeStatus: StoreOrderStatus.PENDING,
     },
-    select: { id: true },
+    select: { id: true, acceptDeadlineAt: true },
+    orderBy: { acceptDeadlineAt: "asc" },
     take: 100,
   });
+  const expired = pending.filter(
+    (order) => order.acceptDeadlineAt !== null && order.acceptDeadlineAt < now,
+  );
   let voided = 0;
   for (const order of expired) {
     try {
@@ -113,7 +123,7 @@ export async function sweepExpiredMerchantAcceptances(now = new Date()): Promise
       // Leave for the next sweep tick.
     }
   }
-  return voided;
+  return { voided, active: pending.length };
 }
 
 let sweeperTimer: ReturnType<typeof setInterval> | null = null;
@@ -122,7 +132,12 @@ let sweeperTimer: ReturnType<typeof setInterval> | null = null;
 export function startMerchantAcceptanceSweeper(): void {
   if (sweeperTimer) return;
   const tick = () => {
-    void sweepExpiredMerchantAcceptances().catch(() => undefined);
+    if (!idleScanFlags.merchantAcceptance) return;
+    void sweepExpiredMerchantAcceptances()
+      .then((result) => {
+        idleScanFlags.merchantAcceptance = result.active > 0;
+      })
+      .catch(() => undefined);
   };
   tick();
   sweeperTimer = setInterval(tick, SWEEP_INTERVAL_MS);

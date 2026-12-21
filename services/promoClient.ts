@@ -25,7 +25,7 @@ export interface RedeemResult {
 
 /** Fetch the currently active promo for the signed-in user. */
 export async function getActivePromo(): Promise<{ active: ActivePromo | null }> {
-  const data = await api.get<{ active: ActivePromo | null }>("/v1/promos/active", {
+  const data = await api.get<{ active: ActivePromo | null }>("/promos/active", {
     retryOnUnauthorized: false,
   });
   return data;
@@ -34,7 +34,7 @@ export async function getActivePromo(): Promise<{ active: ActivePromo | null }> 
 /** Redeem (bind) a promo code to the signed-in user without creating an order. */
 export async function redeemPromoCode(code: string): Promise<RedeemResult> {
   const data = await api.post<RedeemResult>(
-    "/v1/promos/redeem",
+    "/promos/redeem",
     { code },
     { authenticated: true, retryOnUnauthorized: false },
   );

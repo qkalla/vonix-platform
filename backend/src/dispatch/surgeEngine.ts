@@ -143,11 +143,31 @@ export function getSurgeSnapshot(): { evaluatedAt: string | null; zones: ZoneSur
   return { evaluatedAt: lastEvalAt?.toISOString() ?? null, zones: [...zones.values()] };
 }
 
-export function startSurgeEvaluator(): () => void {
-  const timer = setInterval(() => {
-    void evaluateSurgeZones().catch(() => undefined);
-  }, SURGE_EVAL_INTERVAL_MS);
-  timer.unref?.();
-  void evaluateSurgeZones().catch(() => undefined);
-  return () => clearInterval(timer);
+const SURGE_SNAPSHOT_TTL_MS = 45_000;
+let surgeCacheExpiresAt = 0;
+let surgeInflight: Promise<void> | null = null;
+
+/**
+ * On-demand surge computation: callers get the last snapshot immediately and a
+ * single shared refresh runs at most once per SURGE_SNAPSHOT_TTL_MS, so there
+ * is no background interval burning Neon queries while idle.
+ */
+export async function getFreshSurgeSnapshot(): Promise<{
+  evaluatedAt: string | null;
+  zones: ZoneSurge[];
+}> {
+  if (Date.now() >= surgeCacheExpiresAt) {
+    if (!surgeInflight) {
+      surgeInflight = evaluateSurgeZones()
+        .then(() => {
+          surgeCacheExpiresAt = Date.now() + SURGE_SNAPSHOT_TTL_MS;
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          surgeInflight = null;
+        });
+    }
+    await surgeInflight;
+  }
+  return getSurgeSnapshot();
 }

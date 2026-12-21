@@ -90,7 +90,7 @@ export async function getTripChat(
   if (actor === "partner") {
     return partnerGet<TripChatState>(partnerChatUrl(orderId));
   }
-  return api.get<TripChatState>(`/v1/trip/orders/${orderId}/chat`);
+  return api.get<TripChatState>(`/trip/orders/${orderId}/chat`);
 }
 
 export async function getTripChatUnread(
@@ -104,7 +104,7 @@ export async function getTripChatUnread(
     return result.unreadCount;
   }
   const result = await api.get<{ unreadCount: number }>(
-    `/v1/trip/orders/${orderId}/chat/unread`,
+    `/trip/orders/${orderId}/chat/unread`,
   );
   return result.unreadCount;
 }
@@ -128,5 +128,5 @@ export async function sendTripChatMessage(
   ) {
     throw new AuthRequiredError();
   }
-  return api.post<TripChatState>(`/v1/trip/orders/${orderId}/chat`, { body });
+  return api.post<TripChatState>(`/trip/orders/${orderId}/chat`, { body });
 }

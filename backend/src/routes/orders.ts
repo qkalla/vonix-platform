@@ -44,6 +44,7 @@ import {
 import { foodStoreCategory } from "../foodOrderTracking.js";
 import { applyOrderCompletionRewards } from "../retentionLadder.js";
 import { orderIdSchema } from "../entityIds.js";
+import { wakeDriverRecoveryScan, wakeOrderRequestScans } from "../scanFlags.js";
 import { publicOrderNumber, sectorSequenceForOrder, withSectorSequences } from "../entityIds.js";
 import {
   cancelOrderWithDeferredFee,
@@ -710,6 +711,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       }
       if (quote) await redis.del(routeQuoteKey(quote.id));
       await publishOrderStatus(order.id, order.status, order.createdAt);
+      wakeOrderRequestScans();
       return reply.code(201).send({ order });
     } catch (cause) {
       if (promoRedemptionId) {
@@ -899,6 +901,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       await redis.del(dispatchSearchStartedAtKey(order.id));
     } else {
       await publishDriverOrderCreated(order.id);
+      wakeOrderRequestScans();
     }
     await publishOrderStatus(order.id, order.status);
     return { isOnHold: action === "hold" };
@@ -1704,6 +1707,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         order.storeStatus ?? undefined,
       );
       await publishDriverOrderCreated(order.id);
+      wakeOrderRequestScans();
       return { status: OrderStatus.REQUESTED };
     }
 
@@ -1805,6 +1809,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         undefined,
         order.storeStatus ?? undefined,
       );
+      wakeDriverRecoveryScan();
       return { status };
     }
 
@@ -1981,6 +1986,14 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       await redis.del(`tracking:assignment:${order.driver.userId}:${order.id}`);
     }
     await publishOrderStatus(order.id, status, undefined, order.storeStatus ?? undefined);
+    if (
+      status === OrderStatus.DRIVER_EN_ROUTE ||
+      status === OrderStatus.ARRIVED_AT_PICKUP ||
+      status === OrderStatus.PICKED_UP ||
+      status === OrderStatus.IN_TRANSIT
+    ) {
+      wakeDriverRecoveryScan();
+    }
     void dispatchMerchantWebhook(order.id);
     return { status };
   };

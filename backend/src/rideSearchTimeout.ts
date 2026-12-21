@@ -9,7 +9,7 @@ const SCAN_BATCH_SIZE = 200;
 
 export async function expireUnacceptedRideRequests(
   logger: FastifyBaseLogger,
-): Promise<number> {
+): Promise<{ expired: number; active: number }> {
   const candidates = await prisma.order.findMany({
     where: {
       status: OrderStatus.REQUESTED,
@@ -68,5 +68,5 @@ export async function expireUnacceptedRideRequests(
       );
     }
   }
-  return expired;
+  return { expired, active: candidates.length };
 }

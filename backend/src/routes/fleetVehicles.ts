@@ -12,6 +12,7 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { wakeOrderRequestScans } from "../scanFlags.js";
 import { redis } from "../redis.js";
 import { ApiError } from "../errors.js";
 import { requireAnyRole, DRIVER_ROLES, MERCHANT_ROLES } from "../accessControl.js";
@@ -753,6 +754,7 @@ async function createMerchantDelivery(input: {
     },
     select: { id: true, status: true, fareAmd: true, createdAt: true },
   });
+  wakeOrderRequestScans();
 
   const trackingToken = randomBytes(32).toString("base64url");
   const trackingExpiresAt = new Date(Date.now() + 24 * 3_600_000);

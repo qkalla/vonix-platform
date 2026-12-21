@@ -259,8 +259,22 @@ function apiRoot(): string {
   return root.replace(/\/(?:api\/)?v1$/i, "");
 }
 
+/**
+ * Strip any API prefix a caller may have included so `/v1/x`, `/api/v1/x`,
+ * or `/api/x` all resolve to the same `x` before `endpoint()` re-adds the
+ * canonical prefix. Prevents the `/v1/v1/...` double-prefix bug.
+ */
+function normalizeApiPath(path: string): string {
+  let normalized = path.trim().replace(/^\/+/, "");
+  for (;;) {
+    const next = normalized.replace(/^(?:api\/v1|v1|api)\//i, "");
+    if (next === normalized) return normalized;
+    normalized = next;
+  }
+}
+
 function endpoint(path: string, prefix: "/v1" | "/api/v1"): string {
-  const normalizedPath = path.replace(/^\/+/, "");
+  const normalizedPath = normalizeApiPath(path);
   if (!normalizedPath || normalizedPath.includes("..")) {
     throw new Error("API path must be a non-empty relative path.");
   }
@@ -444,8 +458,12 @@ export async function refreshApiAccessToken(): Promise<string> {
 
 async function readJson(response: Response): Promise<unknown> {
   if (response.status === 204) return undefined;
+  // Read as text first: a 502/503 HTML error page must never reach JSON.parse
+  // as a SyntaxError — it surfaces as a typed ApiError instead.
+  const text = await response.text().catch(() => "");
+  if (!text) return undefined;
   try {
-    return await response.json();
+    return JSON.parse(text);
   } catch {
     throw new ApiError("API returned an invalid JSON response.", response.status);
   }
@@ -522,7 +540,7 @@ async function requestResponse(
   const send = async (prefix: "/v1" | "/api/v1") => {
     const requestHeaders = new Headers(headers);
     if (!["GET", "HEAD"].includes(method.toUpperCase())) {
-      const signedPath = `${prefix}/${path.replace(/^\/+/, "").split("?")[0] ?? ""}`;
+      const signedPath = `${prefix}/${normalizeApiPath(path).split("?")[0] ?? ""}`;
       const signature = await getRequestSignatureHeaders(
         method,
         signedPath,
@@ -579,12 +597,15 @@ async function requestResponse(
   markServerAvailable();
   if (epoch !== sessionEpoch) throw new SessionEpochError();
 
+  // Only a genuine 401 triggers the refresh+retry path. A 403 means the
+  // session is valid but forbidden — refreshing cannot fix it and would turn
+  // every forbidden poll into a token-refresh storm.
   const shouldRetryAuth =
     authenticated &&
     retryOnUnauthorized &&
     Boolean(token) &&
     !signedOutLock &&
-    (response.status === 401 || (method.toUpperCase() === "GET" && response.status === 403));
+    response.status === 401;
   if (shouldRetryAuth) {
     try {
       const latestToken = await getApiAccessToken();

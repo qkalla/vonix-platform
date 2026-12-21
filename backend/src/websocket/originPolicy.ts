@@ -2,6 +2,7 @@ export function isAllowedWebSocketOrigin(
   origin: string | undefined,
   configuredOrigins: readonly string[],
   environment: string,
+  requestHost?: string,
 ): boolean {
   // Native clients may omit Origin; the socket still requires JWT authentication.
   if (!origin) return true;
@@ -14,6 +15,24 @@ export function isAllowedWebSocketOrigin(
     return false;
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
+
+  // Same-origin HTTPS: allow when the Origin hostname strictly matches the
+  // host the request was sent to (e.g. a web client on https://api.vonixride.live
+  // connecting to wss://api.vonixride.live). No wildcards, no port tricks —
+  // `parsed.origin === origin` guarantees a canonical scheme://host[:port].
+  if (parsed.protocol === "https:" && requestHost) {
+    const host = requestHost.trim().toLowerCase();
+    const hostName = host.startsWith("[")
+      ? host.slice(0, host.indexOf("]") + 1)
+      : host.split(":")[0];
+    if (
+      hostName &&
+      parsed.hostname.toLowerCase() === hostName &&
+      parsed.origin === origin
+    ) {
+      return true;
+    }
+  }
   const isLoopback =
     parsed.hostname === "localhost" ||
     parsed.hostname === "127.0.0.1" ||
