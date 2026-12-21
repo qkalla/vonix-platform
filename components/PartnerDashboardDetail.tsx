@@ -1808,7 +1808,7 @@ function StoreProfileSection() {
                       thumbColor={tokens.colors.onPrimary}
                       trackColor={{
                         false: tokens.colors.border,
-                        true: tokens.colors.blue,
+                        true: tokens.colors.monochrome,
                       }}
                       value={branch.isActive}
                     />
@@ -1907,7 +1907,7 @@ function StoreProfileSection() {
                               thumbColor={tokens.colors.onPrimary}
                               trackColor={{
                                 false: tokens.colors.border,
-                                true: tokens.colors.blue,
+                                true: tokens.colors.monochrome,
                               }}
                               value={available}
                             />
@@ -1962,7 +1962,7 @@ function StoreProfileSection() {
             accessibilityLabel="Dark mode"
             onValueChange={(enabled) => void setAppearance(enabled ? "dark" : "light")}
             thumbColor={tokens.colors.onPrimary}
-            trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
+            trackColor={{ false: tokens.colors.border, true: tokens.colors.monochrome }}
             value={appearance === "dark" || darkMode}
           />
         </View>
@@ -2121,7 +2121,7 @@ const storeProfileStyles = (tokens: DesignTokens) =>
       borderRadius: 18,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: tokens.colors.border,
-      backgroundColor: tokens.colors.primarySoft,
+      backgroundColor: tokens.colors.surfaceMuted,
       alignItems: "center",
       justifyContent: "center",
       overflow: "hidden",
@@ -2141,7 +2141,7 @@ const storeProfileStyles = (tokens: DesignTokens) =>
     bannerPlaceholder: {
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: tokens.colors.primarySoft,
+      backgroundColor: tokens.colors.surfaceMuted,
     },
     infoRow: {
       flexDirection: "row",
@@ -2151,7 +2151,7 @@ const storeProfileStyles = (tokens: DesignTokens) =>
       borderRadius: tokens.radii.inner,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: tokens.colors.border,
-      backgroundColor: tokens.colors.primarySoft,
+      backgroundColor: tokens.colors.surfaceMuted,
     },
     infoCopy: { flex: 1, gap: 3 },
     badge: {
@@ -2173,7 +2173,7 @@ const storeProfileStyles = (tokens: DesignTokens) =>
       borderColor: tokens.colors.border,
       backgroundColor: tokens.colors.background,
     },
-    chipActive: { borderColor: tokens.colors.blue, backgroundColor: tokens.colors.primarySoft },
+    chipActive: { borderColor: tokens.colors.monochrome, backgroundColor: tokens.colors.surfaceMuted },
     chipText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
     chipTextActive: { color: tokens.colors.textMuted },
     twoCol: { flexDirection: "row", gap: tokens.spacing.sm },
@@ -2194,7 +2194,7 @@ const storeProfileStyles = (tokens: DesignTokens) =>
       padding: 3,
       justifyContent: "center",
     },
-    toggleOn: { backgroundColor: tokens.colors.blue },
+    toggleOn: { backgroundColor: tokens.colors.monochrome },
     toggleKnob: {
       width: 22,
       height: 22,
@@ -2247,7 +2247,7 @@ const storeProfileStyles = (tokens: DesignTokens) =>
       paddingHorizontal: 8,
       paddingVertical: 2,
       borderRadius: 999,
-      backgroundColor: tokens.colors.primarySoft,
+      backgroundColor: tokens.colors.surfaceMuted,
     },
     districtChipText: {
       color: tokens.colors.textMuted,
@@ -3340,7 +3340,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     justifyContent: "center",
     gap: tokens.spacing.sm,
     borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.monochrome,
   },
   primaryActionText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   capacityCard: {
@@ -3374,7 +3374,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
   },
-  chipActive: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
+  chipActive: { backgroundColor: tokens.colors.monochrome, borderColor: tokens.colors.monochrome },
   chipText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   chipTextActive: { color: tokens.colors.onPrimary },
   input: {

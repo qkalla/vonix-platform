@@ -159,6 +159,12 @@ describe("requireSignIn guest gate", () => {
           movers: 1,
           packingMaterials: false,
           addOnFareAmd: 2500,
+          contactName: "Anna",
+          contactPhone: "+37499123456",
+          scope: "inCity",
+          floor: "",
+          entrance: "",
+          freightElevator: false,
         },
       }),
     ).rejects.toBeInstanceOf(AuthRequiredError);

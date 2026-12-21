@@ -123,7 +123,7 @@ export default function LocationPickerScreen() {
           setResolving(false);
           setDragging(false);
           // Subtle haptic tick when the pin lands on the new center.
-          void import("@/services/haptics").then(({ selectionHaptic }) => selectionHaptic());
+          void import("@/services/haptics").then(({ selectionHaptic }) => selectionHaptic()).catch(() => undefined);
         })
         .catch((cause: unknown) => {
           if (currentSequence !== dragSequence.current || controller.signal.aborted) return;

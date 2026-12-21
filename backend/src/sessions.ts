@@ -73,6 +73,10 @@ export async function revokeSession(
     where: { id: sessionId, revokedAt: null },
     data: { revokedAt: now },
   });
+  // Mirror the revocation into the local cache immediately so the very next
+  // request in this process is rejected without a Redis round-trip, and drop
+  // any stale negative entry.
+  revocationCacheSet(sessionId, true);
   try {
     await redis.set(
       revokedSessionKey(sessionId),
@@ -85,15 +89,52 @@ export async function revokeSession(
   }
 }
 
+/**
+ * Bounded in-memory cache for the Redis revocation EXISTS check. Every
+ * authenticated request runs this lookup, so caching both outcomes for 30s
+ * removes the overwhelming majority of Upstash EXISTS commands. A revoke in
+ * this process writes the marker into the cache immediately; revokes from
+ * other instances propagate within the TTL.
+ */
+const REVOCATION_CACHE_TTL_MS = 30_000;
+const REVOCATION_CACHE_MAX = 10_000;
+const revocationCache = new Map<string, { revoked: boolean; expiresAt: number }>();
+
+function revocationCacheGet(sessionId: string): boolean | null {
+  const entry = revocationCache.get(sessionId);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    revocationCache.delete(sessionId);
+    return null;
+  }
+  return entry.revoked;
+}
+
+function revocationCacheSet(sessionId: string, revoked: boolean): void {
+  if (revocationCache.size >= REVOCATION_CACHE_MAX && !revocationCache.has(sessionId)) {
+    const oldest = revocationCache.keys().next().value;
+    if (oldest !== undefined) revocationCache.delete(oldest);
+  }
+  revocationCache.set(sessionId, {
+    revoked,
+    expiresAt: Date.now() + REVOCATION_CACHE_TTL_MS,
+  });
+}
+
 /** True when Redis has an explicit revocation marker for the session. */
 export async function isSessionRevokedInRedis(
   sessionId: string,
 ): Promise<boolean> {
+  const cached = revocationCacheGet(sessionId);
+  if (cached !== null) return cached;
+  let revoked = false;
   try {
-    return (await redis.exists(revokedSessionKey(sessionId))) === 1;
+    revoked = (await redis.exists(revokedSessionKey(sessionId))) === 1;
   } catch {
     return false;
   }
+  revocationCacheSet(sessionId, revoked);
+  return revoked;
 }
 
 /** Sliding-window renewal: extend expiry and bump lastActiveAt. */

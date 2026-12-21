@@ -6,8 +6,10 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  TouchableOpacity,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
@@ -23,6 +25,7 @@ import {
   TopBar,
   useSafeBack,
 } from "@/components/ui";
+import { useRouter } from "expo-router";
 import { useUiText } from "@/components/ui/i18n";
 import { useTokens } from "@/components/ui/useTokens";
 import {
@@ -48,6 +51,68 @@ import { useAppTheme } from "@/services/theme";
 import { redeemPromoCode, getActivePromo } from "@/services/promoClient";
 
 const PROFILE_AVATARS = ["🙂", "😎", "🤓", "🥳", "😇", "🤠"] as const;
+
+const TAB_BAR_HEIGHT = 72;
+
+function BottomNavBar({ active }: { active: "home" | "food" | "market" | "basket" | "activity" | "account" }) {
+  const tokens = useTokens();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+
+type TabIcon = "home-outline" | "restaurant-outline" | "storefront-outline" | "basket-outline" | "receipt-outline" | "person-outline";
+
+  const tabs: { key: string; href: string; label: string; icon: TabIcon }[] = [
+    { key: "home", href: "/(tabs)", label: "Home", icon: "home-outline" },
+    { key: "food", href: "/(tabs)/food", label: "Food", icon: "restaurant-outline" },
+    { key: "market", href: "/(tabs)/market", label: "Market", icon: "storefront-outline" },
+    { key: "basket", href: "/(tabs)/basket", label: "Basket", icon: "basket-outline" },
+    { key: "activity", href: "/(tabs)/activity", label: "Activity", icon: "receipt-outline" },
+    { key: "account", href: "/(tabs)/account", label: "Account", icon: "person-outline" },
+  ];
+
+  const isActive = (key: string) => active === key;
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        paddingTop: 8,
+        paddingBottom: Math.max(insets.bottom, 10),
+        paddingHorizontal: 16,
+        backgroundColor: tokens.colors.surface,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: tokens.colors.border,
+      }}
+    >
+      {tabs.map((tab) => {
+        const pressed = isActive(tab.key);
+        return (
+          <TouchableOpacity
+            key={tab.key}
+            accessibilityRole="button"
+            accessibilityLabel={tab.label}
+            onPress={() => void router.replace(tab.href as never)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: TAB_BAR_HEIGHT,
+              alignItems: "center",
+              justifyContent: "center",
+              paddingHorizontal: 4,
+              gap: 3,
+            }}
+          >
+            <Ionicons
+              name={tab.icon}
+              size={22}
+              color={pressed ? tokens.colors.ink : tokens.colors.muted}
+            />
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
 
 export default function EditProfileScreen() {
   const tokens = useTokens();
@@ -158,7 +223,7 @@ export default function EditProfileScreen() {
         discountType: result.discountType ?? "PERCENTAGE",
         discountValue: result.discountValue ?? 0,
         minOrderPriceAmd: result.minOrderPriceAmd ?? 0,
-        validUntil: result.commissionOverrideExpiresAt ?? new Date().toISOString(),
+        validUntil: result.commissionOverrideExpiresAt ?? "9999-12-31T00:00:00.000Z",
         isPartnerOverride: result.isPartnerOverride ?? false,
         commissionOverrideExpiresAt: result.commissionOverrideExpiresAt ?? null,
         daysLeft: null,
@@ -327,11 +392,15 @@ export default function EditProfileScreen() {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.flex}
       >
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+        <View style={{ flex: 1, justifyContent: "space-between" }}>
+          <ScrollView
+            contentContainerStyle={{
+              ...styles.content,
+              paddingBottom: Math.max(insets.bottom, 10) + TAB_BAR_HEIGHT + tokens.spacing.md,
+            }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
           {loading ? (
             <View style={styles.skeletonWrap}>
               <Skeleton width={80} height={80} radius={40} />
@@ -360,7 +429,7 @@ export default function EditProfileScreen() {
                         style={[
                           styles.avatarOption,
                           selected && {
-                            borderColor: tokens.colors.blue,
+                            borderColor: tokens.colors.monochrome,
                             backgroundColor: tokens.colors.primarySoft,
                           },
                         ]}
@@ -508,27 +577,30 @@ export default function EditProfileScreen() {
             </>
           )}
         </ScrollView>
-
-        {!loading ? (
-          <View
-            style={[
-              styles.footer,
-              { paddingBottom: Math.max(tokens.spacing.md, insets.bottom + tokens.spacing.xs) },
-            ]}
-          >
-            {toast ? (
-              <AppText variant="caption" tone="default" style={styles.inlineToast}>
-                {toast}
-              </AppText>
-            ) : null}
-            <PrimaryButton
-              label={saving ? tt("ui.common.saving") : tt("ui.common.save")}
-              fullWidth
-              loading={saving}
-              onPress={handleSave}
-            />
-          </View>
-        ) : null}
+        <View>
+          {!loading ? (
+            <View
+              style={[
+                styles.footer,
+                { paddingBottom: Math.max(tokens.spacing.md, insets.bottom + tokens.spacing.xs) },
+              ]}
+            >
+              {toast ? (
+                <AppText variant="caption" tone="default" style={styles.inlineToast}>
+                  {toast}
+                </AppText>
+              ) : null}
+              <PrimaryButton
+                label={saving ? tt("ui.common.saving") : tt("ui.common.save")}
+                fullWidth
+                loading={saving}
+                onPress={handleSave}
+              />
+            </View>
+          ) : null}
+          <BottomNavBar active="account" />
+        </View>
+        </View>
       </KeyboardAvoidingView>
       {toast ? (
         <View pointerEvents="none" style={styles.toastOverlay}>
@@ -682,7 +754,6 @@ const createStyles = (tokens: DesignTokens) =>
       borderColor: tokens.colors.divider,
       borderRadius: tokens.radii.card,
       padding: tokens.spacing.md,
-      marginHorizontal: tokens.spacing.screen,
       marginTop: tokens.spacing.sm,
       gap: tokens.spacing.sm,
     },

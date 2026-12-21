@@ -26,6 +26,9 @@ import {
   Timeline,
   TopBar,
 } from "@/components/ui";
+import { BookingFooter } from "@/components/booking/BookingFooter";
+import { BookingSheet } from "@/components/booking/BookingSheet";
+import { RouteBlock } from "@/components/booking/RouteBlock";
 import { useTokens } from "@/components/ui/useTokens";
 import type { DesignTokens } from "@/constants/tokens";
 
@@ -224,6 +227,52 @@ export default function DevGalleryScreen() {
             fullWidth
           />
         </BottomSheet>
+      </Demo>
+
+      <Demo label="Booking sheet (gorhm + footer + route block, not wired)">
+        <SecondaryButton
+          label="Open booking sheet"
+          onPress={() => setSheetVisible(true)}
+          fullWidth
+        />
+        {sheetVisible && (
+          <BookingSheet
+            visible={sheetVisible}
+            snapPoints={["%30", "%60", "%90"]}
+            index={1}
+            onIndexChange={() => undefined}
+            onClose={() => setSheetVisible(false)}
+            content={
+              <>
+                <RouteBlock
+                  origin={{ description: "Republic Square, Yerevan" }}
+                  destination={{ description: "Cascade, Yerevan" }}
+                  onPickupPress={() => undefined}
+                  onDestinationPress={() => undefined}
+                  onSwapPress={() => undefined}
+                />
+                <Skeleton width="100%" height={72} radius={tokens.radii.card} />
+                <Skeleton width="60%" height={72} radius={tokens.radii.card} />
+                <Skeleton width="80%" height={72} radius={tokens.radii.card} />
+              </>
+            }
+            footer={
+              <BookingFooter
+                routeSummary="2.9 km · 5 min route"
+                paymentMethod="Cash"
+                paymentLabel="Choose payment"
+                promoLabel="Add promo"
+                prefsLabel="Preferences"
+                onPaymentPress={() => undefined}
+                onPromoPress={() => undefined}
+                onPrefsPress={() => undefined}
+                onConfirmPress={() => undefined}
+                confirmLabel="Confirm Start · 600 ֏"
+                fareAmd={600}
+              />
+            }
+          />
+        )}
       </Demo>
     </AppScreen>
   );

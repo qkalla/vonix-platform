@@ -104,7 +104,7 @@ function ShopsVerticalContent({ verticalDef }: { verticalDef: ShopVertical }) {
 
   useFocusEffect(
     useCallback(() => {
-      void loadDraftBaskets().then((all) => setActiveBasket(all[0] ?? null));
+      void loadDraftBaskets().then((all) => setActiveBasket(all[0] ?? null)).catch(() => undefined);
     }, []),
   );
 

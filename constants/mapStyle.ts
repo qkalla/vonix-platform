@@ -79,6 +79,7 @@ const POI_ALL = [
 export function createVonixMapStyle(
   darkMode: boolean,
   language: MapLanguage = "hy",
+  showPois = false,
 ): StyleSpecification {
   const palette = darkMode ? MapPalette.dark : MapPalette.light;
   const { land, roadOutline, text, mutedText, park, building } = palette;
@@ -326,7 +327,7 @@ export function createVonixMapStyle(
         type: "circle",
         source: "carto",
         "source-layer": "pois",
-        minzoom: 18,
+        minzoom: 15,
         filter: ["in", ["get", "kind"], POI_ALL] as unknown as FilterSpecification,
         paint: {
           "circle-radius": [
@@ -356,7 +357,7 @@ export function createVonixMapStyle(
         type: "symbol",
         source: "carto",
         "source-layer": "pois",
-        minzoom: 18,
+        minzoom: 15,
         filter: ["in", ["get", "kind"], POI_ALL] as unknown as FilterSpecification,
         layout: {
           "text-field": asExpr([
@@ -398,7 +399,7 @@ export function createVonixMapStyle(
         type: "symbol",
         source: "carto",
         "source-layer": "pois",
-        minzoom: 14,
+        minzoom: 15,
         filter: ["in", ["get", "kind"], POI_ALL] as unknown as FilterSpecification,
         layout: {
           "text-field": localizedName(language),
@@ -420,8 +421,10 @@ export function createVonixMapStyle(
 
   // Clean map: POI symbols/labels hidden (showsPointsOfInterest={false}
   // equivalent for the custom style specification).
-  style.layers = style.layers.filter(
-    (layer) => !layer.id.startsWith("poi-"),
-  );
+  if (!showPois) {
+    style.layers = style.layers.filter(
+      (layer) => !layer.id.startsWith("poi-"),
+    );
+  }
   return style;
 }

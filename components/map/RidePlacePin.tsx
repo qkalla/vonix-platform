@@ -18,6 +18,7 @@ export const RidePlacePin = React.memo(function RidePlacePin({
   pillText,
   label,
   onPress,
+  monochrome = false,
 }: {
   coordinate: Coordinate;
   letter: "A" | "B";
@@ -25,6 +26,9 @@ export const RidePlacePin = React.memo(function RidePlacePin({
   pillText?: string;
   label?: string;
   onPress?: () => void;
+  /** Render both A/B pin rings in monochrome ink (delivery services) instead of
+   * the blue origin ring reserved for approved Ride (taxi) visuals. */
+  monochrome?: boolean;
 }) {
   const tokens = useTokens();
   return (
@@ -55,7 +59,7 @@ export const RidePlacePin = React.memo(function RidePlacePin({
                 </Text>
               </View>
             ) : null}
-            {label ? (
+            {monochrome && label ? (
               <View
                 style={[
                   styles.pill,
@@ -80,7 +84,7 @@ export const RidePlacePin = React.memo(function RidePlacePin({
           style={[
             styles.pinRing,
             {
-              borderColor: tokens.colors.ink,
+              borderColor: monochrome ? tokens.colors.ink : kind === "origin" ? tokens.colors.blue : tokens.colors.ink,
             },
           ]}
         >

@@ -5,8 +5,11 @@ import { publishDriverOrderCreated, redis } from "./redis.js";
 
 export async function dispatchDueMerchantOrders(
   logger: FastifyBaseLogger,
-): Promise<void> {
-  const dueOrders = await prisma.order.findMany({
+): Promise<number> {
+  // `dispatchScheduledAt: { not: null }` keeps the scan "active" while any
+  // scheduled merchant order exists — including future-dated ones that are not
+  // due yet — so the idle flag only parks once every scheduled order resolves.
+  const scheduled = await prisma.order.findMany({
     where: {
       merchantId: { not: null },
       driverProfileId: null,
@@ -15,12 +18,16 @@ export async function dispatchDueMerchantOrders(
       storeStatus: {
         in: [StoreOrderStatus.ACCEPTED, StoreOrderStatus.PREPARING],
       },
-      dispatchScheduledAt: { lte: new Date() },
+      dispatchScheduledAt: { not: null },
     },
-    select: { id: true },
+    select: { id: true, dispatchScheduledAt: true },
     orderBy: { dispatchScheduledAt: "asc" },
     take: 100,
   });
+  const now = Date.now();
+  const dueOrders = scheduled.filter(
+    (order) => order.dispatchScheduledAt !== null && order.dispatchScheduledAt.getTime() <= now,
+  );
 
   for (const order of dueOrders) {
     const dispatchKey = `dispatch:scheduled:published:${order.id}`;
@@ -39,4 +46,5 @@ export async function dispatchDueMerchantOrders(
       );
     }
   }
+  return scheduled.length;
 }

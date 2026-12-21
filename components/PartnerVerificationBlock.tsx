@@ -142,13 +142,13 @@ const createStyles = (tokens: DesignTokens) =>
       alignItems: "center",
       justifyContent: "center",
       borderRadius: tokens.radii.card,
-      backgroundColor: tokens.colors.primarySoft,
+      backgroundColor: tokens.colors.surfaceMuted,
     },
     infoCard: {
       padding: tokens.spacing.md,
       borderRadius: tokens.radii.card,
       borderWidth: 1,
-      borderColor: tokens.colors.primary,
-      backgroundColor: tokens.colors.primarySoft,
+      borderColor: tokens.colors.text,
+      backgroundColor: tokens.colors.surfaceMuted,
     },
   });

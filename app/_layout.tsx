@@ -142,7 +142,7 @@ function ThemedNavigation() {
         if (code === "ACCOUNT_SUSPENDED" || code === "ACCOUNT_DEACTIVATED") {
           void signOut({ deactivate: true }).then(() => {
             router.replace("/account-deactivated" as never);
-          });
+          }).catch(() => undefined);
         } else if (code === "SESSION_REVOKED") {
           // An OPS/user disconnect on another device. Tokens are already wiped
           // by the API layer; send the user to sign in with a localized notice.

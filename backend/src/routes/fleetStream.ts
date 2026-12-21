@@ -145,7 +145,15 @@ let gridBroadcastTimer: NodeJS.Timeout | null = null;
 function ensureGridBroadcast(): void {
   if (gridBroadcastTimer) return;
   gridBroadcastTimer = setInterval(() => {
-    if (!clients.size) return;
+    if (!clients.size) {
+      // No SSE consumers: stop the interval entirely instead of ticking a
+      // no-op every 8s forever after the last admin/partner disconnects.
+      if (gridBroadcastTimer) {
+        clearInterval(gridBroadcastTimer);
+        gridBroadcastTimer = null;
+      }
+      return;
+    }
     const cells = computeTrafficGrid();
     for (const client of clients) {
       if (client.scope.kind === "admin") {

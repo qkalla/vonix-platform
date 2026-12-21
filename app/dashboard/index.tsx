@@ -104,7 +104,7 @@ function RetailPartnerDashboard() {
   }, []);
 
   useEffect(() => {
-    void Promise.resolve().then(load);
+    void Promise.resolve().then(load).catch(() => undefined);
   }, [load]);
 
   useMerchantOrderEvents(() => {

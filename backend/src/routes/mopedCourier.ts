@@ -14,6 +14,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { orderIdSchema, publicOrderNumber, sectorSequenceForOrder } from "../entityIds.js";
+import { wakeDriverRecoveryScan } from "../scanFlags.js";
 import { rolesMatchCurrentAccount } from "../accessControl.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -900,6 +901,7 @@ export async function mopedCourierRoutes(app: FastifyInstance): Promise<void> {
     await redis.set(`tracking:assignment:${request.user.sub}:${deliveryId}`, driver.id, "EX", 24 * 60 * 60);
     await releaseMopedDispatchOffer(deliveryId);
     await publishOrderStatus(accepted.id, accepted.status, new Date());
+    wakeDriverRecoveryScan();
     return await toDelivery(accepted);
     } finally {
       await releaseOrderOfferLock(deliveryId, driver.id, lockToken);

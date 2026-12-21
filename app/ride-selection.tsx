@@ -38,7 +38,7 @@ export default function RideSelectionScreen() {
     void loadActiveTripSnapshot().then((snapshot) => {
       if (!active || !snapshot || snapshot.requestId !== orderId) return;
       dispatch(restoreActiveTrip(snapshot));
-    });
+    }).catch(() => undefined);
     return () => {
       active = false;
     };
@@ -81,12 +81,6 @@ export default function RideSelectionScreen() {
       service="taxi"
       title={t("service.chooseRide")}
       isRide
-      initialTarget={
-        target === "destination" || target === "origin"
-          ? (target as SearchTarget)
-          : undefined
-      }
-      scheduledPickupAt={scheduledPickupAt}
     />
   );
 }

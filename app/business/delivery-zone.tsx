@@ -301,7 +301,7 @@ export default function DeliveryZoneEditorScreen() {
                         );
                         setPolygon(z.deliveryZonePolygon?.coordinates ?? null);
                         setTiers(z.deliveryFeeTiers ?? []);
-                      });
+                      }).catch(() => undefined);
                     }}
                   />
                 ))}

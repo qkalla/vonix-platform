@@ -74,6 +74,11 @@ async function writeLocalPlaces(places: SavedPlace[]): Promise<void> {
 
 async function fetchRemotePlaces(): Promise<SavedPlace[] | null> {
   try {
+    // Never hit /addresses while signed out or after a revoked session — the
+    // call can only 401, and the retry path would burn refresh attempts on
+    // every poll until the user signs back in.
+    const { isPersistedSignedOut } = await import("@/services/authState");
+    if (await isPersistedSignedOut()) return null;
     const data = await api.get<{ addresses?: RemoteAddress[] } | null>("/addresses");
     const addresses = Array.isArray(data?.addresses) ? data.addresses : [];
     return addresses

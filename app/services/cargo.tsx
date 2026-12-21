@@ -1,6 +1,5 @@
 import { RideMap } from "@/components/RideMap";
 import { DeliveryVehicleArtwork } from "@/components/DeliveryVehicleArtwork";
-import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { AppText, Divider, ShimmerBar, Timeline } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/buttons";
@@ -34,18 +33,23 @@ import {
   selectDestination,
   selectRouteStops,
   selectBooking,
+  setService,
   restoreActiveTrip,
   selectQuote,
   addRouteStop,
   removeRouteStop,
   quoteSucceeded,
   quoteFailed,
+  clearTripSession,
 } from "@/store/vonixSlices";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "@/store/store";
 import { formatAmd } from "@/services/orderTotals";
-import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
 import { Ionicons } from "@expo/vector-icons";
+import { loadPassengerProfile } from "@/components/account/accountStorage";
+import { removeActiveRide } from "@/services/activeRides";
+import { finishTrackingActivity } from "@/services/liveActivity";
+import { validatePhone, PHONE_COUNTRIES, formatPhoneInput, type PhoneCountry } from "@/services/phoneValidation";
 import React, {
   useCallback,
   useEffect,
@@ -55,10 +59,14 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Animated,
+  Modal,
+  Pressable,
+  ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
-  ScrollView,
   Dimensions,
 } from "react-native";
 
@@ -91,16 +99,21 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       flex: 1,
       backgroundColor: colors.background,
     },
-    floatingHeader: {
-      position: "absolute",
-      left: 0,
-      right: 0,
-      paddingHorizontal: 16,
+    navBar: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingTop: Math.max(spacing.xs, 8),
-      zIndex: 20,
+      paddingHorizontal: 16,
+    },
+    navTitle: {
+      fontSize: 20,
+      fontWeight: "600",
+      color: colors.text,
+      flex: 1,
+      textAlign: "center",
+    },
+    navSpacer: {
+      width: 44,
     },
     routeEtaPill: {
       flexDirection: "row",
@@ -119,15 +132,23 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       alignItems: "center",
       justifyContent: "center",
     },
-    headerTitle: {
-      fontSize: 20,
-      fontWeight: "600",
-      color: colors.text,
-      flex: 1,
-      textAlign: "center",
+    collapsibleSection: {
+      marginHorizontal: 16,
+      marginTop: 8,
     },
-    headerSpacer: {
-      width: 44,
+    collapsibleHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 10,
+    },
+    collapsibleTitle: {
+      color: colors.text,
+      fontSize: tokens.typography.label.fontSize,
+      fontWeight: "600",
+    },
+    collapsibleContent: {
+      gap: 8,
     },
     trackingOverlay: {
       position: "absolute",
@@ -330,6 +351,50 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       paddingHorizontal: 14,
       fontSize: 15,
     },
+    recipientTypeRow: {
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 4,
+    },
+    recipientPill: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    recipientPillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+      backgroundColor: colors.surface,
+    },
+    recipientPhoneRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    countryPill: {
+      paddingHorizontal: 10,
+      paddingVertical: 13,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    countryPillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+      backgroundColor: colors.surface,
+    },
+    countryPillInactive: {
+      borderColor: colors.border,
+      borderWidth: 1,
+      backgroundColor: colors.surfaceMuted,
+    },
     windowRow: {
       flexDirection: "row",
       gap: 8,
@@ -531,17 +596,35 @@ export default function CargoScreen() {
     void loadActiveTripSnapshot().then((snapshot) => {
       if (!active || !snapshot || snapshot.requestId !== orderId) return;
       dispatch(restoreActiveTrip(snapshot));
-    });
+    }).catch(() => undefined);
     return () => {
       active = false;
     };
   }, [dispatch, orderId, booking.requestId]);
 
+  const [accountPhone, setAccountPhone] = useState<string | null>(null);
+  const [accountName, setAccountName] = useState<string | null>(null);
+
+  // Load the logged-in account's phone/name for the default "For me" recipient.
+  useEffect(() => {
+    let active = true;
+    void loadPassengerProfile().then((profile) => {
+      if (!active || !profile) return;
+      setAccountPhone(profile.phone || null);
+      setAccountName(profile.name || null);
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const [vehicleClass, setVehicleClass] = useState<VehicleClass>("small_van");
   const [movers, setMovers] = useState<0 | 1 | 2>(0);
   const [packingMaterials, setPackingMaterials] = useState(false);
-  const [contactName, setContactName] = useState("");
-  const [contactPhone, setContactPhone] = useState("+374");
+  const [recipientType, setRecipientType] = useState<"for-me" | "another">("for-me");
+  const [recipientPhoneCountry, setRecipientPhoneCountry] = useState<PhoneCountry>("AM");
+  const [recipientPhone, setRecipientPhone] = useState("");
+  const [recipientName, setRecipientName] = useState("");
   const [cargoNote, setCargoNote] = useState("");
   const [scope, setScope] = useState<"inCity" | "intercity" | "pickupPoints">("inCity");
   const [expressVsScheduled, setExpressVsScheduled] = useState<"express" | "scheduled">("express");
@@ -549,9 +632,14 @@ export default function CargoScreen() {
   const [floor, setFloor] = useState("");
   const [entrance, setEntrance] = useState("");
   const [freightElevator, setFreightElevator] = useState(false);
+
+  const contactName = recipientType === "for-me" ? (accountName ?? "") : recipientName;
+  const contactPhone = recipientType === "for-me" ? (accountPhone ?? "") : recipientPhone;
+
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [cameraFocusKey, setCameraFocusKey] = useState(0);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
 
   const quoteRef = useRef<AbortController | null>(null);
 
@@ -564,15 +652,22 @@ export default function CargoScreen() {
       vehicleClass,
       movers,
       packingMaterials,
+      contactName,
+      contactPhone,
+      scope,
+      floor,
+      entrance,
+      freightElevator,
     }),
-  [vehicleClass, movers, packingMaterials]);
+  [vehicleClass, movers, packingMaterials, contactName, contactPhone, scope, floor, entrance, freightElevator]);
 
   const addOnFareAmd = cargoAddOnFareAmd(movers, packingMaterials);
 
   const isValid = useMemo(() => {
     if (!origin || !destination) return false;
-    return isValidE164Phone(contactPhone);
-  }, [contactPhone, origin, destination]);
+    if (!contactName.trim()) return false;
+    return validatePhone(recipientPhoneCountry, contactPhone);
+  }, [recipientType, accountName, accountPhone, recipientName, recipientPhone, recipientPhoneCountry, origin, destination]);
 
   const deliveryValid = isValid;
 
@@ -580,11 +675,20 @@ export default function CargoScreen() {
     let active = true;
     void getStoredPaymentMethod().then((method) => {
       if (active) setPaymentMethod(method);
-    });
+    }).catch(() => undefined);
     return () => {
       active = false;
     };
   }, []);
+
+  // Normalize the service context so an accepted cargo booking switches this
+  // screen into live tracking (isTracking gates on booking.service === "cargo").
+  // Opening Cargo must NEVER wipe an active non-cargo order in Redux.
+  useEffect(() => {
+    if (!booking.requestId && booking.service !== "cargo") {
+      dispatch(setService("cargo"));
+    }
+  }, [dispatch, booking.requestId, booking.service]);
 
   useEffect(() => {
     if (!origin || !destination || booking.requestId) return;
@@ -654,8 +758,18 @@ export default function CargoScreen() {
     Boolean(quote) &&
     fareAmd != null &&
     !quoteLoading &&
-    !isSubmitting &&
     !booking.requestId;
+
+  const disableReason = useMemo(() => {
+    if (booking.requestId) return t("cargo.orderActive");
+    if (!origin || !destination) {
+      return !origin ? t("booking.reasonPickup") : t("booking.reasonDropoff");
+    }
+    if (!contactName.trim()) return t("cargo.recipientRequired");
+    if (!validatePhone(recipientPhoneCountry, contactPhone)) return t("cargo.reasonPhone");
+    if (!quote || fareAmd == null) return t("cargo.reasonQuote");
+    return null;
+  }, [booking.requestId, origin, destination, contactName, contactPhone, recipientPhoneCountry, quote, fareAmd, t]);
 
   const handleBook = useCallback(() => {
     if (!canBook || !origin || !destination || !quote) return;
@@ -681,7 +795,9 @@ export default function CargoScreen() {
     book,
   ]);
 
-  const isTracking = Boolean(booking.requestId && booking.service === "cargo");
+  const isTracking = Boolean(
+    booking.requestId && String(booking.service ?? "").toLowerCase() === "cargo",
+  );
   const isFindingDriver =
     isTracking && booking.requestStatus === "matching" && !booking.driver;
   const driver = booking.driver;
@@ -748,38 +864,45 @@ export default function CargoScreen() {
         showsUserLocation={true}
         deliveryPins
         showMetrics={false}
-        bottomPadding={sheetHeight + FOOTER_HEIGHT + insets.bottom + 24}
+        bottomPadding={Math.min(
+          sheetHeight + FOOTER_HEIGHT + insets.bottom + 24,
+          Math.max(windowHeight - (insets.top + 130) - 180, 180),
+        )}
         forceDarkMap={darkMode}
         hideEtaPill
+        service="cargo"
         cameraFocus={{
           location: origin?.location ?? { lat: 40.1792, lng: 44.4991 },
           key: String(cameraFocusKey),
         }}
       />
-      <View style={[styles.floatingHeader, { top: insets.top + 8, zIndex: 20 }]}>
-        <View style={styles.backPill}>
-          <TouchableOpacity
-            accessibilityLabel="Go back"
-            accessibilityRole="button"
-            onPress={handleBack}
-            style={[
-              styles.pill,
-              {
-                backgroundColor: tokens.colors.surfaceMuted,
-                borderColor: tokens.colors.border,
-                ...tokens.shadows.floating,
-              },
-            ]}
-            hitSlop={8}
-          >
-            <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
-          </TouchableOpacity>
-        </View>
-        <AppText variant="screenTitle" weight="semibold" style={styles.headerTitle}>
+      <View style={[styles.navBar, { paddingTop: insets.top + 10, zIndex: 20 }]}>
+        <TouchableOpacity
+          accessibilityLabel="Go back"
+          accessibilityRole="button"
+          onPress={handleBack}
+          style={[
+            styles.backPill,
+            {
+              backgroundColor: tokens.colors.surfaceMuted,
+              borderColor: tokens.colors.border,
+              ...tokens.shadows.floating,
+            },
+          ]}
+          hitSlop={8}
+        >
+          <Ionicons name="arrow-back" size={20} color={tokens.colors.text} />
+        </TouchableOpacity>
+        <AppText variant="screenTitle" weight="semibold" style={styles.navTitle}>
           {t("delivery.cargoTitle")}
         </AppText>
-        {quote && fareAmd != null && distanceMeters != null ? (
-          <View style={styles.routeEtaPill}>
+        <View style={styles.navSpacer} />
+      </View>
+      {quote &&
+        fareAmd != null &&
+        distanceMeters != null &&
+        !isTracking && (
+          <View style={[styles.routeEtaPill, { marginHorizontal: 16, marginTop: 8 }]}>
             <Ionicons name="time-outline" size={14} color={tokens.colors.textMuted} />
             <AppText
               variant="captionSmall"
@@ -789,8 +912,7 @@ export default function CargoScreen() {
               {etaMinutes ?? 0} min · {(distanceMeters / 1000).toFixed(1)} km
             </AppText>
           </View>
-        ) : null}
-      </View>
+        )}
       {isTracking ? (
         <View style={styles.trackingOverlay}>
           <ScreenState
@@ -1141,25 +1263,98 @@ export default function CargoScreen() {
                 <Divider style={styles.divider} />
 
                 <Section title={t("delivery.recipient")}>
-                  <TextField
-                    label={t("cargo.recipientName")}
-                    value={contactName}
-                    onChangeText={setContactName}
-                    placeholder={t("delivery.recipientNamePlaceholder")}
-                    leftIcon="person-outline"
-                  />
-                  <PhoneNumberInput
-                    accessibilityLabel={t("cargo.recipientPhone")}
-                    autoComplete="tel"
-                    onChangeText={setContactPhone}
-                    placeholder="+374 XX XXX XXX"
-                    placeholderTextColor={tokens.colors.textSubtle}
-                    value={contactPhone}
-                    style={[
-                      styles.phoneInput,
-                      { color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border },
-                    ]}
-                  />
+                  <View style={styles.recipientTypeRow}>
+                    <TapScale
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: recipientType === "for-me" }}
+                      onPress={() => setRecipientType("for-me")}
+                      style={[styles.recipientPill, recipientType === "for-me" && styles.recipientPillActive]}
+                    >
+                      <AppText variant="label" weight="semibold" style={{ color: recipientType === "for-me" ? tokens.colors.text : tokens.colors.textMuted }}>
+                        {t("delivery.recipientForMe")}
+                      </AppText>
+                    </TapScale>
+                    <TapScale
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: recipientType === "another" }}
+                      onPress={() => setRecipientType("another")}
+                      style={[styles.recipientPill, recipientType === "another" && styles.recipientPillActive]}
+                    >
+                      <AppText variant="label" weight="semibold" style={{ color: recipientType === "another" ? tokens.colors.text : tokens.colors.textMuted }}>
+                        {t("delivery.recipientAnotherPerson")}
+                      </AppText>
+                    </TapScale>
+                  </View>
+                  {recipientType === "for-me" ? (
+                    <>
+                      <TextField
+                        label={t("delivery.recipientName")}
+                        value={accountName ?? ""}
+                        editable={false}
+                        placeholder={t("delivery.recipientNamePlaceholder")}
+                        leftIcon="person-outline"
+                      />
+                      <View style={styles.recipientPhoneRow}>
+                        <View style={styles.countryPill}>
+                          <AppText variant="captionSmall" weight="semibold" style={{ color: tokens.colors.textMuted }}>
+                            {recipientPhoneCountry === "AM" ? t("delivery.countryAM") : t("delivery.countryRU")}
+                          </AppText>
+                        </View>
+                        <TextField
+                          accessibilityLabel={t("cargo.recipientPhone")}
+                          autoComplete="tel"
+                          editable={false}
+                          placeholder={t("delivery.recipientPhonePlaceholder")}
+                          value={accountPhone ?? ""}
+                          style={[
+                            styles.phoneInput,
+                            { color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border, flex: 1 },
+                          ]}
+                        />
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <TextField
+                        label={t("delivery.recipientName")}
+                        value={recipientName}
+                        onChangeText={setRecipientName}
+                        placeholder={t("delivery.recipientNamePlaceholder")}
+                        leftIcon="person-outline"
+                      />
+                      <View style={styles.recipientPhoneRow}>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          onPress={() => setRecipientPhoneCountry(recipientPhoneCountry === "AM" ? "RU" : "AM")}
+                          style={[
+                            styles.countryPill,
+                            recipientPhoneCountry === "AM" ? styles.countryPillActive : styles.countryPillInactive,
+                          ]}
+                          hitSlop={8}
+                        >
+                          <AppText variant="captionSmall" weight="semibold" style={{ color: tokens.colors.text }}>
+                            {recipientPhoneCountry === "AM" ? t("delivery.countryAM") : t("delivery.countryRU")}
+                          </AppText>
+                        </TouchableOpacity>
+                        <TextField
+                          accessibilityLabel={t("cargo.recipientPhone")}
+                          autoComplete="tel"
+                          onChangeText={setRecipientPhone}
+                          placeholder={t("delivery.recipientPhonePlaceholder")}
+                          value={recipientPhone}
+                          style={[
+                            styles.phoneInput,
+                            { color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border, flex: 1 },
+                          ]}
+                        />
+                      </View>
+                      {!deliveryValid && recipientType === "another" ? (
+                        <AppText variant="captionSmall" tone="danger">
+                          {t("delivery.recipientValidationError")}
+                        </AppText>
+                      ) : null}
+                    </>
+                  )}
                   <TextField
                     label={t("delivery.noteLabel")}
                     value={cargoNote}
@@ -1167,7 +1362,7 @@ export default function CargoScreen() {
                     placeholder={t("delivery.notePlaceholder")}
                     leftIcon="chatbubble-outline"
                   />
-                  {!deliveryValid ? (
+                  {!deliveryValid && recipientType === "for-me" ? (
                     <AppText variant="captionSmall" tone="danger">
                       {t("cargo.recipientRequired")}
                     </AppText>
@@ -1176,29 +1371,56 @@ export default function CargoScreen() {
 
                 <Divider style={styles.divider} />
 
-                <Section title="Access details">
-                  <TextField
-                    label={t("food.entrance")}
-                    value={entrance}
-                    onChangeText={setEntrance}
-                    placeholder={t("booking.entrancePlaceholder")}
-                    leftIcon="book-outline"
-                  />
-                  <TextField
-                    label={t("food.floor")}
-                    value={floor}
-                    onChangeText={setFloor}
-                    placeholder="Floor"
-                    leftIcon="build-outline"
-                  />
-                  <Switch
-                    label="Freight elevator"
-                    value={freightElevator}
-                    onValueChange={setFreightElevator}
-                    trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
-                    thumbColor={tokens.colors.surface}
-                  />
-                </Section>
+                <View style={styles.collapsibleSection}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => setSheetExpanded((v) => !v)}
+                    style={styles.collapsibleHeader}
+                    hitSlop={8}
+                  >
+                    <AppText variant="captionSmall" weight="semibold" style={styles.collapsibleTitle}>
+                      Access details
+                    </AppText>
+                    <Ionicons
+                      name={sheetExpanded ? "chevron-up" : "chevron-down"}
+                      size={18}
+                      color={tokens.colors.textMuted}
+                    />
+                  </TouchableOpacity>
+                  {sheetExpanded && (
+                    <View style={styles.collapsibleContent}>
+                      <TextField
+                        label={t("delivery.noteLabel")}
+                        value={cargoNote}
+                        onChangeText={setCargoNote}
+                        placeholder={t("delivery.notePlaceholder")}
+                        leftIcon="chatbubble-outline"
+                      />
+                      <Divider style={styles.divider} />
+                      <TextField
+                        label={t("food.entrance")}
+                        value={entrance}
+                        onChangeText={setEntrance}
+                        placeholder={t("booking.entrancePlaceholder")}
+                        leftIcon="enter-outline"
+                      />
+                      <TextField
+                        label={t("food.floor")}
+                        value={floor}
+                        onChangeText={setFloor}
+                        placeholder="Floor"
+                        leftIcon="location-outline"
+                      />
+                      <Switch
+                        label="Freight elevator"
+                        value={freightElevator}
+                        onValueChange={setFreightElevator}
+                        trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
+                        thumbColor={tokens.colors.surface}
+                      />
+                    </View>
+                  )}
+                </View>
 
                 <Divider style={styles.divider} />
 
@@ -1258,6 +1480,16 @@ export default function CargoScreen() {
                   )}
                 </View>
               </View>
+              {!canBook && disableReason && (
+                <AppText
+                  variant="captionSmall"
+                  tone="danger"
+                  numberOfLines={2}
+                  style={{ marginBottom: 6 }}
+                >
+                  {disableReason}
+                </AppText>
+              )}
               <Button
                 label={t("cargo.orderCargo")}
                 onPress={handleBook}

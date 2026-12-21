@@ -52,6 +52,7 @@ import {
   normalizeAndValidateIban,
 } from "../merchantBanking.js";
 import { merchantIdSchema, orderIdSchema } from "../entityIds.js";
+import { wakeOrderRequestScans } from "../scanFlags.js";
 import { encryptPII } from "../fieldCrypto.js";
 import { branchOpenNow } from "../branchOperations.js";
 import { detectYerevanDistrict } from "../yerevanDistricts.js";
@@ -1654,6 +1655,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       await redis.del(dispatchSearchStartedAtKey(order.id));
     } else {
       await publishDriverOrderCreated(order.id);
+      wakeOrderRequestScans();
     }
     await publishOrderStatus(order.id, order.status);
     return { isOnHold: action === "hold" };
@@ -2209,6 +2211,7 @@ export async function merchantRoutes(app: FastifyInstance): Promise<void> {
       order.updatedAt,
       order.storeStatus ?? undefined
     );
+    wakeOrderRequestScans();
     if ((action === "ready" || action === "dispatch") && result.count) {
       try {
         await publishDriverOrderCreated(order.id);

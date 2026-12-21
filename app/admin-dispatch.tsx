@@ -138,7 +138,7 @@ export default function AdminDispatchScreen() {
   }, []);
 
   useEffect(() => {
-    void Promise.resolve().then(load);
+    void Promise.resolve().then(load).catch(() => undefined);
     const timer = setInterval(() => void load(), REFRESH_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [load]);

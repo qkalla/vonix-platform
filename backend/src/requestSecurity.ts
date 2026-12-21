@@ -150,6 +150,7 @@ export async function recordRequestVelocity(request: FastifyRequest): Promise<vo
   if (count > limit) {
     if (!isPrivateOrLoopbackIp(request.ip)) {
       await redis.set(`blocked:ip:${request.ip}`, "1", "EX", BLOCK_TTL_SECONDS);
+      await redis.sadd("blocked:ip:index", request.ip).catch(() => undefined);
       invalidateBlockedIpCache(request.ip);
     }
     await redis.del(key);
@@ -242,6 +243,7 @@ export async function recordSecurityStrike(ip: string): Promise<void> {
   if (strikes === 1) await redis.expire(strikesKey, STRIKE_WINDOW_SECONDS);
   if (strikes >= STRIKE_TRIP_THRESHOLD) {
     await redis.set(`honeypot:tripped:${ip}`, "1", "EX", STRIKE_WINDOW_SECONDS);
+    await redis.sadd("honeypot:tripped:index", ip).catch(() => undefined);
   }
 }
 
@@ -362,6 +364,13 @@ export async function securityRoutes(app: FastifyInstance): Promise<void> {
         `burst:ip:staff:${ip}`,
         `sentinel:ip:${ip}`,
       );
+      await redis
+        .pipeline()
+        .srem("blocked:ip:index", ip)
+        .srem("honeypot:tripped:index", ip)
+        .srem("sentinel:ip:index", ip)
+        .exec()
+        .catch(() => undefined);
       invalidateBlockedIpCache(ip);
     }
     return { unlocked: true, method: body.method };

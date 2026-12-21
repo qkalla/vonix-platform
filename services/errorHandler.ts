@@ -58,7 +58,8 @@ export function installGlobalErrorHandler(): void {
 /**
  * Reports an expected-but-exceptional error without throwing. Use at module
  * boundaries where a failure must not abort startup. The error is logged
- * non-fatally so the JS bridge stays alive and an ErrorBoundary can recover.
+ * non-fatally AND persisted to Documents/vonix-last-error.txt so the JS stack
+ * survives a later Release crash triage.
  */
 export function reportError(error: unknown, context?: string): void {
   try {
@@ -68,7 +69,42 @@ export function reportError(error: unknown, context?: string): void {
       cause.message,
       cause.stack,
     );
+    // Persist so the stack is available after a crash, even though this path
+    // is non-fatal and keeps the JS bridge alive.
+    persistErrorDiagnostic(cause, false, context ?? undefined);
   } catch (cause) {
     console.error("[Vonix reported error handler failed]", context, cause);
   }
+}
+
+/**
+ * Installs a best-effort net for unhandled promise rejections.
+ *
+ * React Native 0.86 routes unhandled promise rejections straight to the
+ * native `RCTExceptionsManager.reportFatal` path (-> `abort()` / SIGABRT)
+ * and does NOT forward them through `ErrorUtils.setGlobalHandler`. Because
+ * of that, no pure-JS handler can catch every unhandled rejection; the
+ * reliable defense is `.catch()` on every async call (applied to
+ * ride-selection / cargo / moped mount effects in this Phase 1).
+ *
+ * This function still installs `ErrorUtils.setGlobalHandler` as a secondary
+ * net: some RN/Expo builds DO route rejections through it, and it always
+ * catches uncaught synchronous errors. Either way, every path that reaches
+ * it is persisted to `Documents/vonix-last-error.txt` with message + stack +
+ * timestamp so a future Release crash leaves a JS trace instead of a silent
+ * native abort.
+ */
+export function installUnhandledRejectionHandler(): void {
+  if (typeof ErrorUtils === "undefined" || !ErrorUtils.setGlobalHandler) {
+    console.warn("ErrorUtils.setGlobalHandler is unavailable on this platform.");
+    return;
+  }
+  ErrorUtils.setGlobalHandler((error: Error | unknown, isFatal?: boolean) => {
+    const cause = error instanceof Error ? error : new Error(String(error));
+    console.error(
+      "[Vonix global error handler] Uncaught JS error / rejection:",
+      { message: cause.message, stack: cause.stack, wasFatal: isFatal === true },
+    );
+    persistErrorDiagnostic(cause, isFatal === true, "global-handler");
+  });
 }

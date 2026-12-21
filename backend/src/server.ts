@@ -231,7 +231,7 @@ import {
   startAiSentinel,
   stopAiSentinel,
 } from "./security/aiSentinel.js";
-import { startSurgeEvaluator } from "./dispatch/surgeEngine.js";
+import { idleScanFlags } from "./scanFlags.js";
 import { detectRiderDriverCollusion } from "./security/antiFraud.js";
 import { supportChatRoutes, guestSupportRoutes } from "./routes/supportChat.js";
 import { savedAddressesRoutes } from "./routes/savedAddresses.js";
@@ -311,7 +311,6 @@ export function buildServer() {
   let coinExpiryTimer: NodeJS.Timeout | undefined;
   let coinExpiryRunning = false;
   let supportExpiryTimer: NodeJS.Timeout | undefined;
-  let stopSurgeEvaluator: (() => void) | undefined;
   let collusionTimer: NodeJS.Timeout | undefined;
   let supportExpiryRunning = false;
   const app = Fastify({
@@ -614,7 +613,18 @@ export function buildServer() {
       .send(ROOT_DECOY_HTML);
   });
 
+  // Liveness probe: pure 200 with no DB/Redis work so uptime checks can never
+  // wake Neon or burn Upstash commands. Render Health Check Path = /health.
+  app.get("/health", async () => ({ status: "ok" }));
+
+  // Readiness is cached for 60s: external probes share one DB+Redis check per
+  // minute instead of waking Neon on every hit.
+  let readinessCache: { at: number; body: Record<string, unknown>; code: number } | null = null;
   app.get("/health/ready", async (request, reply) => {
+    const now = Date.now();
+    if (readinessCache && now - readinessCache.at < 60_000) {
+      return reply.code(readinessCache.code).send(readinessCache.body);
+    }
     const checks = await Promise.all([
       prisma.$queryRaw`SELECT 1`.then(
         () => "ok" as const,
@@ -632,36 +642,12 @@ export function buildServer() {
       ),
     ]);
     const healthy = checks.every((check) => check === "ok");
-    if (!healthy) reply.code(503);
-    return {
+    const body = {
       status: healthy ? "ok" : "unhealthy",
       checks: { postgres: checks[0], redis: checks[1] },
     };
-  });
-
-  app.get("/health", async (request, reply) => {
-    const checks = await Promise.all([
-      prisma.$queryRaw`SELECT 1`.then(
-        () => "ok" as const,
-        (error: unknown) => {
-          request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Health check: PostgreSQL unavailable.");
-          return "unavailable" as const;
-        },
-      ),
-      redis.ping().then(
-        () => "ok" as const,
-        (error: unknown) => {
-          request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Health check: Redis unavailable.");
-          return "unavailable" as const;
-        },
-      ),
-    ]);
-    const healthy = checks.every((check) => check === "ok");
-    if (!healthy) reply.code(503);
-    return {
-      status: healthy ? "ok" : "unhealthy",
-      checks: { postgres: checks[0], redis: checks[1] },
-    };
+    readinessCache = { at: now, body, code: healthy ? 200 : 503 };
+    return reply.code(readinessCache.code).send(body);
   });
 
   const routeGroups = [
@@ -925,7 +911,6 @@ export function buildServer() {
 
   app.addHook("onClose", async () => {
     stopAiSentinel();
-    stopSurgeEvaluator?.();
     if (collusionTimer) clearInterval(collusionTimer);
     if (dispatchScheduleTimer) clearInterval(dispatchScheduleTimer);
     if (rideSearchTimeoutTimer) clearInterval(rideSearchTimeoutTimer);
@@ -958,11 +943,11 @@ export function buildServer() {
   // a slow Redis/DB connect must never delay listen().
   const startBackgroundWorkers = async (): Promise<void> => {
     startAiSentinel();
-    stopSurgeEvaluator = startSurgeEvaluator();
-    // Collusion sweep every 10 minutes alongside the surge evaluator.
+    // Collusion sweep every 6 hours — it only reads aggregates, so a slow
+    // cadence is sufficient and keeps Neon idle most of the time.
     collusionTimer = setInterval(() => {
       void detectRiderDriverCollusion().catch(() => undefined);
-    }, 10 * 60_000);
+    }, 6 * 60 * 60_000);
     collusionTimer.unref?.();
     void detectRiderDriverCollusion().catch(() => undefined);
     const connections = await Promise.allSettled([
@@ -978,10 +963,13 @@ export function buildServer() {
       }
     }
     const runDispatchScheduler = async () => {
-      if (dispatchScheduleRunning) return;
+      if (dispatchScheduleRunning || !idleScanFlags.merchantDispatch) return;
       dispatchScheduleRunning = true;
       try {
-        await dispatchDueMerchantOrders(app.log);
+        const active = await dispatchDueMerchantOrders(app.log);
+        // Park only on a successful scan that found zero scheduled orders; a
+        // thrown scan leaves the flag armed so work is never silently skipped.
+        idleScanFlags.merchantDispatch = active > 0;
       } catch (error) {
         app.log.error(
           { errorName: error instanceof Error ? error.name : "UnknownError" },
@@ -999,12 +987,13 @@ export function buildServer() {
 
     let rideSearchTimeoutRunning = false;
     const runRideSearchTimeout = async () => {
-      if (rideSearchTimeoutRunning) return;
+      if (rideSearchTimeoutRunning || !idleScanFlags.rideSearchTimeout) return;
       rideSearchTimeoutRunning = true;
       try {
-        const expired = await expireUnacceptedRideRequests(app.log);
-        if (expired > 0) {
-          app.log.info({ expired }, "Expired unaccepted ride requests.");
+        const result = await expireUnacceptedRideRequests(app.log);
+        idleScanFlags.rideSearchTimeout = result.active > 0;
+        if (result.expired > 0) {
+          app.log.info({ expired: result.expired }, "Expired unaccepted ride requests.");
         }
       } catch (error) {
         app.log.error(
@@ -1022,10 +1011,11 @@ export function buildServer() {
     rideSearchTimeoutTimer.unref();
 
     const runDriverRecovery = async () => {
-      if (driverRecoveryRunning) return;
+      if (driverRecoveryRunning || !idleScanFlags.driverRecovery) return;
       driverRecoveryRunning = true;
       try {
-        await recoverStalePickupDrivers(app.log);
+        const result = await recoverStalePickupDrivers(app.log);
+        idleScanFlags.driverRecovery = result.active > 0;
       } catch (error) {
         app.log.error(
           { errorName: error instanceof Error ? error.name : "UnknownError" },
@@ -1137,7 +1127,7 @@ export function buildServer() {
     void runSupportExpiry();
     supportExpiryTimer = setInterval(() => {
       void runSupportExpiry();
-    }, 60 * 1_000);
+    }, 60 * 60 * 1_000);
     supportExpiryTimer.unref();
 
     startMerchantAcceptanceSweeper();

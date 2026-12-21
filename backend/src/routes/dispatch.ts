@@ -17,6 +17,7 @@ import {
   redis,
 } from "../redis.js";
 import { publishOrderStatus } from "../websocket/tracking.js";
+import { wakeDriverRecoveryScan } from "../scanFlags.js";
 import { recordFullCardRefund } from "../merchantAcceptance.js";
 import { cellFor, cellProximityRank } from "../geo/h3Index.js";
 import { assertPointsInActiveServiceRegions } from "../geo/serviceAreas.js";
@@ -442,6 +443,82 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
+  app.get("/cargo/availability", { preHandler: app.authenticate }, async (request) => {
+    const input = z
+      .object({
+        lat: z.coerce.number().finite().min(-90).max(90),
+        lng: z.coerce.number().finite().min(-180).max(180),
+      })
+      .strict()
+      .parse(request.query);
+
+    const now = new Date();
+    const latitudeDelta = 15_000 / 111_000;
+    const longitudeDelta =
+      15_000 /
+      (111_000 * Math.max(Math.cos((input.lat * Math.PI) / 180), 0.2));
+
+    const driverCandidates = await prisma.driverProfile.findMany({
+      where: {
+        vehicleType: {
+          in: [VehicleType.VAN, VehicleType.SPRINTER, VehicleType.TRUCK],
+        },
+        serviceTier: ServiceTier.CARGO,
+        user: { roles: { has: Role.CARGO_DRIVER } },
+        isOnline: true,
+        isVerified: true,
+        verificationStatus: "VERIFIED",
+        latitude: {
+          gte: input.lat - latitudeDelta,
+          lte: input.lat + latitudeDelta,
+        },
+        longitude: {
+          gte: input.lng - longitudeDelta,
+          lte: input.lng + longitudeDelta,
+        },
+        cashDebtAmd: { lt: DRIVER_CASH_DEBT_LIMIT_AMD },
+        OR: [
+          { dispatchBlockedUntil: null },
+          { dispatchBlockedUntil: { lte: now } },
+        ],
+        activeOrders: { none: { status: { in: activeOrderStatuses } } },
+      },
+      select: {
+        id: true,
+        latitude: true,
+        longitude: true,
+      },
+    });
+
+    const availableCargoDrivers = driverCandidates.length;
+
+    let nearestEtaMinutes: number | undefined;
+    if (availableCargoDrivers > 0) {
+      const distances = driverCandidates.map((d) => {
+        const lat = Number(d.latitude!);
+        const lng = Number(d.longitude!);
+        const latDelta = ((input.lat - lat) * Math.PI) / 180;
+        const lngDelta = ((input.lng - lng) * Math.PI) / 180;
+        const value =
+          Math.sin(latDelta / 2) ** 2 +
+          Math.cos((input.lat * Math.PI) / 180) *
+            Math.cos((lat * Math.PI) / 180) *
+            Math.sin(lngDelta / 2) ** 2;
+        return Math.round(
+          6_371_000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value)),
+        );
+      });
+      const nearestMeters = Math.min(...distances);
+      // Estimate ETA at ~20 km/h average city speed with a 1.35 detour factor
+      nearestEtaMinutes = Math.max(1, Math.ceil((nearestMeters * 1.35) / (20_000 / 60)));
+    }
+
+    return {
+      availableCargoDrivers,
+      nearestEtaMinutes,
+    };
+  });
+
   app.get("/admin/overview", { preHandler: requireDispatchAdminAccess }, async (request) => {
     requireAdmin(request);
     const [orders, drivers, merchants] = await Promise.all([
@@ -661,6 +738,7 @@ export async function dispatchRoutes(app: FastifyInstance): Promise<void> {
       publishDriverOrderCreated(outcome.orderId),
       publishOrderStatus(outcome.orderId, outcome.status),
     ]);
+    wakeDriverRecoveryScan();
     return {
       orderId: outcome.orderId,
       status: outcome.status,

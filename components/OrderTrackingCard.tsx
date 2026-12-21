@@ -145,7 +145,7 @@ export function OrderTrackingCard({
     control: tokens.colors.surface,
   };
   const insets = useSafeAreaInsets();
-  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const { height: windowHeight } = useWindowDimensions();
   const cameraRef = useRef<CameraRef>(null);
   const autoFollowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const courierLocationRef = useRef(order.courierLocation);
@@ -208,8 +208,9 @@ export function OrderTrackingCard({
       : order.serviceType
         ? DIRECT_TRACKING_STAGES
         : TRACKING_STAGES;
-  const timelineWidth = Math.min(windowWidth - 16, timelineStages.length * 78);
-  const timelineInset = 8 + (timelineWidth - 16) / timelineStages.length / 2;
+  const timelineStepWidth = 96;
+  const timelineWidth = timelineStages.length * timelineStepWidth;
+  const timelineInset = timelineStepWidth / 2;
   const trackingLabel =
     order.status === "cancelled" || order.status === "failed"
       ? t(foodOrderStatusTranslationKey(order.status, order.storeCategory))
@@ -1018,7 +1019,7 @@ export function OrderTrackingCard({
                 const complete = index < stage;
                 const current = index === stage;
                 return (
-                  <View key={label} style={styles.timelineStep}>
+                  <View key={label} style={[styles.timelineStep, { width: timelineStepWidth }]}>
                     <View
                       style={[
                         styles.timelineDot,
@@ -1040,7 +1041,7 @@ export function OrderTrackingCard({
                         { color: palette.muted },
                         (complete || current) && { color: palette.text, fontWeight: "700" },
                       ]}
-                      numberOfLines={2}
+                      numberOfLines={4}
                     >
                       {t(
                         !order.serviceType
@@ -1551,7 +1552,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     fontWeight: "600",
   },
   sheetContent: { flexGrow: 1, gap: tokens.spacing.md, paddingBottom: tokens.spacing.lg },
-  timelineScroller: { flexGrow: 0 },
+  timelineScroller: { width: "100%", flexGrow: 0 },
   timeline: {
     position: "relative",
     flexDirection: "row",

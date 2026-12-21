@@ -45,6 +45,7 @@ import { recordAntiFraudFlag } from "../security/antiFraud.js";
 import { recordTrafficSample } from "../dispatch/trafficEngine.js";
 import type { AccessClaims } from "../types.js";
 import { driverIdSchema, orderIdSchema } from "../entityIds.js";
+import { wakeDriverRecoveryScan } from "../scanFlags.js";
 import {
   DRIVER_CASH_DEBT_LIMIT_AMD,
   driverCashDispatchStatus,
@@ -2124,6 +2125,7 @@ export async function driverAppRoutes(app: FastifyInstance): Promise<void> {
       24 * 60 * 60,
     );
     await incrementDriverDispatchMetric(driver.id, "accepted");
+    wakeDriverRecoveryScan();
     const acceptedOrder = await prisma.order.findUnique({
       where: { id: requestId },
       select: driverOrderSelect,

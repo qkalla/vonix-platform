@@ -80,7 +80,7 @@ export default function AdminVerificationScreen() {
   }, []);
 
   useEffect(() => {
-    void Promise.resolve().then(() => load());
+    void Promise.resolve().then(() => load()).catch(() => undefined);
   }, [load]);
 
   const approve = useCallback(

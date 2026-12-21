@@ -37,6 +37,8 @@ export function VonixMap({
   initialPitch = 0,
   pitchEnabled = false,
   rotateEnabled = false,
+  cameraPadding,
+  showPois = false,
 }: {
   children?: ReactNode;
   darkMode: boolean;
@@ -53,11 +55,13 @@ export function VonixMap({
   initialPitch?: number;
   pitchEnabled?: boolean;
   rotateEnabled?: boolean;
+  cameraPadding?: { top?: number; bottom?: number; left?: number; right?: number };
+  showPois?: boolean;
 }) {
   const { language } = useLanguage();
   const mapStyle = useMemo(() => {
     try {
-      return createVonixMapStyle(darkMode, language);
+      return createVonixMapStyle(darkMode, language, showPois);
     } catch (cause) {
       console.error(
         "Could not build the custom map style; using the fallback style.",
@@ -70,7 +74,7 @@ export function VonixMap({
   return (
     <Map
       attribution
-      attributionPosition={{ bottom: 6, left: 8 }}
+      attributionPosition={{ bottom: 24, left: 16 }}
       dragPan
       mapStyle={mapStyle}
       onPress={(event) => {
@@ -85,6 +89,7 @@ export function VonixMap({
       onRegionDidChange={onRegionDidChange}
       onRegionIsChanging={onRegionIsChanging}
       onDidFinishRenderingMapFully={onDidFinishRenderingMapFully}
+      contentInset={cameraPadding ?? undefined}
       preferredFramesPerSecond={60}
       scaleBar={false}
       style={style}

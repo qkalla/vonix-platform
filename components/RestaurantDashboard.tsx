@@ -251,7 +251,7 @@ export function RestaurantDashboard() {
                   accessibilityLabel="Restaurant order availability"
                   value={dashboard.online}
                   onValueChange={(value) => void changeAvailability(value)}
-                  trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
+                  trackColor={{ false: tokens.colors.border, true: tokens.colors.text }}
                 />
               </View>
               <View style={styles.statusRow}>
@@ -647,7 +647,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderColor: tokens.colors.border,
     backgroundColor: tokens.colors.surface,
   },
-  statusChipActive: { backgroundColor: tokens.colors.blue, borderColor: tokens.colors.blue },
+  statusChipActive: { backgroundColor: tokens.colors.text, borderColor: tokens.colors.text },
   statusChipText: { color: tokens.colors.text, fontSize: 13, fontWeight: "600" },
   statusChipTextActive: { color: tokens.colors.onPrimary },
   availabilityTitle: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
@@ -723,9 +723,8 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     minWidth: 56,
     minHeight: 52,
     borderRadius: tokens.radii.inner,
-    backgroundColor: tokens.colors.blueSoft,
+    backgroundColor: tokens.colors.surfaceMuted,
   },
-  chartTotal: { color: tokens.colors.text, fontSize: tokens.typography.cardTitle.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   chartTotalLabel: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
   chartStages: { gap: tokens.spacing.sm },
   chartStage: { gap: tokens.spacing.xs },
@@ -790,17 +789,18 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
   },
-  prepChoiceSelected: { borderColor: tokens.colors.primary, backgroundColor: tokens.colors.primarySoft },
+  prepChoiceSelected: { borderColor: tokens.colors.text, backgroundColor: tokens.colors.monochrome },
   prepChoiceText: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  prepChoiceTextSelected: { color: tokens.colors.textMuted },
+  prepChoiceTextSelected: { color: tokens.colors.onMonochrome },
+  chartTotal: { color: tokens.colors.text, fontSize: tokens.typography.cardTitle.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   action: {
     minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 4,
     borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.monochrome,
   },
-  actionText: { color: tokens.colors.onPrimary, fontSize: 13, fontWeight: "700" },
+  actionText: { color: tokens.colors.onMonochrome, fontSize: 13, fontWeight: "700" },
   error: { color: tokens.colors.danger, fontSize: 12, lineHeight: 18 },
 });

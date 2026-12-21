@@ -8,6 +8,7 @@ import {
 } from "@prisma/client";
 import { ApiError } from "./errors.js";
 import { prisma } from "./db.js";
+import { wakeOrderRequestScans } from "./scanFlags.js";
 import {
   applyWelcomeDiscount,
   attachDeferredCancellationFees,
@@ -348,6 +349,7 @@ export async function createOrderWithPendingCancellationFees<
     };
     const order = await transaction.order.create({ data: checkoutData, select }) as
       Prisma.OrderGetPayload<{ select: TSelect }> & { id: string };
+    wakeOrderRequestScans();
     if (welcomeDiscountAmd > 0) {
       await claimWelcomePromotionIdentity(
         transaction,

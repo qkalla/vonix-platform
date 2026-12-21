@@ -23,6 +23,12 @@ describe("cargo add-on pricing", () => {
       vehicleClass: "heavy_mover",
       movers: 2,
       packingMaterials: true,
+      contactName: "Anna",
+      contactPhone: "+37499123456",
+      scope: "inCity",
+      floor: "",
+      entrance: "",
+      freightElevator: false,
     });
     expect(details).toEqual({
       service: "cargo",
@@ -30,6 +36,12 @@ describe("cargo add-on pricing", () => {
       movers: 2,
       packingMaterials: true,
       addOnFareAmd: 6000,
+      contactName: "Anna",
+      contactPhone: "+37499123456",
+      scope: "inCity",
+      floor: "",
+      entrance: "",
+      freightElevator: false,
     });
   });
 });

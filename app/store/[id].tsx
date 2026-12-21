@@ -229,13 +229,13 @@ export default function StoreScreen() {
   );
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadStore());
+    void Promise.resolve().then(() => loadStore()).catch(() => undefined);
   }, [loadStore]);
 
   useFocusEffect(
     useCallback(() => {
       if (!id) return;
-      void findDraftBasket(id).then((d) => setBasket(d));
+      void findDraftBasket(id).then((d) => setBasket(d)).catch(() => undefined);
     }, [id]),
   );
 

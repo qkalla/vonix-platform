@@ -382,7 +382,7 @@ export function RestaurantKitchenTerminal() {
                   value={dashboard.online}
                   onValueChange={(value) => void changeAvailability(value)}
                   disabled={availabilityBusy}
-                  trackColor={{ false: tokens.colors.border, true: tokens.colors.blue }}
+                  trackColor={{ false: tokens.colors.border, true: tokens.colors.monochrome }}
                   accessibilityLabel="Accept restaurant orders"
                 />
               </View>
@@ -1167,23 +1167,23 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   controlLabel: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   prepTimes: { flexDirection: "row", gap: 7 },
   prepChoice: { flex: 1, minHeight: tokens.sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.small, borderWidth: 1, borderColor: tokens.colors.border, backgroundColor: tokens.colors.surface },
-  prepActive: { backgroundColor: tokens.colors.primarySoft, borderColor: tokens.colors.blue },
+  prepActive: { backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.monochrome },
   prepText: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   prepTextActive: { color: tokens.colors.textMuted },
-  primaryButton: { minHeight: 52, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.button, backgroundColor: tokens.colors.blue },
+  primaryButton: { minHeight: 52, alignItems: "center", justifyContent: "center", borderRadius: tokens.radii.button, backgroundColor: tokens.colors.monochrome },
   disabledButton: { opacity: 0.45 },
   primaryText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
   dispatchNote: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize, lineHeight: tokens.typography.caption.lineHeight },
-  holdNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: tokens.spacing.sm, borderRadius: tokens.radii.small, backgroundColor: tokens.colors.primarySoft },
-  holdNoticeDark: { backgroundColor: tokens.colors.primarySoft },
+  holdNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: tokens.spacing.sm, borderRadius: tokens.radii.small, backgroundColor: tokens.colors.surfaceMuted },
+  holdNoticeDark: { backgroundColor: tokens.colors.surfaceMuted },
   trackingSection: { gap: tokens.spacing.sm },
   courierInfo: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   courierTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   courierEta: { color: tokens.colors.textMuted, fontSize: tokens.typography.caption.fontSize, fontWeight: "700" },
   locationUpdated: { color: tokens.colors.muted, fontSize: tokens.typography.captionSmall.fontSize },
   mapFrame: { height: 185, overflow: "hidden", borderRadius: tokens.radii.inner, borderWidth: 1, borderColor: tokens.colors.border },
-  mapMarker: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: tokens.colors.blue, borderWidth: 2, borderColor: tokens.colors.onPrimary },
-  pickupMapMarker: { width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: tokens.colors.blue, borderWidth: 2, borderColor: tokens.colors.onPrimary },
+  mapMarker: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: tokens.colors.monochrome, borderWidth: 2, borderColor: tokens.colors.onPrimary },
+  pickupMapMarker: { width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: tokens.colors.monochrome, borderWidth: 2, borderColor: tokens.colors.onPrimary },
   darkMapMarkerOutline: { borderColor: tokens.colors.border },
   completedRow: { flexDirection: "row", alignItems: "center", gap: 7 },
   merchantCancelButton: {

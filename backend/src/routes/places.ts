@@ -511,6 +511,35 @@ class GeocoderRateLimitError extends Error {
 // can never hold the reverse-geocode pipeline open indefinitely.
 const PROVIDER_TOTAL_TIMEOUT_MS = 5_000;
 
+/**
+ * Per-provider failure circuit breaker for the free/community geocoders
+ * (Nominatim, Overpass). After PROVIDER_BREAKER_THRESHOLD consecutive
+ * failures the provider is skipped for PROVIDER_BREAKER_OPEN_MS so a rate-
+ * limited or down upstream cannot stall every reverse lookup for 5s×4 zooms.
+ */
+const PROVIDER_BREAKER_THRESHOLD = 3;
+const PROVIDER_BREAKER_OPEN_MS = 60_000;
+const providerBreakers = new Map<string, { failures: number; openUntil: number }>();
+
+function providerCoolingDown(provider: string): boolean {
+  const breaker = providerBreakers.get(provider);
+  return Boolean(breaker && breaker.openUntil > Date.now());
+}
+
+function noteProviderFailure(provider: string): void {
+  const breaker = providerBreakers.get(provider) ?? { failures: 0, openUntil: 0 };
+  breaker.failures += 1;
+  if (breaker.failures >= PROVIDER_BREAKER_THRESHOLD) {
+    breaker.openUntil = Date.now() + PROVIDER_BREAKER_OPEN_MS;
+    breaker.failures = 0;
+  }
+  providerBreakers.set(provider, breaker);
+}
+
+function noteProviderSuccess(provider: string): void {
+  providerBreakers.delete(provider);
+}
+
 /** Races a promise against a timeout; rejects with a descriptive error. */
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -687,7 +716,7 @@ async function fetchGeocoder(url: URL): Promise<unknown> {
     // send an empty/blocked header.
     const userAgent =
       (env.NOMINATIM_USER_AGENT && env.NOMINATIM_USER_AGENT.trim()) ||
-      "VonixRide/1.0 (+https://vonixride.live; ops@vonixride.live)";
+      "VonixRide/1.0 (https://vonixride.live; support@vonixride.live)";
     const response = await fetch(url, {
       signal: AbortSignal.timeout(2500),
       headers: {
@@ -700,7 +729,11 @@ async function fetchGeocoder(url: URL): Promise<unknown> {
       throw new GeocoderRateLimitError();
     }
     if (!response.ok) {
-      throw new Error(`Reverse geocoder returned ${response.status}.`);
+      // Log-friendly URL: origin + path only — query strings can carry API
+      // keys (Geoapify/Yandex/Google) and must never reach the logs.
+      throw new Error(
+        `Reverse geocoder returned ${response.status} for ${url.origin}${url.pathname}.`,
+      );
     }
     return response.json();
   });
@@ -1158,7 +1191,9 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
           regionName: null,
           message: "Soon we will arrive in your area.",
         };
-    const cacheKey = `reverse:${lat.toFixed(5)}:${lng.toFixed(5)}:${languageCode}`;
+    // ~110 m grid: reverse-geocoded labels rarely change within a cell, and
+    // rounding collapses the near-duplicate pin-drop cache keys.
+    const cacheKey = `reverse:${lat.toFixed(3)}:${lng.toFixed(3)}:${languageCode}`;
 
     // Provider resolution: Commercial (Geoapify/Yandex) -> Google ->
     // Nominatim (multi-zoom) -> Overpass -> local Armenia fallback.
@@ -1198,7 +1233,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
       // Prefer street-level Nominatim results; keep district-only as backup
       // but keep trying lower zoom levels for street names.
       let districtBackup: string | null = null;
-      for (const zoom of [18, 16, 14, 10]) {
+      for (const zoom of providerCoolingDown("nominatim") ? [] : [18, 16, 14, 10]) {
         if (description) break;
         const url = new URL(env.NOMINATIM_BASE_URL);
         url.searchParams.set("format", "jsonv2");
@@ -1224,15 +1259,17 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
             break;
           }
           if (!districtBackup) districtBackup = desc;
+          noteProviderSuccess("nominatim");
         } catch (cause) {
           providerUnavailable = true;
+          noteProviderFailure("nominatim");
           logProviderFailure(request, "nominatim", cause);
           break;
         }
       }
       if (!description && districtBackup) description = districtBackup;
 
-      if (!description) {
+      if (!description && !providerCoolingDown("overpass")) {
         const query = [
           "[out:json][timeout:5];(",
           `node(around:1500,${lat},${lng})["highway"]["name"];`,
@@ -1250,8 +1287,10 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
             { lat, lng },
             regionContext,
           );
+          noteProviderSuccess("overpass");
         } catch (cause) {
           providerUnavailable = true;
+          noteProviderFailure("overpass");
           logProviderFailure(request, "overpass", cause);
         }
       }
@@ -1273,7 +1312,7 @@ export async function placesRoutes(app: FastifyInstance): Promise<void> {
     let description: string;
     try {
       description = await queryCache.getOrFetch<string>(cacheKey, resolveDescription, {
-        ttlMs: 24 * 60 * 60 * 1000,
+        ttlMs: 6 * 60 * 60 * 1000,
       });
     } catch (cause) {
       // Absolute backstop: if the cache layer itself rejects (e.g. a shared

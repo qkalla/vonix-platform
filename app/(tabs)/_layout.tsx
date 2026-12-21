@@ -100,6 +100,7 @@ export default function TabLayout() {
   // On Food screens the Market tab is removed (and vice versa) via href below.
   const showTabBar =
     pathname === "/account" ||
+    pathname.startsWith("/account/") ||
     pathname === "/food" ||
     pathname === "/market" ||
     pathname.includes("/services/food") ||
@@ -115,7 +116,7 @@ export default function TabLayout() {
     return () => subscription.remove();
   }, []);
 
-  const bottomPad = Math.max(insets.bottom, 8);
+  const bottomPad = Math.max(insets.bottom, 10);
 
   if (IS_BUSINESS_APP) return <Redirect href="/driver" />;
   return (
@@ -123,22 +124,32 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: tokens.colors.ink,
-        tabBarInactiveTintColor: tokens.colors.textMuted,
+        tabBarInactiveTintColor: tokens.colors.muted,
         tabBarStyle: {
           display: showTabBar ? "flex" : "none",
-          height: 56 + bottomPad,
+          // No fixed height — let it size naturally with internal padding
           paddingTop: 8,
-          paddingBottom: bottomPad,
-          backgroundColor: tokens.colors.background,
+          paddingBottom: Math.max(insets.bottom, 10),
+          paddingHorizontal: 16,
+          backgroundColor: tokens.colors.surface,
           borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: tokens.colors.divider,
+          borderTopColor: tokens.colors.border,
         },
         tabBarLabelStyle: {
           fontFamily: tokens.fonts.medium,
           fontSize: 11,
           fontWeight: "500",
+          lineHeight: 14,
         },
-        tabBarItemStyle: { gap: 2 },
+        tabBarItemStyle: { 
+          flex: 1, 
+          minWidth: 0, 
+          minHeight: 48, 
+          alignItems: "center", 
+          justifyContent: "center", 
+          paddingHorizontal: 4, 
+          gap: 3 
+        },
       }}
     >
       <Tabs.Screen

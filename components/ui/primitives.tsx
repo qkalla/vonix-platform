@@ -26,7 +26,9 @@ export type TextVariant =
   | "bodyCompact"
   | "label"
   | "caption"
-  | "captionSmall";
+  | "captionSmall"
+  | "vehicleName"
+  | "vehiclePrice";
 
 export function AppText({
   children,

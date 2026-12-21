@@ -74,7 +74,7 @@ const envSchema = z.object({
   NOMINATIM_USER_AGENT: z
     .string()
     .min(3)
-    .default("VonixRide/1.0 (+https://vonixride.live; ops@vonixride.live)"),
+    .default("VonixRide/1.0 (https://vonixride.live; support@vonixride.live)"),
   DATABASE_URL: z.preprocess(
     (value) => (typeof value === "string" ? sanitizePostgresUrl(value) : value),
     z.string().url(),

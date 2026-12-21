@@ -165,7 +165,11 @@ export default function AccountScreen() {
         : tt("ui.appearance.system");
 
   const paymentLabel =
-    paymentMethod === "business" ? tt("ui.payments.business") : tt("ui.payments.cash");
+    paymentMethod === "business"
+      ? tt("ui.payments.business")
+      : paymentMethod === "card"
+        ? tt("ui.payments.card")
+        : tt("ui.payments.cash");
 
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
