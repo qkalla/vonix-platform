@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/buttons";
 import { TextField, Switch } from "@/components/ui/inputs";
 import { PlateBadge, Section, ScreenState } from "@/components/ui/kit";
 import { DeliveryVehicleArtwork } from "@/components/DeliveryVehicleArtwork";
-import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { useRouter } from "expo-router";
 import { useTokens } from "@/components/ui/useTokens";
@@ -13,9 +12,12 @@ import { useAppTheme } from "@/services/theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   requestRouteQuote,
+  fetchOrderStatus,
   type DeliveryBookingDetails,
 } from "@/services/vonixApi";
-import type { RouteQuote, VonixPlace } from "@/type";
+import type { RouteQuote, VonixPlace, RequestStatus } from "@/type";
+import { removeActiveRide } from "@/services/activeRides";
+import { finishTrackingActivity } from "@/services/liveActivity";
 import { getStoredPaymentMethod } from "@/services/paymentMethod";
 import {
   selectOrigin,
@@ -27,6 +29,8 @@ import {
   removeRouteStop,
   quoteSucceeded,
   quoteFailed,
+  requestStatusChanged,
+  clearTripSession,
 } from "@/store/vonixSlices";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "@/store/store";
@@ -37,7 +41,8 @@ import {
   type MopedPackageType,
 } from "@/services/deliveryPricing";
 import { formatAmd } from "@/services/orderTotals";
-import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
+import { loadPassengerProfile } from "@/components/account/accountStorage";
+import { validatePhone, formatPhoneInput, type PhoneCountry } from "@/services/phoneValidation";
 import { Ionicons } from "@expo/vector-icons";
 import React, {
   useCallback,
@@ -48,6 +53,8 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Linking,
   StyleSheet,
   TouchableOpacity,
   View,
@@ -94,7 +101,6 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingTop: Math.max(spacing.xs, 8),
       zIndex: 20,
     },
     routeEtaPill: {
@@ -120,13 +126,15 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       bottom: 0,
       left: 0,
       right: 0,
-      paddingBottom: 24,
+      zIndex: 25,
+      justifyContent: "flex-end",
+      pointerEvents: "box-none",
     },
     trackingCard: {
       backgroundColor: colors.surface,
       borderRadius: 16,
       padding: 16,
-      marginHorizontal: 16,
+      width: "100%",
     },
     trackingHeader: {
       flexDirection: "row",
@@ -137,6 +145,15 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
     trackingShimmer: {
       gap: 8,
       marginBottom: 16,
+    },
+    trackingActions: {
+      gap: 8,
+    },
+    trackingAwaiting: {
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingVertical: 24,
     },
     shimmerSecond: {
       marginTop: 4,
@@ -185,6 +202,10 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       borderColor: colors.border,
       backgroundColor: colors.surface,
     },
+    cancelButton: {
+      borderColor: colors.danger,
+      backgroundColor: colors.dangerSoft,
+    },
     textButton: {
       flex: 1,
     },
@@ -193,7 +214,6 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       bottom: 0,
       left: 0,
       right: 0,
-      height: 700,
     },
     sheetSurface: {
       backgroundColor: colors.surface,
@@ -202,6 +222,7 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       borderTopLeftRadius: 24,
       borderTopRightRadius: 24,
       overflow: "hidden",
+      flex: 1,
     },
     sheetHandle: {
       width: 38,
@@ -341,6 +362,50 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       paddingHorizontal: 14,
       fontSize: 15,
     },
+    recipientTypeRow: {
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 4,
+    },
+    recipientPill: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    recipientPillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+      backgroundColor: colors.surface,
+    },
+    recipientPhoneRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    countryPill: {
+      paddingHorizontal: 10,
+      paddingVertical: 13,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    countryPillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+      backgroundColor: colors.surface,
+    },
+    countryPillInactive: {
+      borderColor: colors.border,
+      borderWidth: 1,
+      backgroundColor: colors.surfaceMuted,
+    },
     receiveHintSection: {
       paddingVertical: 8,
     },
@@ -420,6 +485,7 @@ export default function MopedScreen() {
   const dispatch = useDispatch<AppDispatch>();
   const { height: windowHeight } = Dimensions.get("window");
   const sheetHeight = Math.round(windowHeight * SHEET_FRAC);
+  const trackingSheetHeight = Math.min(Math.round(windowHeight * 0.5), 560);
 
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
@@ -433,6 +499,10 @@ export default function MopedScreen() {
   const [packageType, setPackageType] = useState<MopedPackageType>("envelope");
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("+374");
+  const [recipientType, setRecipientType] = useState<"for-me" | "another">("for-me");
+  const [recipientPhoneCountry, setRecipientPhoneCountry] = useState<PhoneCountry>("AM");
+  const [accountPhone, setAccountPhone] = useState<string | null>(null);
+  const [accountName, setAccountName] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [doorToDoor, setDoorToDoor] = useState(true);
   const [thermalBag, setThermalBag] = useState(false);
@@ -442,16 +512,21 @@ export default function MopedScreen() {
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [scheduledPickupAt, setScheduledPickupAt] = useState<string | undefined>(undefined);
   const [cameraFocusKey, setCameraFocusKey] = useState(0);
+  const [trackingError, setTrackingError] = useState<string | null>(null);
+  const [trackingRetryKey, setTrackingRetryKey] = useState(0);
 
   const styles = useMemo(() => createStyles(tokens), [tokens]);
 
   const quoteRef = useRef<AbortController | null>(null);
 
+  const contactName = recipientType === "for-me" ? (accountName ?? "") : recipientName;
+  const contactPhone = recipientType === "for-me" ? (accountPhone ?? "") : recipientPhone;
+
   const deliveryDetails = useMemo<Extract<DeliveryBookingDetails, { service: "moped" }>>(() => {
     const base = buildMopedDeliveryDetails({
       packageType,
-      recipientName: recipientName.trim(),
-      recipientPhone: normalizePhoneInput(recipientPhone),
+      recipientName: contactName.trim(),
+      recipientPhone: formatPhoneInput(recipientPhoneCountry, contactPhone),
       note,
     });
     return {
@@ -459,19 +534,19 @@ export default function MopedScreen() {
       doorToDoor,
       ...(thermalBag ? { packageType: "thermal_bag" as MopedPackageType } : {}),
     };
-  }, [doorToDoor, note, packageType, recipientName, recipientPhone, thermalBag]);
+  }, [doorToDoor, note, packageType, recipientType, accountName, accountPhone, recipientName, recipientPhone, recipientPhoneCountry, thermalBag]);
 
   const isValid = useMemo(() => {
     if (!origin || !destination) return false;
     if (deliveryMode === "send") {
       return (
-        isMopedDeliveryComplete("send", recipientName, recipientPhone) &&
-        isValidE164Phone(recipientPhone) &&
+        isMopedDeliveryComplete("send", contactName, contactPhone) &&
+        validatePhone(recipientPhoneCountry, contactPhone) &&
         restrictedGoodsConfirmed
       );
     }
     return restrictedGoodsConfirmed;
-  }, [deliveryMode, recipientName, recipientPhone, restrictedGoodsConfirmed, origin, destination]);
+  }, [deliveryMode, contactName, contactPhone, recipientPhoneCountry, restrictedGoodsConfirmed, origin, destination]);
 
   const deliveryValid = isValid;
 
@@ -479,6 +554,18 @@ export default function MopedScreen() {
     let active = true;
     void getStoredPaymentMethod().then((method) => {
       if (active) setPaymentMethod(method);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void loadPassengerProfile().then((profile) => {
+      if (!active || !profile) return;
+      setAccountPhone(profile.phone || null);
+      setAccountName(profile.name || null);
     });
     return () => {
       active = false;
@@ -551,6 +638,21 @@ export default function MopedScreen() {
     !isSubmitting &&
     !booking.requestId;
 
+  const disableReason = useMemo(() => {
+    if (booking.requestId) return t("cargo.orderActive");
+    if (!origin || !destination) return t("booking.reasonPickup");
+    if (!contactName.trim()) return t("delivery.recipientRequired");
+    if (!validatePhone(recipientPhoneCountry, contactPhone)) return t("cargo.reasonPhone");
+    if (!deliveryValid) {
+      if (deliveryMode === "send") {
+        if (!restrictedGoodsConfirmed) return t("booking.prohibitedGoodsTitle");
+      }
+      return t("delivery.recipientRequired");
+    }
+    if (!quote || fareAmd == null) return t("cargo.reasonQuote");
+    return null;
+  }, [booking.requestId, origin, destination, contactName, contactPhone, recipientPhoneCountry, deliveryValid, deliveryMode, restrictedGoodsConfirmed, quote, fareAmd, t]);
+
   const handleBook = useCallback(() => {
     if (!canBook || !origin || !destination || !quote) return;
     setQuoteError(null);
@@ -607,8 +709,39 @@ export default function MopedScreen() {
   }, [isFindingDriver, driver, t]);
 
   const handleCancel = useCallback(() => {
-    cancel();
-  }, [cancel]);
+    const requestId = booking.requestId;
+    if (!requestId) return;
+    Alert.alert(
+      t("booking.cancelConfirmTitle"),
+      t("booking.cancelConfirmMessage"),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("booking.cancelConfirm"),
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await cancel();
+              dispatch(clearTripSession());
+              void removeActiveRide(requestId).catch((cause: unknown) => {
+                console.error("Could not remove the cancelled moped order from the active list.", cause);
+              });
+              void finishTrackingActivity(requestId, "cancelled").catch((cause: unknown) => {
+                console.error("Could not dismiss the cancelled moped Live Activity.", cause);
+              });
+              router.replace("/(tabs)");
+            } catch (cause) {
+              Alert.alert(
+                t("booking.cancelFailedTitle"),
+                t("booking.cancelFailedMessage"),
+                [{ text: t("common.close"), style: "cancel" }],
+              );
+            }
+          },
+        },
+      ],
+    );
+  }, [cancel, dispatch, router, booking.requestId, t]);
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -617,6 +750,42 @@ export default function MopedScreen() {
       router.replace("/(tabs)");
     }
   }, [router]);
+
+  // Re-fetch the active order/dispatch status when the user retries after a
+  // tracking timeout, so the sheet reflects the latest server state instead of
+  // staying stuck on skeleton bars.
+  const refetchOrderStatus = useCallback(async () => {
+    if (!booking.requestId) return;
+    try {
+      const status = await fetchOrderStatus(booking.requestId);
+      if (status) {
+        dispatch(
+          requestStatusChanged({
+            requestId: booking.requestId,
+            status: status as RequestStatus,
+            occurredAt: new Date().toISOString(),
+          }),
+        );
+      }
+    } catch {
+      // Swallow: the error UI already communicates the problem to the user.
+    }
+  }, [booking.requestId, dispatch]);
+
+  // When an order is active but no driver has been assigned for too long, stop
+  // showing permanent skeleton bars and surface an actionable error fallback.
+  useEffect(() => {
+    if (!isTracking || driver) return;
+    const timer = setTimeout(() => {
+      setTrackingError("The courier is taking longer than expected to assign.");
+    }, 30000);
+    return () => clearTimeout(timer);
+  }, [isTracking, driver, trackingRetryKey]);
+
+  const viewActiveOrder = useCallback(() => {
+    // Already on the live tracking screen: re-anchor the camera on the order.
+    setCameraFocusKey((key) => key + 1);
+  }, []);
 
   const openPlacePicker = useCallback(
     (target: "origin" | "destination") => {
@@ -646,16 +815,34 @@ export default function MopedScreen() {
         showsUserLocation={true}
         deliveryPins
         showMetrics={false}
-        bottomPadding={sheetHeight + FOOTER_HEIGHT + insets.bottom + 24}
+        bottomPadding={
+          isTracking
+            ? trackingSheetHeight + insets.bottom
+            : sheetHeight + FOOTER_HEIGHT + insets.bottom + 24
+        }
         forceDarkMap={darkMode}
         hideEtaPill
         service="moped"
-        cameraFocus={{
-          location: origin?.location ?? { lat: 40.1792, lng: 44.4991 },
-          key: String(cameraFocusKey),
-        }}
+        cameraFocus={
+          origin?.location
+            ? { location: origin.location, key: String(cameraFocusKey) }
+            : null
+        }
       />
-      <View style={[styles.floatingHeader, { top: insets.top + 8, zIndex: 20 }]}>
+      <View
+        style={[
+          styles.floatingHeader,
+          {
+            top: insets.top + 8,
+            paddingTop: insets.top + 8,
+            zIndex: 20,
+            backgroundColor: tokens.colors.surface,
+            ...tokens.shadows.floating,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: tokens.colors.border,
+          },
+        ]}
+      >
         <View style={styles.backPill}>
           <TouchableOpacity
             accessibilityLabel="Go back"
@@ -695,77 +882,139 @@ export default function MopedScreen() {
         ) : null}
       </View>
       {isTracking ? (
-        <View style={styles.trackingOverlay}>
-          <ScreenState
-            loading={isFindingDriver && !driver}
-            loadingRows={2}
-            error={booking.bookingError ? { title: t("error.title"), description: booking.bookingError, onRetry: handleBook, retryLabel: t("error.retry") } : null}
-            children={
-              <View style={styles.trackingCard}>
-                <View style={styles.trackingHeader}>
-                  <AppText variant="sectionTitle" weight="semibold">
-                    {t("tracking.findingCourier")}
-                  </AppText>
-                </View>
-                {isFindingDriver && !driver ? (
-                  <View style={styles.trackingShimmer}>
-                    <ShimmerBar width="100%" height={10} radius={tokens.radii.pill} />
-                    <ShimmerBar width="70%" height={10} radius={tokens.radii.pill} style={styles.shimmerSecond} />
-                    <ShimmerBar width="40%" height={10} radius={tokens.radii.pill} style={styles.shimmerThird} />
+        <View
+          style={[
+            styles.trackingOverlay,
+            { height: trackingSheetHeight + insets.bottom, paddingHorizontal: 16, paddingBottom: 16 },
+          ]}
+        >
+          {trackingError ? (
+            <View style={styles.trackingCard}>
+              <AppText variant="sectionTitle" weight="semibold">
+                {t("error.title")}
+              </AppText>
+              <AppText variant="bodyCompact" numberOfLines={2} style={{ color: tokens.colors.text, marginBottom: 12 }}>
+                {trackingError}
+              </AppText>
+              <View style={styles.trackingActions}>
+                <Button
+                  label={t("error.retry")}
+                  onPress={() => {
+                    setTrackingError(null);
+                    setTrackingRetryKey((key) => key + 1);
+                    void refetchOrderStatus();
+                  }}
+                  fullWidth
+                />
+                <Button label={t("ride.viewOrder")} onPress={viewActiveOrder} fullWidth />
+              </View>
+              <TouchableOpacity
+                accessibilityLabel={t("common.back")}
+                accessibilityRole="button"
+                onPress={handleBack}
+                style={[styles.textButton, { marginTop: 8 }]}
+                hitSlop={8}
+              >
+                <AppText variant="captionSmall" weight="semibold" style={{ color: tokens.colors.textMuted, textAlign: "center" }}>
+                  {t("common.back")}
+                </AppText>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <ScreenState
+              loading={isFindingDriver && !driver}
+              loadingRows={2}
+              error={booking.bookingError ? { title: t("error.title"), description: booking.bookingError, onRetry: booking.requestId ? refetchOrderStatus : handleBook, retryLabel: t("error.retry") } : null}
+              children={
+                <View style={styles.trackingCard}>
+                  <View style={styles.trackingHeader}>
+                    <AppText variant="sectionTitle" weight="semibold">
+                      {t("tracking.findingCourier")}
+                    </AppText>
                   </View>
-                ) : driver ? (
-                  <>
-                    <View style={styles.driverCard}>
-                      <View style={styles.driverAvatar}>
-                        <AppText weight="semibold" style={{ color: tokens.colors.text }}>
-                          {driver.name.charAt(0).toUpperCase()}
-                        </AppText>
-                      </View>
-                      <View style={styles.driverCopy}>
-                        <AppText variant="bodyCompact" weight="semibold" numberOfLines={1} ellipsizeMode="tail" style={{ color: tokens.colors.text }}>
-                          {driver.name}
-                        </AppText>
-                        <View style={styles.driverMeta}>
-                          <AppText variant="captionSmall" tone="muted" numberOfLines={1} ellipsizeMode="tail" style={{ color: tokens.colors.textMuted }}>
-                            {driver.rating != null ? `${driver.rating.toFixed(1)} · ${driver.vehicle}` : driver.vehicle}
+                  {isFindingDriver && !driver ? (
+                    <View style={styles.trackingShimmer}>
+                      <ShimmerBar width="100%" height={10} radius={tokens.radii.pill} />
+                      <ShimmerBar width="70%" height={10} radius={tokens.radii.pill} style={styles.shimmerSecond} />
+                      <ShimmerBar width="40%" height={10} radius={tokens.radii.pill} style={styles.shimmerThird} />
+                    </View>
+                  ) : driver ? (
+                    <>
+                      <View style={styles.driverCard}>
+                        <View style={styles.driverAvatar}>
+                          <AppText weight="semibold" style={{ color: tokens.colors.text }}>
+                            {(driver.name || "?").charAt(0).toUpperCase()}
                           </AppText>
-                          <PlateBadge plateNumber={driver.plateNumber ?? driver.vehicleRegistration ?? "—"} />
+                        </View>
+                        <View style={styles.driverCopy}>
+                          <AppText variant="bodyCompact" weight="semibold" numberOfLines={1} ellipsizeMode="tail" style={{ color: tokens.colors.text }}>
+                            {driver.name}
+                          </AppText>
+                          <View style={styles.driverMeta}>
+                            <AppText variant="captionSmall" tone="muted" numberOfLines={1} ellipsizeMode="tail" style={{ color: tokens.colors.textMuted }}>
+                              {driver.rating != null ? `${driver.rating.toFixed(1)} · ${driver.vehicle}` : driver.vehicle}
+                            </AppText>
+                            <PlateBadge plateNumber={driver.plateNumber ?? driver.vehicleRegistration ?? "—"} />
+                          </View>
+                        </View>
+                        <View style={styles.driverActionsRow}>
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={t("booking.callDriver")}
+                            onPress={() => {
+                              const phone = driver.phone ?? driver.vehicleRegistration;
+                              if (phone) void Linking.openURL(`tel:${phone}`);
+                            }}
+                            style={styles.contactPill}
+                            hitSlop={8}
+                          >
+                            <Ionicons name="call-outline" size={18} color={tokens.colors.text} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={t("booking.chat")}
+                            onPress={() => {
+                              const phone = driver.phone ?? driver.vehicleRegistration;
+                              if (phone) {
+                                void Linking.openURL(
+                                  `https://wa.me/${phone}?text=${encodeURIComponent(t("booking.chatMessage"))}`,
+                                );
+                              }
+                            }}
+                            style={styles.contactPill}
+                            hitSlop={8}
+                          >
+                            <Ionicons name="chatbubble-outline" size={18} color={tokens.colors.text} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={t("booking.cancel")}
+                            onPress={handleCancel}
+                            style={[styles.contactPill, styles.cancelButton]}
+                            hitSlop={8}
+                          >
+                            <Ionicons name="close-circle-outline" size={18} color={tokens.colors.danger} />
+                          </TouchableOpacity>
                         </View>
                       </View>
-                      <View style={styles.driverActionsRow}>
-                        <TouchableOpacity
-                          accessibilityRole="button"
-                          accessibilityLabel={t("booking.callDriver")}
-                          onPress={() => {
-                            // Call driver
-                          }}
-                          style={styles.contactPill}
-                          hitSlop={8}
-                        >
-                          <Ionicons name="call-outline" size={18} color={tokens.colors.text} />
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          accessibilityRole="button"
-                          accessibilityLabel={t("booking.chat")}
-                          onPress={() => {
-                            // Chat with driver
-                          }}
-                          style={styles.contactPill}
-                          hitSlop={8}
-                        >
-                          <Ionicons name="chatbubble-outline" size={18} color={tokens.colors.text} />
-                        </TouchableOpacity>
-                      </View>
+                      <Timeline items={trackingSteps} />
+                    </>
+                  ) : (
+                    // Placed / accepted / awaiting courier: no driver yet — never an empty card.
+                    <View style={styles.trackingAwaiting}>
+                      <ActivityIndicator size="small" color={tokens.colors.textMuted} />
+                      <AppText variant="bodyCompact" tone="muted" style={{ textAlign: "center" }}>
+                        {t("tracking.findingCourier")}
+                      </AppText>
                     </View>
-                    <Timeline items={trackingSteps} />
-                  </>
-                ) : null}
-              </View>
-            }
-          />
+                  )}
+                </View>
+              }
+            />
+          )}
         </View>
       ) : (
-        <View style={styles.bottomSheet}>
+        <View style={[styles.bottomSheet, { height: sheetHeight }]}>
           <View style={styles.sheetSurface}>
             <View style={styles.sheetHandle} />
             <ScrollView
@@ -978,25 +1227,98 @@ export default function MopedScreen() {
                   <>
                     <Divider style={styles.divider} />
                     <Section title={t("delivery.recipient")}>
-                      <TextField
-                        label={t("delivery.recipientName")}
-                        value={recipientName}
-                        onChangeText={setRecipientName}
-                        placeholder={t("delivery.recipientNamePlaceholder")}
-                        leftIcon="person-outline"
-                      />
-                      <PhoneNumberInput
-                        accessibilityLabel={t("delivery.recipientPhone")}
-                        autoComplete="tel"
-                        onChangeText={setRecipientPhone}
-                        placeholder="+374 XX XXX XXX"
-                        placeholderTextColor={tokens.colors.textSubtle}
-                        value={recipientPhone}
-                        style={[
-                          styles.phoneInput,
-                          { color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border },
-                        ]}
-                      />
+                      <View style={styles.recipientTypeRow}>
+                        <TapScale
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: recipientType === "for-me" }}
+                          onPress={() => setRecipientType("for-me")}
+                          style={[styles.recipientPill, recipientType === "for-me" && styles.recipientPillActive]}
+                        >
+                          <AppText variant="label" weight="semibold" style={{ color: recipientType === "for-me" ? tokens.colors.text : tokens.colors.textMuted }}>
+                            {t("delivery.recipientForMe")}
+                          </AppText>
+                        </TapScale>
+                        <TapScale
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: recipientType === "another" }}
+                          onPress={() => setRecipientType("another")}
+                          style={[styles.recipientPill, recipientType === "another" && styles.recipientPillActive]}
+                        >
+                          <AppText variant="label" weight="semibold" style={{ color: recipientType === "another" ? tokens.colors.text : tokens.colors.textMuted }}>
+                            {t("delivery.recipientAnotherPerson")}
+                          </AppText>
+                        </TapScale>
+                      </View>
+                      {recipientType === "for-me" ? (
+                        <>
+                          <TextField
+                            label={t("delivery.recipientName")}
+                            value={accountName ?? ""}
+                            editable={false}
+                            placeholder={t("delivery.recipientNamePlaceholder")}
+                            leftIcon="person-outline"
+                          />
+                          <View style={styles.recipientPhoneRow}>
+                            <View style={styles.countryPill}>
+                              <AppText variant="captionSmall" weight="semibold" style={{ color: tokens.colors.textMuted }}>
+                                {recipientPhoneCountry === "AM" ? t("delivery.countryAM") : t("delivery.countryRU")}
+                              </AppText>
+                            </View>
+                            <TextField
+                              accessibilityLabel={t("delivery.recipientPhone")}
+                              autoComplete="tel"
+                              editable={false}
+                              placeholder={t("delivery.recipientPhonePlaceholder")}
+                              value={accountPhone ?? ""}
+                              style={[
+                                styles.phoneInput,
+                                { color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border, flex: 1 },
+                              ]}
+                            />
+                          </View>
+                        </>
+                      ) : (
+                        <>
+                          <TextField
+                            label={t("delivery.recipientName")}
+                            value={recipientName}
+                            onChangeText={setRecipientName}
+                            placeholder={t("delivery.recipientNamePlaceholder")}
+                            leftIcon="person-outline"
+                          />
+                          <View style={styles.recipientPhoneRow}>
+                            <TouchableOpacity
+                              accessibilityRole="button"
+                              onPress={() => setRecipientPhoneCountry(recipientPhoneCountry === "AM" ? "RU" : "AM")}
+                              style={[
+                                styles.countryPill,
+                                recipientPhoneCountry === "AM" ? styles.countryPillActive : styles.countryPillInactive,
+                              ]}
+                              hitSlop={8}
+                            >
+                              <AppText variant="captionSmall" weight="semibold" style={{ color: tokens.colors.text }}>
+                                {recipientPhoneCountry === "AM" ? t("delivery.countryAM") : t("delivery.countryRU")}
+                              </AppText>
+                            </TouchableOpacity>
+                            <TextField
+                              accessibilityLabel={t("delivery.recipientPhone")}
+                              autoComplete="tel"
+                              onChangeText={setRecipientPhone}
+                              placeholder={t("delivery.recipientPhonePlaceholder")}
+                              value={recipientPhone}
+                              style={[
+                                styles.phoneInput,
+                                { color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border, flex: 1 },
+                              ]}
+                            />
+                          </View>
+                          {!deliveryValid && deliveryMode === "send" ? (
+                            <AppText variant="captionSmall" tone="danger">
+                              {t("delivery.recipientValidationError")}
+                            </AppText>
+                          ) : null}
+                        </>
+                      )}
                       <TextField
                         label={t("delivery.noteLabel")}
                         value={note}
@@ -1004,7 +1326,7 @@ export default function MopedScreen() {
                         placeholder={t("delivery.notePlaceholder")}
                         leftIcon="chatbubble-outline"
                       />
-                      {!deliveryValid && deliveryMode === "send" ? (
+                      {!deliveryValid && recipientType === "for-me" ? (
                         <AppText variant="captionSmall" tone="danger">
                           {t("delivery.recipientRequired")}
                         </AppText>
@@ -1062,23 +1384,23 @@ export default function MopedScreen() {
                     label={t("delivery.doorToDoorOption")}
                     value={doorToDoor}
                     onValueChange={setDoorToDoor}
-                    trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
-                    thumbColor={tokens.colors.surface}
+                    trackColor={{ false: tokens.colors.border, true: tokens.colors.monochrome }}
+                    thumbColor={doorToDoor ? tokens.colors.onMonochrome : tokens.colors.surface}
                   />
                   <Switch
                     label={t("delivery.thermalBagOption")}
-                    value={packageType === "thermal_bag"}
+                    value={thermalBag}
                     onValueChange={(v) => setThermalBag(v)}
-                    trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
-                    thumbColor={tokens.colors.surface}
+                    trackColor={{ false: tokens.colors.border, true: tokens.colors.monochrome }}
+                    thumbColor={thermalBag ? tokens.colors.onMonochrome : tokens.colors.surface}
                   />
                   <Switch
                     label={t("booking.prohibitedGoodsTitle")}
                     subtitle={t("booking.prohibitedGoodsDescription")}
                     value={restrictedGoodsConfirmed}
                     onValueChange={setRestrictedGoodsConfirmed}
-                    trackColor={{ false: tokens.colors.surfaceMuted, true: tokens.colors.text }}
-                    thumbColor={tokens.colors.surface}
+                    trackColor={{ false: tokens.colors.border, true: tokens.colors.monochrome }}
+                    thumbColor={restrictedGoodsConfirmed ? tokens.colors.onMonochrome : tokens.colors.surface}
                   />
                 </Section>
               </View>
@@ -1104,6 +1426,16 @@ export default function MopedScreen() {
                   )}
                 </View>
               </View>
+              {!canBook && disableReason && (
+                <AppText
+                  variant="captionSmall"
+                  tone="danger"
+                  numberOfLines={2}
+                  style={{ marginBottom: 8, textAlign: "center" }}
+                >
+                  {disableReason}
+                </AppText>
+              )}
               <Button
                 label={t("delivery.orderDelivery")}
                 onPress={handleBook}

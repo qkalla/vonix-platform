@@ -24,6 +24,7 @@ const initialState: VonixState = {
   stops: [],
   destination: null,
   service: "taxi",
+  bookingService: null,
   cargoVehicleClass: "small_van",
   driverNavigationMinimized: false,
   quote: null,
@@ -71,7 +72,8 @@ function canTransitionRequest(
   if (next === "cancelled" || next === "failed") return true;
 
   const currentIndex = requestProgression.indexOf(current);
-  return requestProgression.indexOf(next) === currentIndex + 1;
+  const nextIndex = requestProgression.indexOf(next);
+  return nextIndex > currentIndex;
 }
 
 export const vonixSlices = createSlice({
@@ -182,6 +184,7 @@ export const vonixSlices = createSlice({
       }
     },
     setService(state, action: PayloadAction<ServiceType>) {
+      if (state.requestId !== null) return;
       state.service = action.payload;
       if (action.payload !== "taxi") state.stops = [];
       state.quote = null;
@@ -253,9 +256,7 @@ export const vonixSlices = createSlice({
       state.quoteEpoch += 1;
       // Always persist the booking's actual service so a cargo/moped/ride order
       // never leaks onto another service's screen (isTracking gates on it).
-      if (action.payload.service) {
-        state.service = action.payload.service;
-      }
+      state.bookingService = action.payload.service ?? null;
     },
     restoreActiveTrip(state, action: PayloadAction<ActiveTripSnapshot>) {
       const restoringSameRequest =
@@ -266,7 +267,7 @@ export const vonixSlices = createSlice({
       state.etaAt = action.payload.etaAt ?? null;
       state.routeDurationSeconds = action.payload.routeDurationSeconds ?? null;
       state.requestStatus = action.payload.status;
-      state.service = action.payload.service;
+      state.bookingService = action.payload.service ?? null;
       state.origin = action.payload.origin;
       state.destination = action.payload.destination;
       state.stops = [];
@@ -404,6 +405,7 @@ export const vonixSlices = createSlice({
         state.cancellationPending = false;
         state.terminalRequestId = requestId;
         state.requestId = null;
+        state.bookingService = null;
         state.quote = null;
         state.lockedQuoteId = null;
         state.lockedFareAmd = null;
@@ -482,6 +484,7 @@ export const vonixSlices = createSlice({
       state.completedRequestId = null;
       state.completedTrip = null;
       state.requestStatus = null;
+      state.bookingService = null;
       state.lockedQuoteId = null;
       state.lockedFareAmd = null;
       state.lockedFareTier = null;
@@ -513,6 +516,7 @@ export const vonixSlices = createSlice({
       state.completedRequestId = null;
       state.completedTrip = null;
       state.requestStatus = null;
+      state.bookingService = null;
       state.driver = null;
       state.driverLocation = null;
       state.rematchGeneration = 0;
@@ -595,6 +599,8 @@ export const selectRouteStops = (state: RootState) => state.vonix.stops;
 export const selectDestination = (state: RootState) =>
   state.vonix.destination;
 export const selectService = (state: RootState) => state.vonix.service;
+export const selectBookingService = (state: RootState) =>
+  state.vonix.bookingService;
 export const selectCargoVehicleClass = (state: RootState) =>
   state.vonix.cargoVehicleClass;
 export const selectDriverNavigationMinimized = (state: RootState) =>
@@ -606,8 +612,7 @@ export const selectQuoteError = (state: RootState) =>
   state.vonix.quoteError;
 export const selectQuoteEpoch = (state: RootState) => state.vonix.quoteEpoch;
 export const selectTripHistory = (state: RootState) => state.vonix.history;
-export const selectBooking = createSelector(
-  [
+export const selectBooking = createSelector(  [
     (state: RootState) => state.vonix.requestId,
     (state: RootState) => state.vonix.terminalRequestId,
     (state: RootState) => state.vonix.completedRequestId,
@@ -625,6 +630,7 @@ export const selectBooking = createSelector(
     (state: RootState) => state.vonix.lockedFareAmd,
     (state: RootState) => state.vonix.lockedFareTier,
     (state: RootState) => state.vonix.service,
+    (state: RootState) => state.vonix.bookingService,
   ],
   (
     requestId,
@@ -644,6 +650,7 @@ export const selectBooking = createSelector(
     lockedFareAmd,
     lockedFareTier,
     service,
+    bookingService,
   ) => ({
     requestId,
     terminalRequestId,
@@ -662,6 +669,7 @@ export const selectBooking = createSelector(
     lockedFareAmd,
     lockedFareTier,
     service,
+    bookingService,
   })
 );
 

@@ -35,6 +35,7 @@ import {
   selectRouteStops,
   selectQuote,
   selectService,
+  selectBookingService,
 } from "@/store/vonixSlices";
 import type { Coordinate, TrafficSegment } from "@/type";
 import { api } from "@/services/api";
@@ -57,31 +58,11 @@ type Props = {
   onPinPress?: (pin: "A" | "B") => void;
   /** Hide the arrival-time pill on the destination pin (parent screen shows its own header). */
   hideEtaPill?: boolean;
-  /** Requested service of the screen ("taxi" | "cargo" | "moped"). When provided,
-   *  the live driver marker and pickup ETA are suppressed unless the active order
-   *  belongs to the same service, preventing cross-service leaks. */
+  /** Requested service of the screen ("taxi" | "cargo" | "moped"). The live
+   *  driver marker, tracking route, and ETA pill are suppressed unless the
+   *  active order belongs to the same service. */
   service?: string;
 };
-
-const amd = (amount: number) =>
-  new Intl.NumberFormat("hy-AM", {
-    style: "currency",
-    currency: "AMD",
-    maximumFractionDigits: 0,
-  }).format(amount);
-
-function formatMetricDistance(meters: number): string {
-  return meters >= 1_000
-    ? `${(meters / 1_000).toFixed(1)} km`
-    : `${Math.round(meters)} m`;
-}
-
-function routeBearingAt(
-  location: Coordinate | null,
-  coordinates: Coordinate[],
-): number | undefined {
-  return bearingAlongRoute(location, coordinates);
-}
 
 export function RideMap({
   onMapPress,
@@ -98,30 +79,64 @@ export function RideMap({
   cameraFocus = null,
   onPinPress,
   hideEtaPill = false,
+  service: screenService,
 }: Props) {
   const { t } = useLanguage();
   const { darkMode } = useAppTheme();
+  const isDarkMap = forceDarkMap || darkMode;
   const tokens = useTokens();
   const styles = createStyles(tokens);
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const topMapPadding = insets.top + (showMetrics ? 170 : 130);
-  // Keep the route polyline, A/B pins and vehicle markers ringed ABOVE the
-  // booking sheet: edgePadding bottom = sheet height + 24 (recomputed whenever
-  // bottomPadding changes on a snap or vertical switch).
+  const [mapLoaded, setMapLoaded] = useState(false);
+  const [mapDims, setMapDims] = useState({ width: 0, height: 0 });
+  const [locationNoticeVisible, setLocationNoticeVisible] = useState(false);
+  const [inspectedPin, setInspectedPin] = useState<"A" | "B" | null>(null);
   const bottomMapPadding = bottomPadding + 24;
+  const safeBottomPadding = useMemo(() => {
+    if (!mapDims.height) return bottomMapPadding;
+    return Math.min(bottomMapPadding, Math.max(120, mapDims.height * 0.6));
+  }, [bottomMapPadding, mapDims.height]);
+  const safeTopPadding = useMemo(() => {
+    if (!mapDims.height) return topMapPadding;
+    return Math.min(topMapPadding, Math.max(80, mapDims.height * 0.4));
+  }, [topMapPadding, mapDims.height]);
   const { location, locate } = useMapLocation();
   const origin = useSelector(selectOrigin);
   const destination = useSelector(selectDestination);
-  const [inspectedPin, setInspectedPin] = useState<"A" | "B" | null>(null);
+  const bookingService = useSelector(selectBookingService);
+  const stops = useSelector(selectRouteStops);
+  const quote = useSelector(selectQuote);
+  const service = useSelector(selectService);
+  const booking = useSelector(selectBooking);
+  const cargoVehicleClass = useSelector(selectCargoVehicleClass);
+
+  const amd = (amount: number) =>
+    new Intl.NumberFormat("hy-AM", {
+      style: "currency",
+      currency: "AMD",
+      maximumFractionDigits: 0,
+    }).format(amount);
+
+  function formatMetricDistance(meters: number): string {
+    return meters >= 1_000
+      ? `${(meters / 1_000).toFixed(1)} km`
+      : `${Math.round(meters)} m`;
+  }
+
+  function routeBearingAt(
+    location: Coordinate | null,
+    coordinates: Coordinate[],
+  ): number | undefined {
+    return bearingAlongRoute(location, coordinates);
+  }
 
   const activeInspectedData = inspectedPin === "A" && origin
     ? {
         type: "A" as const,
         title: origin.description?.split(",")[0] || "Departure point",
         subtitle: origin.description || "Your area",
-        grade: "4.9",
-        entrance: "Main entrance · Gate 1",
         coord: origin.location,
       }
     : inspectedPin === "B" && destination
@@ -132,16 +147,7 @@ export function RideMap({
           coord: destination.location,
         }
       : null;
-  const cameraRef = useRef<CameraRef>(null);
-  const [mapLoaded, setMapLoaded] = useState(false);
-  const [locationNoticeVisible, setLocationNoticeVisible] = useState(false);
-  const lastViewportKey = useRef("");
-  const centeredOnDevice = useRef(false);
-  const stops = useSelector(selectRouteStops);
-  const quote = useSelector(selectQuote);
-  const service = useSelector(selectService);
-  const booking = useSelector(selectBooking);
-  const cargoVehicleClass = useSelector(selectCargoVehicleClass);
+
   const liveTracking = useDriverLocation(booking.requestId);
   const assignedServiceTier = booking.driver?.serviceTier;
   const liveTrackingService = assignedServiceTier
@@ -153,6 +159,10 @@ export function RideMap({
         ? "moped"
         : "taxi"
     : service;
+
+  const cameraRef = useRef<CameraRef>(null);
+  const lastViewportKey = useRef("");
+  const centeredOnDevice = useRef(false);
   const [routeOriginState, setRouteOriginState] = React.useState<{
     requestId: string | null;
     location: Coordinate | null;
@@ -186,7 +196,8 @@ export function RideMap({
     booking.requestId &&
       booking.driver &&
       booking.requestStatus &&
-      booking.requestStatus !== "matching",
+      booking.requestStatus !== "matching" &&
+      (!screenService || bookingService === screenService),
   );
   const routeDestination =
     booking.requestStatus === "in_progress" ? destination?.location : origin?.location;
@@ -208,6 +219,12 @@ export function RideMap({
   const userCameraLocked = useRef(false);
   const snapSequence = useRef(0);
   const pinpointCameraApplied = useRef(false);
+
+  const isValidCoord = (c: Coordinate | null | undefined): c is Coordinate =>
+    c != null &&
+    Number.isFinite(c.lat) &&
+    Number.isFinite(c.lng) &&
+    !(c.lat === 0 && c.lng === 0);
   const appliedCameraFocus = useRef("");
   const mapStops = useMemo(
     () => stops.flatMap((stop) => stop ? [stop.location] : []),
@@ -335,16 +352,18 @@ export function RideMap({
       return;
     }
     // Pre-order: fit only origin/destination/stops, never OSRM/quote route
-    // coordinates (which can span the Caucasus and zoom the map out).
+    // coordinates (which can span the Caucasus and zoom the map out). Drop
+    // missing/invalid/[0,0] coordinates so a bad fix never skews the bounds.
     const points: Coordinate[] = [
       ...(origin ? [origin.location] : []),
-      ...stops.flatMap((stop) => stop ? [stop.location] : []),
+      ...stops.flatMap((stop) => (stop ? [stop.location] : [])),
       ...(destination ? [destination.location] : []),
-    ];
-    const viewportKey = points
-      .map(({ lat, lng }) => `${lat},${lng}`)
-      .join("|") +
-      `|top:${topMapPadding}|bottom:${Math.round(bottomMapPadding)}`;
+    ].filter(isValidCoord);
+    const viewportKey =
+      points
+        .map(({ lat, lng }) => `${lat},${lng}`)
+        .join("|") +
+      `|top:${Math.round(safeTopPadding)}|bottom:${Math.round(safeBottomPadding)}`;
     if (viewportKey && viewportKey === lastViewportKey.current) return;
     if (points.length > 1) {
       camera.fitBounds(
@@ -356,9 +375,9 @@ export function RideMap({
         ],
         {
           padding: {
-            top: topMapPadding,
+            top: safeTopPadding,
             right: 48,
-            bottom: bottomMapPadding,
+            bottom: safeBottomPadding,
             left: 48,
           },
           duration: 800,
@@ -367,12 +386,11 @@ export function RideMap({
       );
       lastViewportKey.current = viewportKey;
     } else if (points.length === 1) {
-      const coveredHeight = Math.max(0, bottomMapPadding - 90);
+      const coveredHeight = Math.max(0, safeBottomPadding - 90);
       camera.easeTo({
         center: [
           points[0].lng,
-          points[0].lat -
-            (0.014 * coveredHeight) / Math.max(1, windowHeight * 2),
+          points[0].lat - (0.014 * coveredHeight) / Math.max(1, windowHeight * 2),
         ],
         zoom: 16.5,
         duration: 550,
@@ -393,11 +411,12 @@ export function RideMap({
     bottomMapPadding,
     destination,
     location,
+    mapDims.height,
     mapInteracting,
     mapLoaded,
     origin,
-    osrmRoute,
-    quote,
+    safeBottomPadding,
+    safeTopPadding,
     stops,
     topMapPadding,
     windowHeight,
@@ -458,7 +477,7 @@ export function RideMap({
       : osrmRoute?.coordinates ?? quote?.route ?? [];
   const liveDriverCoordinate =
     booking.requestId &&
-    (service == null || String(booking.service ?? "").toLowerCase() === String(service ?? "").toLowerCase())
+    (!screenService || bookingService === screenService)
       ? liveTracking.location ?? booking.driverLocation
       : null;
   const liveDriverHeading = useMemo(
@@ -481,11 +500,11 @@ export function RideMap({
       ...(origin ? [origin.location] : []),
       ...stops.flatMap((stop) => (stop ? [stop.location] : [])),
       ...(destination ? [destination.location] : []),
-    ],
+    ].filter(isValidCoord),
     [destination, origin, stops],
   );
   const fitEntireRoute = () => {
-    const boundsPoints = [...fitPoints, ...routeCoordinates];
+    const boundsPoints = [...fitPoints, ...routeCoordinates.filter(isValidCoord)];
     if (boundsPoints.length < 2) return;
     let west = Math.min(...boundsPoints.map((point) => point.lng));
     let south = Math.min(...boundsPoints.map((point) => point.lat));
@@ -501,9 +520,9 @@ export function RideMap({
     }
     cameraRef.current?.fitBounds([west, south, east, north], {
       padding: {
-        top: topMapPadding,
+        top: safeTopPadding,
         right: 48,
-        bottom: bottomMapPadding,
+        bottom: safeBottomPadding,
         left: 48,
       },
       duration: 800,
@@ -521,6 +540,10 @@ export function RideMap({
   return (
     <View
       style={styles.container}
+      onLayout={({ nativeEvent }) => {
+        const { width, height } = nativeEvent.layout;
+        setMapDims((d) => (d.width === width && d.height === height ? d : { width, height }));
+      }}
       onTouchStart={() => beginMapInteraction()}
       onTouchEnd={() => endMapInteraction()}
       onTouchCancel={() => endMapInteraction()}
@@ -574,9 +597,10 @@ export function RideMap({
             coordinate={origin.location}
             letter="A"
             kind="origin"
+            monochrome={(screenService ?? service) === "moped" || (screenService ?? service) === "cargo"}
             pillText={
               pickupEtaMinutes !== undefined &&
-              (service == null || String(booking.service ?? "").toLowerCase() === String(service ?? "").toLowerCase())
+              (!screenService || bookingService === screenService)
                 ? `~${pickupEtaMinutes} min`
                 : undefined
             }
@@ -602,6 +626,7 @@ export function RideMap({
             coordinate={destination.location}
             letter="B"
             kind="destination"
+            monochrome={(screenService ?? service) === "moped" || (screenService ?? service) === "cargo"}
             pillText={
               hideEtaPill
                 ? undefined
@@ -625,7 +650,7 @@ export function RideMap({
             segments={routeSegments}
           />
         ) : null}
-        {liveDriverCoordinate ? (
+        {liveDriverCoordinate && booking.requestId && booking.driver !== null && booking.requestStatus !== "matching" && booking.driver ? (
           <Smooth3DVehicleMarker
             coordinate={liveDriverCoordinate}
             service={liveTrackingService}
@@ -643,7 +668,7 @@ export function RideMap({
           {
             bottom: Math.min(
               Math.max(bottomPadding + 8, tokens.spacing.lg),
-              windowHeight - insets.top - 90,
+              windowHeight - insets.top - 116,
             ),
           },
         ]}
@@ -658,7 +683,7 @@ export function RideMap({
             }}
             style={[
               styles.fitButton,
-              forceDarkMap && {
+              isDarkMap && {
                 backgroundColor: tokens.colors.surface,
                 borderColor: tokens.colors.border,
               },
@@ -667,7 +692,7 @@ export function RideMap({
             <Ionicons
               name="map-outline"
               size={19}
-              color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
+              color={tokens.colors.text}
             />
           </TouchableOpacity>
         ) : null}
@@ -702,7 +727,7 @@ export function RideMap({
           }}
           style={[
             styles.centerButton,
-            forceDarkMap && {
+            isDarkMap && {
               backgroundColor: tokens.colors.surface,
               borderColor: tokens.colors.border,
             },
@@ -711,12 +736,12 @@ export function RideMap({
           <Ionicons
             name="locate-outline"
             size={20}
-            color={forceDarkMap ? tokens.colors.text : tokens.colors.text}
+            color={tokens.colors.text}
           />
         </TouchableOpacity>
       </View>
       {liveTrip && liveTracking.driverLocationStale ? (
-        <View style={styles.staleBadgeWrap} pointerEvents="none">
+        <View style={[styles.staleBadgeWrap, { top: insets.top }]} pointerEvents="none">
           <DriverStaleBadge dark={forceDarkMap} />
         </View>
       ) : null}
@@ -766,7 +791,7 @@ export function RideMap({
                 }
                 setInspectedPin(null);
               }}
-              style={[styles.placeQuickBtn, { backgroundColor: tokens.colors.blue }]}
+              style={[styles.placeQuickBtn, { backgroundColor: tokens.colors.monochrome }]}
             >
               <Text style={[styles.placeQuickBtnText, { color: tokens.colors.onPrimary }]}>
                 {activeInspectedData.type === "A" ? "Set Pickup" : "Set Drop-off"}
@@ -805,7 +830,8 @@ export function RideMap({
           } min`}
           style={[
             styles.routeEtaPill,
-            forceDarkMap && {
+            { top: insets.top + 10 },
+            isDarkMap && {
               backgroundColor: tokens.colors.surface,
               borderColor: tokens.colors.border,
             },
@@ -815,7 +841,7 @@ export function RideMap({
           <Text
             style={[
               styles.routeEtaText,
-              forceDarkMap && { color: tokens.colors.text },
+              isDarkMap && { color: tokens.colors.text },
             ]}
             numberOfLines={1}
           >
@@ -856,7 +882,6 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   container: { flex: 1, overflow: "hidden" },
   centerButton: {
     position: "relative",
-    bottom: tokens.spacing.lg,
     width: tokens.sizes.touchTarget,
     height: tokens.sizes.touchTarget,
     alignItems: "center",
@@ -923,14 +948,14 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   },
   staleBadgeWrap: {
     position: "absolute",
-    top: 72,
+    top: 80,
     left: 0,
     right: 0,
     alignItems: "center",
   },
   routeEtaPill: {
     position: "absolute",
-    top: 100,
+    top: 110,
     right: tokens.spacing.md,
     flexDirection: "row",
     alignItems: "center",

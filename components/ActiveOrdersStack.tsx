@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { AppText as Text } from "@/components/ui";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { Animated, LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from "react-native";
 import { useDispatch } from "react-redux";
@@ -13,53 +13,6 @@ import { useLanguage } from "@/services/language";
 import { selectionHaptic } from "@/services/haptics";
 import type { AppDispatch } from "@/store/store";
 import { driverAssigned, restoreActiveTrip } from "@/store/vonixSlices";
-import { OrderStatusIcon, isCompletedStatus } from "@/components/OrderStatusIcon";
-
-import {
-  resolveOrderProgressVisual,
-  type OrderProgressStatus,
-  type OrderServiceType,
-  type CourierVehicleType,
-} from "@/services/orderProgressState";
-
-function mapCustomerOrderToVisual(order: CustomerOrderSummary) {
-  const serviceType: OrderServiceType =
-    order.type === "FOOD_DELIVERY"
-      ? "restaurant"
-      : order.type === "GROCERY_PICKUP"
-        ? "grocery"
-        : order.type === "PHARMA_PRESCRIPTION"
-          ? "pharmacy"
-          : order.type === "EXPRESS_MOPED"
-            ? "moped"
-            : order.type === "CARGO"
-              ? "cargo"
-              : "ride";
-
-  const status: OrderProgressStatus =
-    order.status === "REQUESTED"
-      ? "searching"
-      : order.status === "ACCEPTED"
-        ? "confirmed"
-        : order.status === "PREPARING"
-          ? "preparing"
-          : order.status === "READY_FOR_PICKUP"
-            ? "packed"
-            : order.status === "READY_FOR_DELIVERY" || order.status === "DRIVER_EN_ROUTE"
-              ? "on_the_way"
-              : order.status === "PICKED_UP" || order.status === "IN_TRANSIT"
-                ? "in_ride"
-                : "arrived";
-
-  const vehicleType: CourierVehicleType =
-    order.type === "EXPRESS_MOPED"
-      ? "moped"
-      : order.type === "CARGO"
-        ? "van"
-        : "car";
-
-  return resolveOrderProgressVisual(serviceType, status, vehicleType);
-}
 
 const MERCHANT_ORDER_TYPES = new Set([
   "FOOD_DELIVERY",
@@ -102,14 +55,6 @@ function statusLabel(
   }
 }
 
-function OrderGlyph({ order, size }: { order: CustomerOrderSummary; size: number }) {
-  const tokens = useTokens();
-  const visual = mapCustomerOrderToVisual(order);
-  return (
-    <Ionicons name={visual.icon} size={Math.round(size * 0.62)} color={tokens.colors.monochrome} />
-  );
-}
-
 export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }) {
   const router = useRouter();
   const tokens = useTokens();
@@ -119,6 +64,36 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
   const [expanded, setExpanded] = useState(false);
   const [contentHeight, setContentHeight] = useState(0);
   const [progress] = useState(() => new Animated.Value(0));
+
+type MaterialIconName = "truck-outline" | "moped-outline";
+type IoniconsIconName = "car-outline" | "restaurant-outline" | "bag-outline";
+
+  function serviceIcon(order: CustomerOrderSummary): { name: string; color: string; material: boolean } {
+    const type = order.type;
+    if (type === "CARGO") return { name: "truck-outline", color: tokens.colors.monochrome, material: true };
+    if (type === "EXPRESS_MOPED") return { name: "moped-outline", color: tokens.colors.monochrome, material: true };
+    if (type === "FOOD_DELIVERY") return { name: "restaurant-outline", color: tokens.colors.monochrome, material: false };
+    if (type === "GROCERY_PICKUP") return { name: "bag-outline", color: tokens.colors.monochrome, material: false };
+    if (type === "PHARMA_PRESCRIPTION") return { name: "medkit-outline", color: tokens.colors.monochrome, material: false };
+    if (type === "GROCERY" || type === "MARKET") return { name: "bag-outline", color: tokens.colors.monochrome, material: false };
+    return { name: "car-outline", color: tokens.colors.monochrome, material: false };
+  }
+
+  function statusDotColor(status: string): string {
+    if (status === "REQUESTED" || status === "ACCEPTED" || status === "DRIVER_EN_ROUTE" || status === "ARRIVED_AT_PICKUP" || status === "PICKED_UP" || status === "IN_TRANSIT" || status === "PREPARING" || status === "READY_FOR_PICKUP" || status === "READY_FOR_DELIVERY") {
+      return tokens.colors.success;
+    }
+    if (status === "COMPLETED") return tokens.colors.monochrome;
+    return tokens.colors.muted;
+  }
+
+  function OrderGlyph({ order, size }: { order: CustomerOrderSummary; size: number }) {
+    const { name, color, material } = serviceIcon(order);
+    if (material) {
+      return <MaterialCommunityIcons name={name as MaterialIconName} size={Math.round(size * 0.62)} color={color} />;
+    }
+    return <Ionicons name={name as IoniconsIconName} size={Math.round(size * 0.62)} color={color} />;
+  }
 
   useEffect(() => {
     Animated.spring(progress, {
@@ -216,7 +191,7 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
               key={order.id}
               style={[styles.pillIcon, { marginLeft: index === 0 ? 0 : -10 }]}
             >
-              <OrderGlyph order={order} size={22} />
+              <OrderGlyph order={order} size={30} />
             </View>
           ))}
         </View>
@@ -256,63 +231,30 @@ export function ActiveOrdersStack({ orders }: { orders: CustomerOrderSummary[] }
               style={styles.orderCard}
               activeOpacity={0.9}
             >
-              <View style={styles.cardIcon}>
+              <View style={styles.iconWrapper}>
                 <OrderGlyph order={order} size={26} />
               </View>
-              <View style={styles.cardBody}>
-                <View style={styles.cardTopRow}>
-                  {order.orderNumber ? (
-                    <Text style={styles.cardNumber}>#{order.orderNumber}</Text>
-                  ) : (
-                    <View />
-                  )}
-                  <View style={styles.liveDot} />
-                </View>
-                <View style={styles.statusRow}>
-                  <OrderStatusIcon
-                    orderType={order.type}
-                    status={order.status}
-                    vehicleHint={order.vehicleLabel}
-                    active={!isCompletedStatus(order.status)}
-                    size={15}
-                  />
-                  <Text numberOfLines={1} style={styles.cardStatus}>
-                    {statusLabel(order.status, t)}
-                  </Text>
-                </View>
-                <Text numberOfLines={1} style={styles.cardRoute}>
-                  {order.pickupLabel} → {order.dropoffLabel}
+              <View style={styles.cardMiddle}>
+                <Text numberOfLines={1} style={styles.cardStatusTitle} ellipsizeMode="tail">
+                  {statusLabel(order.status, t)}
                 </Text>
-                {order.driverName ? (
-                  <Text numberOfLines={1} style={styles.cardDriver}>
-                    {order.driverName}
-                    {order.vehicleLabel ? ` · ${order.vehicleLabel}` : ""}
-                  </Text>
-                ) : null}
+                <Text numberOfLines={1} style={styles.cardSubtitle} ellipsizeMode="tail">
+                  {order.dropoffLabel || order.pickupLabel || ""}
+                </Text>
               </View>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={t("tripChat.title")}
-                onPress={() => {
-                  selectionHaptic();
-                  router.push(
-                    `/trip-chat?orderId=${encodeURIComponent(order.id)}&actor=customer` as never,
-                  );
-                }}
-                style={styles.chatButton}
-                hitSlop={8}
-              >
+              <View style={styles.cardRight}>
+                <View
+                  style={[
+                    styles.statusDot,
+                    { backgroundColor: statusDotColor(order.status) },
+                  ]}
+                />
                 <Ionicons
-                  name="chatbubble-ellipses-outline"
-                  size={20}
+                  name="chevron-forward"
+                  size={18}
                   color={tokens.colors.muted}
                 />
-              </TouchableOpacity>
-              <Ionicons
-                name="chevron-forward"
-                size={17}
-                color={tokens.colors.muted}
-              />
+              </View>
             </TouchableOpacity>
           ))}
         </View>
@@ -337,7 +279,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     minHeight: tokens.sizes.touchTarget,
     paddingVertical: tokens.spacing.xs,
     borderRadius: tokens.radii.pill,
-    backgroundColor: tokens.colors.white,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
     ...tokens.shadows.floating,
@@ -371,68 +313,50 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
   orderCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.md,
-    paddingHorizontal: tokens.spacing.md,
-    paddingVertical: tokens.spacing.md,
-    borderRadius: tokens.radii.card,
-    backgroundColor: tokens.colors.white,
+    gap: 12,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: tokens.colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: tokens.colors.border,
     ...tokens.shadows.floating,
   },
-  chatButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  iconWrapper: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: tokens.colors.blueSoft,
+    backgroundColor: tokens.colors.surfaceMuted,
+    flexShrink: 0,
   },
-  cardIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: tokens.radii.inner,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: tokens.colors.soft,
+  cardMiddle: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
   },
-  cardBody: { flex: 1, gap: tokens.spacing.xs },
-  cardTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  cardNumber: {
-    color: tokens.colors.monochrome,
-    fontSize: tokens.typography.captionSmall.fontSize,
+  cardStatusTitle: {
+    color: tokens.colors.text,
+    fontSize: 15,
     fontWeight: "600",
+    lineHeight: 20,
     letterSpacing: 0,
   },
-  liveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: "#22C55E",
+  cardSubtitle: {
+    color: tokens.colors.muted,
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0,
   },
-  statusRow: {
+  cardRight: {
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.xs,
+    gap: 8,
+    flexShrink: 0,
   },
-  cardStatus: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.caption.fontSize,
-    fontWeight: "600",
-  },
-  cardRoute: {
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.caption.fontSize,
-    fontWeight: "500",
-  },
-  cardDriver: {
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "500",
-    marginTop: 1,
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
 });

@@ -21,6 +21,7 @@ import {
   selectRouteStops,
   selectQuote,
   selectService,
+  selectBookingService,
 } from "@/store/vonixSlices";
 import {
   cancelBooking,
@@ -57,6 +58,7 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
   const destination = useSelector(selectDestination);
   const stops = useSelector(selectRouteStops);
   const service = useSelector(selectService);
+  const bookingService = useSelector(selectBookingService);
   const quote = useSelector(selectQuote);
   const booking = useSelector(selectBooking);
   const activeStartedAt = useSelector(
@@ -65,6 +67,11 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
   const bookingRequestInFlight = useRef(false);
   const cancellationInFlight = useRef(false);
   const latestRequestStatus = useRef(booking.requestStatus);
+  const bookingDriverRef = useRef(booking.driver ?? null);
+
+  useEffect(() => {
+    bookingDriverRef.current = booking.driver ?? null;
+  }, [booking.driver]);
 
   useEffect(() => {
     latestRequestStatus.current = booking.requestStatus;
@@ -74,11 +81,19 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
     requestId: string,
     status: RequestStatus,
   ) => {
-    if (
+    const isTerminal =
       status === "completed" ||
       status === "cancelled" ||
-      status === "failed"
-    ) {
+      status === "failed";
+    if (isTerminal) {
+      void finishTrackingActivity(requestId, status).catch((cause: unknown) => {
+        console.error(
+          `Could not dismiss the ${status} ride Live Activity.`,
+          cause,
+        );
+      });
+      // Only clear the snapshot if it belongs to the finished requestId.
+      if (booking.requestId !== requestId) return;
       void saveActiveTripSnapshot(null).catch((cause: unknown) => {
         console.error("Could not clear the completed passenger trip cache.", cause);
       });
@@ -87,8 +102,10 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
       });
       return;
     }
+    // Skip redundant persistence when the status for this requestId is unchanged.
     if (
       booking.requestId !== requestId ||
+      booking.requestStatus === status ||
       !activeStartedAt ||
       !origin ||
       !destination
@@ -98,7 +115,7 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
     const snapshot = {
       requestId,
       status,
-      service,
+      service: bookingService ?? service,
       origin,
       destination,
       startedAt: activeStartedAt,
@@ -127,6 +144,7 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
   }, [
     booking.etaAt,
     booking.requestId,
+    booking.requestStatus,
     booking.routeDurationSeconds,
     booking.lockedQuoteId,
     booking.lockedFareAmd,
@@ -134,7 +152,7 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
     activeStartedAt,
     destination,
     origin,
-    service,
+    bookingService,
   ]);
 
   const applyStatus = useCallback((
@@ -144,7 +162,7 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
   ) => {
     const currentStatus = latestRequestStatus.current;
     if (status === "matching") {
-      if (currentStatus !== "matching" || booking.driver !== null) {
+      if (currentStatus !== "matching" || bookingDriverRef.current !== null) {
         dispatch(requestRematched({ requestId }));
       }
       latestRequestStatus.current = "matching";
@@ -180,7 +198,7 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
       latestRequestStatus.current = status;
     }
     persistOrderStatus(requestId, status);
-  }, [booking.driver, dispatch, persistOrderStatus]);
+  }, [bookingDriverRef, dispatch, persistOrderStatus]);
 
   const book = useCallback(async (
     vehicleOptionId?: string,
@@ -328,18 +346,21 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
           occurredAt: new Date().toISOString(),
         })
       );
-      void saveActiveTripSnapshot(null).catch((cause: unknown) => {
-        console.error("Could not clear the cancelled passenger trip cache.", cause);
-      });
+      // Only clear the snapshot if it belongs to the finished requestId.
+      if (booking.requestId !== requestId) {
+        void saveActiveTripSnapshot(null).catch((cause: unknown) => {
+          console.error("Could not clear the cancelled passenger trip cache.", cause);
+        });
+      }
       void removeActiveRide(requestId).catch((cause: unknown) => {
         console.error("Could not remove the cancelled ride from the active list.", cause);
       });
       router.replace(
-        service === "moped"
+        bookingService === "moped"
           ? "/services/moped"
-          : service === "cargo"
+          : bookingService === "cargo"
             ? "/services/cargo"
-            : "/ride-selection",
+            : "/services/rides",
       );
     } catch (cause) {
       dispatch(
@@ -347,10 +368,15 @@ export function useBookingFlow(serviceOverride?: ServiceType, paymentMethodOverr
           cause instanceof Error ? cause.message : "Unable to cancel this booking."
         )
       );
+      Alert.alert(
+        t("booking.cancelFailedTitle"),
+        t("booking.cancelFailedMessage"),
+        [{ text: t("common.close"), style: "cancel" }],
+      );
     } finally {
       cancellationInFlight.current = false;
     }
-  }, [booking.requestId, dispatch, router, service]);
+  }, [booking.requestId, bookingService, dispatch, router, t]);
 
   const cancel = useCallback(() => {
     if (!booking.requestId) return;

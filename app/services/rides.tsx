@@ -2,9 +2,7 @@ import React, { useCallback, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
-import { BookingScreen } from "@/components/booking/BookingScreen";
-import { RideBookingMap } from "@/components/booking/RideBookingMap";
-import { RIDE_CONFIG } from "@/components/booking/serviceConfigs";
+import { ServiceBookingScreen } from "@/components/ServiceBookingScreen";
 import { AppText as Text, PrimaryButton } from "@/components/ui";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -121,14 +119,10 @@ export default function RidesScreen() {
 
   return (
     <>
-      <BookingScreen
-        serviceConfig={RIDE_CONFIG}
-        mapContent={
-          <RideBookingMap
-            initialCenter={{ lat: 40.1792, lng: 44.5151 }}
-            lifted={false}
-          />
-        }
+      <ServiceBookingScreen
+        service="taxi"
+        title={t("service.chooseRide")}
+        isRide
       />
       {resumeOpen && rides.length > 0 ? (
         <ActiveRidesSheet

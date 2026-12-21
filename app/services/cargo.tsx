@@ -1,6 +1,5 @@
 import { RideMap } from "@/components/RideMap";
 import { DeliveryVehicleArtwork } from "@/components/DeliveryVehicleArtwork";
-import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import { TapScale } from "@/components/ui/VonixMotion";
 import { AppText, Divider, ShimmerBar, Timeline } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/buttons";
@@ -41,12 +40,16 @@ import {
   removeRouteStop,
   quoteSucceeded,
   quoteFailed,
+  clearTripSession,
 } from "@/store/vonixSlices";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "@/store/store";
 import { formatAmd } from "@/services/orderTotals";
-import { isValidE164Phone, normalizePhoneInput } from "@/services/phoneNumber";
 import { Ionicons } from "@expo/vector-icons";
+import { loadPassengerProfile } from "@/components/account/accountStorage";
+import { removeActiveRide } from "@/services/activeRides";
+import { finishTrackingActivity } from "@/services/liveActivity";
+import { validatePhone, PHONE_COUNTRIES, formatPhoneInput, type PhoneCountry } from "@/services/phoneValidation";
 import React, {
   useCallback,
   useEffect,
@@ -56,10 +59,14 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Animated,
+  Modal,
+  Pressable,
+  ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
-  ScrollView,
   Dimensions,
 } from "react-native";
 
@@ -344,6 +351,50 @@ function createStyles(tokens: ReturnType<typeof useTokens>) {
       paddingHorizontal: 14,
       fontSize: 15,
     },
+    recipientTypeRow: {
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 4,
+    },
+    recipientPill: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    recipientPillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+      backgroundColor: colors.surface,
+    },
+    recipientPhoneRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    countryPill: {
+      paddingHorizontal: 10,
+      paddingVertical: 13,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    countryPillActive: {
+      borderColor: colors.text,
+      borderWidth: 1.5,
+      backgroundColor: colors.surface,
+    },
+    countryPillInactive: {
+      borderColor: colors.border,
+      borderWidth: 1,
+      backgroundColor: colors.surfaceMuted,
+    },
     windowRow: {
       flexDirection: "row",
       gap: 8,
@@ -551,11 +602,28 @@ export default function CargoScreen() {
     };
   }, [dispatch, orderId, booking.requestId]);
 
+  // Load the logged-in account's phone/name for the default "For me" recipient.
+  useEffect(() => {
+    let active = true;
+    void loadPassengerProfile().then((profile) => {
+      if (!active || !profile) return;
+      setAccountPhone(profile.phone || null);
+      setAccountName(profile.name || null);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const [vehicleClass, setVehicleClass] = useState<VehicleClass>("small_van");
   const [movers, setMovers] = useState<0 | 1 | 2>(0);
   const [packingMaterials, setPackingMaterials] = useState(false);
-  const [contactName, setContactName] = useState("");
-  const [contactPhone, setContactPhone] = useState("+374");
+  const [recipientType, setRecipientType] = useState<"for-me" | "another">("for-me");
+  const [recipientPhoneCountry, setRecipientPhoneCountry] = useState<PhoneCountry>("AM");
+  const [recipientPhone, setRecipientPhone] = useState("");
+  const [recipientName, setRecipientName] = useState("");
+  const [accountPhone, setAccountPhone] = useState<string | null>(null);
+  const [accountName, setAccountName] = useState<string | null>(null);
   const [cargoNote, setCargoNote] = useState("");
   const [scope, setScope] = useState<"inCity" | "intercity" | "pickupPoints">("inCity");
   const [expressVsScheduled, setExpressVsScheduled] = useState<"express" | "scheduled">("express");
@@ -563,6 +631,10 @@ export default function CargoScreen() {
   const [floor, setFloor] = useState("");
   const [entrance, setEntrance] = useState("");
   const [freightElevator, setFreightElevator] = useState(false);
+
+  const contactName = recipientType === "for-me" ? (accountName ?? "") : recipientName;
+  const contactPhone = recipientType === "for-me" ? (accountPhone ?? "") : recipientPhone;
+
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [cameraFocusKey, setCameraFocusKey] = useState(0);
@@ -579,15 +651,22 @@ export default function CargoScreen() {
       vehicleClass,
       movers,
       packingMaterials,
+      contactName,
+      contactPhone,
+      scope,
+      floor,
+      entrance,
+      freightElevator,
     }),
-  [vehicleClass, movers, packingMaterials]);
+  [vehicleClass, movers, packingMaterials, contactName, contactPhone, scope, floor, entrance, freightElevator]);
 
   const addOnFareAmd = cargoAddOnFareAmd(movers, packingMaterials);
 
   const isValid = useMemo(() => {
     if (!origin || !destination) return false;
-    return isValidE164Phone(contactPhone);
-  }, [contactPhone, origin, destination]);
+    if (!contactName.trim()) return false;
+    return validatePhone(recipientPhoneCountry, contactPhone);
+  }, [recipientType, accountName, accountPhone, recipientName, recipientPhone, recipientPhoneCountry, origin, destination]);
 
   const deliveryValid = isValid;
 
@@ -685,10 +764,11 @@ export default function CargoScreen() {
     if (!origin || !destination) {
       return !origin ? t("booking.reasonPickup") : t("booking.reasonDropoff");
     }
-    if (!isValidE164Phone(contactPhone)) return t("cargo.reasonPhone");
+    if (!contactName.trim()) return t("cargo.recipientRequired");
+    if (!validatePhone(recipientPhoneCountry, contactPhone)) return t("cargo.reasonPhone");
     if (!quote || fareAmd == null) return t("cargo.reasonQuote");
     return null;
-  }, [booking.requestId, origin, destination, contactPhone, quote, fareAmd, t]);
+  }, [booking.requestId, origin, destination, contactName, contactPhone, recipientPhoneCountry, quote, fareAmd, t]);
 
   const handleBook = useCallback(() => {
     if (!canBook || !origin || !destination || !quote) return;
@@ -1182,25 +1262,98 @@ export default function CargoScreen() {
                 <Divider style={styles.divider} />
 
                 <Section title={t("delivery.recipient")}>
-                  <TextField
-                    label={t("cargo.recipientName")}
-                    value={contactName}
-                    onChangeText={setContactName}
-                    placeholder={t("delivery.recipientNamePlaceholder")}
-                    leftIcon="person-outline"
-                  />
-                  <PhoneNumberInput
-                    accessibilityLabel={t("cargo.recipientPhone")}
-                    autoComplete="tel"
-                    onChangeText={setContactPhone}
-                    placeholder="+374 XX XXX XXX"
-                    placeholderTextColor={tokens.colors.textSubtle}
-                    value={contactPhone}
-                    style={[
-                      styles.phoneInput,
-                      { color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border },
-                    ]}
-                  />
+                  <View style={styles.recipientTypeRow}>
+                    <TapScale
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: recipientType === "for-me" }}
+                      onPress={() => setRecipientType("for-me")}
+                      style={[styles.recipientPill, recipientType === "for-me" && styles.recipientPillActive]}
+                    >
+                      <AppText variant="label" weight="semibold" style={{ color: recipientType === "for-me" ? tokens.colors.text : tokens.colors.textMuted }}>
+                        {t("delivery.recipientForMe")}
+                      </AppText>
+                    </TapScale>
+                    <TapScale
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: recipientType === "another" }}
+                      onPress={() => setRecipientType("another")}
+                      style={[styles.recipientPill, recipientType === "another" && styles.recipientPillActive]}
+                    >
+                      <AppText variant="label" weight="semibold" style={{ color: recipientType === "another" ? tokens.colors.text : tokens.colors.textMuted }}>
+                        {t("delivery.recipientAnotherPerson")}
+                      </AppText>
+                    </TapScale>
+                  </View>
+                  {recipientType === "for-me" ? (
+                    <>
+                      <TextField
+                        label={t("delivery.recipientName")}
+                        value={accountName ?? ""}
+                        editable={false}
+                        placeholder={t("delivery.recipientNamePlaceholder")}
+                        leftIcon="person-outline"
+                      />
+                      <View style={styles.recipientPhoneRow}>
+                        <View style={styles.countryPill}>
+                          <AppText variant="captionSmall" weight="semibold" style={{ color: tokens.colors.textMuted }}>
+                            {recipientPhoneCountry === "AM" ? t("delivery.countryAM") : t("delivery.countryRU")}
+                          </AppText>
+                        </View>
+                        <TextField
+                          accessibilityLabel={t("cargo.recipientPhone")}
+                          autoComplete="tel"
+                          editable={false}
+                          placeholder={t("delivery.recipientPhonePlaceholder")}
+                          value={accountPhone ?? ""}
+                          style={[
+                            styles.phoneInput,
+                            { color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border, flex: 1 },
+                          ]}
+                        />
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <TextField
+                        label={t("delivery.recipientName")}
+                        value={recipientName}
+                        onChangeText={setRecipientName}
+                        placeholder={t("delivery.recipientNamePlaceholder")}
+                        leftIcon="person-outline"
+                      />
+                      <View style={styles.recipientPhoneRow}>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          onPress={() => setRecipientPhoneCountry(recipientPhoneCountry === "AM" ? "RU" : "AM")}
+                          style={[
+                            styles.countryPill,
+                            recipientPhoneCountry === "AM" ? styles.countryPillActive : styles.countryPillInactive,
+                          ]}
+                          hitSlop={8}
+                        >
+                          <AppText variant="captionSmall" weight="semibold" style={{ color: tokens.colors.text }}>
+                            {recipientPhoneCountry === "AM" ? t("delivery.countryAM") : t("delivery.countryRU")}
+                          </AppText>
+                        </TouchableOpacity>
+                        <TextField
+                          accessibilityLabel={t("cargo.recipientPhone")}
+                          autoComplete="tel"
+                          onChangeText={setRecipientPhone}
+                          placeholder={t("delivery.recipientPhonePlaceholder")}
+                          value={recipientPhone}
+                          style={[
+                            styles.phoneInput,
+                            { color: tokens.colors.text, backgroundColor: tokens.colors.surfaceMuted, borderColor: tokens.colors.border, flex: 1 },
+                          ]}
+                        />
+                      </View>
+                      {!deliveryValid && recipientType === "another" ? (
+                        <AppText variant="captionSmall" tone="danger">
+                          {t("delivery.recipientValidationError")}
+                        </AppText>
+                      ) : null}
+                    </>
+                  )}
                   <TextField
                     label={t("delivery.noteLabel")}
                     value={cargoNote}
@@ -1208,7 +1361,7 @@ export default function CargoScreen() {
                     placeholder={t("delivery.notePlaceholder")}
                     leftIcon="chatbubble-outline"
                   />
-                  {!deliveryValid ? (
+                  {!deliveryValid && recipientType === "for-me" ? (
                     <AppText variant="captionSmall" tone="danger">
                       {t("cargo.recipientRequired")}
                     </AppText>

@@ -162,6 +162,12 @@ export function buildCargoDeliveryDetails(input: {
   vehicleClass: CargoVehicleClass;
   movers: 0 | 1 | 2;
   packingMaterials: boolean;
+  contactName: string;
+  contactPhone: string;
+  scope: "inCity" | "intercity" | "pickupPoints";
+  floor: string;
+  entrance: string;
+  freightElevator: boolean;
 }): Extract<DeliveryBookingDetails, { service: "cargo" }> {
   return {
     service: "cargo",
@@ -169,5 +175,11 @@ export function buildCargoDeliveryDetails(input: {
     movers: input.movers,
     packingMaterials: input.packingMaterials,
     addOnFareAmd: cargoAddOnFareAmd(input.movers, input.packingMaterials),
+    contactName: input.contactName,
+    contactPhone: input.contactPhone,
+    scope: input.scope,
+    floor: input.floor,
+    entrance: input.entrance,
+    freightElevator: input.freightElevator,
   };
 }

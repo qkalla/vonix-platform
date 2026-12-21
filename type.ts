@@ -125,6 +125,7 @@ export interface VonixState {
   stops: (VonixPlace | null)[];
   destination: VonixPlace | null;
   service: ServiceType;
+  bookingService: ServiceType | null;
   cargoVehicleClass: CargoVehicleClass;
   driverNavigationMinimized: boolean;
   quote: RouteQuote | null;

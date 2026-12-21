@@ -73,6 +73,12 @@ export type DeliveryBookingDetails =
       movers: 0 | 1 | 2;
       packingMaterials: boolean;
       addOnFareAmd: number;
+      contactName: string;
+      contactPhone: string;
+      scope: "inCity" | "intercity" | "pickupPoints";
+      floor: string;
+      entrance: string;
+      freightElevator: boolean;
     };
 
 export type MopedCapacityDetails = Pick<

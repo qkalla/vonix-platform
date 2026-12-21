@@ -283,6 +283,52 @@ export function ServiceBookingScreen({
   const setDeliverySheetSnap = (expanded: boolean) =>
     setBookingSheetSnap(expanded ? 2 : 1);
   const sheetDragStartHeight = useRef(sheetHeight);
+
+  // Shared sheet drag animation driver — single RN Animated.Value for both
+  // handle and body gestures, preventing mixed animation implementations.
+  const handleSheetMove = useCallback(
+    (gestureState: { dy: number; vy: number }, clampToCollapsed: boolean) => {
+      const [collapsedHeight, , expandedHeight] = sheetSnapHeightsRef.current;
+      const maxHeight = clampToCollapsed ? collapsedHeight : expandedHeight;
+      const nextHeight = Math.max(
+        collapsedHeight,
+        Math.min(maxHeight, sheetDragStartHeight.current - gestureState.dy),
+      );
+      sheetHeightRef.current = nextHeight;
+      sheetHeightAnimated.value = nextHeight;
+    },
+    [sheetHeightAnimated],
+  );
+
+  const handleSheetRelease = useCallback(
+    (gestureState: { dy: number; vy: number }, preferCollapsed: boolean) => {
+      const heights = sheetSnapHeightsRef.current;
+      const collapsedHeight = heights[1];
+      const projectedHeight =
+        sheetHeightRef.current - gestureState.vy * (preferCollapsed ? 140 : 110);
+      const shouldCollapse =
+        preferCollapsed &&
+        (gestureState.dy > 60 ||
+          gestureState.vy > 0.6 ||
+          projectedHeight < collapsedHeight + 40);
+      if (shouldCollapse) {
+        setBookingSheetSnap(1);
+        return;
+      }
+      const startIndex = preferCollapsed ? 1 : 0;
+      const target = heights.reduce(
+        (nearest, height, index) =>
+          Math.abs(height - projectedHeight) <
+          Math.abs(heights[nearest] - projectedHeight)
+            ? index
+            : nearest,
+        startIndex,
+      );
+      setBookingSheetSnap(target as 0 | 1 | 2);
+    },
+    [sheetHeightAnimated],
+  );
+
   const [sheetHandlePanHandlers] = useState(() =>
     PanResponder.create({
       // The handle/pill always claims vertical drags (it is the grab affordance).
@@ -300,29 +346,10 @@ export function ServiceBookingScreen({
         sheetDragStartHeight.current = sheetHeightRef.current;
       },
       onPanResponderMove: (_event, gestureState) => {
-        const [collapsedHeight, , expandedHeight] = sheetSnapHeightsRef.current;
-        const nextHeight = Math.max(
-          collapsedHeight,
-          Math.min(expandedHeight, sheetDragStartHeight.current - gestureState.dy),
-        );
-        sheetHeightRef.current = nextHeight;
-        sheetHeightAnimated.value = nextHeight;
+        handleSheetMove(gestureState, false);
       },
       onPanResponderRelease: (_event, gestureState) => {
-        const heights = sheetSnapHeightsRef.current;
-        const projectedHeight = Math.max(
-          heights[0],
-          Math.min(heights[2], sheetHeightRef.current - gestureState.vy * 110),
-        );
-        const target = heights.reduce(
-          (nearest, height, index) =>
-            Math.abs(height - projectedHeight) <
-            Math.abs(heights[nearest] - projectedHeight)
-              ? index
-              : nearest,
-          0,
-        );
-        setBookingSheetSnap(target as 0 | 1 | 2);
+        handleSheetRelease(gestureState, false);
       },
     }).panHandlers,
   );
@@ -460,41 +487,11 @@ export function ServiceBookingScreen({
         setBodyScrollLocked(true);
       },
       onPanResponderMove: (_event, gestureState) => {
-        // 1:1 downward drag from the current height, clamped to the collapsed
-        // floor so it never shrinks past the order-only state.
-        const [collapsedHeight] = sheetSnapHeightsRef.current;
-        const nextHeight = Math.max(
-          collapsedHeight,
-          Math.min(
-            sheetDragStartHeight.current,
-            sheetDragStartHeight.current - gestureState.dy,
-          ),
-        );
-        sheetHeightRef.current = nextHeight;
-        sheetHeightAnimated.value = nextHeight;
+        handleSheetMove(gestureState, true);
       },
       onPanResponderRelease: (_event, gestureState) => {
         setBodyScrollLocked(false);
-        const heights = sheetSnapHeightsRef.current;
-        // Downward flick or short drag -> COLLAPSED (index 1); otherwise snap to
-        // the nearest of the current range.
-        const collapsedHeight = heights[1];
-        const projectedHeight = sheetHeightRef.current - gestureState.vy * 140;
-        const shouldCollapse =
-          gestureState.dy > 60 || gestureState.vy > 0.6 || projectedHeight < collapsedHeight + 40;
-        if (shouldCollapse) {
-          setBookingSheetSnap(1);
-          return;
-        }
-        const target = heights.reduce(
-          (nearest, height, index) =>
-            Math.abs(height - projectedHeight) <
-            Math.abs(heights[nearest] - projectedHeight)
-              ? index
-              : nearest,
-          1,
-        );
-        setBookingSheetSnap(target as 0 | 1 | 2);
+        handleSheetRelease(gestureState, true);
       },
       onPanResponderTerminate: () => setBodyScrollLocked(false),
     }).panHandlers,
@@ -758,10 +755,10 @@ export function ServiceBookingScreen({
   });
 
   useEffect(() => {
-    if (activeService !== requestedService) {
+    if (!bookingState.requestId && activeService !== requestedService) {
       dispatch(setService(requestedService));
     }
-  }, [activeService, dispatch, requestedService]);
+  }, [activeService, dispatch, requestedService, bookingState.requestId]);
 
   useEffect(() => {
     if (
@@ -1116,7 +1113,7 @@ export function ServiceBookingScreen({
             <Ionicons
               name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
               size={18}
-              color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
+              color={tokens.colors.text}
             />
         </TouchableOpacity>
       ) : null}
@@ -1194,7 +1191,7 @@ export function ServiceBookingScreen({
             <Ionicons
               name="arrow-back"
               size={20}
-              color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
+              color={tokens.colors.text}
             />
           </TouchableOpacity>
           <Text
@@ -1227,7 +1224,7 @@ export function ServiceBookingScreen({
               <Ionicons
                 name={deliverySheetExpanded ? "chevron-down" : "chevron-up"}
                 size={18}
-                color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
+                color={tokens.colors.text}
               />
             </TouchableOpacity>
           ) : (
@@ -1544,7 +1541,7 @@ export function ServiceBookingScreen({
                 style={[
                   styles.swapButton,
                   uiDark && styles.swapButtonDark,
-                  { width: 36, height: 36, flexShrink: 0 },
+                  { width: 36, height: 36, flexShrink: 0, position: "absolute", right: 10, top: "50%" },
                 ]}
                 hitSlop={6}
               >
@@ -1644,7 +1641,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name={prohibitedGoodsConfirmed ? "checkbox" : "square-outline"}
                   size={22}
-                  color={prohibitedGoodsConfirmed ? tokens.colors.blue : tokens.colors.muted}
+                  color={prohibitedGoodsConfirmed ? tokens.colors.monochrome : tokens.colors.muted}
                 />
                 <View style={styles.prohibitedGoodsCopy}>
                   <Text style={[styles.prohibitedGoodsTitle, uiDark && styles.prohibitedGoodsTextDark]}>
@@ -1658,7 +1655,7 @@ export function ServiceBookingScreen({
             ) : null}
             {!isRide && !deliveryOptionsContent ? (
               <View style={[styles.cargoType, uiDark && { borderColor: "transparent" }]}>
-                <Ionicons name="cube-outline" size={19} color={tokens.colors.blue} />
+                <Ionicons name="cube-outline" size={19} color={tokens.colors.monochrome} />
                 <View style={styles.cargoCopy}>
                   <Text style={styles.cargoTitle}>
                     {requestedService === "moped"
@@ -1700,7 +1697,7 @@ export function ServiceBookingScreen({
                 <Ionicons
                   name="refresh-outline"
                   size={14}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.monochrome}
                 />
                 <Text style={styles.retryText}>{t("booking.retry")}</Text>
               </TouchableOpacity>
@@ -1766,7 +1763,7 @@ export function ServiceBookingScreen({
                       ? "/services/cargo"
                       : bookingState.service === "moped"
                         ? "/services/moped"
-                        : "/services/market";
+                        : "/market";
                   router.replace(target as any);
                 }}
                 style={styles.noticeButton}
@@ -1933,13 +1930,13 @@ export function ServiceBookingScreen({
               <Ionicons
                 name={paymentMethodIcons[paymentMethod]}
                 size={18}
-                color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
+                color={tokens.colors.text}
               />
               <Text
                 numberOfLines={1}
                 style={[
                   styles.paymentButtonText,
-                  uiDark && { color: tokens.colors.onPrimary },
+                  uiDark && { color: tokens.colors.text },
                 ]}
               >
                 {t(`payment.${paymentMethod}`)}
@@ -1959,7 +1956,7 @@ export function ServiceBookingScreen({
                   <Ionicons
                     name="options-outline"
                     size={19}
-            color={uiDark ? tokens.colors.onPrimary : tokens.colors.ink}
+            color={tokens.colors.text}
                   />
                 </TouchableOpacity>
                 {appliedPromoCode && (quote?.promoDiscountAmd ?? 0) > 0 ? (
@@ -2258,7 +2255,7 @@ export function ServiceBookingScreen({
       <TripRatingSheet
         key={bookingState.completedRequestId ?? "no-completed-ride"}
         requestId={bookingState.completedRequestId}
-        visible={false}
+        visible={Boolean(bookingState.completedRequestId)}
         onDismiss={() => dispatch(dismissCompletedRideRating())}
       />
       <Modal
@@ -2283,7 +2280,7 @@ export function ServiceBookingScreen({
           >
             <View style={styles.paymentSheetHandle} />
             <Text
-              style={[styles.paymentSheetTitle, uiDark && { color: tokens.colors.onPrimary }]}
+              style={[styles.paymentSheetTitle, uiDark && { color: tokens.colors.text }]}
             >
               {t("payment.selectMethod")}
             </Text>
@@ -2307,7 +2304,7 @@ export function ServiceBookingScreen({
                 <Text
                   style={[
                     styles.paymentOptionTitle,
-                    uiDark && { color: tokens.colors.onPrimary },
+                    uiDark && { color: tokens.colors.text },
                   ]}
                 >
                   {t(`payment.${method}`)}
@@ -2489,7 +2486,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderColor: tokens.colors.border,
   },
   rideAmenityChipSelected: {
-    borderColor: tokens.colors.blue,
+    borderColor: tokens.colors.monochrome,
     backgroundColor: tokens.colors.primarySoft,
   },
   rideAmenityText: {
@@ -2510,7 +2507,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderTopColor: tokens.colors.border,
   },
   expandedRideActionText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.monochrome,
     fontSize: tokens.typography.caption.fontSize,
     fontWeight: "600",
   },
@@ -2570,7 +2567,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.background,
   },
   paymentButtonText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.monochrome,
     fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
@@ -2600,10 +2597,10 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: 9,
     backgroundColor: tokens.colors.ink,
     borderWidth: 1,
-    borderColor: tokens.colors.onPrimary,
+    borderColor: tokens.colors.border,
   },
   settingsBadgeText: {
-    color: tokens.colors.onPrimary,
+    color: tokens.colors.text,
     fontSize: 10,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
@@ -2664,14 +2661,14 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
   paymentSheet: {
     borderTopLeftRadius: tokens.radii.sheet,
     borderTopRightRadius: tokens.radii.sheet,
-    backgroundColor: tokens.colors.onPrimary,
+    backgroundColor: tokens.colors.surface,
     paddingHorizontal: tokens.spacing.lg,
     paddingTop: tokens.spacing.md,
     paddingBottom: tokens.spacing.xl,
     gap: tokens.spacing.sm,
   },
   paymentSheetDark: {
-    backgroundColor: tokens.colors.background,
+    backgroundColor: tokens.colors.surface,
   },
   paymentSheetHandle: {
     alignSelf: "center",
@@ -2697,7 +2694,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.soft,
   },
   paymentOptionDark: {
-    backgroundColor: tokens.colors.background,
+    backgroundColor: tokens.colors.surfaceMuted,
   },
   paymentOptionActive: {
     backgroundColor: tokens.colors.primarySoft,
@@ -2729,7 +2726,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     letterSpacing: 0.2,
   },
   topHeaderTitleDark: {
-    color: tokens.colors.onPrimary,
+    color: tokens.colors.text,
   },
   topHeaderSpacer: {
     width: tokens.sizes.touchTarget,
@@ -2742,7 +2739,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     marginBottom: tokens.spacing.xs,
   },
   disabledReasonDark: {
-    color: tokens.colors.onPrimary,
+    color: tokens.colors.textMuted,
     opacity: 0.7,
   },
   bookingHeading: {
@@ -2841,7 +2838,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surface,
   },
   darkRouteCard: {
-    backgroundColor: tokens.colors.background,
+    backgroundColor: tokens.colors.surface,
     borderWidth: 0,
     borderColor: "transparent",
   },
@@ -2894,7 +2891,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.monochrome,
     borderWidth: 2,
     borderColor: tokens.colors.surface,
   },
@@ -2904,7 +2901,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: 3,
     backgroundColor: tokens.colors.surface,
     borderWidth: 2,
-    borderColor: tokens.colors.blue,
+    borderColor: tokens.colors.monochrome,
   },
   routeLine: {
     position: "absolute",
@@ -2922,9 +2919,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 9,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.monochrome,
   },
-  stopNumberText: { color: tokens.colors.onPrimary, fontSize: 9, fontWeight: "700" },
+  stopNumberText: { color: tokens.colors.text, fontSize: 9, fontWeight: "700" },
   routePointCopy: { flex: 1, minWidth: 0, justifyContent: "center", gap: 1 },
   routePointLabel: {
     color: tokens.colors.muted,
@@ -2960,7 +2957,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     gap: 4,
     paddingHorizontal: 1,
   },
-  addStopText: { color: tokens.colors.blue, fontSize: 10, fontWeight: "700" },
+  addStopText: { color: tokens.colors.monochrome, fontSize: 10, fontWeight: "700" },
   manageStopsButton: {
     minHeight: tokens.sizes.touchTarget,
     justifyContent: "center",
@@ -3020,7 +3017,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     minHeight: tokens.sizes.touchTarget,
   },
   retryText: {
-    color: tokens.colors.blue,
+    color: tokens.colors.monochrome,
     fontSize: tokens.typography.label.fontSize,
     fontWeight: "600",
   },
@@ -3035,11 +3032,11 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: tokens.radii.pill,
     borderWidth: 0,
     borderColor: "transparent",
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.monochrome,
   },
   confirmCopy: { flex: 1, gap: 2, minWidth: 0 },
   confirmCategory: {
-    color: tokens.colors.onPrimary,
+    color: tokens.colors.text,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
@@ -3053,8 +3050,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.primarySoft,
     opacity: 1,
   },
-  confirmText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  confirmFare: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  confirmText: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  confirmFare: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   confirmTextDisabled: { color: tokens.colors.textMuted },
   confirmTextDisabledDelivery: {
     color: tokens.colors.primary,
@@ -3070,7 +3067,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.surface,
   },
   prohibitedGoodsCardDark: {
-    backgroundColor: tokens.colors.background,
+    backgroundColor: tokens.colors.surfaceMuted,
     borderColor: "transparent",
   },
   prohibitedGoodsCopy: { flex: 1, gap: 4 },
@@ -3084,7 +3081,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     fontSize: 11,
     lineHeight: 16,
   },
-  prohibitedGoodsTextDark: { color: tokens.colors.onPrimary },
+  prohibitedGoodsTextDark: { color: tokens.colors.text },
   upgradeOverlay: {
     flex: 1,
     alignItems: "center",
@@ -3121,9 +3118,9 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.monochrome,
   },
-  upgradePrimaryText: { color: tokens.colors.onPrimary, fontSize: 14, fontWeight: "700" },
+  upgradePrimaryText: { color: tokens.colors.text, fontSize: 14, fontWeight: "700" },
   upgradeSecondary: { paddingVertical: 8, paddingHorizontal: 14 },
   upgradeSecondaryText: {
     color: tokens.colors.text,

@@ -110,6 +110,12 @@ describe("delivery booking metadata", () => {
         movers: 2,
         packingMaterials: true,
         addOnFareAmd: 6000,
+        contactName: "Anna",
+        contactPhone: "+37499123456",
+        scope: "inCity",
+        floor: "",
+        entrance: "",
+        freightElevator: false,
       },
     });
 
@@ -121,6 +127,12 @@ describe("delivery booking metadata", () => {
         movers: 2,
         packingMaterials: true,
         addOnFareAmd: 6000,
+        contactName: "Anna",
+        contactPhone: "+37499123456",
+        scope: "inCity",
+        floor: "",
+        entrance: "",
+        freightElevator: false,
       },
     }), { headers: { "X-Idempotency-Key": "quote-2" } });
   });
@@ -224,6 +236,12 @@ describe("delivery booking metadata", () => {
               movers: 0,
               packingMaterials: false,
               addOnFareAmd: 0,
+              contactName: "Anna",
+              contactPhone: "+37499123456",
+              scope: "inCity",
+              floor: "",
+              entrance: "",
+              freightElevator: false,
             },
       });
     }
