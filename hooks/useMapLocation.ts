@@ -39,7 +39,13 @@ export function useMapLocation() {
             timeInterval: 15000,
           },
           (position) => {
-            if (mounted) setLocation(toCoordinate(position));
+            // A malformed native payload must never throw inside the location
+            // event callback — that path bypasses every JS try/catch.
+            try {
+              if (mounted) setLocation(toCoordinate(position));
+            } catch (cause) {
+              console.warn("Ignored a malformed location fix.", cause);
+            }
           },
         );
         if (mounted) subscription = nextSubscription;

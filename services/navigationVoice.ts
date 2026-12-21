@@ -259,15 +259,21 @@ export async function speakGuidance(
   distanceMeters = 0,
   options?: { exit?: number; direction?: string },
 ): Promise<void> {
-  const settings = await loadVoiceSettings();
-  if (settings.muted) return;
-  const table = STRINGS[settings.language] ?? STRINGS.en;
-  let text = table[kind] ?? STRINGS.en[kind] ?? kind;
-  text = text
-    .replace("{distance}", formatDistance(distanceMeters, settings.language))
-    .replace("{exit}", String(options?.exit ?? 1))
-    .replace("{direction}", options?.direction ?? "");
-  await speakRaw(text, settings);
+  // Callers invoke this with `void` — it must never reject into an unhandled
+  // promise rejection, which release builds report as a fatal JS exception.
+  try {
+    const settings = await loadVoiceSettings();
+    if (settings.muted) return;
+    const table = STRINGS[settings.language] ?? STRINGS.en;
+    let text = table[kind] ?? STRINGS.en[kind] ?? kind;
+    text = text
+      .replace("{distance}", formatDistance(distanceMeters, settings.language))
+      .replace("{exit}", String(options?.exit ?? 1))
+      .replace("{direction}", options?.direction ?? "");
+    await speakRaw(text, settings);
+  } catch (cause) {
+    console.warn("Navigation guidance speech is unavailable.", cause);
+  }
 }
 
 /** Speak a phrase ignoring the mute flag — used by the in-settings tester. */
@@ -276,13 +282,17 @@ export async function speakTestPhrase(
   distanceMeters = 0,
   options?: { exit?: number },
 ): Promise<void> {
-  const settings = await loadVoiceSettings();
-  const table = STRINGS[settings.language] ?? STRINGS.en;
-  let text = table[kind] ?? STRINGS.en[kind] ?? kind;
-  text = text
-    .replace("{distance}", formatDistance(distanceMeters, settings.language))
-    .replace("{exit}", String(options?.exit ?? 1));
-  await speakRaw(text, settings);
+  try {
+    const settings = await loadVoiceSettings();
+    const table = STRINGS[settings.language] ?? STRINGS.en;
+    let text = table[kind] ?? STRINGS.en[kind] ?? kind;
+    text = text
+      .replace("{distance}", formatDistance(distanceMeters, settings.language))
+      .replace("{exit}", String(options?.exit ?? 1));
+    await speakRaw(text, settings);
+  } catch (cause) {
+    console.warn("Navigation test speech is unavailable.", cause);
+  }
 }
 
 let audioModeConfigured = false;

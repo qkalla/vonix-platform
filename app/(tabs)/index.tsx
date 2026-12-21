@@ -12,7 +12,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
-import { HeaderLogo } from "@/components/HeaderLogo";
 import { FloatingLiveOrderBar } from "@/components/FloatingLiveOrderBar";
 import { AnnouncementPopupModal } from "@/components/AnnouncementPopupModal";
 import { CampaignBanner } from "@/components/CampaignBanner";
@@ -129,10 +128,16 @@ const HomeScreen = () => {
   }, [language, origin?.location?.lat, origin?.location?.lng]);
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadAnnouncements());
+    void Promise.resolve()
+      .then(() => loadAnnouncements())
+      .catch((cause: unknown) => {
+        console.warn("Could not load announcements on Home.", cause);
+      });
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        void loadAnnouncements();
+        void loadAnnouncements().catch((cause: unknown) => {
+          console.warn("Could not refresh announcements on foreground.", cause);
+        });
       }
     });
     return () => sub.remove();
@@ -141,10 +146,16 @@ const HomeScreen = () => {
     useCallback(() => {
       let active = true;
       void (async () => {
-        await ensureRemoteConfig();
-        if (active) setPromos(getActivePromos());
-        await refreshDashboardConfig();
-        if (active) setPromos(getActivePromos());
+        try {
+          await ensureRemoteConfig();
+          if (active) setPromos(getActivePromos());
+          await refreshDashboardConfig();
+          if (active) setPromos(getActivePromos());
+        } catch (cause) {
+          // Promo/dashboard config is best-effort; a failed fetch must never
+          // surface as an unhandled rejection.
+          console.warn("Could not refresh dashboard promos on focus.", cause);
+        }
       })();
       return () => {
         active = false;
@@ -324,7 +335,7 @@ const HomeScreen = () => {
               icon="person-circle-outline"
               tone="ghost"
               iconSize={24}
-              onPress={() => router.push("/profile")}
+              onPress={() => router.push("/account/profile")}
             />
           </View>
         </View>
@@ -595,11 +606,11 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     paddingHorizontal: tokens.spacing.sm,
     paddingVertical: tokens.spacing.xxs,
     borderRadius: tokens.radii.small,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.monochrome,
   },
   ratingBannerClose: { padding: 2 },
   ratingBannerCtaText: {
-    color: tokens.colors.onPrimary,
+    color: tokens.colors.onMonochrome,
     fontSize: tokens.typography.captionSmall.fontSize,
     fontWeight: "500",
   },
