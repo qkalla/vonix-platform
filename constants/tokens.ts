@@ -1,8 +1,9 @@
 import { Platform, type TextStyle, type ViewStyle } from "react-native";
 
-const BRAND_BLUE = "#0066FF";
-const BRAND_BLUE_LIGHT = "#3385FF";
-const BRAND_BLUE_PRESSED = "#0052CC";
+const BRAND_LOGO_BLUE = "#0066FF";
+const BRAND_BLUE = "#111827";
+const BRAND_BLUE_LIGHT = "#1F2937";
+const BRAND_BLUE_PRESSED = "#1F2937";
 const PURE_WHITE = "#FFFFFF";
 const DARK_CANVAS = "#0F1012";
 const LIGHT_INK = "#111827";
@@ -20,6 +21,10 @@ export const LightPalette = {
     subtle: "#6B7280",
     border: "#E5E7EB",
     divider: "#E5E7EB",
+  // Spec secondary fill (#F4F5F6) — search pills, input fills, light buttons, icon circles
+  surfaceFill: "#F4F5F6",
+  // Spec hairline divider (#E6E8EA)
+  hairline: "#E6E8EA",
   // Monochrome primary ladder (Uber-grade): high-contrast solid text-colored
   // fill for primary actions with inverted background-colored label. Kept
   // alongside `primary`/`blue` for backward compatibility — semantic actions
@@ -33,17 +38,18 @@ export const LightPalette = {
   primary: BRAND_BLUE,
   primaryLight: BRAND_BLUE_LIGHT,
   primaryPressed: BRAND_BLUE_PRESSED,
-  primarySoft: "#EBF3FF",
+  primarySoft: "#F4F5F6",
   onPrimary: PURE_WHITE,
   onPrimaryMuted: "rgba(255,255,255,0.86)",
+  accent: "#32BB78",
   blue: BRAND_BLUE,
   blueLight: BRAND_BLUE_LIGHT,
   bluePressed: BRAND_BLUE_PRESSED,
-  blueSoft: "#EBF3FF",
-  blueTint: "#EBF3FF",
+  blueSoft: "#F4F5F6",
+  blueTint: "#F0F2F5",
   royal: "#2563EB",
   burgundy: "#8E2638",
-  mapPickup: BRAND_BLUE,
+  mapPickup: "#32BB78",
   mapDestination: "#D34252",
   success: "#15803D",
   successSoft: "#ECFDF3",
@@ -60,6 +66,21 @@ export const LightPalette = {
   overlay: "rgba(0,0,0,0.4)",
   shadow: "#0F172A",
   transparent: "transparent",
+  // Spec brand colors
+  // Brand Green (#32BB78) — CTAs, active borders, active radio rings, basket pill, Vonix+ accents
+  brandGreen: "#32BB78",
+  brandGreenPressed: "#249B61",
+  brandGreenTint: "#EAF8F0",
+  // Route Polyline (#4B5EFF) — indigo-blue route path/polyline, destination ETA pin
+  routeIndigo: "#4B5EFF",
+  // Discount Badge (#E53935) — bold red pill w/ white text, red discounted prices
+  discountRed: "#E53935",
+  // Popular Badge (#FFC83D) — warm amber-yellow w/ dark #111827 text
+  popularAmber: "#FFC83D",
+  // Vonix+ Dark Screen Background (#0B2E22) — deep dark emerald
+  vonixPlusDark: "#0B2E22",
+  // Dark Tooltip / Toast Surface (#22252A) — white text
+  darkTooltip: "#22252A",
 } as const;
 
 export const DarkPalette = {
@@ -75,27 +96,28 @@ export const DarkPalette = {
   subtle: "#9CA3AF",
   border: "rgba(255,255,255,0.08)",
   divider: "rgba(255,255,255,0.08)",
-  // Monochrome primary ladder (dark mode): text-colored fill with inverted
-  // background-colored label.
+  surfaceFill: "#28282B",
+  hairline: "rgba(255,255,255,0.08)",
   monochrome: "#FFFFFF",
   monochromeSoft: "#28282B",
   monochromePressed: "#3A3A3C",
   onMonochrome: "#111113",
   onMonochromeMuted: "rgba(255,255,255,0.6)",
-  primary: BRAND_BLUE,
-  primaryLight: "#4C91FF",
-  primaryPressed: BRAND_BLUE_PRESSED,
-  primarySoft: "#232326",
-  onPrimary: PURE_WHITE,
+  primary: "#FFFFFF",
+  primaryLight: "#E5E7EB",
+  primaryPressed: "#E5E7EB",
+  primarySoft: "#27272A",
+  onPrimary: "#111827",
   onPrimaryMuted: "rgba(255,255,255,0.86)",
-  blue: BRAND_BLUE,
+  accent: "#32BB78",
+  blue: "#FFFFFF",
   royal: "#E5E7EB",
-  blueLight: "#4C91FF",
-  bluePressed: BRAND_BLUE_PRESSED,
-  blueSoft: "#232326",
-  blueTint: "#232326",
+  blueLight: "#E5E7EB",
+  bluePressed: "#E5E7EB",
+  blueSoft: "#27272A",
+  blueTint: "#27272A",
   burgundy: "#C35B6C",
-  mapPickup: "#FFFFFF",
+  mapPickup: "#32BB78",
   mapDestination: "#D34252",
   success: "#4ADE80",
   successSoft: "#1C2B22",
@@ -112,6 +134,14 @@ export const DarkPalette = {
   overlay: "rgba(0,0,0,0.4)",
   shadow: "#000000",
   transparent: "transparent",
+  brandGreen: "#32BB78",
+  brandGreenPressed: "#249B61",
+  brandGreenTint: "#1C2B22",
+  routeIndigo: "#4B5EFF",
+  discountRed: "#E53935",
+  popularAmber: "#FFC83D",
+  vonixPlusDark: "#0B2E22",
+  darkTooltip: "#22252A",
 } as const;
 
 export type ColorTokens = {
@@ -337,6 +367,7 @@ export const BrandTokens = {
   blue: BRAND_BLUE,
   blueLight: BRAND_BLUE_LIGHT,
   bluePressed: BRAND_BLUE_PRESSED,
+  logoBlue: BRAND_LOGO_BLUE,
   white: PURE_WHITE,
   ink: LIGHT_INK,
   darkCanvas: DARK_CANVAS,

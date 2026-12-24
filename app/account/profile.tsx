@@ -1,4 +1,5 @@
 import { StatusBar } from "expo-status-bar";
+import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -6,10 +7,8 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TouchableOpacity,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
@@ -25,7 +24,6 @@ import {
   TopBar,
   useSafeBack,
 } from "@/components/ui";
-import { useRouter } from "expo-router";
 import { useUiText } from "@/components/ui/i18n";
 import { useTokens } from "@/components/ui/useTokens";
 import {
@@ -52,68 +50,6 @@ import { redeemPromoCode, getActivePromo } from "@/services/promoClient";
 
 const PROFILE_AVATARS = ["🙂", "😎", "🤓", "🥳", "😇", "🤠"] as const;
 
-const TAB_BAR_HEIGHT = 72;
-
-function BottomNavBar({ active }: { active: "home" | "food" | "market" | "basket" | "activity" | "account" }) {
-  const tokens = useTokens();
-  const insets = useSafeAreaInsets();
-  const router = useRouter();
-
-type TabIcon = "home-outline" | "restaurant-outline" | "storefront-outline" | "basket-outline" | "receipt-outline" | "person-outline";
-
-  const tabs: { key: string; href: string; label: string; icon: TabIcon }[] = [
-    { key: "home", href: "/(tabs)", label: "Home", icon: "home-outline" },
-    { key: "food", href: "/(tabs)/food", label: "Food", icon: "restaurant-outline" },
-    { key: "market", href: "/(tabs)/market", label: "Market", icon: "storefront-outline" },
-    { key: "basket", href: "/(tabs)/basket", label: "Basket", icon: "basket-outline" },
-    { key: "activity", href: "/(tabs)/activity", label: "Activity", icon: "receipt-outline" },
-    { key: "account", href: "/(tabs)/account", label: "Account", icon: "person-outline" },
-  ];
-
-  const isActive = (key: string) => active === key;
-
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        paddingTop: 8,
-        paddingBottom: Math.max(insets.bottom, 10),
-        paddingHorizontal: 16,
-        backgroundColor: tokens.colors.surface,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: tokens.colors.border,
-      }}
-    >
-      {tabs.map((tab) => {
-        const pressed = isActive(tab.key);
-        return (
-          <TouchableOpacity
-            key={tab.key}
-            accessibilityRole="button"
-            accessibilityLabel={tab.label}
-            onPress={() => void router.replace(tab.href as never)}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: TAB_BAR_HEIGHT,
-              alignItems: "center",
-              justifyContent: "center",
-              paddingHorizontal: 4,
-              gap: 3,
-            }}
-          >
-            <Ionicons
-              name={tab.icon}
-              size={22}
-              color={pressed ? tokens.colors.ink : tokens.colors.muted}
-            />
-          </TouchableOpacity>
-        );
-      })}
-    </View>
-  );
-}
-
 export default function EditProfileScreen() {
   const tokens = useTokens();
   const styles = useMemo(() => createStyles(tokens), [tokens]);
@@ -123,6 +59,16 @@ export default function EditProfileScreen() {
   const auth = useAuthState();
   const signedIn = auth.status === "signedIn";
   const goBack = useSafeBack({ fallback: "/(tabs)/account" });
+  const router = useRouter();
+
+  // Guest gate: never render editable profile, avatars, or promo for guests.
+  // Redirect to the approved guest Account hub instead.
+  useEffect(() => {
+    if (!signedIn) {
+      void router.replace("/(tabs)/account");
+    }
+  }, [signedIn, router]);
+  if (!signedIn) return null;
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -180,13 +126,13 @@ export default function EditProfileScreen() {
         }
       }
       if (!active) return;
-      setName(serverName || profile?.name || "");
-      setPhone(serverPhone || profile?.phone || "");
-      setServerEmail(serverEmail);
-      setAvatarUri(profile?.avatarUri);
-      setAvatarEmoji(profile?.avatarEmoji);
-      setPublicId(profile?.publicId);
-      setRating(profile?.rating);
+      setName(signedIn ? (serverName || profile?.name || "") : "");
+      setPhone(signedIn ? (serverPhone || profile?.phone || "") : "");
+      setServerEmail(signedIn ? serverEmail : "");
+      setAvatarUri(signedIn ? profile?.avatarUri : undefined);
+      setAvatarEmoji(signedIn ? profile?.avatarEmoji : undefined);
+      setPublicId(signedIn ? profile?.publicId : undefined);
+      setRating(signedIn ? profile?.rating : undefined);
       setLoading(false);
     })();
     return () => {
@@ -396,7 +342,7 @@ export default function EditProfileScreen() {
           <ScrollView
             contentContainerStyle={{
               ...styles.content,
-              paddingBottom: Math.max(insets.bottom, 10) + TAB_BAR_HEIGHT + tokens.spacing.md,
+              paddingBottom: insets.bottom + 24,
             }}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -598,7 +544,6 @@ export default function EditProfileScreen() {
               />
             </View>
           ) : null}
-          <BottomNavBar active="account" />
         </View>
         </View>
       </KeyboardAvoidingView>

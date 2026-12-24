@@ -1,8 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getAuthenticatedUserId } from "@/services/authState";
 import type { FoodAddon, FoodMenuItem } from "@/services/foodOrders";
 
 export const DRAFT_BASKET_TTL_MS = 48 * 60 * 60 * 1000;
-const STORAGE_KEY = "vonix.food.draftBaskets.v1";
+const DRAFT_BASKET_KEY_PREFIX = "vonix.food.draftBaskets.v1";
+
+function basketStorageKey(): string {
+  const userId = getAuthenticatedUserId();
+  return userId ? `${DRAFT_BASKET_KEY_PREFIX}.${userId}` : DRAFT_BASKET_KEY_PREFIX;
+}
 
 export type DraftBasketItem = {
   key: string;
@@ -97,7 +103,7 @@ export function draftBasketItemCount(items: readonly DraftBasketItem[]): number 
 }
 
 export async function loadDraftBaskets(): Promise<DraftBasket[]> {
-  const serialized = await AsyncStorage.getItem(STORAGE_KEY);
+  const serialized = await AsyncStorage.getItem(basketStorageKey());
   if (!serialized) return [];
   let parsed: unknown;
   try {
@@ -113,7 +119,7 @@ export async function loadDraftBaskets(): Promise<DraftBasket[]> {
   );
   const expired = parsed.length - valid.length;
   if (expired > 0) {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(valid)).catch(
+    await AsyncStorage.setItem(basketStorageKey(), JSON.stringify(valid)).catch(
       () => undefined,
     );
   }
@@ -135,18 +141,18 @@ export async function saveDraftBasket(draft: DraftBasket): Promise<void> {
     { ...draft, createdAt, expiresAt },
     ...baskets.filter((basket) => basket.merchantId !== draft.merchantId),
   ];
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  await AsyncStorage.setItem(basketStorageKey(), JSON.stringify(next));
 }
 
 /** Purge baskets past their 48h expiry; call on launch and app foreground. */
 export async function purgeExpiredDraftBaskets(): Promise<number> {
-  const serialized = await AsyncStorage.getItem(STORAGE_KEY);
+  const serialized = await AsyncStorage.getItem(basketStorageKey());
   if (!serialized) return 0;
   let parsed: unknown;
   try {
     parsed = JSON.parse(serialized);
   } catch {
-    await AsyncStorage.removeItem(STORAGE_KEY).catch(() => undefined);
+    await AsyncStorage.removeItem(basketStorageKey()).catch(() => undefined);
     return 0;
   }
   if (!Array.isArray(parsed)) return 0;
@@ -158,7 +164,7 @@ export async function purgeExpiredDraftBaskets(): Promise<number> {
   );
   const purged = parsed.length - valid.length;
   if (purged > 0) {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(valid)).catch(
+    await AsyncStorage.setItem(basketStorageKey(), JSON.stringify(valid)).catch(
       () => undefined,
     );
   }
@@ -168,13 +174,21 @@ export async function purgeExpiredDraftBaskets(): Promise<number> {
 export async function deleteDraftBasket(merchantId: string): Promise<void> {
   const baskets = await loadDraftBaskets();
   await AsyncStorage.setItem(
-    STORAGE_KEY,
+    basketStorageKey(),
     JSON.stringify(baskets.filter((basket) => basket.merchantId !== merchantId)),
   );
 }
 
 export async function clearAllDraftBaskets(): Promise<void> {
-  await AsyncStorage.removeItem(STORAGE_KEY);
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const basketKeys = allKeys.filter((key) =>
+      key.startsWith(DRAFT_BASKET_KEY_PREFIX),
+    );
+    await AsyncStorage.multiRemove(basketKeys);
+  } catch {
+    // Ignore storage errors during cleanup.
+  }
 }
 
 export async function findDraftBasket(

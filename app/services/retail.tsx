@@ -15,7 +15,7 @@ function firstParam(value: string | string[] | undefined): string | undefined {
 export default function LegacyRetailRedirect() {
   const params = useLocalSearchParams<LegacyRetailParams>();
   const category = firstParam(params.category);
-  if (category === "grocery") return <Redirect href="/services/markets" />;
+  if (category === "grocery") return <Redirect href="/(tabs)/market" />;
 
   const vertical = getShopVertical(
     firstParam(params.vertical) ?? firstParam(params.retailCategory) ?? "",
@@ -30,5 +30,5 @@ export default function LegacyRetailRedirect() {
       />
     );
   }
-  return <Redirect href="/services/shops" />;
+  return <Redirect href="/(tabs)/market" />;
 }

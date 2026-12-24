@@ -1,3 +1,4 @@
+import { BrandTokens } from "@/constants/tokens";
 import { AppText as Text } from "@/components/ui";
 import React, { useMemo } from "react";
 import { Image, StyleSheet, View } from "react-native";
@@ -63,7 +64,7 @@ export function VonixLogo({ size = 36, showWordmark = true }: VonixLogoProps) {
         >
           <Path
             d="M5.5 6.5L14.2 25.5C14.8 26.8 17.2 26.8 17.8 25.5L26.5 6.5H21.1L16 18.4L10.9 6.5H5.5Z"
-            fill="#0066FF"
+            fill={BrandTokens.logoBlue}
           />
         </Svg>
       )}

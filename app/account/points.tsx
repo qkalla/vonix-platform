@@ -25,8 +25,8 @@ function formatCoins(coins: number): string {
 
 export default function PointsScreen() {
   const tokens = useTokens();
-  const styles = useMemo(() => createStyles(tokens), [tokens]);
   const { darkMode } = useAppTheme();
+  const styles = useMemo(() => createStyles(tokens, darkMode), [tokens, darkMode]);
   const { tt } = useUiText();
 
   const [loading, setLoading] = useState(true);
@@ -125,13 +125,13 @@ export default function PointsScreen() {
         ) : (
           <>
             <View style={styles.heroCard}>
-              <AppText variant="caption" tone="onPrimary">
+              <AppText variant="caption" style={{ color: "#FFFFFF" }}>
                 {tt("ui.points.balance", "Your points balance")}
               </AppText>
               <AppText variant="screenTitle" weight="semibold" tabular>
                 {formatCoins(summary.balanceCoins)}
               </AppText>
-              <AppText variant="caption" tone="onPrimary">
+              <AppText variant="caption" style={{ color: "#FFFFFF" }}>
                 {`Lifetime earned: ${formatCoins(summary.lifetimeEarnedCoins)}`}
               </AppText>
             </View>
@@ -207,7 +207,7 @@ export default function PointsScreen() {
   );
 }
 
-const createStyles = (tokens: DesignTokens) =>
+const createStyles = (tokens: DesignTokens, darkMode: boolean) =>
   StyleSheet.create({
     screen: {
       flex: 1,
@@ -223,7 +223,7 @@ const createStyles = (tokens: DesignTokens) =>
       gap: tokens.spacing.sm,
     },
     heroCard: {
-      backgroundColor: tokens.colors.primary,
+      backgroundColor: darkMode ? "#1E293B" : tokens.colors.primary,
       borderRadius: tokens.radii.card,
       padding: tokens.spacing.lg,
       gap: tokens.spacing.xs,
@@ -240,7 +240,7 @@ const createStyles = (tokens: DesignTokens) =>
       width: 24,
       height: 24,
       borderRadius: 12,
-      backgroundColor: tokens.colors.primary,
+      backgroundColor: darkMode ? "#27272A" : tokens.colors.surfaceFill,
       alignItems: "center",
       justifyContent: "center",
       marginTop: 1,
@@ -257,7 +257,7 @@ const createStyles = (tokens: DesignTokens) =>
     },
     progressFill: {
       height: "100%",
-      backgroundColor: tokens.colors.primary,
+      backgroundColor: tokens.colors.accent,
       borderRadius: 4,
     },
   });

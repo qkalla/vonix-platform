@@ -26,11 +26,9 @@ import {
   type SearchMerchant,
   type UnifiedSearchResult,
 } from "@/services/search";
-import { searchLivePlaces, type GeoPlace } from "@/services/geocoding";
 import { useAppTheme } from "@/services/theme";
 import { Ionicons } from "@expo/vector-icons";
-import * as Location from "expo-location";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch } from "react-redux";
@@ -45,9 +43,8 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { setDestination } from "@/store/vonixSlices";
-import type { VonixPlace } from "@/type";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { BottomPillNav } from "@/components/ui/BottomPillNav";
 
 const POPULAR_QUERIES = [
   "Khachapuri",
@@ -66,16 +63,68 @@ export default function UnifiedSearchScreen() {
   const tokens = useTokens();
   const dispatch = useDispatch<AppDispatch>();
 
+  const routeQuery = useLocalSearchParams() as { scope?: string };
+  const scope =
+    routeQuery.scope === "food"
+      ? "food"
+      : routeQuery.scope === "market"
+        ? "market"
+        : undefined;
+
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<UnifiedSearchResult | null>(null);
-  const [places, setPlaces] = useState<GeoPlace[]>([]);
   const [searching, setSearching] = useState(false);
   const [failed, setFailed] = useState(false);
   const [recentSearches, setRecentSearches] = useState<HabitSearch[]>([]);
-  const locationRef = useRef<{ lat: number; lng: number } | null>(null);
   const inputRef = useRef<TextInput>(null);
 
   const normalized = query.trim();
+
+  const insets = useSafeAreaInsets();
+  const bottomOffset = insets.bottom > 0 ? Math.max(12, insets.bottom - 14) : 10;
+
+  const isFood = scope === "food";
+
+  const pillItems = useMemo(
+    () => [
+      {
+        key: "home",
+        label: t("tabs.home"),
+        icon: "home-outline",
+        activeIcon: "home",
+        href: "/",
+      },
+      {
+        key: "contextual",
+        label: isFood ? t("tabs.food") : t("tabs.market"),
+        icon: isFood ? "restaurant-outline" : "storefront-outline",
+        activeIcon: isFood ? "restaurant" : "storefront",
+        href: isFood ? "/food" : "/(tabs)/market",
+      },
+      {
+        key: "search",
+        label: t("tabs.search"),
+        icon: "search-outline",
+        activeIcon: "search",
+        href: "/search",
+      },
+      {
+        key: "orders",
+        label: t("tabs.orders"),
+        icon: "receipt-outline",
+        activeIcon: "receipt",
+        href: "/activity",
+      },
+      {
+        key: "account",
+        label: t("tabs.account"),
+        icon: "person-outline",
+        activeIcon: "person",
+        href: "/(tabs)/account",
+      },
+    ],
+    [isFood, t],
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -96,42 +145,14 @@ export default function UnifiedSearchScreen() {
     };
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const perm = await Location.requestForegroundPermissionsAsync();
-        if (!perm.granted || !active) return;
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-        if (active) {
-          locationRef.current = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-          };
-        }
-      } catch {
-        // Location optional for search
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const runSearch = useCallback(
     async (q: string, signal?: AbortSignal) => {
       setSearching(true);
       setFailed(false);
       try {
-        const [res, livePlaces] = await Promise.all([
-          fetchUnifiedSearch(q, signal),
-          searchLivePlaces(q, signal, language),
-        ]);
+        const res = await fetchUnifiedSearch(q, signal, undefined, language, scope);
         if (!signal?.aborted) {
           setResult(res);
-          setPlaces(livePlaces);
           void recordSearch(q);
         }
       } catch {
@@ -147,7 +168,6 @@ export default function UnifiedSearchScreen() {
   useEffect(() => {
     if (normalized.length < 2) {
       setResult(null);
-      setPlaces([]);
       setFailed(false);
       setSearching(false);
       return;
@@ -174,27 +194,12 @@ export default function UnifiedSearchScreen() {
       : raw;
   };
 
-  const formatDistanceKm = (lat: number, lng: number): string | null => {
-    const user = locationRef.current;
-    if (!user) return null;
-    const toRad = (degrees: number) => (degrees * Math.PI) / 180;
-    const dLat = toRad(lat - user.lat);
-    const dLng = toRad(lng - user.lng);
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(user.lat)) *
-        Math.cos(toRad(lat)) *
-        Math.sin(dLng / 2) ** 2;
-    const km = 2 * 6371 * Math.asin(Math.sqrt(a));
-    return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
-  };
-
   const merchants = useMemo(() => result?.merchants ?? [], [result]);
   const items = useMemo(() => result?.items ?? [], [result]);
 
   return (
     <SafeAreaView
-      edges={["top", "bottom"]}
+      edges={["top"]}
       style={[styles.screen, { backgroundColor: tokens.colors.background }]}
     >
       <StatusBar style={darkMode ? "light" : "dark"} />
@@ -269,7 +274,10 @@ export default function UnifiedSearchScreen() {
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         keyboardShouldPersistTaps="always"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={{
+          ...styles.scrollContent,
+          paddingBottom: 62 + bottomOffset + 32,
+        }}
       >
         <CommerceOfflineBanner />
 
@@ -332,7 +340,7 @@ export default function UnifiedSearchScreen() {
               onRetry={() => void runSearch(normalized)}
             />
           </View>
-        ) : merchants.length === 0 && items.length === 0 && places.length === 0 ? (
+        ) : merchants.length === 0 && items.length === 0 ? (
           <View style={{ marginTop: 24 }}>
             <EmptyState
               icon="search-outline"
@@ -467,72 +475,15 @@ export default function UnifiedSearchScreen() {
                 })}
               </View>
             ) : null}
-
-            {places.length > 0 ? (
-              <View>
-                <SectionHeader title="Places" />
-                {places.map((place) => {
-                  const distance = place.location
-                    ? formatDistanceKm(place.location.lat, place.location.lng)
-                    : null;
-                  return (
-                    <TapScale
-                      key={place.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={place.label}
-                      onPress={() => {
-                        selectionHaptic();
-                        const vonixPlace: VonixPlace = {
-                          location: place.location,
-                          description: place.label,
-                        };
-                        dispatch(setDestination(vonixPlace));
-                        router.push("/location-picker?target=destination");
-                      }}
-                      style={[
-                        styles.resultRow,
-                        { borderBottomColor: tokens.colors.divider },
-                      ]}
-                    >
-                      <Ionicons
-                        name="location-outline"
-                        size={20}
-                        color={tokens.colors.textMuted}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          variant="cardTitleCompact"
-                          numberOfLines={1}
-                          style={{ color: tokens.colors.text }}
-                        >
-                          {place.label}
-                        </Text>
-                        <Text
-                          variant="captionSmall"
-                          numberOfLines={1}
-                          style={{ color: tokens.colors.textMuted, marginTop: 2 }}
-                        >
-                          {[
-                            place.subtitle,
-                            distance,
-                          ]
-                            .filter(Boolean)
-                            .join(distance ? " · " : "")}
-                        </Text>
-                      </View>
-                      <Ionicons
-                        name="chevron-forward"
-                        size={18}
-                        color={tokens.colors.textSubtle}
-                      />
-                    </TapScale>
-                  );
-                })}
-              </View>
-            ) : null}
           </View>
         )}
       </ScrollView>
+      <BottomPillNav
+        items={pillItems}
+        activeKey="search"
+        scope={scope}
+        onSelect={(_key, href) => void router.navigate(href)}
+      />
     </SafeAreaView>
   );
 }

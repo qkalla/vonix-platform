@@ -48,10 +48,10 @@ export default function LegacyFoodRedirect() {
   const category = firstParam(params.category);
   const hub = firstParam(params.hub);
   if (category === "grocery" || hub === "grocery" || hub === "market") {
-    return <Redirect href="/services/markets" />;
+    return <Redirect href="/(tabs)/market" />;
   }
   if (hub === "shop" || hub === "retail") {
-    return <Redirect href="/services/shops" />;
+    return <Redirect href="/(tabs)/market" />;
   }
-  return <Redirect href="/services/restaurants" />;
+  return <Redirect href="/(tabs)/food" />;
 }

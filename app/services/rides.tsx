@@ -2,7 +2,8 @@ import React, { useCallback, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
-import { ServiceBookingScreen } from "@/components/ServiceBookingScreen";
+import { RideScreen } from "@/components/ride/RideScreen";
+import { RideFlowProvider } from "@/hooks/useRideFlow";
 import { AppText as Text, PrimaryButton } from "@/components/ui";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -119,11 +120,9 @@ export default function RidesScreen() {
 
   return (
     <>
-      <ServiceBookingScreen
-        service="taxi"
-        title={t("service.chooseRide")}
-        isRide
-      />
+      <RideFlowProvider>
+        <RideScreen service="taxi" />
+      </RideFlowProvider>
       {resumeOpen && rides.length > 0 ? (
         <ActiveRidesSheet
           rides={rides}
@@ -168,7 +167,7 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#2563EB",
+    backgroundColor: "#32BB78",
   },
   rideInfo: { flex: 1, gap: 2 },
 });

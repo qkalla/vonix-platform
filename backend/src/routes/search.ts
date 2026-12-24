@@ -7,6 +7,7 @@ const querySchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90).optional(),
   lng: z.coerce.number().finite().min(-180).max(180).optional(),
   lang: z.enum(["en", "hy", "ru", "fr"]).optional(),
+  vertical: z.enum(["food", "market"]).optional(),
 });
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, "")}%`;
@@ -99,9 +100,15 @@ export async function searchRoutes(app: FastifyInstance) {
     if (!parsed.success) {
       return { merchants: [], items: [], query: "" };
     }
-    const { q, lat, lng, lang } = parsed.data;
+    const { q, lat, lng, lang, vertical } = parsed.data;
     const pattern = like(q);
     const prefix = `${q.replace(/[%_\\]/g, "")}%`;
+    // CatalogCategory enum: FOOD, GROCERY, PHARMACY, BEAUTY, SHOP
+    const verticalFilter = vertical === "food"
+      ? `AND mp."category" = 'FOOD'`
+      : vertical === "market"
+        ? `AND mp."category" IN ('SHOP', 'GROCERY', 'PHARMACY', 'BEAUTY')`
+        : "";
 
     const [merchantRows, itemRows, sectionRows] = await Promise.all([
       prisma.$queryRaw<MerchantRow[]>`
@@ -111,6 +118,7 @@ export async function searchRoutes(app: FastifyInstance) {
         FROM "MerchantProfile" mp
         WHERE mp."isVerified" = true
           AND mp."acceptsOrders" = true
+          ${verticalFilter}
           AND (
             mp."businessName" ILIKE ${pattern}
             OR mp."businessName" ILIKE ${prefix}
@@ -141,6 +149,7 @@ export async function searchRoutes(app: FastifyInstance) {
         JOIN "MerchantProfile" mp ON mp."id" = ms."merchantId"
         WHERE mp."isVerified" = true
           AND mp."acceptsOrders" = true
+          ${verticalFilter}
           AND ci."isInStock" = true
           AND (
             ci."name" ILIKE ${pattern}
@@ -165,6 +174,7 @@ export async function searchRoutes(app: FastifyInstance) {
         JOIN "MerchantProfile" mp ON mp."id" = ms."merchantId"
         WHERE mp."isVerified" = true
           AND mp."acceptsOrders" = true
+          ${verticalFilter}
           AND (
             ms."name" ILIKE ${pattern}
             OR ms."name" ILIKE ${prefix}

@@ -39,7 +39,55 @@ jest.mock("expo-secure-store", () => {
 
 jest.mock("expo-modules-core", () => ({
   requireOptionalNativeModule: jest.fn(() => null),
+  requireNativeModule: jest.fn(() => null),
+  requireNativeView: jest.fn(() => null),
+  requireNativeViewManager: jest.fn(() => null),
+  createPermissionHook: () => () => ({ status: "undetermined", ask: () => Promise.resolve({ status: "granted" }) }),
 }));
+
+jest.mock("expo-linking", () => ({
+  Linking: {
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+    openURL: jest.fn(() => Promise.resolve(true)),
+    canOpenURL: jest.fn(() => Promise.resolve(true)),
+    getInitialURL: jest.fn(() => Promise.resolve(null)),
+    select: jest.fn(() => Promise.resolve(null)),
+  },
+  createURL: jest.fn((path) => path),
+}));
+
+jest.mock("expo-glass-effect", () => {
+  const { View } = require("react-native");
+  return {
+    __esModule: true,
+    GlassView: View,
+    default: View,
+    isLiquidGlassAvailable: () => false,
+    useGlassEffect: () => ({}),
+  };
+});
+
+jest.mock("react-native-reanimated", () => {
+  const { View, Text, ScrollView, Image } = require("react-native");
+  return {
+    __esModule: true,
+    default: {
+      View,
+      Text,
+      ScrollView,
+      Image,
+      createAnimatedComponent: (c: any) => c,
+      useSharedValue: (value: any) => ({ value }),
+      useAnimatedStyle: () => ({}),
+      withSpring: (value: any) => value,
+      withTiming: (value: any) => value,
+      withRepeat: (value: any) => value,
+      cancelAnimation: () => undefined,
+      Easing: new Proxy({}, { get: () => () => 0 }),
+    },
+  };
+});
 
 jest.mock("expo-file-system", () => ({
   Paths: { document: "/tmp" },

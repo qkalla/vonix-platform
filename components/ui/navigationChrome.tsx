@@ -681,7 +681,8 @@ const createNavStyles = (tokens: DesignTokens) =>
       alignItems: "center",
       justifyContent: "center",
       gap: tokens.spacing.sm,
-      padding: tokens.spacing.xl,
+      paddingVertical: tokens.spacing.lg,
+      paddingHorizontal: tokens.spacing.xl,
     },
     stateDescription: {
       maxWidth: 320,

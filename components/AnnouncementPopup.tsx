@@ -78,7 +78,7 @@ export function AnnouncementPopup() {
 
   if (IS_BUSINESS_APP || !current) return null;
 
-  const accent = darkMode ? "#3b82f6" : "#2563eb";
+  const accent = darkMode ? "#FFFFFF" : "#111827";
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <View style={styles.scrim} pointerEvents="auto" />

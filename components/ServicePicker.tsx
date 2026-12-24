@@ -114,12 +114,14 @@ const RIDE_TARIFF_IDS = new Set([
   "select",
 ]);
 
-const amd = (amount: number) =>
-  new Intl.NumberFormat("hy-AM", {
+const amd = (amount: number | undefined | null) => {
+  if (!Number.isFinite(amount)) return "0֏";
+  return new Intl.NumberFormat("hy-AM", {
     style: "currency",
     currency: "AMD",
     maximumFractionDigits: 0,
-  }).format(amount);
+  }).format(amount as number);
+};
 
 function RideTariffCard({
   service,
@@ -173,6 +175,8 @@ function RideTariffCard({
                   ? "rgba(255,255,255,0.12)"
                   : tokens.colors.surfaceMuted,
                 opacity: 1,
+                borderWidth: 2,
+                borderColor: tokens.colors.brandGreen,
               }
             : { opacity: 0.65 },
         ]}

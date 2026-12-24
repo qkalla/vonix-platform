@@ -8,7 +8,7 @@ import {
   useChoreographedSplashEntrance,
 } from "@/components/ui/VonixMotion";
 import { useLiveOrigin } from "@/hooks/useLiveOrigin";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useDispatch, useSelector } from "react-redux";
@@ -49,6 +49,7 @@ import { useUiText } from "@/components/ui/i18n";
 import { useConnectivity } from "@/services/connectivity";
 import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
+import { VonixLogo } from "@/components/VonixLogo";
 
 const HomeScreen = () => {
   const { language, t } = useLanguage();
@@ -64,6 +65,8 @@ const HomeScreen = () => {
   const tripHistory = useSelector(selectTripHistory);
   const bookingState = useSelector(selectBooking);
   const auth = useAuthState();
+  const insets = useSafeAreaInsets();
+  const bottomOffset = insets.bottom > 0 ? Math.max(12, insets.bottom - 14) : 10;
   const isSignedIn =
     auth.status === "signedIn" &&
     !auth.isGuest &&
@@ -241,11 +244,11 @@ const HomeScreen = () => {
         params: { target: originResolved ? "destination" : "origin" },
       });
     } else if (nextMode === "meals") {
-      router.push("/services/restaurants");
+      router.push("/(tabs)/food");
     } else if (nextMode === "markets") {
-      router.push("/services/markets");
+      router.push("/(tabs)/market");
     } else if (nextMode === "shops") {
-      router.push("/services/shops");
+      router.push("/(tabs)/market");
     } else if (nextMode === "express") {
       router.push("/delivery");
     } else {
@@ -298,46 +301,43 @@ const HomeScreen = () => {
         />
       </View>
       <ScrollView
-        contentContainerStyle={styles.homeContent}
+        contentContainerStyle={[
+          styles.homeContent,
+          { paddingBottom: 62 + bottomOffset + 32 },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topRow}>
+          <View style={styles.centerSpacer} />
           <TapScale
             accessibilityLabel={originLabel}
-            onPress={() => router.push({ pathname: "/location-picker", params: { target: "origin" } })}
-            style={styles.locationTouch}
+            accessibilityRole="button"
+            onPress={() =>
+              router.push({ pathname: "/location-picker", params: { target: "origin" } })
+            }
+            style={styles.addressTouch}
           >
-            <View style={[styles.locationPill, { backgroundColor: tokens.colors.surfaceMuted, borderWidth: 1, borderColor: tokens.colors.border }]}>
-              <Ionicons
-                name={originResolved ? "location" : "location-outline"}
-                size={15}
-                color={tokens.colors.ink}
-              />
-              <Text numberOfLines={1} style={styles.locationText}>
+            <VonixLogo size={26} />
+            <View style={styles.addressCopy}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.addressText,
+                  { color: tokens.colors.ink },
+                ]}
+              >
                 {originLabel}
               </Text>
-              <Ionicons name="chevron-down" size={14} color={tokens.colors.textMuted} />
+              <Ionicons
+                name="chevron-forward-circle"
+                size={14}
+                color={tokens.colors.textMuted}
+                style={styles.addressChevron}
+              />
             </View>
           </TapScale>
-          <View style={styles.headerActions}>
-            {isSignedIn ? (
-              <IconButton
-                accessibilityLabel={t("tabs.orders")}
-                icon="receipt-outline"
-                tone="ghost"
-                iconSize={22}
-                onPress={() => router.push("/(tabs)/activity")}
-              />
-            ) : null}
-            <IconButton
-              accessibilityLabel={t("tabs.account")}
-              icon="person-circle-outline"
-              tone="ghost"
-              iconSize={24}
-              onPress={() => router.push("/account/profile")}
-            />
-          </View>
+          <View style={styles.centerSpacer} />
         </View>
 
         {!discountDismissed ? (
@@ -563,22 +563,26 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     letterSpacing: -0.6,
   },
   headerActions: { flexDirection: "row", gap: tokens.spacing.xs },
-  locationTouch: { alignSelf: "flex-start", maxWidth: "88%" },
-  locationPill: {
-    minHeight: 40,
-    maxWidth: "100%",
+  centerSpacer: { flex: 1 },
+  addressTouch: {
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.xs,
-    paddingHorizontal: tokens.spacing.sm,
-    borderRadius: tokens.radii.pill,
-    backgroundColor: tokens.colors.surfaceMuted,
+    gap: 8,
+    maxWidth: "55%",
   },
-  locationText: {
+  addressCopy: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  addressText: {
     flexShrink: 1,
-    color: tokens.colors.text,
+    color: tokens.colors.ink,
     fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "500",
+    fontWeight: "600",
+  },
+  addressChevron: {
+    flexShrink: 0,
   },
   searchRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
   destinationSearch: {

@@ -2,7 +2,6 @@ import {
   AppText as Text,
   EmptyState,
   ErrorState,
-  HubBottomNav,
   SearchBar,
   SecondaryButton,
   SectionHeader,
@@ -276,7 +275,6 @@ export default function ShopsScreen() {
           )}
         </View>
       </ScrollView>
-      <HubBottomNav active="shops" />
     </SafeAreaView>
   );
 }

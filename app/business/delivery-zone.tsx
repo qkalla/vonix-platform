@@ -244,12 +244,12 @@ export default function DeliveryZoneEditorScreen() {
                 <Layer
                   id="zone-radius-fill"
                   type="fill"
-                  paint={{ "fill-color": "#0066FF", "fill-opacity": 0.14 }}
+                  paint={{ "fill-color": tokens.colors.routeIndigo, "fill-opacity": 0.14 }}
                 />
                 <Layer
                   id="zone-radius-line"
                   type="line"
-                  paint={{ "line-color": "#0066FF", "line-width": 1.5 }}
+                  paint={{ "line-color": tokens.colors.routeIndigo, "line-width": 1.5 }}
                 />
               </GeoJSONSource>
               <GeoJSONSource id="zone-polygon" data={polygonGeoJson as never}>

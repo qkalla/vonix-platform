@@ -43,7 +43,7 @@ export function HeaderLogo() {
   );
 
   const toggle = () => {
-    router.dismissTo("/(tabs)");
+    router.replace("/(tabs)");
   };
 
   return (

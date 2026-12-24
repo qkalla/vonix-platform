@@ -1,8 +1,7 @@
 import { Redirect, Tabs, useFocusEffect, usePathname, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { useTokens } from "@/components/ui/useTokens";
 import { useLanguage } from "@/services/language";
@@ -12,6 +11,7 @@ import {
   loadDraftBaskets,
   purgeExpiredDraftBaskets,
 } from "@/services/draftBaskets";
+import { BottomPillNav, BottomPillNavItem, BottomPillNavScope } from "@/components/ui/BottomPillNav";
 
 function OrdersTabIcon({ color, size }: { color: import("react-native").ColorValue; size: number }) {
   const tokens = useTokens();
@@ -71,7 +71,9 @@ function BasketTabIcon({ color, size }: { color: import("react-native").ColorVal
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") refresh();
+      if (state === "active") {
+        void refresh();
+      }
     });
     return () => subscription.remove();
   }, [refresh]);
@@ -94,17 +96,72 @@ export default function TabLayout() {
   const router = useRouter();
   const auth = useAuthState();
   const signedIn = auth.status === "signedIn";
-  const insets = useSafeAreaInsets();
   const pathname = usePathname();
-  // Context tab bar: visible on Food hub, Market hub, and Personal/Account.
-  // On Food screens the Market tab is removed (and vice versa) via href below.
-  const showTabBar =
-    pathname === "/account" ||
-    pathname.startsWith("/account/") ||
+
+  const isFoodPath =
     pathname === "/food" ||
-    pathname === "/market" ||
     pathname.includes("/services/food") ||
-    pathname.includes("/services/markets");
+    pathname.includes("/services/restaurants");
+  const isMarketPath =
+    pathname === "/market" ||
+    pathname.includes("/services/markets") ||
+    pathname.includes("/services/shops");
+
+  const activeKey = useMemo(() => {
+    if (pathname === "/account" || pathname.startsWith("/account/")) return "account";
+    if (isFoodPath) return "contextual";
+    if (isMarketPath) return "contextual";
+    if (pathname === "/search") return "search";
+    if (pathname === "/basket" || pathname === "/activity") return "orders";
+    return "home";
+  }, [pathname, isFoodPath, isMarketPath]);
+
+  const navScope = useMemo<BottomPillNavScope>(() => {
+    if (isFoodPath) return "food";
+    if (isMarketPath) return "market";
+    return undefined;
+  }, [isFoodPath, isMarketPath]);
+
+  const items = useMemo<BottomPillNavItem[]>(
+    () => [
+      {
+        key: "home",
+        label: t("tabs.home"),
+        icon: "home-outline",
+        activeIcon: "home",
+        href: "/",
+      },
+      {
+        key: "contextual",
+        label: navScope === "food" ? t("tabs.food") : t("tabs.market"),
+        icon: navScope === "food" ? "restaurant-outline" : "storefront-outline",
+        activeIcon: navScope === "food" ? "restaurant" : "storefront",
+        href: navScope === "food" ? "/food" : "/market",
+      },
+      {
+        key: "search",
+        label: t("tabs.search"),
+        icon: "search-outline",
+        activeIcon: "search",
+        href: "/search",
+      },
+      {
+        key: "orders",
+        label: t("tabs.orders"),
+        icon: "receipt-outline",
+        activeIcon: "receipt",
+        href: "/activity",
+      },
+      {
+        key: "account",
+        label: t("tabs.account"),
+        icon: "person-outline",
+        activeIcon: "person",
+        href: "/account",
+      },
+    ],
+    [navScope, t],
+  );
 
   useEffect(() => {
     void purgeExpiredDraftBaskets().catch(() => undefined);
@@ -116,118 +173,97 @@ export default function TabLayout() {
     return () => subscription.remove();
   }, []);
 
-  const bottomPad = Math.max(insets.bottom, 10);
-
   if (IS_BUSINESS_APP) return <Redirect href="/driver" />;
+
+  // The native expo-router tab bar is hidden: BottomPillNav (below) is the single
+  // shared floating pill bar used identically on every top-level screen (Home,
+  // Stores/Market, Food/Restaurants, Search, Orders/Basket, Account/Personal),
+  // including Personal/Account — it is never hidden and never duplicated.
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: tokens.colors.ink,
-        tabBarInactiveTintColor: tokens.colors.muted,
-        tabBarStyle: {
-          display: showTabBar ? "flex" : "none",
-          // No fixed height — let it size naturally with internal padding
-          paddingTop: 8,
-          paddingBottom: Math.max(insets.bottom, 10),
-          paddingHorizontal: 16,
-          backgroundColor: tokens.colors.surface,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: tokens.colors.border,
-        },
-        tabBarLabelStyle: {
-          fontFamily: tokens.fonts.medium,
-          fontSize: 11,
-          fontWeight: "500",
-          lineHeight: 14,
-        },
-        tabBarItemStyle: { 
-          flex: 1, 
-          minWidth: 0, 
-          minHeight: 48, 
-          alignItems: "center", 
-          justifyContent: "center", 
-          paddingHorizontal: 4, 
-          gap: 3 
-        },
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: t("tabs.home"),
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
-          ),
-          tabBarButtonTestID: "tab-home",
-          tabBarAccessibilityLabel: t("tabs.home"),
-          tabBarStyle: { display: "none" },
-          tabBarShowLabel: false,
-        }}
-        listeners={{
-          tabPress: () => {
-            router.navigate("/(tabs)");
+    <View style={styles.root}>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: tokens.colors.ink,
+          tabBarInactiveTintColor: tokens.colors.muted,
+          tabBarStyle: {
+            display: "none",
+            height: 0,
           },
         }}
+      >
+        <Tabs.Screen
+          name="index"
+          options={{
+            title: t("tabs.home"),
+            tabBarButtonTestID: "tab-home",
+            tabBarAccessibilityLabel: t("tabs.home"),
+          }}
+          listeners={{
+            tabPress: () => {
+              router.navigate("/(tabs)");
+            },
+          }}
+        />
+        <Tabs.Screen
+          name="food"
+          options={{
+            href: pathname === "/market" ? null : undefined,
+            title: t("tabs.food"),
+            tabBarButtonTestID: "tab-food",
+            tabBarAccessibilityLabel: t("tabs.food"),
+          }}
+        />
+        <Tabs.Screen
+          name="market"
+          options={{
+            href: pathname === "/food" ? null : undefined,
+            title: t("tabs.market"),
+            tabBarButtonTestID: "tab-market",
+            tabBarAccessibilityLabel: t("tabs.market"),
+          }}
+        />
+        <Tabs.Screen
+          name="basket"
+          options={{
+            title: t("tabs.basket"),
+            tabBarIcon: ({ color, size }) => <BasketTabIcon color={color} size={size} />,
+            tabBarAccessibilityLabel: t("tabs.basket"),
+          }}
+        />
+        <Tabs.Screen
+          name="activity"
+          options={{
+            href: signedIn ? undefined : null,
+            title: t("tabs.orders"),
+            tabBarIcon: ({ color, size }) => <OrdersTabIcon color={color} size={size} />,
+            tabBarAccessibilityLabel: t("tabs.orders"),
+          }}
+        />
+        <Tabs.Screen
+          name="account"
+          options={{
+            title: t("tabs.account"),
+            tabBarAccessibilityLabel: t("tabs.account"),
+          }}
+        />
+        <Tabs.Screen name="profile" options={{ href: null }} />
+        <Tabs.Screen name="services" options={{ href: null }} />
+      </Tabs>
+      <BottomPillNav
+        items={items}
+        activeKey={activeKey}
+        scope={navScope}
+        onSelect={(_key, href) => void router.navigate(href)}
       />
-      <Tabs.Screen
-        name="food"
-        options={{
-          href: pathname === "/market" ? null : undefined,
-          title: t("tabs.food"),
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="restaurant-outline" size={size} color={color} />
-          ),
-          tabBarButtonTestID: "tab-food",
-          tabBarAccessibilityLabel: t("tabs.food"),
-        }}
-      />
-      <Tabs.Screen
-        name="market"
-        options={{
-          href: pathname === "/food" ? null : undefined,
-          title: t("tabs.market"),
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="storefront-outline" size={size} color={color} />
-          ),
-          tabBarButtonTestID: "tab-market",
-          tabBarAccessibilityLabel: t("tabs.market"),
-        }}
-      />
-      <Tabs.Screen
-        name="basket"
-        options={{
-          title: t("tabs.basket"),
-          tabBarIcon: ({ color, size }) => <BasketTabIcon color={color} size={size} />,
-          tabBarAccessibilityLabel: t("tabs.basket"),
-        }}
-      />
-      <Tabs.Screen
-        name="activity"
-        options={{
-          href: signedIn ? undefined : null,
-          title: t("tabs.orders"),
-          tabBarIcon: ({ color, size }) => <OrdersTabIcon color={color} size={size} />,
-          tabBarAccessibilityLabel: t("tabs.orders"),
-        }}
-      />
-      <Tabs.Screen
-        name="account"
-        options={{
-          title: t("tabs.account"),
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
-          ),
-          tabBarAccessibilityLabel: t("tabs.account"),
-        }}
-      />
-      <Tabs.Screen name="profile" options={{ href: null }} />
-      <Tabs.Screen name="services" options={{ href: null }} />
-    </Tabs>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   iconWrap: { width: 26, height: 24, alignItems: "center", justifyContent: "center" },
   badge: {
     position: "absolute",

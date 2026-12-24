@@ -26,6 +26,7 @@ import {
   type FoodMenuItem,
 } from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
+import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 import { useLanguage } from "@/services/language";
 import { cartLineTotalAmd, formatAmd } from "@/services/orderTotals";
 import { useAppTheme } from "@/services/theme";
@@ -47,6 +48,12 @@ export default function CartScreen() {
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
+  const auth = useAuthState();
+  const signedIn =
+    auth.status === "signedIn" &&
+    !auth.isGuest &&
+    !auth.deactivated &&
+    !isExplicitlySignedOut();
 
   const [baskets, setBaskets] = useState<DraftBasket[]>([]);
   const [basketHoursLeft, setBasketHoursLeft] = useState<number | null>(null);
@@ -57,7 +64,7 @@ export default function CartScreen() {
   const loadCart = useCallback(async () => {
     try {
       setLoading(true);
-      const loaded = await loadDraftBaskets();
+      const loaded = signedIn ? await loadDraftBaskets() : [];
       setBaskets(loaded);
       const expiresAt = loaded[0] ? Date.parse(loaded[0].expiresAt ?? "") : NaN;
       setBasketHoursLeft(
@@ -127,7 +134,7 @@ export default function CartScreen() {
         createdAt: activeBasket.createdAt,
       });
       if (updated) {
-        await saveDraftBasket(updated);
+        if (signedIn) await saveDraftBasket(updated);
         setBaskets((prev) =>
           prev.map((b) =>
             b.merchantId === updated.merchantId ? { ...updated, createdAt: activeBasket.createdAt, expiresAt: activeBasket.expiresAt } : b,
@@ -171,7 +178,7 @@ export default function CartScreen() {
         createdAt: activeBasket.createdAt,
       });
       if (updated) {
-        await saveDraftBasket(updated);
+        if (signedIn) await saveDraftBasket(updated);
         setBaskets((prev) =>
           prev.map((b) =>
             b.merchantId === updated.merchantId ? { ...updated, createdAt: activeBasket.createdAt, expiresAt: activeBasket.expiresAt } : b,
@@ -227,7 +234,7 @@ export default function CartScreen() {
             action={
               <PrimaryButton
                 label={t("food.hubTitle")}
-                onPress={() => router.push("/services/restaurants")}
+                onPress={() => router.push("/(tabs)/food")}
               />
             }
           />

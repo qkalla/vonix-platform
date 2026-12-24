@@ -15,12 +15,13 @@ describe("Phase 0 design tokens and formatters", () => {
     const light = getTokens(false);
     const dark = getTokens(true);
 
-    expect(BrandTokens.blue).toBe("#0066FF");
+    expect(BrandTokens.blue).toBe("#111827");
+    expect(BrandTokens.logoBlue).toBe("#0066FF");
     expect(BrandTokens.white).toBe("#FFFFFF");
     expect(light.colors.background).toBe("#FFFFFF");
-    expect(light.colors.primary).toBe("#0066FF");
-    expect(dark.colors.background).toBe("#0B0B0F");
-    expect(dark.colors.primary).toBe("#0066FF");
+    expect(light.colors.primary).toBe("#111827");
+    expect(dark.colors.background).toBe("#111113");
+    expect(dark.colors.primary).toBe("#FFFFFF");
     expect(light.colors.scrim).toBe("rgba(0,0,0,0.4)");
     expect(dark.colors.scrim).toBe("rgba(0,0,0,0.4)");
     expect(light.colors.text).not.toBe(dark.colors.text);

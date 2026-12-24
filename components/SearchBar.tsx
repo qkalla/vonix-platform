@@ -531,6 +531,7 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     flex: 1,
     minHeight: 54,
     paddingVertical: 0,
+    paddingLeft: tokens.spacing.md + 6,
     textAlignVertical: "center",
     color: tokens.colors.text,
     fontSize: tokens.typography.body.fontSize,

@@ -27,7 +27,93 @@ FirebaseApp.configure()
 // @generated end @react-native-firebase/app-didFinishLaunchingWithOptions
 #endif
 
+    // --- Native fatal handler: capture the real JS error + stack before abort() ---
+    installNativeFatalHandler()
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  // MARK: - Native fatal diagnostics
+
+  /// Installs RCTSetFatalHandler / RCTSetFatalExceptionHandler so the actual
+  /// JS error message, name, reason, and JS stack are written to
+  /// Documents/vonix-fatal-native.txt before RCTFatal → abort() runs.
+  /// Chains to any previously installed handler so existing behavior is preserved.
+  private func installNativeFatalHandler() {
+    guard let documents = FileManager.default.urls(
+      for: .documentDirectory, in: .userDomainMask
+    ).first else { return }
+    let fatalLogURL = documents.appendingPathComponent("vonix-fatal-native.txt")
+
+    let previousFatalHandler = RCTGetFatalHandler()
+    RCTSetFatalHandler { error in
+      guard let error = error else { return }
+      let nsError = error as NSError
+      Self.appendFatalLog(
+        to: fatalLogURL,
+        label: "RCTFatalHandler",
+        domain: nsError.domain,
+        code: Int(nsError.code),
+        description: nsError.localizedDescription,
+        jsStack: nsError.userInfo[RCTJSStackTraceKey] as? [Any],
+        extraData: nsError.userInfo[RCTJSExtraDataKey] as? String,
+        callStack: Thread.callStackSymbols
+      )
+      previousFatalHandler?(error)
+    }
+
+    let previousFatalExceptionHandler = RCTGetFatalExceptionHandler()
+    RCTSetFatalExceptionHandler { exception in
+      guard let exception = exception else { return }
+      Self.appendFatalLog(
+        to: fatalLogURL,
+        label: "RCTFatalExceptionHandler",
+        domain: "",
+        code: 0,
+        description: "\(exception.name): \(exception.reason ?? "")",
+        jsStack: nil,
+        extraData: nil,
+        callStack: exception.callStackSymbols
+      )
+      previousFatalExceptionHandler?(exception)
+    }
+  }
+
+  private static func appendFatalLog(
+    to url: URL,
+    label: String,
+    domain: String,
+    code: Int,
+    description: String,
+    jsStack: [Any]?,
+    extraData: String?,
+    callStack: [String]
+  ) {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let timestamp = formatter.string(from: Date())
+
+    var log = "\(timestamp) [\(label)] domain: \(domain) code: \(code) message: \(description)\n"
+    if let jsStack = jsStack, !jsStack.isEmpty {
+      log += "  JS Stack: \(jsStack)\n"
+    }
+    if let extraData = extraData {
+      log += "  Extra Data: \(extraData)\n"
+    }
+    log += "  ObjC Stack:\n    \(callStack.joined(separator: "\n    "))\n"
+    log += "---\n"
+
+    do {
+      var existing = ""
+      if FileManager.default.fileExists(atPath: url.path),
+        let data = try? String(contentsOf: url, encoding: .utf8)
+      {
+        existing = data
+      }
+      try (existing + log).write(to: url, atomically: true, encoding: .utf8)
+    } catch {
+      // Never let the diagnostic handler crash the app.
+    }
   }
 
   // Linking API

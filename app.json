@@ -20,6 +20,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "am.vonix.client",
+      "buildNumber": "13",
       "googleServicesFile": "./GoogleService-Info.plist",
       "entitlements": {
         "keychain-access-groups": [

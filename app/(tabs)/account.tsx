@@ -3,7 +3,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
   Avatar,
@@ -40,6 +40,8 @@ import { getVonixCoinWallet } from "@/services/vonixApi";
 
 export default function AccountScreen() {
   const tokens = useTokens();
+  const insets = useSafeAreaInsets();
+  const bottomOffset = Math.max(insets.bottom, 12);
   const styles = useMemo(() => createStyles(tokens), [tokens]);
   const { appearance, darkMode } = useAppTheme();
   const { language, tt } = useUiText();
@@ -175,7 +177,7 @@ export default function AccountScreen() {
     <SafeAreaView edges={["top"]} style={styles.screen}>
       <StatusBar style={darkMode ? "light" : "dark"} />
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: 62 + bottomOffset + 32 }]}
         showsVerticalScrollIndicator={false}
       >
         {loading ? (

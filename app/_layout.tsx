@@ -15,12 +15,13 @@ import { AnimatedSplash } from "@/components/AnimatedSplash";
 import { IS_BUSINESS_APP } from "@/services/appVariant";
 import { ConnectionRecoveryBanner } from "@/components/ConnectionRecoveryBanner";
 import { VonixErrorBoundary } from "@/components/VonixErrorBoundary";
+import { ActiveRidePill } from "@/components/ride/ActiveRidePill";
 import { CompletedRideRatingHost } from "@/components/CompletedRideRatingHost";
 import { View } from "react-native";
 import { markSplashHidden } from "@/components/ui/useSplashEntrance";
 import { subscribeToPartnerSessionExpired } from "@/services/partnerAuth";
 import { registerTripPushToken } from "@/services/pushRegistration";
-import { installGlobalErrorHandler } from "@/services/errorHandler";
+import { installUnhandledRejectionHandler } from "@/services/errorHandler";
 import { initializeFirebaseSafely } from "@/services/firebase";
 import { whenAppReady } from "@/services/startup";
 import { AuthGateSheet } from "@/components/AuthGateSheet";
@@ -50,7 +51,7 @@ import { useAppTheme } from "@/services/theme";
 /* Install the global JS error handler before anything renders so an uncaught
  * mount-time exception is reported non-fatally instead of being forwarded to
  * RCTExceptionsManager.reportFatal, which aborts the process with SIGABRT. */
-installGlobalErrorHandler();
+installUnhandledRejectionHandler();
 
 function hideNativeSplash(): void {
   markSplashHidden();
@@ -345,6 +346,7 @@ function ThemedNavigation() {
         </Stack>
         </VonixErrorBoundary>
         <CompletedRideRatingHost />
+        <ActiveRidePill />
         <AuthGateSheet />
         <AppLifecycleGate />
         <SecurityChallengeHost />

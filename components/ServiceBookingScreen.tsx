@@ -91,6 +91,11 @@ import {
 } from "@/services/paymentMethod";
 import { getClaimedPromo } from "@/services/claimedPromo";
 
+// Module-level constants so inline `[]` / `{}` never appear in useEffect
+// dependency arrays (prevents ERR-X7HBL8: "Maximum update depth exceeded").
+export const EMPTY_OFFERS: readonly AvailableVehicleOption[] = [];
+export const EMPTY_QUOTES: Record<string, RouteQuote> = {};
+
 type Props = {
   service: ServiceType;
   title: string;
@@ -120,12 +125,14 @@ const paymentMethodIcons: Record<
   business: "business-outline",
 };
 
-const formatAmd = (amount: number) =>
-  new Intl.NumberFormat("hy-AM", {
+const formatAmd = (amount: number | undefined | null) => {
+  if (!Number.isFinite(amount)) return "0֏";
+  return new Intl.NumberFormat("hy-AM", {
     style: "currency",
     currency: "AMD",
     maximumFractionDigits: 0,
-  }).format(amount);
+  }).format(amount as number);
+};
 
 const RIDE_FILTERS = [
   "start",
@@ -198,7 +205,7 @@ export function ServiceBookingScreen({
   );
   const expandedSheetHeight = isRide
     ? collapsedSheetHeight
-    : Math.round(windowHeight * 0.82);
+    : windowHeight;
   const sheetSnapHeights = [
     collapsedSheetHeight,
     collapsedSheetHeight,
@@ -266,13 +273,20 @@ export function ServiceBookingScreen({
   const [appliedPromoCode, setAppliedPromoCode] = useState("");
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(false);
   useEffect(() => {
-    let active = true;
-    void getStoredPaymentMethod().then((method) => {
-      if (active) setPaymentMethod(method);
-    });
-    return () => {
-      active = false;
-    };
+    try {
+      let active = true;
+      void getStoredPaymentMethod().then((method) => {
+        if (active) setPaymentMethod(method);
+      }).catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    } catch (cause) {
+      console.error(
+        "[ServiceBookingScreen] payment method effect failed.",
+        cause,
+      );
+    }
   }, []);
   const selectPaymentMethod = (method: PaymentMethodChoice) => {
     setPaymentMethod(method);
@@ -283,6 +297,17 @@ export function ServiceBookingScreen({
   const setDeliverySheetSnap = (expanded: boolean) =>
     setBookingSheetSnap(expanded ? 2 : 1);
   const sheetDragStartHeight = useRef(sheetHeight);
+
+  // handlersRef is refreshed every render so PanResponder callbacks never
+  // capture stale closures from mount. Consumers call
+  // sheetPanHandlersRef.current.onMove / onRelease instead of raw closures.
+  const sheetPanHandlersRef = useRef<{
+    onMove?: (gestureState: { dy: number; vy: number }) => void;
+    onRelease?: (gestureState: { dy: number; vy: number }, preferCollapsed: boolean) => void;
+  }>({});
+  sheetPanHandlersRef.current.onMove = (gestureState) => handleSheetMove(gestureState, false);
+  sheetPanHandlersRef.current.onRelease = (gestureState, preferCollapsed) =>
+    handleSheetRelease(gestureState, preferCollapsed);
 
   // Shared sheet drag animation driver — single RN Animated.Value for both
   // handle and body gestures, preventing mixed animation implementations.
@@ -329,7 +354,7 @@ export function ServiceBookingScreen({
     [sheetHeightAnimated],
   );
 
-  const [sheetHandlePanHandlers] = useState(() =>
+  const sheetHandlePanHandlers = useRef(
     PanResponder.create({
       // The handle/pill always claims vertical drags (it is the grab affordance).
       // It drives the same height animation; the body responder below adds the
@@ -346,13 +371,13 @@ export function ServiceBookingScreen({
         sheetDragStartHeight.current = sheetHeightRef.current;
       },
       onPanResponderMove: (_event, gestureState) => {
-        handleSheetMove(gestureState, false);
+        sheetPanHandlersRef.current.onMove?.(gestureState);
       },
       onPanResponderRelease: (_event, gestureState) => {
-        handleSheetRelease(gestureState, false);
+        sheetPanHandlersRef.current.onRelease?.(gestureState, false);
       },
     }).panHandlers,
-  );
+  ).current;
   const [rideOptions, setRideOptions] = useState<RideOptions>({
     childSeat: false,
     petTransport: false,
@@ -380,13 +405,30 @@ export function ServiceBookingScreen({
   quoteRefreshEligibleRef.current =
     Boolean(origin && destination) && !bookingState.requestId;
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "active" && quoteRefreshEligibleRef.current) {
-        setQuoteRetryCount((count) => count + 1);
-      }
-    });
-    return () => subscription.remove();
+    try {
+      const subscription = AppState.addEventListener("change", (next) => {
+        if (next === "active" && quoteRefreshEligibleRef.current) {
+          setQuoteRetryCount((count) => count + 1);
+        }
+      });
+      return () => subscription.remove();
+    } catch (cause) {
+      console.error(
+        "[ServiceBookingScreen] app state effect failed.",
+        cause,
+      );
+    }
   }, []);
+  // Clear transient Ride destination state on unmount so a draft dropoff
+  // never leaks into Home's "Where to?" input when the user exits the screen.
+  // Never clear while an active ride is in progress.
+  useEffect(() => {
+    return () => {
+      if (isRide && !bookingState.requestId) {
+        dispatch(setDestination(null));
+      }
+    };
+  }, [isRide, bookingState.requestId, dispatch]);
   useFocusEffect(
     useCallback(() => {
       if (quoteRefreshEligibleRef.current) {
@@ -436,16 +478,23 @@ export function ServiceBookingScreen({
   // mapInteracting is still tracked for the pinpoint pill/pin lift and the
   // camera lock, but it has no effect on sheet height.
   useEffect(() => {
-    const target = activeSheetHeight;
-    sheetHeightAnimated.value = withSpring(target, {
-      damping: 20,
-      stiffness: 230,
-      mass: 0.8,
-    });
-    // Sync to React state so the Animated.View re-renders when layout
-    // measurements (rideContentHeight / confirmFooterHeight) change after
-    // initial mount — fixing the cut-off / overlapping first-render issue.
-    setSheetHeightState(target);
+    try {
+      const target = activeSheetHeight;
+      sheetHeightAnimated.value = withSpring(target, {
+        damping: 20,
+        stiffness: 230,
+        mass: 0.8,
+      });
+      // Sync to React state so the Animated.View re-renders when layout
+      // measurements (rideContentHeight / confirmFooterHeight) change after
+      // initial mount — fixing the cut-off / overlapping first-render issue.
+      setSheetHeightState(target);
+    } catch (cause) {
+      console.error(
+        "[ServiceBookingScreen] sheet animation effect failed.",
+        cause,
+      );
+    }
   }, [mapInteracting, activeSheetHeight, sheetHeightAnimated]);
 
   // Synchronous pre-paint sync: after initial layout measurements land,
@@ -470,7 +519,7 @@ export function ServiceBookingScreen({
   // Height is driven by the reanimated shared value so the drag is UI-thread.
   const bodyScrollY = useRef(0);
   const [bodyScrollLocked, setBodyScrollLocked] = useState(false);
-  const [sheetBodyPanHandlers] = useState(() =>
+  const sheetBodyPanHandlers = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_event, gestureState) =>
         !isRide &&
@@ -487,15 +536,15 @@ export function ServiceBookingScreen({
         setBodyScrollLocked(true);
       },
       onPanResponderMove: (_event, gestureState) => {
-        handleSheetMove(gestureState, true);
+        sheetPanHandlersRef.current.onMove?.(gestureState);
       },
       onPanResponderRelease: (_event, gestureState) => {
         setBodyScrollLocked(false);
-        handleSheetRelease(gestureState, true);
+        sheetPanHandlersRef.current.onRelease?.(gestureState, true);
       },
       onPanResponderTerminate: () => setBodyScrollLocked(false),
     }).panHandlers,
-  );
+  ).current;
   const [cameraFocus, setCameraFocus] = useState<{
     location: Coordinate;
     key: string;
@@ -518,7 +567,7 @@ export function ServiceBookingScreen({
     (parcelConsentKey !== "" && parcelAcknowledgementKey === parcelConsentKey);
   const currentOfferResult =
     quoteId && offerResult?.quoteId === quoteId ? offerResult : null;
-  const offers = currentOfferResult?.offers ?? [];
+  const offers = currentOfferResult?.offers ?? EMPTY_OFFERS;
   const offersStatus =
     isRide || !origin || !destination || !quoteId
       ? "idle"
@@ -534,9 +583,15 @@ export function ServiceBookingScreen({
 
   // Re-measure collapsed height when the vehicle list mounts or its data
   // changes so the sheet height is never stale after async tariff data loads.
+  // Gated on a primitive ref key so inline array/object identity changes never
+  // re-trigger this effect (prevents ERR-X7HBL8: "Maximum update depth exceeded").
+  const rideContentKeyRef = useRef<string | null>(null);
+  const nextContentKey = `${quoteId ?? ""}:${offers.length}:${quoteStatus}`;
   useEffect(() => {
+    if (rideContentKeyRef.current === nextContentKey) return;
+    rideContentKeyRef.current = nextContentKey;
     setRideContentHeight(0);
-  }, [offers, quoteStatus]);
+  }, [nextContentKey]);
   const categoryQuoteKey =
     isRide && origin && destination && stops.every((stop) => stop !== null)
       ? JSON.stringify([
@@ -549,7 +604,7 @@ export function ServiceBookingScreen({
   const rideCategoryQuotes =
     rideCategoryQuoteResult.key === categoryQuoteKey
       ? rideCategoryQuoteResult.quotes
-      : {};
+      : EMPTY_QUOTES;
   const detailVehicleType: RideVehicleType | undefined =
     detailFilter === "select"
       ? "electro"
@@ -617,56 +672,63 @@ export function ServiceBookingScreen({
         setPromoInput(claimed.code);
         setAppliedPromoCode(claimed.code);
       }
-    });
+    }).catch(() => undefined);
   }, [requestedService]);
 
   useEffect(() => {
-    if (
-      !isRide ||
-      !API_BASE_URL ||
-      !origin ||
-      !destination ||
-      stops.some((stop) => stop === null)
-    ) {
-      return;
-    }
-    const controller = new AbortController();
-    const rideClasses: readonly RideFareClass[] = [
-      "start",
-      "comfort",
-      "comfort_plus",
-      "electro",
-      "multi_place",
-      "business",
-    ];
-    const completeStops = stops.filter(
-      (stop): stop is NonNullable<typeof stop> => stop !== null,
-    );
-    void Promise.all(
-      rideClasses.map((rideClass) =>
-        requestRouteQuote(
-          "taxi",
-          origin,
-          destination,
-          controller.signal,
-          scheduledPickupAt,
-          rideClass,
-          completeStops,
-        ).then((result) => [rideClass, result] as const),
-      ),
-    )
-      .then((results) => {
-        if (controller.signal.aborted) return;
-        setRideCategoryQuoteResult({
-          key: categoryQuoteKey,
-          quotes: Object.fromEntries(results),
+    try {
+      if (
+        !isRide ||
+        !API_BASE_URL ||
+        !origin ||
+        !destination ||
+        stops.some((stop) => stop === null)
+      ) {
+        return;
+      }
+      const controller = new AbortController();
+      const rideClasses: readonly RideFareClass[] = [
+        "start",
+        "comfort",
+        "comfort_plus",
+        "electro",
+        "multi_place",
+        "business",
+      ];
+      const completeStops = stops.filter(
+        (stop): stop is NonNullable<typeof stop> => stop !== null,
+      );
+      void Promise.all(
+        rideClasses.map((rideClass) =>
+          requestRouteQuote(
+            "taxi",
+            origin,
+            destination,
+            controller.signal,
+            scheduledPickupAt,
+            rideClass,
+            completeStops,
+          ).then((result) => [rideClass, result] as const),
+        ),
+      )
+        .then((results) => {
+          if (controller.signal.aborted) return;
+          setRideCategoryQuoteResult({
+            key: categoryQuoteKey,
+            quotes: Object.fromEntries(results),
+          });
+        })
+        .catch((cause: unknown) => {
+          if (controller.signal.aborted) return;
+          console.warn("Ride category fare estimates could not be loaded.", cause);
         });
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        console.warn("Ride category fare estimates could not be loaded.", cause);
-      });
-    return () => controller.abort();
+      return () => controller.abort();
+    } catch (cause) {
+      console.error(
+        "[ServiceBookingScreen] ride category quote effect failed.",
+        cause,
+      );
+    }
   }, [
     categoryQuoteKey,
     destination,
@@ -678,59 +740,66 @@ export function ServiceBookingScreen({
   ]);
 
   useEffect(() => {
-    if (
-      !cargoQuoteKey ||
-      !API_BASE_URL ||
-      !origin ||
-      !destination ||
-      !cargoQuoteDetails
-    ) {
-      return;
-    }
-    const controller = new AbortController();
-    const completeStops = stops.filter(
-      (stop): stop is NonNullable<typeof stop> => stop !== null,
-    );
-    void Promise.all(
-      CARGO_SIZE_ORDER.map((vehicleClass) =>
-        requestRouteQuote(
-          "cargo",
-          origin,
-          destination,
-          controller.signal,
-          scheduledPickupAt,
-          "start",
-          completeStops,
-          undefined,
-          undefined,
-          {
+    try {
+      if (
+        !cargoQuoteKey ||
+        !API_BASE_URL ||
+        !origin ||
+        !destination ||
+        !cargoQuoteDetails
+      ) {
+        return;
+      }
+      const controller = new AbortController();
+      const completeStops = stops.filter(
+        (stop): stop is NonNullable<typeof stop> => stop !== null,
+      );
+      void Promise.all(
+        CARGO_SIZE_ORDER.map((vehicleClass) =>
+          requestRouteQuote(
+            "cargo",
+            origin,
+            destination,
+            controller.signal,
+            scheduledPickupAt,
+            "start",
+            completeStops,
+            undefined,
+            undefined,
+            {
+              vehicleClass,
+              movers: cargoQuoteDetails.movers,
+              packingMaterials: cargoQuoteDetails.packingMaterials,
+            },
+          ).then((result) => [
             vehicleClass,
-            movers: cargoQuoteDetails.movers,
-            packingMaterials: cargoQuoteDetails.packingMaterials,
-          },
-        ).then((result) => [
-          vehicleClass,
-          {
-            fareAmd: result.fareAmd,
-            ...(result.etaMinutes === undefined
-              ? {}
-              : { etaMinutes: result.etaMinutes }),
-          },
-        ] as const),
-      ),
-    )
-      .then((results) => {
-        if (controller.signal.aborted) return;
-        setCargoQuoteResult({
-          key: cargoQuoteKey,
-          quotes: Object.fromEntries(results),
+            {
+              fareAmd: result.fareAmd,
+              ...(result.etaMinutes === undefined
+                ? {}
+                : { etaMinutes: result.etaMinutes }),
+            },
+          ] as const),
+        ),
+      )
+        .then((results) => {
+          if (controller.signal.aborted) return;
+          setCargoQuoteResult({
+            key: cargoQuoteKey,
+            quotes: Object.fromEntries(results),
+          });
+        })
+        .catch((cause: unknown) => {
+          if (controller.signal.aborted) return;
+          console.warn("Cargo class fare estimates could not be loaded.", cause);
         });
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        console.warn("Cargo class fare estimates could not be loaded.", cause);
-      });
-    return () => controller.abort();
+      return () => controller.abort();
+    } catch (cause) {
+      console.error(
+        "[ServiceBookingScreen] cargo quote effect failed.",
+        cause,
+      );
+    }
   }, [
     cargoQuoteDetails?.movers,
     cargoQuoteDetails?.packingMaterials,
@@ -755,43 +824,57 @@ export function ServiceBookingScreen({
   });
 
   useEffect(() => {
-    if (!bookingState.requestId && activeService !== requestedService) {
-      dispatch(setService(requestedService));
+    try {
+      if (!bookingState.requestId && activeService !== requestedService) {
+        dispatch(setService(requestedService));
+      }
+    } catch (cause) {
+      console.error(
+        "[ServiceBookingScreen] set service effect failed.",
+        cause,
+      );
     }
   }, [activeService, dispatch, requestedService, bookingState.requestId]);
 
   useEffect(() => {
-    if (
-      isRide ||
-      !API_BASE_URL ||
-      !origin ||
-      !destination ||
-      !quoteId ||
-      quoteStatus !== "ready" ||
-      requiresCargoUpgrade ||
-      bookingState.requestId
-    ) {
-      return;
-    }
-    const controller = new AbortController();
-    void requestAvailableVehicles({
-      service: requestedService,
-      origin,
-      destination,
-      quoteId,
-      scheduledPickupAt,
-      signal: controller.signal,
-    })
-      .then((available) => {
-        if (controller.signal.aborted) return;
-        setOfferResult({ quoteId, status: "ready", offers: available });
+    try {
+      if (
+        isRide ||
+        !API_BASE_URL ||
+        !origin ||
+        !destination ||
+        !quoteId ||
+        quoteStatus !== "ready" ||
+        requiresCargoUpgrade ||
+        bookingState.requestId
+      ) {
+        return;
+      }
+      const controller = new AbortController();
+      void requestAvailableVehicles({
+        service: requestedService,
+        origin,
+        destination,
+        quoteId,
+        scheduledPickupAt,
+        signal: controller.signal,
       })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        console.error("Service vehicle search failed.", cause);
-        setOfferResult({ quoteId, status: "failed", offers: [] });
-      });
-    return () => controller.abort();
+        .then((available) => {
+          if (controller.signal.aborted) return;
+          setOfferResult({ quoteId, status: "ready", offers: available });
+        })
+        .catch((cause: unknown) => {
+          if (controller.signal.aborted) return;
+          console.error("Service vehicle search failed.", cause);
+          setOfferResult({ quoteId, status: "failed", offers: [] });
+        });
+      return () => controller.abort();
+    } catch (cause) {
+      console.error(
+        "[ServiceBookingScreen] available vehicles effect failed.",
+        cause,
+      );
+    }
   }, [
     bookingState.requestId,
     destination,
@@ -1073,7 +1156,11 @@ export function ServiceBookingScreen({
   };
   const navigateBack = () => {
     selectionHaptic();
-    router.dismissTo("/(tabs)");
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)");
+    }
   };
   const bookingHeading = (
     <View style={styles.bookingHeading}>
@@ -1120,11 +1207,13 @@ export function ServiceBookingScreen({
     </View>
   );
 
+  const handleIntroVisibilityChange = useCallback((visible: boolean) => {
+    setRideIntroVisible(visible);
+  }, []);
+
   return (
     <SectionIntroTransition
-      onIntroVisibilityChange={(visible) => {
-        setRideIntroVisible(visible);
-      }}
+      onIntroVisibilityChange={handleIntroVisibilityChange}
       section={
         requestedService === "taxi"
           ? "rides"
@@ -1300,9 +1389,7 @@ export function ServiceBookingScreen({
               styles.expandedSearchSheet,
             {
               height:
-                searchFocused || (!isRide && !bookingState.requestId && !pinpoint.active)
-                  ? undefined
-                  : sheetHeightState,
+                searchFocused ? undefined : sheetHeightState,
               paddingTop: pinpoint.active
                 ? 16
                 : searchFocused
@@ -1496,7 +1583,11 @@ export function ServiceBookingScreen({
             keyboardShouldPersistTaps="always"
             keyboardDismissMode="on-drag"
             onScrollBeginDrag={() => Keyboard.dismiss()}
-            onContentSizeChange={(_, height) => setRideContentHeight(height)}
+            onContentSizeChange={(_, height) => {
+              if (Math.abs(height - rideContentHeight) > 1) {
+                setRideContentHeight(height);
+              }
+            }}
             showsVerticalScrollIndicator={false}
           >
         <View
@@ -1841,7 +1932,7 @@ export function ServiceBookingScreen({
           <View
             style={styles.confirmFooter}
             onLayout={(event) => {
-              if (isRide) setConfirmFooterHeight(event.nativeEvent.layout.height);
+              setConfirmFooterHeight(event.nativeEvent.layout.height);
             }}
           >
             {actionDisabled && disabledReason && !booking.isSubmitting && disabledReason !== t("booking.reasonDropoff") ? (
@@ -1870,7 +1961,7 @@ export function ServiceBookingScreen({
               ]}
               >
               {booking.isSubmitting ? (
-                <ActivityIndicator color={tokens.colors.text} />
+                <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <>
                   <View style={styles.confirmCopy}>
@@ -1912,7 +2003,12 @@ export function ServiceBookingScreen({
                       )}
                     </Text>
                   ) : quoteStatus === "loading" ? (
-                    <ShimmerBar width={56} height={20} />
+                    <View style={styles.confirmLoadingRow}>
+                      <ActivityIndicator color="#FFFFFF" size="small" />
+                      <Text variant="captionSmall" style={{ color: "rgba(255,255,255,0.8)" }}>
+                        {t("booking.calculating")}
+                      </Text>
+                    </View>
                   ) : null}
                 </>
               )}
@@ -2397,7 +2493,6 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderColor: "transparent",
   },
   expandedSearchSheet: {
-    top: 0,
     borderTopLeftRadius: 0,
     borderTopRightRadius: 0,
   },
@@ -2551,6 +2646,11 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     justifyContent: "center",
   },
   confirmMain: { flex: 1 },
+  confirmLoadingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+  },
   paymentButton: {
     flex: 0,
     flexDirection: "row",
@@ -3032,7 +3132,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     borderRadius: tokens.radii.pill,
     borderWidth: 0,
     borderColor: "transparent",
-    backgroundColor: tokens.colors.monochrome,
+    backgroundColor: "#111827",
   },
   confirmCopy: { flex: 1, gap: 2, minWidth: 0 },
   confirmCategory: {
@@ -3050,8 +3150,8 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     backgroundColor: tokens.colors.primarySoft,
     opacity: 1,
   },
-  confirmText: { color: tokens.colors.text, fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
-  confirmFare: { color: tokens.colors.text, fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  confirmText: { color: "#FFFFFF", fontSize: tokens.typography.label.fontSize, fontWeight: "600" },
+  confirmFare: { color: "#FFFFFF", fontSize: tokens.typography.body.fontSize, fontWeight: "700", fontVariant: ["tabular-nums"] },
   confirmTextDisabled: { color: tokens.colors.textMuted },
   confirmTextDisabledDelivery: {
     color: tokens.colors.primary,

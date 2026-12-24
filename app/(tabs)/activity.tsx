@@ -18,7 +18,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useTokens } from "@/components/ui/useTokens";
 import { ScreenHeader } from "@/components/ScreenHeader";
@@ -122,6 +122,8 @@ export default function Activity() {
   const { darkMode } = useAppTheme();
   const { state: connectionState, retry } = useConnectivity();
   const tokens = useTokens();
+  const insets = useSafeAreaInsets();
+  const bottomOffset = Math.max(insets.bottom, 12);
   const styles = createStyles(tokens);
   const booking = useSelector(selectBooking);
   const service = useSelector(selectService);
@@ -502,7 +504,7 @@ export default function Activity() {
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: 62 + bottomOffset + 32 }]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
         }
@@ -536,7 +538,7 @@ export default function Activity() {
                     action: (
                       <PrimaryButton
                         label={t("food.hubTitle")}
-                        onPress={() => router.push("/services/restaurants")}
+                        onPress={() => router.push("/(tabs)/food")}
                       />
                     ),
                   }

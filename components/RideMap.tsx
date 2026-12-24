@@ -1,7 +1,14 @@
 import { AppText as Text, Dialog, PrimaryButton } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { type NativeSyntheticEvent, StyleSheet, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type NativeSyntheticEvent,
+  Keyboard,
+  StyleSheet,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   type CameraRef,
@@ -26,7 +33,7 @@ import {
   getNavigationProgress,
   snapToOSRMRoad,
 } from "@/services/mapRouting";
-import { bearingAlongRoute } from "@/services/vehicleMotion";
+import { bearingAlongRoute, distanceMetersBetween } from "@/services/vehicleMotion";
 import {
   selectBooking,
   selectCargoVehicleClass,
@@ -90,6 +97,22 @@ export function RideMap({
   const insets = useSafeAreaInsets();
   const topMapPadding = insets.top + (showMetrics ? 170 : 130);
   const [mapLoaded, setMapLoaded] = useState(false);
+  const [mapRetryNonce, setMapRetryNonce] = useState(0);
+  const [mapLoadError, setMapLoadError] = useState<string | null>(null);
+
+  const handleMapLoadError = useCallback((reason: string) => {
+    setMapLoadError(reason);
+  }, []);
+
+  const retryMap = useCallback(() => {
+    Keyboard.dismiss();
+    setMapRetryNonce((n) => n + 1);
+    setMapLoadError(null);
+  }, []);
+
+  const dismissKeyboardAndFocus = useCallback(() => {
+    Keyboard.dismiss();
+  }, []);
   const [mapDims, setMapDims] = useState({ width: 0, height: 0 });
   const [locationNoticeVisible, setLocationNoticeVisible] = useState(false);
   const [inspectedPin, setInspectedPin] = useState<"A" | "B" | null>(null);
@@ -112,12 +135,14 @@ export function RideMap({
   const booking = useSelector(selectBooking);
   const cargoVehicleClass = useSelector(selectCargoVehicleClass);
 
-  const amd = (amount: number) =>
-    new Intl.NumberFormat("hy-AM", {
+  const amd = (amount: number | undefined | null) => {
+    if (!Number.isFinite(amount)) return "0֏";
+    return new Intl.NumberFormat("hy-AM", {
       style: "currency",
       currency: "AMD",
       maximumFractionDigits: 0,
-    }).format(amount);
+    }).format(amount as number);
+  };
 
   function formatMetricDistance(meters: number): string {
     return meters >= 1_000
@@ -503,6 +528,22 @@ export function RideMap({
     ].filter(isValidCoord),
     [destination, origin, stops],
   );
+  const driverDistanceLabel = useMemo(() => {
+    if (!liveDriverCoordinate || !booking.driver) return undefined;
+    const targetCoord =
+      booking.requestStatus === "driver_assigned" ||
+      booking.requestStatus === "en_route"
+        ? origin?.location
+        : destination?.location;
+    if (!targetCoord) return undefined;
+    const dist = distanceMetersBetween(liveDriverCoordinate, targetCoord);
+    if (dist <= 30) return t("map.arriving");
+    if (dist <= 1000) {
+      const rounded = dist < 100 ? Math.round(dist / 10) * 10 : Math.round(dist / 50) * 50;
+      return `~${rounded} m`;
+    }
+    return `~${(dist / 1000).toFixed(1)} km`;
+  }, [liveDriverCoordinate, booking.driver, booking.requestStatus, origin?.location, destination?.location, t]);
   const fitEntireRoute = () => {
     const boundsPoints = [...fitPoints, ...routeCoordinates.filter(isValidCoord)];
     if (boundsPoints.length < 2) return;
@@ -551,12 +592,17 @@ export function RideMap({
       <VonixMap
         cameraRef={cameraRef}
         darkMode={forceDarkMap || darkMode}
+        initialCenter={{ lat: 40.1792, lng: 44.4991 }}
+        mapRetryNonce={mapRetryNonce}
+        onDidFailLoadingMap={handleMapLoadError}
         onPress={(coordinate) => {
+          Keyboard.dismiss();
           if (pinpointActive || !onMapPress || booking.requestId) return;
           selectionHaptic();
           void selectSnappedPoint(coordinate);
         }}
         onLongPress={(coordinate) => {
+          Keyboard.dismiss();
           if (pinpointActive || !onMapPress || booking.requestId) return;
           selectionHaptic();
           void selectSnappedPoint(coordinate);
@@ -659,17 +705,28 @@ export function RideMap({
             title={booking.driver?.name ?? t("map.driver")}
             description={booking.driver?.vehicle}
             heading={liveDriverHeading}
+            etaLabel={driverDistanceLabel}
           />
         ) : null}
       </VonixMap>
+      {mapLoadError && (
+        <View style={styles.mapErrorBanner}>
+          <Text style={styles.mapErrorText}>{mapLoadError}</Text>
+          <TouchableOpacity
+            accessibilityLabel="Retry map"
+            accessibilityRole="button"
+            onPress={retryMap}
+            style={styles.mapErrorRetry}
+          >
+            <Text style={styles.mapErrorRetryText}>Retry map</Text>
+          </TouchableOpacity>
+        </View>
+      )}
       <View
         style={[
           styles.mapActions,
           {
-            bottom: Math.min(
-              Math.max(bottomPadding + 8, tokens.spacing.lg),
-              windowHeight - insets.top - 116,
-            ),
+            bottom: bottomPadding + 16,
           },
         ]}
       >
@@ -982,6 +1039,38 @@ const createStyles = (tokens: DesignTokens) => StyleSheet.create({
     width: StyleSheet.hairlineWidth,
     height: 16,
     backgroundColor: tokens.colors.border,
+  },
+  mapErrorBanner: {
+    position: "absolute",
+    bottom: 120,
+    left: 16,
+    right: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: "rgba(255, 255, 255, 0.9)",
+    borderWidth: 1,
+    borderColor: "#FCA5A5",
+    zIndex: 20,
+  },
+  mapErrorText: {
+    flex: 1,
+    fontSize: 12,
+    color: "#B91C1C",
+  },
+  mapErrorRetry: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "#111827",
+  },
+  mapErrorRetryText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "600",
   },
   placeGradeCard: {
     position: "absolute",

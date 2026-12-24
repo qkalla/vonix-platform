@@ -7,7 +7,7 @@ export const TRAFFIC_COLORS = {
   heavy: "#EF4444",
 } as const;
 
-export const ROUTE_FALLBACK_COLOR = "#0066FF";
+export const ROUTE_FALLBACK_COLOR = "#32BB78";
 
 /** Parses persisted `[lng, lat][]` route geometry (Order.routeCoordinates). */
 export function toCoordinates(value: unknown): Coordinate[] {

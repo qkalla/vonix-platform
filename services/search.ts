@@ -143,10 +143,12 @@ export async function fetchUnifiedSearch(
   signal?: AbortSignal,
   location?: { lat: number; lng: number },
   language?: string,
+  vertical?: "food" | "market",
 ): Promise<UnifiedSearchResult> {
   if (!API_BASE_URL) throw new Error("Search requires the Vonix API.");
   const params = new URLSearchParams({ q: query.trim() });
   if (language) params.set("lang", language);
+  if (vertical) params.set("vertical", vertical);
   if (location) {
     params.set("lat", String(location.lat));
     params.set("lng", String(location.lng));

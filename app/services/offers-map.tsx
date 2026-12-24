@@ -212,7 +212,7 @@ export default function OffersMapScreen() {
           <Text variant="cardTitle" weight="bold" style={{ color: tokens.colors.text }}>
             Today&apos;s best offers
           </Text>
-          <TapScale onPress={() => router.push("/services/restaurants" as never)}>
+          <TapScale onPress={() => router.push("/(tabs)/food" as never)}>
             <View style={styles.seeAllRow}>
               <Text variant="captionSmall" weight="semibold" style={{ color: tokens.colors.text }}>
                 All
@@ -231,7 +231,7 @@ export default function OffersMapScreen() {
             <TapScale
               key={offer.id}
               accessibilityLabel={offer.name}
-              onPress={() => router.push("/services/restaurants" as never)}
+              onPress={() => router.push("/(tabs)/food" as never)}
               style={[
                 styles.offerCard,
                 {

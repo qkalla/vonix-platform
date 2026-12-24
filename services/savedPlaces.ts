@@ -1,11 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { api } from "@/services/api";
+import { api, getApiAccessToken } from "@/services/api";
 import { queryCache } from "@/services/queryCache";
 import type { VonixPlace } from "@/type";
 
 const SAVED_PLACES_KEY = "vonix.passenger.savedPlaces";
 const CACHE_KEY = "queryCache:savedPlaces";
 
+import { getAuthState, isPersistedSignedOut } from "@/services/authState";
 import { AuthRequiredError, requireSignIn } from "@/services/authGuard";
 
 export type SavedPlace = {
@@ -74,11 +75,13 @@ async function writeLocalPlaces(places: SavedPlace[]): Promise<void> {
 
 async function fetchRemotePlaces(): Promise<SavedPlace[] | null> {
   try {
-    // Never hit /addresses while signed out or after a revoked session — the
-    // call can only 401, and the retry path would burn refresh attempts on
-    // every poll until the user signs back in.
-    const { isPersistedSignedOut } = await import("@/services/authState");
+    // Strict gate: never hit /addresses unless signed in with a live access
+    // token. A logged-out or token-less client must never issue this request,
+    // which eliminates the 401 retry loop entirely.
     if (await isPersistedSignedOut()) return null;
+    const auth = getAuthState();
+    const token = await getApiAccessToken().catch(() => null);
+    if (auth.status !== "signedIn" || !token) return null;
     const data = await api.get<{ addresses?: RemoteAddress[] } | null>("/addresses");
     const addresses = Array.isArray(data?.addresses) ? data.addresses : [];
     return addresses

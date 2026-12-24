@@ -1,6 +1,6 @@
 {
   "name": "vonix",
-  "main": "expo-router/entry",
+  "main": "./app/_entry.tsx",
   "version": "1.0.0",
   "scripts": {
     "start": "VONIX_APP_VARIANT=vonix expo start --dev-client",

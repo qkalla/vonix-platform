@@ -3,7 +3,6 @@ import {
   Chip,
   EmptyState,
   ErrorState,
-  HubBottomNav,
   SearchBar,
   SecondaryButton,
   SectionHeader,
@@ -55,7 +54,8 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { BottomPillNav } from "@/components/ui/BottomPillNav";
 import {
   MARKET_FLUENT_CATEGORIES,
   fluentLabelKey,
@@ -63,6 +63,7 @@ import {
 } from "@/constants/fluentCategories";
 import { useSelector } from "react-redux";
 import { isGroceryMarketStore } from "@/services/marketVerticals";
+import { usePathname } from "expo-router";
 
 type MarketCategory = {
   id: string;
@@ -139,11 +140,20 @@ function marketMatchesCategory(store: FoodRestaurant, cat: MarketCategory): bool
   return cat.keywords.some((kw) => haystack.includes(kw));
 }
 
-export default function MarketsScreen() {
+export default function MarketsScreen({
+  inTabsLayout,
+}: {
+  inTabsLayout?: boolean;
+}) {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
+  const pathname = usePathname();
+  const isInTabsLayout = inTabsLayout ?? pathname.startsWith("/(tabs)/");
+  const insets = useSafeAreaInsets();
+  const bottomOffset = Math.max(insets.bottom, 12);
+
   const {
     origin: liveOrigin,
     label: liveOriginLabel,
@@ -373,7 +383,13 @@ export default function MarketsScreen() {
   return (
     <SafeAreaView
       edges={["top", "bottom"]}
-      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+      style={[
+        styles.screen,
+        { backgroundColor: tokens.colors.background },
+        !isInTabsLayout && {
+          paddingBottom: 62 + Math.max(insets.bottom, 12) + 32,
+        },
+      ]}
     >
       <StatusBar style={darkMode ? "light" : "dark"} />
       <SeasonalAmbientHost />
@@ -463,7 +479,10 @@ export default function MarketsScreen() {
             tintColor={tokens.colors.ink}
           />
         }
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={{
+          ...styles.scrollContent,
+          paddingBottom: 62 + bottomOffset + 48,
+        }}
       >
         <CommerceOfflineBanner />
 
@@ -793,7 +812,26 @@ export default function MarketsScreen() {
           </View>
         </View>
       </Modal>
-      <HubBottomNav active="markets" />
+      {!isInTabsLayout && (
+        <BottomPillNav
+          items={[
+            { key: "home", label: "Home", icon: "home-outline", activeIcon: "home", href: "/" },
+            {
+              key: "contextual",
+              label: "Market",
+              icon: "storefront-outline",
+              activeIcon: "storefront",
+              href: "/(tabs)/market",
+            },
+            { key: "search", label: "Search", icon: "search-outline", activeIcon: "search", href: "/search" },
+            { key: "orders", label: "Orders", icon: "receipt-outline", activeIcon: "receipt", href: "/activity" },
+            { key: "account", label: "Account", icon: "person-outline", activeIcon: "person", href: "/(tabs)/account" },
+          ]}
+          activeKey="contextual"
+          scope="market"
+          onSelect={(_key, href) => void router.navigate(href)}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -828,6 +866,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
+    flexGrow: 1,
     paddingBottom: 36,
   },
   heroHeading: {

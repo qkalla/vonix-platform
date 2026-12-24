@@ -3,7 +3,6 @@ import {
   Chip,
   EmptyState,
   ErrorState,
-  HubBottomNav,
   SearchBar,
   SecondaryButton,
   SectionHeader,
@@ -38,8 +37,9 @@ import {
 import { fetchUnifiedSearch, type SearchItem } from "@/services/search";
 import { useAppTheme } from "@/services/theme";
 import { selectDestination } from "@/store/vonixSlices";
+import { BottomPillNav } from "@/components/ui/BottomPillNav";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -104,12 +104,20 @@ function storeMatchesCategory(store: FoodRestaurant, cat: CuisineCategory): bool
   return cat.keywords.some((kw) => haystack.includes(kw));
 }
 
-export default function RestaurantsScreen() {
+export default function RestaurantsScreen({
+  inTabsLayout,
+}: {
+  inTabsLayout?: boolean;
+}) {
   const { language, t } = useLanguage();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const router = useRouter();
+  const pathname = usePathname();
+  const isInTabsLayout = inTabsLayout ?? pathname.startsWith("/(tabs)/");
   const insets = useSafeAreaInsets();
+  const bottomOffset = Math.max(insets.bottom, 12);
+
   const { cuisine } = useLocalSearchParams<{ cuisine?: string }>();
   const {
     origin: liveOrigin,
@@ -341,7 +349,13 @@ export default function RestaurantsScreen() {
   return (
     <SafeAreaView
       edges={["top", "bottom"]}
-      style={[styles.screen, { backgroundColor: tokens.colors.background }]}
+      style={[
+        styles.screen,
+        { backgroundColor: tokens.colors.background },
+        !isInTabsLayout && {
+          paddingBottom: 62 + Math.max(insets.bottom, 12) + 48,
+        },
+      ]}
     >
       <StatusBar style={darkMode ? "light" : "dark"} />
       <SeasonalAmbientHost />
@@ -431,7 +445,10 @@ export default function RestaurantsScreen() {
             tintColor={tokens.colors.ink}
           />
         }
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={{
+          ...styles.scrollContent,
+          paddingBottom: 62 + bottomOffset + 48,
+        }}
       >
         <CommerceOfflineBanner />
 
@@ -770,36 +787,34 @@ export default function RestaurantsScreen() {
             />
           </View>
         ) : visibleRestaurants.length === 0 && dishResults.length === 0 ? (
-          <View style={{ marginTop: 24 }}>
-            <EmptyState
-              icon="restaurant-outline"
-              title={
-                cuisineFilter
-                  ? t("food.noCategoryStores")
-                  : t("food.noRestaurantsTitle")
-              }
-              description={t("food.noRestaurantsHint")}
-              action={
-                <SecondaryButton
-                  label={
-                    cuisineFilter
-                      ? t("food.showAllStores")
-                      : t("checkout.changeAddress")
+          <EmptyState
+            icon="restaurant-outline"
+            title={
+              cuisineFilter
+                ? t("food.noCategoryStores")
+                : t("food.noRestaurantsTitle")
+            }
+            description={t("food.noRestaurantsHint")}
+            action={
+              <SecondaryButton
+                label={
+                  cuisineFilter
+                    ? t("food.showAllStores")
+                    : t("checkout.changeAddress")
+                }
+                onPress={() => {
+                  selectionHaptic();
+                  if (cuisineFilter) {
+                    setCuisineFilter(null);
+                    setActiveChips(new Set());
+                    setSearchQuery("");
+                  } else {
+                    router.push("/location-picker" as never);
                   }
-                  onPress={() => {
-                    selectionHaptic();
-                    if (cuisineFilter) {
-                      setCuisineFilter(null);
-                      setActiveChips(new Set());
-                      setSearchQuery("");
-                    } else {
-                      router.push("/location-picker" as never);
-                    }
-                  }}
-                />
-              }
-            />
-          </View>
+                }}
+              />
+            }
+          />
         ) : (
           <>
             {showCuratedRails && popularStores.length >= 3 ? (
@@ -850,7 +865,26 @@ export default function RestaurantsScreen() {
           </>
         )}
       </ScrollView>
-      <HubBottomNav active="restaurants" />
+      {!isInTabsLayout && (
+        <BottomPillNav
+          items={[
+            { key: "home", label: "Home", icon: "home-outline", activeIcon: "home", href: "/" },
+            {
+              key: "contextual",
+              label: "Restaurants",
+              icon: "restaurant-outline",
+              activeIcon: "restaurant",
+              href: "/(tabs)/food",
+            },
+            { key: "search", label: "Search", icon: "search-outline", activeIcon: "search", href: "/search" },
+            { key: "orders", label: "Orders", icon: "receipt-outline", activeIcon: "receipt", href: "/activity" },
+            { key: "account", label: "Account", icon: "person-outline", activeIcon: "person", href: "/(tabs)/account" },
+          ]}
+          activeKey="contextual"
+          scope="food"
+          onSelect={(_key, href) => void router.navigate(href)}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -885,6 +919,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
+    flexGrow: 1,
     paddingBottom: 36,
   },
   heroHeading: {

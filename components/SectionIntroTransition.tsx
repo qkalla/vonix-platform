@@ -35,9 +35,18 @@ export function SectionIntroTransition({
   const [translateY] = useState(() => new Animated.Value(0));
   const [progress] = useState(() => new Animated.Value(0));
 
+  const onIntroVisibilityChangeRef = useRef(onIntroVisibilityChange);
+  onIntroVisibilityChangeRef.current = onIntroVisibilityChange;
+  const lastVisible = useRef(visible);
+  // Only notify the parent when `visible` actually changes. Calling the
+  // callback (a setState in the parent) on every render — which happens
+  // because the parent passes an inline arrow with unstable identity — caused
+  // an infinite setState loop (ERR-X7HBL8: "Maximum update depth exceeded").
   useEffect(() => {
-    onIntroVisibilityChange?.(visible);
-  }, [onIntroVisibilityChange, visible]);
+    if (lastVisible.current === visible) return;
+    lastVisible.current = visible;
+    onIntroVisibilityChangeRef.current?.(visible);
+  }, [visible]);
 
   useEffect(() => {
     if (!shouldRunIntro.current) return;

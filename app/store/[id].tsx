@@ -56,6 +56,7 @@ import {
   type FoodRestaurant,
 } from "@/services/foodOrders";
 import { selectionHaptic } from "@/services/haptics";
+import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 import { useLanguage } from "@/services/language";
 import { useUiText } from "@/components/ui/i18n";
 import { canAddToBasket, formatAmd } from "@/services/orderTotals";
@@ -105,6 +106,12 @@ export default function StoreScreen() {
   const coverHeight = screenWidth * (9 / 16);
   const { origin: liveOrigin } = useLiveOrigin();
   const deliveryPlace = useSelector(selectDestination) ?? liveOrigin;
+  const auth = useAuthState();
+  const signedIn =
+    auth.status === "signedIn" &&
+    !auth.isGuest &&
+    !auth.deactivated &&
+    !isExplicitlySignedOut();
   const { id, item: initialItemId, section: initialSection } =
     useLocalSearchParams<{
       id?: string;
@@ -182,7 +189,7 @@ export default function StoreScreen() {
       const customerMenu = customerFacingMenu(menuRes);
       setMenu(customerMenu.items);
       setMenuUnavailable(customerMenu.unavailable);
-      const existingDraft = await findDraftBasket(found.id);
+      const existingDraft = signedIn ? await findDraftBasket(found.id) : null;
       setBasket(existingDraft);
     } catch (cause) {
       setError(
@@ -321,7 +328,7 @@ export default function StoreScreen() {
       // Hard gate: undeliverable or closed stores can never add to the basket,
       // so the cart and checkout stay reachable only for valid orders.
       if (store.isOpen === false || store.deliversToAddress === false) return;
-      const all = await loadDraftBaskets();
+      const all = signedIn ? await loadDraftBaskets() : [];
       const otherStore = all.find(
         (b) => b.merchantId !== store.id && b.itemCount > 0,
       );
@@ -360,7 +367,7 @@ export default function StoreScreen() {
         deliveryMinutes: store.deliveryMinutes,
       });
       if (nextDraft) {
-        await saveDraftBasket(nextDraft);
+        if (signedIn) await saveDraftBasket(nextDraft);
         setBasket(nextDraft);
       }
     },
@@ -388,7 +395,7 @@ export default function StoreScreen() {
         deliveryMinutes: store.deliveryMinutes,
       });
       if (nextDraft) {
-        await saveDraftBasket(nextDraft);
+        if (signedIn) await saveDraftBasket(nextDraft);
         setBasket(nextDraft);
       } else {
         setBasket(null);

@@ -97,7 +97,7 @@ export function CelebrationOverlay() {
   const particles = useMemo(() => {
     if (!celebration?.particleStyle) return [];
     const glyph = PARTICLE_GLYPHS[celebration.particleStyle] ?? "✦";
-    const accent = celebration.accentColor ?? (darkMode ? "#93c5fd" : "#2563eb");
+    const accent = celebration.accentColor ?? (darkMode ? "#FFFFFF" : "#111827");
     return Array.from({ length: MAX_PARTICLES }, (_, i) => ({
       index: i,
       glyph,

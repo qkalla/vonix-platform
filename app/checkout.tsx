@@ -28,6 +28,7 @@ import {
   type FoodCheckoutQuote,
 } from "@/services/foodOrders";
 import { recordHabitOrder } from "@/services/habits";
+import { isExplicitlySignedOut, useAuthState } from "@/services/authState";
 import { selectionHaptic } from "@/services/haptics";
 import { useLanguage } from "@/services/language";
 import { useUiText } from "@/components/ui/i18n";
@@ -89,6 +90,12 @@ export default function CheckoutScreen() {
     [tokens.colors.surface, tokens.colors.divider],
   );
   const router = useRouter();
+  const auth = useAuthState();
+  const signedIn =
+    auth.status === "signedIn" &&
+    !auth.isGuest &&
+    !auth.deactivated &&
+    !isExplicitlySignedOut();
   const { promoCode: promoParam, note: initialNote } = useLocalSearchParams<{
     promoCode?: string;
     note?: string;
@@ -140,7 +147,7 @@ export default function CheckoutScreen() {
     t("checkout.chooseAddress");
 
   const reloadBasket = useCallback(async () => {
-    const baskets = await loadDraftBaskets();
+    const baskets = signedIn ? await loadDraftBaskets() : [];
     setBasket(baskets[0] ?? null);
   }, []);
 
@@ -551,7 +558,7 @@ export default function CheckoutScreen() {
             action={
               <PrimaryButton
                 label={t("food.hubTitle")}
-                onPress={() => router.push("/services/restaurants")}
+                onPress={() => router.push("/(tabs)/food")}
               />
             }
           />

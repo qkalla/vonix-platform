@@ -12,7 +12,7 @@ export function storeRatingLabel(store: {
 }
 
 const BRAND_TINTS = [
-  "#2563EB",
+  "#32BB78",
   "#7C3AED",
   "#DB2777",
   "#EA580C",

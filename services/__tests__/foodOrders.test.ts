@@ -32,6 +32,27 @@ jest.mock("@/config", () => ({
   API_BASE_URL: "https://api.vonix.test",
 }));
 
+jest.mock("react-native-reanimated", () => {
+  const { View, Text, ScrollView, Image } = require("react-native");
+  return {
+    __esModule: true,
+    default: {
+      View,
+      Text,
+      ScrollView,
+      Image,
+      createAnimatedComponent: (c: any) => c,
+      useSharedValue: (value: any) => ({ value }),
+      useAnimatedStyle: () => ({}),
+      withSpring: (value: any) => value,
+      withTiming: (value: any) => value,
+      withRepeat: (value: any) => value,
+      cancelAnimation: () => undefined,
+      Easing: new Proxy({}, { get: () => () => 0 }),
+    },
+  };
+});
+
 const responseFor = (body: unknown): Response =>
   ({
     ok: true,

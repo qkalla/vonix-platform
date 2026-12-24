@@ -202,7 +202,7 @@ export const MARKET_DEPARTMENT_VISUALS: Record<
     group: "market",
     source: require("@/assets/categories/market/drinks_water.png"),
     iconName: "water-outline",
-    accentColor: "#2563EB",
+    accentColor: "#32BB78",
   },
   snacks: {
     id: "snacks",
@@ -257,7 +257,7 @@ export const MARKET_DEPARTMENT_VISUALS: Record<
     group: "market",
     source: require("@/assets/3d/categories/electronics.png"),
     iconName: "hardware-chip-outline",
-    accentColor: "#2563EB",
+    accentColor: "#32BB78",
   },
 };
 
@@ -568,7 +568,7 @@ export const EXTRA_CATEGORY_VISUALS: Record<string, CategoryVisual> = {
     group: "market",
     source: require("@/assets/categories/market/drinks_water.png"),
     iconName: "water-outline",
-    accentColor: "#2563EB",
+    accentColor: "#32BB78",
   },
   sweets: {
     id: "sweets",
@@ -631,7 +631,7 @@ export const EXTRA_CATEGORY_VISUALS: Record<string, CategoryVisual> = {
     group: "market",
     source: require("@/assets/3d/categories/electronics.png"),
     iconName: "hardware-chip-outline",
-    accentColor: "#2563EB",
+    accentColor: "#32BB78",
   },
 };
 

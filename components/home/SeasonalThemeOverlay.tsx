@@ -27,7 +27,7 @@ const STYLE: Record<
 > = {
   SNOW: { count: 20, minSize: 4, maxSize: 9, light: "#94a3b8", dark: "#FFFFFF" },
   PETALS: { count: 16, minSize: 10, maxSize: 16, light: "#f472b6", dark: "#f9a8d4" },
-  CONFETTI: { count: 22, minSize: 6, maxSize: 12, light: "#2563eb", dark: "#93c5fd" },
+  CONFETTI: { count: 22, minSize: 6, maxSize: 12, light: "#111827", dark: "#FFFFFF" },
   STARS: { count: 18, minSize: 8, maxSize: 14, light: "#eab308", dark: "#fde047" },
   WATER_SPARKLE: { count: 18, minSize: 8, maxSize: 14, light: "#0ea5e9", dark: "#7dd3fc" },
 };

@@ -15,6 +15,7 @@ import { disconnectAllPools, prisma } from "./db.js";
 import { dispatchDueMerchantOrders } from "./courierDispatchScheduler.js";
 import { recoverStalePickupDrivers } from "./driverRecoveryScheduler.js";
 import { expireUnacceptedRideRequests } from "./rideSearchTimeout.js";
+import { reserveDispatchScheduler } from "./services/reserveDispatch.js";
 import { ApiError, unauthorized } from "./errors.js";
 import { validateAccessClaims } from "./accessControl.js";
 import { redis, redisSubscriber } from "./redis.js";
@@ -173,6 +174,7 @@ import { loyaltyRoutes } from "./routes/loyalty.js";
 import { placesRoutes } from "./routes/places.js";
 import { requestRoutes } from "./routes/requests.js";
 import { routeRoutes } from "./routes/routes.js";
+import { reservationsRoutes } from "./routes/reservations.js";
 import { trackingRoutes } from "./routes/tracking.js";
 import { storefrontRoutes } from "./routes/storefront.js";
 import { campaignRoutes } from "./routes/campaigns.js";
@@ -675,6 +677,7 @@ export function buildServer() {
     { suffix: "addresses", plugin: savedAddressesRoutes },
     { suffix: "requests", plugin: requestRoutes },
     { suffix: "routes", plugin: routeRoutes },
+    { suffix: "reservations", plugin: reservationsRoutes },
     { suffix: "geo", plugin: geoConditionsRoutes },
     { suffix: "tracking", plugin: trackingRoutes },
     { suffix: "concierge", plugin: aiConciergeRoutes },
@@ -919,6 +922,7 @@ export function buildServer() {
     if (weeklySettlementTimer) clearInterval(weeklySettlementTimer);
     if (coinExpiryTimer) clearInterval(coinExpiryTimer);
     if (supportExpiryTimer) clearInterval(supportExpiryTimer);
+    reserveDispatchScheduler.stop();
     try {
       await flushTrackingBuffers().catch((error: unknown) => {
         app.log.error(
@@ -1129,6 +1133,22 @@ export function buildServer() {
       void runSupportExpiry();
     }, 60 * 60 * 1_000);
     supportExpiryTimer.unref();
+
+    const runReserveDispatch = async () => {
+      try {
+        await reserveDispatchScheduler.tick();
+      } catch (error) {
+        app.log.error(
+          {
+            errorName: error instanceof Error ? error.name : "UnknownError",
+            errorMessage: error instanceof Error ? error.message : "Unknown reserve dispatch error.",
+          },
+          "Reserve dispatch tick failed.",
+        );
+      }
+    };
+    void runReserveDispatch();
+    reserveDispatchScheduler.start();
 
     startMerchantAcceptanceSweeper();
   };

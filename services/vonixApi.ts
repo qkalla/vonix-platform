@@ -972,13 +972,9 @@ export async function requestAvailableVehicles(input: {
   scheduledPickupAt?: string;
   signal?: AbortSignal;
 }): Promise<AvailableVehicleOption[]> {
-  const response = await fetch(`${apiBaseUrl()}/v1/dispatch/options`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Vonix-Install-Id": await getApiInstallId(),
-    },
-    body: JSON.stringify({
+  const response = await api.post<{ options: unknown }>(
+    "/dispatch/options",
+    {
       service: input.service,
       origin: input.origin.location,
       destination: input.destination.location,
@@ -986,10 +982,10 @@ export async function requestAvailableVehicles(input: {
       ...(input.scheduledPickupAt
         ? { scheduledPickupAt: input.scheduledPickupAt }
         : {}),
-    }),
-    signal: input.signal,
-  });
-  return parseResponse(response, parseAvailableVehicles);
+    },
+    { authenticated: false, retryOnUnauthorized: false, signal: input.signal },
+  );
+  return parseAvailableVehicles({ options: response.options });
 }
 
 export async function getNearbyMerchants(

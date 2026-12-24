@@ -58,15 +58,12 @@ class ErrorGuard extends React.Component<
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     this.setState({ errorInfo: info });
-    persistErrorDiagnostic(error, false, info.componentStack ?? undefined);
-    if (__DEV__) {
-      console.error(
-        `[VonixErrorBoundary] ${error.message}\nComponent stack:\n${info.componentStack || "(unavailable)"}`,
-        error,
-      );
-    } else {
-      console.error("Vonix UI error boundary caught an error.", error);
-    }
+    const code = shortErrorId(error);
+    persistErrorDiagnostic(error, true, code);
+    console.error(
+      `[VonixErrorBoundary] ${code} name=${error.name} message=${error.message} stack=${error.stack}\nComponent stack:\n${info.componentStack || "(unavailable)"}`,
+      error,
+    );
   }
 
   render() {

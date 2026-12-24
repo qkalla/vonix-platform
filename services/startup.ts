@@ -1,8 +1,13 @@
 import { getApiAccessToken } from "@/services/api";
 import { hydratePersistedState, store, syncActiveOrderState } from "@/store/store";
+import { clearSignedOutSession } from "@/store/vonixSlices";
+import { clearPassengerProfile } from "@/components/account/accountStorage";
+import { clearAllDraftBaskets } from "@/services/draftBaskets";
+import { saveActiveTripSnapshot } from "@/services/activeTripStorage";
 import {
   getAuthState,
   initAuthState,
+  isExplicitlySignedOut,
   isPersistedSignedOut,
   markSignedOut,
   refreshAuthState,
@@ -149,7 +154,7 @@ export async function whenAppReady(): Promise<void> {
   const auth = (async () => {
     const signedOut = await isPersistedSignedOut().catch(() => false);
     if (signedOut) {
-      await initAuthState();
+      await initAuthState().catch(() => undefined);
       return;
     }
 
@@ -157,8 +162,24 @@ export async function whenAppReady(): Promise<void> {
       getApiAccessToken(),
       STARTUP_HYDRATION_TIMEOUT_MS,
     );
-    await initAuthState();
-    if (token) await refreshAuthState();
+    await initAuthState().catch(() => undefined);
+    if (token) await refreshAuthState().catch(() => undefined);
+
+    // When no authenticated user exists, wipe every user-scoped persisted datum
+    // so a previous account's profile, baskets, trip history, and active booking
+    // can never leak into a guest / logged-out session.
+    const postAuth = getAuthState();
+    if (
+      postAuth.status !== "signedIn" ||
+      postAuth.isGuest ||
+      postAuth.deactivated ||
+      isExplicitlySignedOut()
+    ) {
+      store.dispatch(clearSignedOutSession());
+      await saveActiveTripSnapshot(null);
+      await clearPassengerProfile();
+      await clearAllDraftBaskets();
+    }
   })();
   const partnerAuth = IS_BUSINESS_APP
     ? Promise.all([
@@ -167,7 +188,7 @@ export async function whenAppReady(): Promise<void> {
         getPartnerRole(),
       ]).then(async ([token, applicationId, role]) => {
         if (token && applicationId && role) {
-          await fetchVerificationStatus();
+          await fetchVerificationStatus().catch(() => undefined);
         }
       })
     : Promise.resolve();

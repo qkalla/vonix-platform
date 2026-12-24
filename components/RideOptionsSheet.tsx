@@ -12,6 +12,11 @@ import { useLanguage } from "@/services/language";
 import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import { useAppTheme } from "@/services/theme";
 
+const CONFIRM_BG = "#111827";
+const CONFIRM_TEXT = "#FFFFFF";
+const CHECKBOX_SIZE = 22;
+const ICON_BADGE_SIZE = 36;
+
 const accessibilityChoices: RideOptions["accessibilityOptions"] = [
   "wheelchair_access",
   "extra_time",
@@ -90,30 +95,30 @@ export function RideOptionsSheet({
         selectionHaptic();
         onPress();
       }}
-      style={[
-        styles.option,
-        selected
-          ? {
-              borderColor: tokens.colors.ink,
-              backgroundColor: tokens.colors.surfaceMuted,
-            }
-          : undefined,
-      ]}
+      style={styles.option}
     >
-      <Ionicons
-        name={icon}
-        size={20}
-        color={selected ? tokens.colors.ink : tokens.colors.textMuted}
-      />
-      <View style={styles.optionCopy}>
-        <Text style={styles.optionTitle}>{title}</Text>
-        <Text style={styles.optionDescription}>{description}</Text>
+      <View style={[styles.iconBadge, selected && styles.iconBadgeSelected]}>
+        <Ionicons
+          name={icon}
+          size={20}
+          color={selected ? "#111827" : tokens.colors.textMuted}
+        />
       </View>
-      <Ionicons
-        name={selected ? "checkmark-circle" : "ellipse-outline"}
-        size={21}
-        color={selected ? tokens.colors.ink : tokens.colors.muted}
-      />
+      <View style={styles.optionCopy}>
+        <Text style={[styles.optionTitle, { color: tokens.colors.ink }]} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text style={[styles.optionDescription, { color: tokens.colors.textMuted }]} numberOfLines={1}>
+          {description}
+        </Text>
+      </View>
+      <View style={[styles.checkboxWrap, selected && styles.checkboxSelected]}>
+        <Ionicons
+          name={selected ? "checkmark" : "ellipse-outline"}
+          size={18}
+          color={selected ? "#FFFFFF" : tokens.colors.muted}
+        />
+      </View>
     </TapScale>
   );
 
@@ -130,21 +135,25 @@ export function RideOptionsSheet({
           style={styles.container}
         >
           <View style={styles.header}>
-            <Text style={styles.title}>{t("rideOptions.title")}</Text>
-<TouchableOpacity
-            accessibilityLabel={t("nav.close")}
-            accessibilityRole="button"
-            onPress={onClose}
-            style={styles.close}
-          >
-            <Ionicons name="close" size={21} color={tokens.colors.text} />
-          </TouchableOpacity>
+            <Text style={[styles.title, { color: tokens.colors.text }]}>
+              {t("rideOptions.title")}
+            </Text>
+            <TouchableOpacity
+              accessibilityLabel={t("nav.close")}
+              accessibilityRole="button"
+              onPress={onClose}
+              style={[styles.close, { backgroundColor: tokens.colors.surface }]}
+            >
+              <Ionicons name="close" size={21} color={tokens.colors.text} />
+            </TouchableOpacity>
           </View>
           <ScrollView
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
           >
-            <Text style={styles.section}>{t("rideOptions.addOns")}</Text>
+            <Text style={[styles.section, { color: tokens.colors.textMuted }]}>
+              {t("rideOptions.addOns")}
+            </Text>
             {optionRow(
               t("rideOptions.childSeat"),
               t("rideOptions.childSeatDetail"),
@@ -160,7 +169,9 @@ export function RideOptionsSheet({
               "paw-outline",
             )}
 
-            <Text style={styles.section}>{t("checkout.promoCode")}</Text>
+            <Text style={[styles.section, { color: tokens.colors.textMuted }]}>
+              {t("checkout.promoCode")}
+            </Text>
             <View style={styles.promoRow}>
               <TextInput
                 value={promoInput}
@@ -169,7 +180,7 @@ export function RideOptionsSheet({
                 placeholderTextColor={tokens.colors.muted}
                 autoCapitalize="characters"
                 autoCorrect={false}
-                style={styles.promoInput}
+                style={[styles.promoInput, { color: tokens.colors.text }]}
               />
               <TouchableOpacity
                 accessibilityRole="button"
@@ -180,15 +191,17 @@ export function RideOptionsSheet({
                   setPromoInput("");
                   onClose();
                 }}
-                style={styles.promoApplyBtn}
+                style={[styles.promoApplyBtn, { backgroundColor: "#32BB78" }]}
               >
-                <Text style={styles.promoApplyText}>{t("checkout.apply")}</Text>
+                <Text style={[styles.promoApplyText, { color: CONFIRM_TEXT }]}>
+                  {t("checkout.apply")}
+                </Text>
               </TouchableOpacity>
             </View>
             {hasPromo ? (
               <View style={styles.promoAppliedRow}>
                 <Ionicons name="checkmark-circle" size={18} color={tokens.colors.success} />
-                <Text style={styles.promoAppliedText}>
+                <Text style={[styles.promoAppliedText, { color: tokens.colors.text }]}>
                   {promoCode} · -{formatAmd(promoDiscountAmd ?? 0)}
                 </Text>
                 <TouchableOpacity
@@ -205,7 +218,9 @@ export function RideOptionsSheet({
               </View>
             ) : null}
 
-            <Text style={styles.section}>{t("rideOptions.requests")}</Text>
+            <Text style={[styles.section, { color: tokens.colors.textMuted }]}>
+              {t("rideOptions.requests")}
+            </Text>
             {optionRow(
               t("rideOptions.bookForSomeone"),
               t("rideOptions.bookForSomeoneDetail"),
@@ -224,7 +239,7 @@ export function RideOptionsSheet({
                   }
                   placeholder={t("rideOptions.passengerName")}
                   placeholderTextColor={tokens.colors.muted}
-                  style={styles.input}
+                  style={[styles.input, { color: tokens.colors.text }]}
                   value={value.passengerName}
                 />
                 <PhoneNumberInput
@@ -234,14 +249,14 @@ export function RideOptionsSheet({
                   }
                   placeholder="+374 XXXXXXXXX"
                   placeholderTextColor={tokens.colors.muted}
-                  style={styles.input}
+                  style={[styles.input, { color: tokens.colors.text }]}
                   value={value.passengerPhone ?? ""}
                 />
               </View>
             ) : null}
 
             <View style={styles.field}>
-              <Text style={styles.fieldLabel}>
+              <Text style={[styles.fieldLabel, { color: tokens.colors.text }]}>
                 {t("rideOptions.instructions")}
               </Text>
               <TextInput
@@ -253,12 +268,14 @@ export function RideOptionsSheet({
                 }
                 placeholder={t("rideOptions.instructionsHint")}
                 placeholderTextColor={tokens.colors.muted}
-                style={[styles.input, styles.multiline]}
+                style={[styles.input, styles.multiline, { color: tokens.colors.text }]}
                 value={value.driverInstructions}
               />
             </View>
 
-            <Text style={styles.section}>{t("rideOptions.accessibility")}</Text>
+            <Text style={[styles.section, { color: tokens.colors.textMuted }]}>
+              {t("rideOptions.accessibility")}
+            </Text>
             {accessibilityChoices.map((choice) => (
               <View key={choice}>
                 {optionRow(
@@ -278,9 +295,11 @@ export function RideOptionsSheet({
           <TouchableOpacity
             accessibilityRole="button"
             onPress={onClose}
-            style={styles.done}
+            style={[styles.done, { backgroundColor: CONFIRM_BG }]}
           >
-            <Text style={styles.doneText}>{t("rideOptions.done")}</Text>
+            <Text style={[styles.doneText, { color: CONFIRM_TEXT }]}>
+              {t("rideOptions.done")}
+            </Text>
           </TouchableOpacity>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -288,112 +307,137 @@ export function RideOptionsSheet({
   );
 }
 
-const createStyles = (tokens: DesignTokens) => StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: tokens.colors.background,
-    borderTopWidth: 1,
-    borderColor: tokens.colors.border,
-  },
-  container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: tokens.spacing.screen,
-    paddingVertical: tokens.spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: tokens.colors.border,
-  },
-  title: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
-  close: {
-    width: tokens.sizes.touchTarget,
-    height: tokens.sizes.touchTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.pill,
-    backgroundColor: tokens.colors.surface,
-  },
-  content: { gap: tokens.spacing.md, padding: tokens.spacing.lg, paddingBottom: tokens.spacing.xl },
-  section: {
-    color: tokens.colors.muted,
-    fontSize: tokens.typography.captionSmall.fontSize,
-    fontWeight: "600",
-    marginTop: tokens.spacing.sm,
-  },
-  option: {
-    minHeight: 80,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.md,
-    padding: tokens.spacing.md,
-    borderRadius: tokens.radii.card,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    backgroundColor: tokens.colors.surface,
-  },
-  optionCopy: { flex: 1, gap: tokens.spacing.xs },
-  optionTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
-  optionDescription: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
-  passengerFields: { gap: tokens.spacing.sm, marginTop: -tokens.spacing.xs },
-  field: { gap: tokens.spacing.xs },
-  fieldLabel: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
-  input: {
-    minHeight: tokens.sizes.inputHeight,
-    paddingHorizontal: tokens.spacing.md,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    borderRadius: tokens.radii.input,
-    backgroundColor: tokens.colors.surfaceMuted,
-    color: tokens.colors.text,
-    fontSize: tokens.typography.caption.fontSize,
-  },
-  multiline: { minHeight: 80, paddingTop: 12, textAlignVertical: "top" },
-  promoRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-    marginTop: tokens.spacing.xs,
-  },
-  promoInput: {
-    flex: 1,
-    minHeight: tokens.sizes.inputHeight,
-    paddingHorizontal: tokens.spacing.md,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
-    borderRadius: tokens.radii.input,
-    backgroundColor: tokens.colors.surfaceMuted,
-    color: tokens.colors.text,
-    fontSize: tokens.typography.caption.fontSize,
-  },
-  promoApplyBtn: {
-    minHeight: 44,
-    paddingHorizontal: tokens.spacing.md,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.primary,
-  },
-  promoApplyText: { color: tokens.colors.onPrimary, fontWeight: "600" },
-  promoAppliedRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-    marginTop: tokens.spacing.sm,
-  },
-  promoAppliedText: {
-    color: tokens.colors.text,
-    fontSize: tokens.typography.caption.fontSize,
-  },
-  promoClearBtn: { padding: 4 },
-  done: {
-    minHeight: 56,
-    alignItems: "center",
-    justifyContent: "center",
-    marginHorizontal: tokens.spacing.lg,
-    marginBottom: tokens.spacing.sm,
-    borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.primary,
-  },
-  doneText: { color: tokens.colors.onPrimary, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
-});
+function createStyles(tokens: DesignTokens) {
+  return StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: tokens.colors.background,
+      borderTopWidth: 1,
+      borderColor: tokens.colors.border,
+    },
+    container: { flex: 1 },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: tokens.spacing.screen,
+      paddingVertical: tokens.spacing.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.colors.border,
+    },
+    title: { color: tokens.colors.text, fontSize: tokens.typography.sectionTitle.fontSize, lineHeight: tokens.typography.sectionTitle.lineHeight, fontWeight: "700" },
+    close: {
+      width: tokens.sizes.touchTarget,
+      height: tokens.sizes.touchTarget,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: tokens.radii.pill,
+    },
+    content: { gap: tokens.spacing.md, padding: tokens.spacing.lg, paddingBottom: tokens.spacing.xl },
+    section: {
+      color: tokens.colors.muted,
+      fontSize: tokens.typography.captionSmall.fontSize,
+      fontWeight: "600",
+      marginTop: tokens.spacing.sm,
+    },
+    option: {
+      minHeight: 72,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.md,
+      padding: tokens.spacing.md,
+      borderRadius: tokens.radii.card,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      backgroundColor: tokens.colors.surface,
+    },
+    iconBadge: {
+      width: ICON_BADGE_SIZE,
+      height: ICON_BADGE_SIZE,
+      borderRadius: ICON_BADGE_SIZE / 2,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      backgroundColor: "#F4F5F6",
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
+    },
+    iconBadgeSelected: {
+      borderColor: "#111827",
+      backgroundColor: "#F4F5F6",
+    },
+    optionCopy: { flex: 1, gap: 2, minWidth: 0 },
+    optionTitle: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+    optionDescription: { color: tokens.colors.muted, fontSize: tokens.typography.caption.fontSize },
+    checkboxWrap: {
+      width: CHECKBOX_SIZE,
+      height: CHECKBOX_SIZE,
+      borderRadius: CHECKBOX_SIZE / 2,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
+      marginLeft: 12,
+    },
+    checkboxSelected: {
+      backgroundColor: "#111827",
+      borderColor: "#111827",
+    },
+    passengerFields: { gap: tokens.spacing.sm, marginTop: -tokens.spacing.xs },
+    field: { gap: tokens.spacing.xs },
+    fieldLabel: { color: tokens.colors.text, fontSize: tokens.typography.caption.fontSize, fontWeight: "600" },
+    input: {
+      minHeight: tokens.sizes.inputHeight,
+      paddingHorizontal: tokens.spacing.md,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      borderRadius: tokens.radii.input,
+      backgroundColor: tokens.colors.surfaceMuted,
+      fontSize: tokens.typography.caption.fontSize,
+    },
+    multiline: { minHeight: 80, paddingTop: 12, textAlignVertical: "top" },
+    promoRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+      marginTop: tokens.spacing.xs,
+    },
+    promoInput: {
+      flex: 1,
+      minHeight: tokens.sizes.inputHeight,
+      paddingHorizontal: tokens.spacing.md,
+      borderWidth: 1,
+      borderColor: tokens.colors.border,
+      borderRadius: tokens.radii.input,
+      backgroundColor: tokens.colors.surfaceMuted,
+      fontSize: tokens.typography.caption.fontSize,
+    },
+    promoApplyBtn: {
+      minHeight: 44,
+      paddingHorizontal: tokens.spacing.md,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: tokens.radii.button,
+    },
+    promoApplyText: { color: CONFIRM_TEXT, fontWeight: "600" },
+    promoAppliedRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: tokens.spacing.sm,
+      marginTop: tokens.spacing.sm,
+    },
+    promoAppliedText: {
+      color: tokens.colors.text,
+      fontSize: tokens.typography.caption.fontSize,
+    },
+    promoClearBtn: { padding: 4 },
+    done: {
+      minHeight: 56,
+      alignItems: "center",
+      justifyContent: "center",
+      marginHorizontal: tokens.spacing.lg,
+      marginBottom: tokens.spacing.sm,
+      borderRadius: tokens.radii.button,
+    },
+    doneText: { color: CONFIRM_TEXT, fontSize: tokens.typography.body.fontSize, fontWeight: "600" },
+  });
+}

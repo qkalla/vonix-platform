@@ -44,7 +44,7 @@ export function CenterPin({
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
   const styles = createStyles(tokens);
-  const pinAccent = accent ?? tokens.colors.ink;
+  const pinAccent = accent ?? tokens.colors.accent;
   const lift = useSharedValue(0);
   const radar = useSharedValue(0);
 
@@ -117,8 +117,7 @@ const createStyles = (tokens: DesignTokens) =>
       justifyContent: "center",
       borderRadius: tokens.radii.pill,
       backgroundColor: tokens.colors.background,
-      borderWidth: 2,
-      borderColor: tokens.colors.border,
+      borderWidth: 0,
       shadowColor: "#000000",
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.2,
@@ -139,7 +138,7 @@ const createStyles = (tokens: DesignTokens) =>
       width: 36,
       height: 36,
       borderRadius: tokens.radii.pill,
-      borderWidth: 2,
+      borderWidth: 0,
       alignItems: "center",
       justifyContent: "center",
     },

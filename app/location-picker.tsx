@@ -1,8 +1,8 @@
 import { AppText as Text } from "@/components/ui";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import React, { useCallback, useRef, useState } from "react";
+import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import type { CameraRef } from "@maplibre/maplibre-react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -39,7 +39,7 @@ export default function LocationPickerScreen() {
   const insets = useSafeAreaInsets();
   const { darkMode } = useAppTheme();
   const tokens = useTokens();
-  const styles = createStyles(tokens);
+  const styles = createStyles(tokens, darkMode);
   const { t, language } = useLanguage();
   const { tt } = useUiText();
   const dispatch = useDispatch<AppDispatch>();
@@ -72,6 +72,18 @@ export default function LocationPickerScreen() {
   const dragTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragAbort = useRef<AbortController | null>(null);
   const cameraRef = useRef<CameraRef>(null);
+  const [mapRetryNonce, setMapRetryNonce] = useState(0);
+  const [mapLoadError, setMapLoadError] = useState<string | null>(null);
+
+  const handleMapLoadError = useCallback((reason: string) => {
+    setMapLoadError(reason);
+  }, []);
+
+  const retryMap = useCallback(() => {
+    Keyboard.dismiss();
+    setMapRetryNonce((n) => n + 1);
+    setMapLoadError(null);
+  }, []);
 
   const handleMapPoint = async (coordinate: Coordinate) => {
     const currentSequence = ++sequence.current;
@@ -82,12 +94,17 @@ export default function LocationPickerScreen() {
     });
     setResolving(true);
     let description: string;
+    // 4s AbortController timeout so reverse geocode never spins forever.
+    const controller = new AbortController();
+    const geoTimer = setTimeout(() => controller.abort(), 4000);
     try {
-      description = (await reverseGeocodeClientFirst(coordinate, language)).description;
+      description = (await reverseGeocodeClientFirst(coordinate, language, controller.signal)).description;
     } catch (cause) {
+      clearTimeout(geoTimer);
       console.warn("Could not resolve the selected delivery location.", cause);
       description = t("search.mapPoint");
     }
+    clearTimeout(geoTimer);
     if (currentSequence !== sequence.current) return;
     setPin({
       coordinate,
@@ -113,7 +130,9 @@ export default function LocationPickerScreen() {
       if (dragAbort.current) dragAbort.current.abort();
       const controller = new AbortController();
       dragAbort.current = controller;
-      void reverseGeocodeClientFirst(coordinate, language, controller.signal)
+    // 4s timeout on reverse geocode so dragging never hangs.
+    const geoTimer = setTimeout(() => controller.abort(), 4000);
+    void reverseGeocodeClientFirst(coordinate, language, controller.signal)
         .then((address) => {
           if (currentSequence !== dragSequence.current || controller.signal.aborted) return;
           setPin({
@@ -287,13 +306,18 @@ export default function LocationPickerScreen() {
         initialCenter={initialCoordinate}
         initialZoom={16}
         initialPitch={0}
+        mapRetryNonce={mapRetryNonce}
+        onDidFailLoadingMap={handleMapLoadError}
         onPress={(coordinate) => {
+          Keyboard.dismiss();
           if (!dragPin) void handleMapPoint(coordinate);
         }}
         onLongPress={(coordinate) => {
+          Keyboard.dismiss();
           if (!dragPin) void handleMapPoint(coordinate);
         }}
         onRegionIsChanging={(event) => {
+          Keyboard.dismiss();
           if (!event.nativeEvent.userInteraction) return;
           const [lng, lat] = event.nativeEvent.center;
           handleCenterChange({ lat, lng });
@@ -323,6 +347,19 @@ export default function LocationPickerScreen() {
           />
         ) : null}
       </VonixMap>
+      {mapLoadError && (
+        <View style={styles.mapErrorBanner}>
+          <Text style={styles.mapErrorText}>{mapLoadError}</Text>
+          <TouchableOpacity
+            accessibilityLabel="Retry map"
+            accessibilityRole="button"
+            onPress={retryMap}
+            style={styles.mapErrorRetry}
+          >
+            <Text style={styles.mapErrorRetryText}>Retry map</Text>
+          </TouchableOpacity>
+        </View>
+      )}
       {dragPin ? (
         <CenterPin top={Math.round(windowHeight / 2)} lifted={dragging} />
       ) : null}
@@ -356,26 +393,6 @@ export default function LocationPickerScreen() {
               onUseCurrentLocation={() => void useMyLocation()}
             />
           </View>
-          <TouchableOpacity
-            accessibilityLabel={t("booking.useCurrentLocation")}
-            accessibilityRole="button"
-            disabled={locating}
-            onPress={() => {
-              selectionHaptic();
-              void useMyLocation();
-            }}
-            style={styles.locateButton}
-          >
-            {locating ? (
-              <ActivityIndicator size="small" color={tokens.colors.blue} />
-            ) : (
-              <Ionicons
-                name="locate"
-                size={20}
-                color={tokens.colors.blue}
-              />
-            )}
-          </TouchableOpacity>
         </View>
       </SafeAreaView>
 
@@ -396,11 +413,11 @@ export default function LocationPickerScreen() {
                 <Ionicons
                   name="add-circle-outline"
                   size={16}
-                  color={tokens.colors.blue}
+                  color={tokens.colors.ink}
                 />
                 <Text
                   numberOfLines={1}
-                  style={[styles.savedChipText, { color: tokens.colors.blue }]}
+                  style={[styles.savedChipText, { color: tokens.colors.ink }]}
                 >
                   {t("account.addAddress")}
                 </Text>
@@ -454,9 +471,9 @@ export default function LocationPickerScreen() {
         ) : null}
         <View style={styles.pinHint}>
           {resolving ? (
-            <ActivityIndicator size="small" color={tokens.colors.blue} />
+            <ActivityIndicator size="small" color={tokens.colors.ink} />
           ) : (
-            <Ionicons name="location-outline" size={19} color={tokens.colors.blue} />
+            <Ionicons name="location-outline" size={19} color={tokens.colors.ink} />
           )}
           <Text numberOfLines={2} style={styles.pinText}>
             {resolving
@@ -511,7 +528,7 @@ export default function LocationPickerScreen() {
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create({
+const createStyles = (tokens: ReturnType<typeof useTokens>, darkMode: boolean) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.colors.background },
   safeArea: { ...StyleSheet.absoluteFill, zIndex: 2 },
   topPanel: {
@@ -552,9 +569,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     flex: 1,
     padding: tokens.spacing.xs,
     borderRadius: tokens.radii.card,
-    backgroundColor: tokens.colors.surface,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
+    backgroundColor: darkMode ? "#27272A" : "#F4F5F6",
     ...tokens.shadows.floating,
   },
   locateButton: {
@@ -598,6 +613,38 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     lineHeight: tokens.typography.captionSmall.lineHeight,
   },
   savedChipText: { fontSize: tokens.typography.captionSmall.fontSize, fontWeight: "600" },
+  mapErrorBanner: {
+    position: "absolute",
+    bottom: 120,
+    left: 16,
+    right: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: "rgba(255, 255, 255, 0.9)",
+    borderWidth: 1,
+    borderColor: "#FCA5A5",
+    zIndex: 20,
+  },
+  mapErrorText: {
+    flex: 1,
+    fontSize: 12,
+    color: "#B91C1C",
+  },
+  mapErrorRetry: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "#111827",
+  },
+  mapErrorRetryText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "600",
+  },
   bottomPanel: {
     position: "absolute",
     zIndex: 2,
@@ -643,7 +690,7 @@ const createStyles = (tokens: ReturnType<typeof useTokens>) => StyleSheet.create
     justifyContent: "center",
     gap: tokens.spacing.sm,
     borderRadius: tokens.radii.button,
-    backgroundColor: tokens.colors.blue,
+    backgroundColor: tokens.colors.ink,
   },
   confirmButtonFlex: { flex: 1 },
   confirmText: {

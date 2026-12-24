@@ -73,7 +73,11 @@ function canTransitionRequest(
 
   const currentIndex = requestProgression.indexOf(current);
   const nextIndex = requestProgression.indexOf(next);
-  return nextIndex > currentIndex;
+  // Only the immediate next status in the progression is a valid transition.
+  // Skipping ahead (e.g. matching → in_progress) is out of order and must be
+  // rejected with bookingError so a stale server event can never advance a
+  // terminal or skipped booking.
+  return nextIndex === currentIndex + 1;
 }
 
 export const vonixSlices = createSlice({

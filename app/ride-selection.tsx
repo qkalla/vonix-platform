@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect } from "react";
 import { View, StyleSheet } from "react-native";
-import { ServiceBookingScreen } from "@/components/ServiceBookingScreen";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { RideScreen } from "@/components/ride/RideScreen";
+import { RideFlowProvider } from "@/hooks/useRideFlow";
 import { useLanguage } from "@/services/language";
 import { loadActiveTripSnapshot } from "@/services/activeTripStorage";
 import { useSelector, useDispatch } from "react-redux";
 import { useTokens } from "@/components/ui/useTokens";
-import type { SearchTarget } from "@/components/SearchBar";
 import { selectBooking, restoreActiveTrip } from "@/store/vonixSlices";
 import type { AppDispatch } from "@/store/store";
 import { AppText } from "@/components/ui";
@@ -28,6 +29,10 @@ export default function RideSelectionScreen() {
     Number.isFinite(Date.parse(scheduledAt))
       ? scheduledAt
       : undefined;
+  const insets = useSafeAreaInsets();
+
+  const initialTarget =
+    target === "destination" ? "dropoff" : target === "origin" ? "pickup" : undefined;
 
   // Cold-start safety net: when Redux booking state is empty (app restarted) but an
   // active order was tapped, hydrate it from activeTripStorage so the live tracking
@@ -44,7 +49,7 @@ export default function RideSelectionScreen() {
     };
   }, [dispatch, orderId, booking.requestId]);
 
-  const styles = createStyles(tokens);
+  const styles = createStyles(tokens, insets);
 
   const activeNonRideOrder =
     booking.requestId &&
@@ -77,21 +82,20 @@ export default function RideSelectionScreen() {
   }
 
   return (
-    <ServiceBookingScreen
-      service="taxi"
-      title={t("service.chooseRide")}
-      isRide
-    />
+    <RideFlowProvider>
+      <RideScreen service="taxi" initialTarget={initialTarget} scheduledPickupAt={scheduledPickupAt} />
+    </RideFlowProvider>
   );
 }
 
-const createStyles = (tokens: ReturnType<typeof useTokens>) =>
+const createStyles = (tokens: ReturnType<typeof useTokens>, insets: ReturnType<typeof useSafeAreaInsets>) =>
   StyleSheet.create({
     banner: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       padding: 16,
+      paddingTop: Math.max(insets.top, 16),
       borderRadius: 12,
       borderWidth: 1,
       borderColor: tokens.colors.border,
